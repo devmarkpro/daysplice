@@ -1,10 +1,10 @@
 # Technology decisions
 
-Daysplice runs locally for one person. Keep one npm package with a browser client, a local service and a pure domain layer. Add dependencies when their first feature lands. Only OpenSpec is installed at the planning stage.
+Daysplice runs locally for one person. Keep one npm package with a browser client, a local service and a pure domain layer. Add dependencies when their first feature lands. The foundation skeleton installs React, Vite, Fastify, Zod, Vitest, Playwright, ESLint, TypeScript and OpenSpec; persistence, query, chart and MCP packages stay deferred until their milestones.
 
 | Area | Choice | Reason |
 | --- | --- | --- |
-| Foundation | Node.js LTS, npm, strict TypeScript | One language for domain, web, local API and agent tools. Pin a compatible LTS release and lockfile in the skeleton. |
+| Foundation | Node.js 26 LTS (`26.15.0`), npm (`11.21.3`), strict TypeScript (`~6.0.3`) | One language for domain, web, local API and agent tools. TypeScript is held at `~6.0.3` because `typescript-eslint` 8.79 supports versions below `6.1`. |
 | UI | React, Vite, CSS Modules and CSS custom properties | Direct control of dense timeline interactions, layout and shared design tokens. No server rendering required. |
 | Server state | TanStack Query | Key reads by range, zone, device and filters. Invalidate affected ranges after edits. Keep gesture previews local. |
 | Local API | Fastify and Zod | Serve the built UI and narrow API from one loopback origin. Validate inputs and watcher responses at the boundary. |
