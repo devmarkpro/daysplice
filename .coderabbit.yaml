@@ -1,0 +1,116 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+#
+# Only settings that differ from the CodeRabbit defaults are listed here.
+# This file uses the V2 schema because V3 is still an invite-only preview.
+# AGENTS.md and .agents/skills are picked up as guidelines without any setting.
+# The review-daysplice-change skill applies the path_instructions below too, so
+# keep layer rules here and don't repeat them in a harness-specific file.
+reviews:
+  profile: assertive
+  # One maintainer and no label scheme, so these suggestions are only noise.
+  suggested_labels: false
+  suggested_reviewers: false
+  auto_review:
+    # Work is stacked, so review pull requests that target a feature branch too.
+    base_branches:
+      - ".*"
+  path_filters:
+    # Vendored from coderabbitai/skills and pinned in skills-lock.json.
+    - "!.agents/skills/coderabbit-*/**"
+    # Archived changes are history. Their result is reviewed in openspec/specs.
+    - "!openspec/changes/archive/**"
+  path_instructions:
+    - path: "src/domain/**"
+      instructions: |
+        These modules calculate time. ESLint already blocks forbidden imports and globals, so do not report those.
+        Flag code that:
+        - Treats an interval as anything other than half-open [start, end), counts a shared boundary twice, or returns an interval whose end is not after its start.
+        - Derives a calendar day by adding 24 hours. Days run between consecutive midnights in the reporting timezone and last 23 or 25 hours on DST dates.
+        - Reads the clock or the machine timezone (`Date.now()`, `new Date()` without arguments, `Intl` without a `timeZone`). Callers pass the instant and the zone in.
+        - Rounds durations before summing them.
+        - Counts window time as active without confirmation from the idle watcher. Idle wins over a window, missing status is unknown, and the most recently started window owns an overlap.
+        - Changes Observed when an entry, correction, project or category is edited, or adds Observed and Edited together.
+        - Counts captured time in Edited where a manual entry covers it.
+        - Adds a second overlap, gap or total calculation for one view. Day, week, reports and MCP share one.
+    - path: "{src/contracts,fixtures/contracts}/**"
+      instructions: |
+        These files define the versioned JSON contract that another runtime must be able to verify.
+        Flag:
+        - A removed, renamed, retyped or newly required field in an existing contract version. That needs a new version.
+        - A schema change without the matching JSON fixture and contract test, or the reverse.
+        - Values that do not survive JSON, such as `Date`, `Map`, `undefined` as data or `NaN`.
+    - path: "src/server/**"
+      instructions: |
+        This is a loopback service in front of private activity history. Treat other websites and local clients as untrusted.
+        Flag:
+        - A route, static path or error handler that skips the Host, Origin or `Cache-Control: no-store` policy, including encoded and absolute-form request targets.
+        - A listener that can bind to a non-loopback address.
+        - Window titles, URLs, notes, rule patterns, tokens or raw ActivityWatch payloads in logs, error responses or caches that outlive the process.
+        - An ActivityWatch request outside the single adapter, any request that writes to ActivityWatch, an upstream path or method taken from client input, or a read without a bounded time range.
+        - Upstream or client data used before it passes a Zod schema.
+        - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
+        - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
+    - path: "src/client/**"
+      instructions: |
+        Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.
+        Flag:
+        - Captured titles, URLs or notes that are visible before the person expands them, or that are rendered as HTML.
+        - An action that only works by dragging or hovering, or a control without a keyboard path and an accessible name.
+        - A category identified by color alone, or a color, size or font that bypasses `src/client/styles/tokens.css`.
+        - Loading, empty, offline, partial coverage and failed save states that look the same to the person.
+        - Interval, total or rule calculations inside a component. They belong in `src/domain`.
+        - A chart without units, a table alternative and a route to the underlying intervals.
+    - path: "{tests,e2e,fixtures}/**"
+      instructions: |
+        Flag:
+        - Data that looks like a real activity export: personal names, private URLs, home directory paths or real window titles. Fixtures are invented.
+        - A test that can reach a live ActivityWatch server. Tests use a fake upstream.
+        - Time tests that depend on the current date or the machine timezone.
+        - Assertions that were removed, skipped or loosened without a reason in the pull request.
+        - Interval changes without cases for adjacent intervals, overlaps, idle gaps, midnight and both DST transitions.
+    - path: "openspec/**"
+      instructions: |
+        Flag:
+        - A scenario without an observable result, or one that contradicts docs/STACK.md or a shipped spec without updating it.
+        - A task marked complete without the code and test for it in this branch.
+        - Editing, storage or agent access described without its undo, privacy and failure behavior.
+    - path: "{AGENTS.md,.coderabbit.yaml,opencode.json,skills-lock.json,.agents/**,.claude/**,.omp/**}"
+      instructions: |
+        These files steer coding agents. Flag:
+        - A removed or weakened rule about private data, read-only ActivityWatch access, tests or agent permissions.
+        - The same rule written in several harness folders. Shared rules live in AGENTS.md and shared skills in .agents/skills.
+        - A command, path or link that does not exist in this repository.
+  pre_merge_checks:
+    custom_checks:
+      - name: "No personal activity data"
+        mode: error
+        instructions: |
+          Fail if the pull request adds a database file, an ActivityWatch export, or fixture, screenshot or document content that appears to come from a real person's activity, such as real window titles, private URLs, email addresses, home directory paths or access tokens.
+          Pass if all activity data in the diff is clearly invented, or if the diff contains none. Repository links, maintainer handles and documentation URLs are allowed.
+      - name: "Behavior matches OpenSpec"
+        mode: warning
+        instructions: |
+          Applies when the diff changes behavior a user or API client can observe under src/. Otherwise pass.
+          Pass if the behavior is covered by a scenario in openspec/specs or openspec/changes, or the description explains why no spec is needed.
+          Fail if the behavior contradicts a scenario, has no scenario and no explanation, or if tasks.md marks a task complete without its code and test in the branch. Name the scenario or task.
+  tools:
+    # ESLint owns TypeScript and JavaScript here. These two would repeat or contradict it.
+    biome:
+      enabled: false
+    oxc:
+      enabled: false
+    # Prose and Markdown layout are not enforced in this repository.
+    languagetool:
+      enabled: false
+    markdownlint:
+      enabled: false
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - files: "docs/STACK.md"
+        applyTo: "src/**"
+      - files: "docs/DESIGN.md"
+        applyTo: "src/client/**"
+      # Shipped specs become review criteria as soon as a change is archived.
+      - files: "openspec/specs/**/*.md"
+        applyTo: "src/**"

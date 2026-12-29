@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "external_directory", "resource": "~/Library/Application Support/activitywatch/*", "effect": "deny" },
+    { "action": "external_directory", "resource": "~/.local/share/activitywatch/*", "effect": "deny" },
+    { "action": "external_directory", "resource": "~/AppData/Local/activitywatch/*", "effect": "deny" },
+    { "action": "read", "resource": "data/*", "effect": "deny" },
+    { "action": "read", "resource": "exports/*", "effect": "deny" }
+  ]
+}
