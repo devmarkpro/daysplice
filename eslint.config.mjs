@@ -73,6 +73,50 @@ const SERVER_RESTRICTED_IMPORTS = {
   ],
 };
 
+const CROSS_LAYER_UI_OR_SERVER_PATTERNS = [
+  "../server",
+  "../server/*",
+  "../server/**",
+  "../client",
+  "../client/*",
+  "../client/**",
+  "**/server/**",
+  "**/client/**",
+];
+
+function createPureLayerConfig({
+  files,
+  packageImportRegex,
+  packageImportMessage,
+  crossLayerMessage,
+}) {
+  return {
+    files,
+    languageOptions: {
+      globals: globals.es2024,
+    },
+    rules: {
+      "no-restricted-globals": ["error", ...FORBIDDEN_PURE_GLOBALS],
+      "no-restricted-syntax": ["error", ...FORBIDDEN_PURE_SYNTAX],
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: packageImportRegex,
+              message: packageImportMessage,
+            },
+            {
+              group: CROSS_LAYER_UI_OR_SERVER_PATTERNS,
+              message: crossLayerMessage,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -100,77 +144,21 @@ export default tseslint.config(
     },
   },
   // Pure domain boundary: allow only relative imports within src/domain (no packages, Node, DOM, Fastify, React, SQLite)
-  {
+  createPureLayerConfig({
     files: ["src/domain/**/*.{ts,tsx}"],
-    languageOptions: {
-      globals: globals.es2024,
-    },
-    rules: {
-      "no-restricted-globals": ["error", ...FORBIDDEN_PURE_GLOBALS],
-      "no-restricted-syntax": ["error", ...FORBIDDEN_PURE_SYNTAX],
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              regex: "^(?!\\.\\.?/)",
-              message:
-                "Domain modules cannot import external packages or Node built-ins; keep domain calculations pure.",
-            },
-            {
-              group: [
-                "../server",
-                "../server/*",
-                "../server/**",
-                "../client",
-                "../client/*",
-                "../client/**",
-                "**/server/**",
-                "**/client/**",
-              ],
-              message: "Domain modules cannot import from src/server or src/client.",
-            },
-          ],
-        },
-      ],
-    },
-  },
+    packageImportRegex: "^(?!\\.\\.?/)",
+    packageImportMessage:
+      "Domain modules cannot import external packages or Node built-ins; keep domain calculations pure.",
+    crossLayerMessage: "Domain modules cannot import from src/server or src/client.",
+  }),
   // Pure shared contracts boundary: allow only zod and relative contract imports
-  {
+  createPureLayerConfig({
     files: ["src/contracts/**/*.{ts,tsx}"],
-    languageOptions: {
-      globals: globals.es2024,
-    },
-    rules: {
-      "no-restricted-globals": ["error", ...FORBIDDEN_PURE_GLOBALS],
-      "no-restricted-syntax": ["error", ...FORBIDDEN_PURE_SYNTAX],
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              regex: "^(?!(?:zod$|\\.\\.?/))",
-              message:
-                "Contract modules may only import zod and relative contract modules to stay runtime-portable.",
-            },
-            {
-              group: [
-                "../server",
-                "../server/*",
-                "../server/**",
-                "../client",
-                "../client/*",
-                "../client/**",
-                "**/server/**",
-                "**/client/**",
-              ],
-              message: "Contract modules cannot import from src/server or src/client.",
-            },
-          ],
-        },
-      ],
-    },
-  },
+    packageImportRegex: "^(?!(?:zod$|\\.\\.?/))",
+    packageImportMessage:
+      "Contract modules may only import zod and relative contract modules to stay runtime-portable.",
+    crossLayerMessage: "Contract modules cannot import from src/server or src/client.",
+  }),
   // Browser React client boundary: no Node, no Fastify, no SQLite, no server imports, no direct fetch
   {
     files: ["src/client/**/*.{ts,tsx}"],
