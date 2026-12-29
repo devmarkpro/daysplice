@@ -9,9 +9,22 @@ function formatHostForUrl(host: string): string {
   return host.includes(":") ? `[${host}]` : host;
 }
 
+function parseDevPort(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new RangeError(
+      `Invalid ${name}="${raw}": development mode requires an integer port from 1 to 65535 (port 0 is not supported for the Vite dev proxy).`,
+    );
+  }
+  return parsed;
+}
+
 const apiHost = normalizeHost(process.env["DAYSPLICE_HOST"] ?? "127.0.0.1");
-const apiPort = Number(process.env["DAYSPLICE_PORT"] ?? "43110");
-const clientPort = Number(process.env["DAYSPLICE_CLIENT_PORT"] ?? "5173");
+const apiPort = parseDevPort("DAYSPLICE_PORT", process.env["DAYSPLICE_PORT"], 43110);
+const clientPort = parseDevPort("DAYSPLICE_CLIENT_PORT", process.env["DAYSPLICE_CLIENT_PORT"], 5173);
 
 export default defineConfig({
   plugins: [react()],

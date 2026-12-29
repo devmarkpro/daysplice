@@ -5,7 +5,10 @@ import { createDayspliceService } from "./service.ts";
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 async function main(): Promise<void> {
-  const config = resolveServerConfig();
+  const serveClientOverride = process.argv.includes("--no-serve-client")
+    ? { serveClient: false }
+    : {};
+  const config = resolveServerConfig(serveClientOverride);
   const service = createDayspliceService(config);
   const address = await service.start();
 

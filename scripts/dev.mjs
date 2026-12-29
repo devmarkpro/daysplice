@@ -1,9 +1,22 @@
 import { spawn } from "node:child_process";
 import process from "node:process";
 
-const host = process.env["DAYSPLICE_HOST"] ?? "127.0.0.1";
-const apiPort = process.env["DAYSPLICE_PORT"] ?? "43110";
-const clientPort = process.env["DAYSPLICE_CLIENT_PORT"] ?? "5173";
+function parseDevPort(name, raw, fallback) {
+  if (raw === undefined || raw.trim() === "") {
+    return String(fallback);
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new RangeError(
+      `Invalid ${name}="${raw}": development mode requires an integer port from 1 to 65535 (port 0 is not supported for the Vite dev proxy).`,
+    );
+  }
+  return String(parsed);
+}
+
+const host = process.env["DAYSPLICE_HOST"]?.trim() || "127.0.0.1";
+const apiPort = parseDevPort("DAYSPLICE_PORT", process.env["DAYSPLICE_PORT"], 43110);
+const clientPort = parseDevPort("DAYSPLICE_CLIENT_PORT", process.env["DAYSPLICE_CLIENT_PORT"], 5173);
 
 const env = {
   ...process.env,

@@ -89,8 +89,10 @@ export async function createApp(config: ServerConfig): Promise<FastifyInstance> 
       : false,
   });
 
-  // Global loopback Host validation on every request
+  // Global Cache-Control and loopback Host validation on every request
   app.addHook("onRequest", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+
     const hostHeader = request.headers.host;
     if (typeof hostHeader !== "string") {
       return reply.code(403).send({ error: "Missing Host header." });
@@ -127,6 +129,7 @@ export async function createApp(config: ServerConfig): Promise<FastifyInstance> 
     await app.register(fastifyStatic, {
       root: config.clientDistDir,
       prefix: "/",
+      cacheControl: false,
     });
   }
 

@@ -21,13 +21,19 @@ export function App({ client }: AppProps) {
     () => client ?? createDayspliceClient(createHttpTransport()),
     [client],
   );
-  const [health, setHealth] = useState<HealthState>({ status: "loading" });
+  const [healthEntry, setHealthEntry] = useState<{
+    readonly client: DayspliceClient;
+    readonly state: HealthState;
+  }>(() => ({
+    client: activeClient,
+    state: { status: "loading" },
+  }));
   const [attempt, setAttempt] = useState(0);
 
   const handleRetry = useCallback(() => {
-    setHealth({ status: "loading" });
+    setHealthEntry({ client: activeClient, state: { status: "loading" } });
     setAttempt((current) => current + 1);
-  }, []);
+  }, [activeClient]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +42,7 @@ export function App({ client }: AppProps) {
       try {
         const data = await activeClient.getHealth(controller.signal);
         if (!controller.signal.aborted) {
-          setHealth({ status: "ready", data });
+          setHealthEntry({ client: activeClient, state: { status: "ready", data } });
         }
       } catch (error: unknown) {
         if (controller.signal.aborted) {
@@ -44,7 +50,7 @@ export function App({ client }: AppProps) {
         }
         const message =
           error instanceof Error ? error.message : "Unable to reach the local Daysplice service.";
-        setHealth({ status: "error", message });
+        setHealthEntry({ client: activeClient, state: { status: "error", message } });
       }
     }
 
@@ -54,6 +60,9 @@ export function App({ client }: AppProps) {
       controller.abort();
     };
   }, [activeClient, attempt]);
+
+  const health: HealthState =
+    healthEntry.client === activeClient ? healthEntry.state : { status: "loading" };
 
   const badgeLabel =
     health.status === "loading" ? "Checking" : health.status === "ready" ? "Ready" : "Unavailable";

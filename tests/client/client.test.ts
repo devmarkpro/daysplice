@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDayspliceClient,
+  createHttpTransport,
   DayspliceApiError,
   type ClientTransport,
   type TransportRequest,
 } from "../../src/client/api/index.ts";
 import { HEALTH_ENDPOINT_PATH } from "../../src/contracts/index.ts";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("DayspliceClient with configurable Transport", () => {
   it("requests health via the injected transport and parses the v1 contract", async () => {
@@ -60,6 +65,30 @@ describe("DayspliceClient with configurable Transport", () => {
         "The local Daysplice service returned an unexpected health response.",
         200,
       ),
+    );
+  });
+});
+
+describe("createHttpTransport", () => {
+  it("falls back to raw text when an application/json body is malformed so client error handling still runs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        async () =>
+          new Response("{not-valid-json", {
+            status: 502,
+            headers: { "content-type": "application/json; charset=utf-8" },
+          }),
+      ),
+    );
+
+    const transport = createHttpTransport({ baseUrl: "http://127.0.0.1:43110/" });
+    const rawResponse = await transport.request({ method: "GET", path: HEALTH_ENDPOINT_PATH });
+    expect(rawResponse).toEqual({ status: 502, body: "{not-valid-json" });
+
+    const client = createDayspliceClient(transport);
+    await expect(client.getHealth()).rejects.toThrowError(
+      new DayspliceApiError("Health check failed with status 502.", 502),
     );
   });
 });

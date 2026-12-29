@@ -218,6 +218,7 @@ describe("DayspliceService lifecycle and API security", () => {
       headers: { host: "evil.example" },
     });
     expect(hostileHost.statusCode).toBe(403);
+    expect(hostileHost.headers["cache-control"]).toBe("no-store");
 
     const mismatchedPortOrigin = await sendRawHttpRequest({
       port: firstAddress.port,
@@ -239,29 +240,33 @@ describe("DayspliceService lifecycle and API security", () => {
     });
     expect(crossSiteFetch.statusCode).toBe(403);
 
-    // Built shell & narrowed SPA fallback rules
+    // Built shell & narrowed SPA fallback rules (all preserve Cache-Control: no-store)
     const shellResponse = await fetch(`${firstAddress.baseUrl}/`, {
       headers: { accept: "text/html" },
     });
     expect(shellResponse.status).toBe(200);
+    expect(shellResponse.headers.get("cache-control")).toBe("no-store");
     expect(await shellResponse.text()).toContain("Daysplice Stub Shell");
 
     const spaRoute = await fetch(`${firstAddress.baseUrl}/day/2026-03-10`, {
       headers: { accept: "text/html" },
     });
     expect(spaRoute.status).toBe(200);
+    expect(spaRoute.headers.get("cache-control")).toBe("no-store");
     expect(await spaRoute.text()).toContain("Daysplice Stub Shell");
 
     const missingAsset = await fetch(`${firstAddress.baseUrl}/assets/missing.js`, {
       headers: { accept: "text/html" },
     });
     expect(missingAsset.status).toBe(404);
+    expect(missingAsset.headers.get("cache-control")).toBe("no-store");
 
     const postUnknown = await fetch(`${firstAddress.baseUrl}/anything`, {
       method: "POST",
       headers: { accept: "text/html" },
     });
     expect(postUnknown.status).toBe(404);
+    expect(postUnknown.headers.get("cache-control")).toBe("no-store");
 
     const encodedUnknownApi = await sendRawHttpRequest({
       port: firstAddress.port,

@@ -25,7 +25,7 @@ Run the Fastify local API (`127.0.0.1:43110`) and Vite client (`127.0.0.1:5173`,
 npm run dev
 ```
 
-You can also run either side independently with `npm run dev:server` and `npm run dev:client`.
+You can also run either side independently with `npm run dev:server` (which starts the API in `--no-serve-client` / `DAYSPLICE_SERVE_CLIENT=false` mode so no client build is required) and `npm run dev:client`.
 
 ### Production build and single-process loopback start
 
@@ -43,7 +43,7 @@ Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. N
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1` only). |
-| `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port). |
+| `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
 | `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path. |
 | `DAYSPLICE_CLIENT_DIST_DIR` | `./dist/client` | Injectable built client directory served in single-process mode. |

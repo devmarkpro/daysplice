@@ -70,18 +70,33 @@ describe("portable architecture ESLint boundaries", () => {
     expect(ruleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(2);
   });
 
-  it("blocks route modules from importing service lifecycle, React, or client code", async () => {
+  it("blocks route modules from importing service lifecycle, React, or client code (including nested routes and dynamic imports)", async () => {
     const messages = await lintSnippet(
       "src/server/routes/violation.ts",
       [
         'import React from "react";',
         'import { App } from "../../client/App.tsx";',
         'import { createDayspliceService } from "../service.ts";',
+        'export const dyn = () => import("../service.ts");',
         "export const bad = [React, App, createDayspliceService];",
       ].join("\n"),
     );
 
     const ruleIds = messages.map((message) => message.ruleId);
     expect(ruleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(3);
+    expect(ruleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(1);
+
+    const nestedMessages = await lintSnippet(
+      "src/server/routes/v1/violation.ts",
+      [
+        'import { createDayspliceService } from "../../service.ts";',
+        'export const dynMain = () => import("../../main.ts");',
+        "export const bad = createDayspliceService;",
+      ].join("\n"),
+    );
+
+    const nestedRuleIds = nestedMessages.map((message) => message.ruleId);
+    expect(nestedRuleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(1);
+    expect(nestedRuleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(1);
   });
 });

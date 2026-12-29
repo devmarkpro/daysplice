@@ -279,11 +279,20 @@ export default tseslint.config(
           patterns: [
             ...SERVER_RESTRICTED_IMPORTS.patterns,
             {
-              group: ["../service*", "../main*", "**/server/service*", "**/server/main*"],
+              regex: "^(?:\\.\\./)+(?:server/)?(?:service|main)(?:\\.[cm]?[jt]s)?$",
               message:
                 "Route modules must stay decoupled from service startup and process entrypoints.",
             },
           ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",
+          message:
+            "Route modules cannot dynamically import service startup, process entrypoints, React, or client modules.",
         },
       ],
     },

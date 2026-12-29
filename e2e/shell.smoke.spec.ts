@@ -33,10 +33,16 @@ function startBuiltLoopbackServer(): Promise<RunningServer> {
     let stderrBuffer = "";
     let settled = false;
 
+    const exitPromise = new Promise<number | null>((resolveExit) => {
+      child.once("exit", (code) => resolveExit(code));
+    });
+
     const timeout = setTimeout(() => {
       if (!settled) {
         settled = true;
-        child.kill("SIGKILL");
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+        }
         reject(
           new Error(
             `Timed out waiting for Daysplice built server to listen.\nstdout:\n${stdoutBuffer}\nstderr:\n${stderrBuffer}`,
@@ -45,15 +51,12 @@ function startBuiltLoopbackServer(): Promise<RunningServer> {
       }
     }, 10_000);
 
-    const stop = (): Promise<number | null> =>
-      new Promise((resolveStop) => {
-        if (child.exitCode !== null) {
-          resolveStop(child.exitCode);
-          return;
-        }
-        child.once("exit", (code) => resolveStop(code));
+    const stop = (): Promise<number | null> => {
+      if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGTERM");
-      });
+      }
+      return exitPromise;
+    };
 
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
@@ -71,7 +74,7 @@ function startBuiltLoopbackServer(): Promise<RunningServer> {
       stderrBuffer += chunk;
     });
 
-    child.once("exit", (code) => {
+    void exitPromise.then((code) => {
       if (!settled) {
         settled = true;
         clearTimeout(timeout);
@@ -106,7 +109,8 @@ test("built single-process loopback shell renders and checks health without Acti
       (response) => response.url().endsWith("/api/v1/health") && response.request().method() === "GET",
     );
 
-    await page.goto(server.baseUrl);
+    const pageResponse = await page.goto(server.baseUrl);
+    expect(pageResponse?.headers()["cache-control"]).toBe("no-store");
 
     const healthResponse = await healthResponsePromise;
     expect(healthResponse.status()).toBe(200);
@@ -121,8 +125,22 @@ test("built single-process loopback shell renders and checks health without Acti
     const refreshButton = page.getByRole("button", { name: "Refresh status" });
     await refreshButton.focus();
     await expect(refreshButton).toBeFocused();
+
+    const refreshResponsePromise = page.waitForResponse(
+      (response) => response.url().endsWith("/api/v1/health") && response.request().method() === "GET",
+    );
     await page.keyboard.press("Enter");
+    const refreshResponse = await refreshResponsePromise;
+    expect(refreshResponse.status()).toBe(200);
+    expect(refreshResponse.headers()["cache-control"]).toBe("no-store");
     await expect(page.getByRole("status")).toHaveText("Ready");
+
+    // Verify no horizontal overflow at narrow effective width (390px at 200% zoom = 195px)
+    await page.setViewportSize({ width: 195, height: 640 });
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasOverflow).toBe(false);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

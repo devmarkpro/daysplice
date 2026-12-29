@@ -25,9 +25,16 @@ export function createHttpTransport(options: HttpTransportOptions = {}): ClientT
 
       const response = await fetch(url, init);
       const contentType = response.headers.get("content-type") ?? "";
-      const body: unknown = contentType.includes("application/json")
-        ? await response.json()
-        : await response.text();
+      const rawText = await response.text();
+
+      let body: unknown = rawText;
+      if (contentType.toLowerCase().includes("application/json")) {
+        try {
+          body = JSON.parse(rawText);
+        } catch {
+          body = rawText;
+        }
+      }
 
       return {
         status: response.status,

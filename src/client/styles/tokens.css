@@ -33,6 +33,10 @@
   --ds-space-6: 24px;
   --ds-space-8: 32px;
 
+  /* Layout */
+  --ds-shell-max-width: 760px;
+  --ds-detail-min-width: 180px;
+
   /* Radii */
   --ds-radius-panel: 8px;
   --ds-radius-block: 4px;

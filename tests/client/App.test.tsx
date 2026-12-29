@@ -70,4 +70,56 @@ describe("App shell", () => {
     });
     expect(screen.getByText("America/New_York")).toBeInTheDocument();
   });
+
+  it("clears previous client state while a newly injected client request is pending", async () => {
+    const clientA = createDayspliceClient({
+      async request() {
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            service: "daysplice",
+            status: "ok",
+            appVersion: "0.1.0",
+            reportingTimeZone: "Europe/Berlin",
+            activityWatchMode: "not-contacted",
+            checkedAt: "2026-03-10T09:00:00.000Z",
+          },
+        };
+      },
+    });
+
+    let resolveClientB: ((value: { status: number; body: unknown }) => void) | undefined;
+    const clientB = createDayspliceClient({
+      request() {
+        return new Promise((resolve) => {
+          resolveClientB = resolve;
+        });
+      },
+    });
+
+    const { rerender } = render(<App client={clientA} />);
+    expect(await screen.findByText("Europe/Berlin")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Ready");
+
+    rerender(<App client={clientB} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Checking");
+    expect(screen.queryByText("Europe/Berlin")).not.toBeInTheDocument();
+
+    resolveClientB?.({
+      status: 200,
+      body: {
+        contractVersion: "1.0",
+        service: "daysplice",
+        status: "ok",
+        appVersion: "0.1.0",
+        reportingTimeZone: "Asia/Tokyo",
+        activityWatchMode: "not-contacted",
+        checkedAt: "2026-03-10T09:10:00.000Z",
+      },
+    });
+
+    expect(await screen.findByText("Asia/Tokyo")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Ready");
+  });
 });
