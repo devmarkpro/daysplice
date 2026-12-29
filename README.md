@@ -1,25 +1,76 @@
 # Daysplice
 
-**Shape your time.** Daysplice is a planned local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
+**Shape your time.** Daysplice is a local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
 
 [Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
 ## Project status
 
-Planning stage. The first implementation task is [the application skeleton](https://github.com/devmarkpro/daysplice/issues/1). This repository currently contains documentation and OpenSpec tooling. There is no running dashboard yet.
+Foundation stage. The portable local web client and Fastify service skeleton is in place, exposing the built shell and `/api/v1/health` over loopback without contacting ActivityWatch. Timeline features, synthetic datasets and the full design showcase land in upcoming issues.
 
 ## Start here
 
-Use Node.js with npm. The initial setup was tested with Node 26.
+Requires Node.js 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) and npm 11 (`11.21.3`).
 
 ```sh
 npm ci
-npm run spec -- list
-npm run spec -- status --change add-day-review
-npm run check
+npx playwright install chromium
 ```
 
-The check validates all current specs and changes in strict mode. Read [AGENTS.md](AGENTS.md) for the development workflow and [day review](openspec/changes/add-day-review/proposal.md) for the first proposed behavior.
+### Development
+
+Run the Fastify local API (`127.0.0.1:43110`) and Vite client (`127.0.0.1:5173`, proxying `/api` only) together:
+
+```sh
+npm run dev
+```
+
+You can also run either side independently with `npm run dev:server` (which starts the API in `--no-serve-client` / `DAYSPLICE_SERVE_CLIENT=false` mode so no client build is required) and `npm run dev:client`.
+
+### Production build and single-process loopback start
+
+Build the Vite client (`dist/client`) and TypeScript server (`dist/server`), then serve both from one loopback process:
+
+```sh
+npm run build
+npm start
+```
+
+Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. Neither contacts ActivityWatch.
+
+#### Configuration environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1` only). |
+| `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
+| `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
+| `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path. |
+| `DAYSPLICE_CLIENT_DIST_DIR` | `./dist/client` | Injectable built client directory served in single-process mode. |
+| `DAYSPLICE_TIMEZONE` | Machine IANA timezone | Reporting timezone returned in service contracts. |
+| `DAYSPLICE_AW_URL` | `http://127.0.0.1:5600` | Injectable ActivityWatch address (not contacted by the skeleton). |
+| `DAYSPLICE_SERVE_CLIENT` | `true` | Set to `false` when running the API without static client serving. |
+| `DAYSPLICE_LOG` | `false` | Enable Fastify request logging with sensitive headers redacted. |
+
+### Verification commands
+
+```sh
+npm run check         # OpenSpec strict validation, typecheck, lint, Vitest, build, Playwright smoke test
+npm run check:spec    # Validate OpenSpec specs and changes in strict mode
+npm run typecheck     # Strict TypeScript checks across domain, contracts, client, server and tools
+npm run lint          # ESLint + portable layer import/global boundary enforcement
+npm run test          # Vitest unit, contract, boundary, client and service lifecycle tests
+npm run test:e2e      # Playwright smoke test against the built single-process loopback server
+npm run spec -- list  # Inspect active OpenSpec changes
+```
+
+Read [AGENTS.md](AGENTS.md) for the development workflow and [day review](openspec/changes/add-day-review/proposal.md) for the first proposed behavior.
+
+## Working with coding agents
+
+You can use Antigravity CLI, Claude Code, Codex, OpenCode, Pi or omp in this repository. They all read [AGENTS.md](AGENTS.md) and the same skills, so switching between them doesn't change the rules. [Agent setup](.agents/README.md) lists what each tool loads and how to add a skill.
+
+Ask your agent to use the `review-daysplice-change` skill before you open a pull request. It runs the checks above and a local [CodeRabbit](https://docs.coderabbit.ai/cli) review, which needs the CodeRabbit CLI and a free account. CodeRabbit receives the diff, so keep real activity data out of it.
 
 ## Product direction
 

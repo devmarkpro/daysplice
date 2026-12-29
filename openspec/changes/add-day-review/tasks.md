@@ -2,7 +2,7 @@
 
 ## 1. Local foundation
 
-- [ ] 1.1 Set up strict TypeScript, React, Vite and Fastify with development and single-process production commands.
+- [x] 1.1 Set up strict TypeScript, React, Vite and Fastify with development and single-process production commands.
 - [ ] 1.2 Add Vitest, Playwright, type checks and build checks. Extend npm run check and document the commands.
 - [ ] 1.3 Define synthetic device, window and idle fixtures including midnight, overlaps and incomplete coverage.
 

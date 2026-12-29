@@ -1,0 +1,54 @@
+:root {
+  /* Core surfaces and text (docs/DESIGN.md) */
+  --ds-bg-ink: #191d29;
+  --ds-surface-slate: #262c3c;
+  --ds-divider-quiet: #41495d;
+  --ds-edge-strong: #8995ac;
+  --ds-text-primary: #f5f6fa;
+  --ds-text-secondary: #b8c0d4;
+  --ds-accent-apricot: #ffa474;
+  --ds-accent-ink: #191d29;
+  --ds-status-ok: #5eead4;
+  --ds-status-error: #fda4af;
+
+  /* Typography */
+  --ds-font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --ds-font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  --ds-text-page-size: 28px;
+  --ds-text-page-line: 34px;
+  --ds-text-section-size: 20px;
+  --ds-text-section-line: 26px;
+  --ds-text-body-size: 15px;
+  --ds-text-body-line: 22px;
+  --ds-text-meta-size: 13px;
+  --ds-text-meta-line: 18px;
+
+  /* 4 px spacing grid */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+
+  /* Layout */
+  --ds-shell-max-width: 760px;
+  --ds-detail-min-width: 180px;
+
+  /* Radii */
+  --ds-radius-panel: 8px;
+  --ds-radius-block: 4px;
+
+  /* Focus and motion */
+  --ds-focus-ring: 2px solid var(--ds-accent-apricot);
+  --ds-focus-offset: 2px;
+  --ds-transition-fast: 150ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ds-transition-fast: 0ms;
+  }
+}

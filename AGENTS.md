@@ -2,22 +2,44 @@
 
 Start with README.md, docs/ROADMAP.md and docs/STACK.md. Read docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
 
-Use `npm ci` and `npm run spec -- list` to discover active work. Prefer the pinned CLI via `npm run spec -- <command>`.
+Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci` and `npm run spec -- list` to discover active work. Prefer the pinned CLI via `npm run spec -- <command>`.
+
+## Commands
+
+- `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
+- `npm run build` builds the Vite client (`dist/client`) and TypeScript server (`dist/server`).
+- `npm start` starts the single-process loopback server serving the built client and `/api/v1/health`.
+- `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright smoke test against the built server).
 
 ## OpenSpec workflow
 
 - Read the relevant shipped specs under openspec/specs/ and the active change under openspec/changes/. Empty shipped specs mean nothing has been archived yet.
 - For a new capability, propose its user outcome, scenarios, design trade-offs and testable tasks. Keep decisions specific to one change in its design. Reserve openspec/config.yaml for agreed cross-project guidance.
 - Link the issue and change in the PR. During implementation, map each scenario to a test and mark tasks complete as verified. Keep unrelated changes separate.
-- Run npm run check before handing off. This currently validates OpenSpec only. Report which checks ran and any gaps. After verification, archive the completed change and review the resulting spec diff.
+- Run `npm run check` before handing off. Report which checks ran and any gaps. After verification, archive the completed change and review the resulting spec diff.
 
 ## Data and testing
 
 - Use invented fixtures for development, tests, screenshots and agent prompts. Never commit personal exports, titles, URLs or local databases.
+- Never open the ActivityWatch database, query a running ActivityWatch server or read `data/` and `exports/` while working on this repository. They contain a real person's activity. Use the fixtures or a fake upstream.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
 - When adding a command or changing a boundary, update this guide and the README in the same change.
 
+## Skills and review
+
+- Shared skills live in `.agents/skills/`. `.claude/skills/` only has links to them. Read `.agents/README.md` before you add a skill or a file for one specific agent.
+- Before handing off a change, follow the `review-daysplice-change` skill. It covers the issue, the OpenSpec scenarios, `npm run check` and a local CodeRabbit review.
+- Layer rules for reviewers are the `path_instructions` in `.coderabbit.yaml`. Update them when a boundary moves. Validate the file with `coderabbit config validate --agent`.
+- CodeRabbit does not review pull requests here automatically while the repository has fewer than 10 stars. Comment `@coderabbitai review` on the pull request to start one.
+- Without an OpenSpec skill installed, get the same guidance from `npm run spec -- instructions <artifact> --change <name>`.
+
+## Architectural boundaries
+
+- `src/domain/` and `src/contracts/` are pure TypeScript checked with no Node or DOM types (`tsconfig.domain.json`, `tsconfig.contracts.json`) and enforced by ESLint (`eslint.config.mjs`). They cannot import Node built-ins, DOM globals, React, Fastify or SQLite.
+- `src/client/` talks to the service only through `DayspliceClient` and its configurable `ClientTransport` (`src/client/api/`). Direct `fetch` is restricted by ESLint to `src/client/api/httpTransport.ts`.
+- `src/server/` separates route registration (`src/server/routes/`), Fastify app creation (`src/server/app.ts`), injectable configuration (`src/server/config.ts`), lifecycle management (`src/server/service.ts` with `start`/`stop`/`restart`), and the CLI entrypoint (`src/server/main.ts`).
+- Contract fixtures live under `fixtures/contracts/` in plain versioned JSON so alternative runtimes can verify the same wire contracts.
 
 ## Product consistency
 

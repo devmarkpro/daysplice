@@ -1,0 +1,321 @@
+import { builtinModules } from "node:module";
+import js from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
+import globals from "globals";
+import tseslint from "typescript-eslint";
+
+const NODE_BARE_BUILTINS = [
+  ...new Set(builtinModules.map((mod) => (mod.startsWith("node:") ? mod.slice(5) : mod))),
+];
+
+const SERVER_AND_DB_PACKAGES = [
+  "fastify",
+  "better-sqlite3",
+  "sqlite3",
+  "drizzle-orm",
+];
+
+const SERVER_AND_DB_PATTERNS = [
+  {
+    group: ["node:*"],
+    message: "Node built-ins are forbidden in this layer.",
+  },
+  {
+    group: ["@fastify/*"],
+    message: "Fastify plugins are forbidden in this layer.",
+  },
+  {
+    group: ["drizzle-orm/*"],
+    message: "Database libraries are forbidden in this layer.",
+  },
+];
+
+const FORBIDDEN_PURE_GLOBALS = [
+  { name: "window", message: "DOM globals are forbidden in pure domain and contract modules." },
+  { name: "document", message: "DOM globals are forbidden in pure domain and contract modules." },
+  { name: "navigator", message: "DOM globals are forbidden in pure domain and contract modules." },
+  { name: "localStorage", message: "Browser storage is forbidden in pure domain and contract modules." },
+  { name: "sessionStorage", message: "Browser storage is forbidden in pure domain and contract modules." },
+  { name: "fetch", message: "Network I/O is forbidden in pure domain and contract modules." },
+  { name: "process", message: "Node globals are forbidden in pure domain and contract modules." },
+  { name: "Buffer", message: "Node globals are forbidden in pure domain and contract modules." },
+  {
+    name: "globalThis",
+    message: "globalThis is forbidden in pure domain and contract modules to preserve runtime purity.",
+  },
+];
+
+const FORBIDDEN_PURE_SYNTAX = [
+  {
+    selector: "ImportExpression",
+    message: "Dynamic import() is forbidden in pure domain and contract modules.",
+  },
+  {
+    selector: "CallExpression[callee.name='require']",
+    message: "require() is forbidden in pure domain and contract modules.",
+  },
+];
+
+const SERVER_RESTRICTED_IMPORTS = {
+  paths: [
+    { name: "react", message: "Server modules cannot import React." },
+    { name: "react-dom", message: "Server modules cannot import React DOM." },
+  ],
+  patterns: [
+    {
+      group: ["react/*", "react-dom/*"],
+      message: "Server modules cannot import React packages.",
+    },
+    {
+      group: ["../client/*", "../client/**", "../../client/*", "../../client/**", "**/client/**"],
+      message: "Server modules cannot import from src/client.",
+    },
+  ],
+};
+
+const CROSS_LAYER_UI_OR_SERVER_PATTERNS = [
+  "../server",
+  "../server/*",
+  "../server/**",
+  "../client",
+  "../client/*",
+  "../client/**",
+  "**/server/**",
+  "**/client/**",
+];
+
+function createPureLayerConfig({
+  files,
+  packageImportRegex,
+  packageImportMessage,
+  crossLayerMessage,
+}) {
+  return {
+    files,
+    languageOptions: {
+      globals: globals.es2024,
+    },
+    rules: {
+      "no-restricted-globals": ["error", ...FORBIDDEN_PURE_GLOBALS],
+      "no-restricted-syntax": ["error", ...FORBIDDEN_PURE_SYNTAX],
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: packageImportRegex,
+              message: packageImportMessage,
+            },
+            {
+              group: CROSS_LAYER_UI_OR_SERVER_PATTERNS,
+              message: crossLayerMessage,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+export default tseslint.config(
+  {
+    ignores: [
+      "dist/**",
+      "coverage/**",
+      "node_modules/**",
+      "playwright-report/**",
+      "test-results/**",
+      ".claude/worktrees/**",
+    ],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.strict,
+  ...tseslint.configs.stylistic,
+  {
+    files: ["**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/consistent-type-imports": [
+        "error",
+        { prefer: "type-imports", fixStyle: "inline-type-imports" },
+      ],
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  // Pure domain boundary: allow only relative imports within src/domain (no packages, Node, DOM, Fastify, React, SQLite)
+  createPureLayerConfig({
+    files: ["src/domain/**/*.{ts,tsx}"],
+    packageImportRegex: "^(?!\\.\\.?/)",
+    packageImportMessage:
+      "Domain modules cannot import external packages or Node built-ins; keep domain calculations pure.",
+    crossLayerMessage: "Domain modules cannot import from src/server or src/client.",
+  }),
+  // Pure shared contracts boundary: allow only zod and relative contract imports
+  createPureLayerConfig({
+    files: ["src/contracts/**/*.{ts,tsx}"],
+    packageImportRegex: "^(?!(?:zod$|\\.\\.?/))",
+    packageImportMessage:
+      "Contract modules may only import zod and relative contract modules to stay runtime-portable.",
+    crossLayerMessage: "Contract modules cannot import from src/server or src/client.",
+  }),
+  // Browser React client boundary: no Node, no Fastify, no SQLite, no server imports, no direct fetch
+  {
+    files: ["src/client/**/*.{ts,tsx}"],
+    plugins: {
+      "react-hooks": reactHooks,
+    },
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.browser,
+      },
+    },
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message:
+            "Use DayspliceClient and its Transport interface instead of calling fetch directly in UI components.",
+        },
+        {
+          name: "process",
+          message: "Node globals are forbidden in browser client code.",
+        },
+        {
+          name: "Buffer",
+          message: "Node globals are forbidden in browser client code.",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[property.name='fetch'][object.name=/^(window|globalThis|self)$/]",
+          message:
+            "Use DayspliceClient and its Transport interface instead of calling fetch through window/globalThis/self.",
+        },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            ...NODE_BARE_BUILTINS.map((name) => ({
+              name,
+              message: "Client modules cannot import Node built-ins.",
+            })),
+            ...SERVER_AND_DB_PACKAGES.map((name) => ({
+              name,
+              message: "Client modules cannot import Fastify or SQLite/ORM packages.",
+            })),
+          ],
+          patterns: [
+            ...SERVER_AND_DB_PATTERNS,
+            {
+              group: [
+                "../server",
+                "../server/*",
+                "../server/**",
+                "../../server/*",
+                "../../server/**",
+                "**/server/**",
+              ],
+              message:
+                "Client modules cannot import from src/server; use src/contracts and DayspliceClient.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Allow fetch strictly inside the browser HTTP transport adapter
+  {
+    files: ["src/client/api/httpTransport.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "process",
+          message: "Node globals are forbidden in browser client code.",
+        },
+        {
+          name: "Buffer",
+          message: "Node globals are forbidden in browser client code.",
+        },
+      ],
+      "no-restricted-syntax": "off",
+    },
+  },
+  // Local Fastify service boundary: Node only, no React/DOM/client imports
+  {
+    files: ["src/server/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.node,
+      },
+    },
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "window", message: "DOM globals are forbidden in server modules." },
+        { name: "document", message: "DOM globals are forbidden in server modules." },
+        { name: "localStorage", message: "Browser storage is forbidden in server modules." },
+      ],
+      "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
+    },
+  },
+  // Route registration modules keep all server restrictions AND stay decoupled from service startup/lifecycle
+  {
+    files: ["src/server/routes/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [...SERVER_RESTRICTED_IMPORTS.paths],
+          patterns: [
+            ...SERVER_RESTRICTED_IMPORTS.patterns,
+            {
+              regex: "^(?:\\.\\./)+(?:server/)?(?:service|main)(?:\\.[cm]?[jt]s)?$",
+              message:
+                "Route modules must stay decoupled from service startup and process entrypoints.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",
+          message:
+            "Route modules cannot dynamically import service startup, process entrypoints, React, or client modules.",
+        },
+      ],
+    },
+  },
+  // Scripts and config files
+  {
+    files: ["scripts/**/*.mjs", "*.config.{ts,mjs}"],
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.node,
+      },
+    },
+  },
+  // Tests
+  {
+    files: ["tests/**/*.{ts,tsx}", "e2e/**/*.ts"],
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.node,
+        ...globals.browser,
+      },
+    },
+  },
+);
