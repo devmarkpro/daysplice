@@ -1,0 +1,45 @@
+# Technology decisions
+
+Daysplice runs locally for one person. Keep one npm package with a browser client, a local service and a pure domain layer. Add dependencies when their first feature lands. Only OpenSpec is installed at the planning stage.
+
+| Area | Choice | Reason |
+| --- | --- | --- |
+| Foundation | Node.js LTS, npm, strict TypeScript | One language for domain, web, local API and agent tools. Pin a compatible LTS release and lockfile in the skeleton. |
+| UI | React, Vite, CSS Modules and CSS custom properties | Direct control of dense timeline interactions, layout and shared design tokens. No server rendering required. |
+| Server state | TanStack Query | Key reads by range, zone, device and filters. Invalidate affected ranges after edits. Keep gesture previews local. |
+| Local API | Fastify and Zod | Serve the built UI and narrow API from one loopback origin. Validate inputs and watcher responses at the boundary. |
+| Time | Temporal with a polyfill where needed | Distinguish local calendar arithmetic from elapsed durations. Test DST before adding drag controls. |
+| Persistence | SQLite and Drizzle ORM | Local transactions and typed migrations for user-owned edits, projects, categories and rules. Test better-sqlite3 first against the pinned Node version. Use owner-only permissions and back up before migrations. |
+| Reports | Apache ECharts, imported by chart type | Cover distribution, lines, heatmaps, treemaps and Sankey. Use React for accessible tables, labels and drill-down controls. Prototype dense labels and keyboard access before committing to a renderer. |
+| Agents | MCP TypeScript SDK over local stdio | Reuse the dashboard service contract. Avoid a second database writer and a public listener. |
+| Verification | ESLint, Vitest, Playwright and GitHub Actions | Test calculations independently of the UI, exercise gestures and check visual changes against synthetic fixtures. |
+| Workflow | GitHub Issues and Projects, OpenSpec | GitHub tracks delivery. OpenSpec captures agreed behavior and verification scenarios. |
+
+## Boundaries to preserve
+
+- The browser talks to Fastify. Only the ActivityWatch adapter reads configured local buckets. Read any required ActivityWatch key from server-only local configuration. Read the reporting zone at startup from owner-only local configuration outside version control, defaulting to the service machine’s timezone. User configuration takes priority over browser suggestions. Pass it to the pure calculation. No settings write endpoint is needed for day review. Validate host and origin, restrict upstream paths and methods, omit sensitive payloads from logs and avoid persistent caches of raw history.
+- Normalize watcher data into half-open intervals [start, end). Keep absolute timestamps and a single saved reporting timezone. Clip to consecutive local midnights. Use a single calculation for overlap, gaps, manual corrections and reports. Retain minimal source references and define behavior for changed or missing evidence before persisting corrections.
+- Keep timeline blocks as accessible DOM elements. Use pointer capture and a shared command for keyboard and pointer edits. Prototype cross-day scrolling and resize handles before choosing a drag library.
+- UI and MCP call the same validated commands in Fastify. The separate stdio process uses a scoped local token and reports an unavailable service clearly. Only Fastify opens SQLite. Require human approval in the dashboard for agent edits. Require explicit access to sensitive fields. Default agent access to read-only. Prevent replay or stale previews from silently changing user data.
+- Use synthetic demo data with no watcher traffic. Test the adapter against a fake upstream, including bounded reads, authentication failures, clipped events, data spanning midnight, idle conflicts and server outages.
+
+## Approval and privacy
+
+Browser mutations and approvals require a separate authenticated UI session. Reject an MCP token on these routes even with a matching Origin. Bind each user confirmation to a single preview, revision and expiry. Only the person can grant tool scopes and sensitive-field access. Captured titles, URLs, notes and rule patterns stay redacted by default. These checks cover browser and MCP boundaries. They cannot isolate another process with full access to the same OS account.
+
+## Desktop options
+
+**Required from issue 1.** Keep React behind a typed client with a versioned JSON contract. Enforce import boundaries so interval calculations and rule evaluation have no Node, DOM, Fastify or database dependencies. Use plain JSON fixtures with expected outputs to test a replacement runtime. Inject port, service location, data directory and lifecycle. Keep app startup and shutdown separate from HTTP routes. Isolate SQL and migrations behind a repository interface. The browser never opens SQLite or manages watchers.
+
+**Decision after day review.** Verify portability before selecting the SQLite driver. A desktop build is optional. Record unknowns and defer the shell choice if distribution is still exploratory.
+
+| Candidate | What carries over | What to verify |
+| --- | --- | --- |
+| [Electron](https://www.electronjs.org/docs/latest/tutorial/process-model) | React, the Node service and domain logic | Package size, memory, process isolation and [native SQLite module builds](https://www.electronjs.org/docs/latest/tutorial/using-native-node-modules/). |
+| [Tauri with Rust](https://v2.tauri.app/develop/sidecar/) | React, JSON contracts and test vectors | Compare a packaged Node service against porting selected services to Rust. Test system webviews, timeline gestures, charts and per-architecture binaries. |
+
+[ActivityWatch documents an experimental Tauri distribution](https://docs.activitywatch.net/en/latest/getting-started.html) embedding its Rust server. Treat it as a reference. A server alone does not capture window and idle activity. Compare supervising unmodified components with embedding the server. Check existing installs, consent, login items, capture status, port conflicts, permissions, browser extensions, Wayland support, signing, updates, rollback, uninstall and MCP operation while the window is closed. Review the licenses, source availability and notice requirements of every redistributed component before shipping.
+
+## Deferred decisions
+
+Select the SQLite driver after checking installation on target platforms. Decide category-rule matching syntax and focus metrics in their own proposals. Defer cloud storage, model providers and desktop packaging.

@@ -1,0 +1,11 @@
+{
+  "name": "daysplice",
+  "private": true,
+  "scripts": {
+    "spec": "openspec",
+    "check": "openspec validate --all --strict --no-interactive"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.5.0"
+  }
+}
