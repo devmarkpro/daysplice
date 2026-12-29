@@ -1,8 +1,12 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-function normalizeHost(raw: string): string {
-  return raw.trim().replace(/^\[|\]$/g, "");
+function normalizeHost(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed === "") {
+    return "127.0.0.1";
+  }
+  return trimmed.replace(/^\[|\]$/g, "");
 }
 
 function formatHostForUrl(host: string): string {
@@ -22,26 +26,40 @@ function parseDevPort(name: string, raw: string | undefined, fallback: number): 
   return parsed;
 }
 
-const apiHost = normalizeHost(process.env["DAYSPLICE_HOST"] ?? "127.0.0.1");
-const apiPort = parseDevPort("DAYSPLICE_PORT", process.env["DAYSPLICE_PORT"], 43110);
-const clientPort = parseDevPort("DAYSPLICE_CLIENT_PORT", process.env["DAYSPLICE_CLIENT_PORT"], 5173);
+export default defineConfig(({ command }) => {
+  const baseConfig = {
+    plugins: [react()],
+    build: {
+      outDir: "dist/client",
+      emptyOutDir: true,
+    },
+  };
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    host: apiHost,
-    port: clientPort,
-    strictPort: true,
-    proxy: {
-      // Proxy only dashboard API routes during development
-      "/api": {
-        target: `http://${formatHostForUrl(apiHost)}:${String(apiPort)}`,
-        changeOrigin: false,
+  if (command !== "serve") {
+    return baseConfig;
+  }
+
+  const apiHost = normalizeHost(process.env["DAYSPLICE_HOST"]);
+  const apiPort = parseDevPort("DAYSPLICE_PORT", process.env["DAYSPLICE_PORT"], 43110);
+  const clientPort = parseDevPort(
+    "DAYSPLICE_CLIENT_PORT",
+    process.env["DAYSPLICE_CLIENT_PORT"],
+    5173,
+  );
+
+  return {
+    ...baseConfig,
+    server: {
+      host: apiHost,
+      port: clientPort,
+      strictPort: true,
+      proxy: {
+        // Proxy only dashboard API routes during development
+        "/api": {
+          target: `http://${formatHostForUrl(apiHost)}:${String(apiPort)}`,
+          changeOrigin: false,
+        },
       },
     },
-  },
-  build: {
-    outDir: "dist/client",
-    emptyOutDir: true,
-  },
+  };
 });
