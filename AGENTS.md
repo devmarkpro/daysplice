@@ -21,9 +21,18 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 ## Data and testing
 
 - Use invented fixtures for development, tests, screenshots and agent prompts. Never commit personal exports, titles, URLs or local databases.
+- Never open the ActivityWatch database, query a running ActivityWatch server or read `data/` and `exports/` while working on this repository. They contain a real person's activity. Use the fixtures or a fake upstream.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
 - When adding a command or changing a boundary, update this guide and the README in the same change.
+
+## Skills and review
+
+- Shared skills live in `.agents/skills/`. `.claude/skills/` only has links to them. Read `.agents/README.md` before you add a skill or a file for one specific agent.
+- Before handing off a change, follow the `review-daysplice-change` skill. It covers the issue, the OpenSpec scenarios, `npm run check` and a local CodeRabbit review.
+- Layer rules for reviewers are the `path_instructions` in `.coderabbit.yaml`. Update them when a boundary moves. Validate the file with `coderabbit config validate --agent`.
+- CodeRabbit does not review pull requests here automatically while the repository has fewer than 10 stars. Comment `@coderabbitai review` on the pull request to start one.
+- Without an OpenSpec skill installed, get the same guidance from `npm run spec -- instructions <artifact> --change <name>`.
 
 ## Architectural boundaries
 

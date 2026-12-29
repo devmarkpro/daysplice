@@ -66,6 +66,12 @@ npm run spec -- list  # Inspect active OpenSpec changes
 
 Read [AGENTS.md](AGENTS.md) for the development workflow and [day review](openspec/changes/add-day-review/proposal.md) for the first proposed behavior.
 
+## Working with coding agents
+
+You can use Antigravity CLI, Claude Code, Codex, OpenCode, Pi or omp in this repository. They all read [AGENTS.md](AGENTS.md) and the same skills, so switching between them doesn't change the rules. [Agent setup](.agents/README.md) lists what each tool loads and how to add a skill.
+
+Ask your agent to use the `review-daysplice-change` skill before you open a pull request. It runs the checks above and a local [CodeRabbit](https://docs.coderabbit.ai/cli) review, which needs the CodeRabbit CLI and a free account. CodeRabbit receives the diff, so keep real activity data out of it.
+
 ## Product direction
 
 | Reference | What to borrow |
