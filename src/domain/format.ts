@@ -1,3 +1,4 @@
+import type { EditedTimelineTotals } from "./editedTimeline.ts";
 import type { ObservedTimelineSpan, ObservedTimelineTotals } from "./reconstruct.ts";
 import {
   assertValidReportingTimeZone,
@@ -145,6 +146,20 @@ export function formatShortLocalDateLabel(localDate: string, timeZone: string): 
  */
 export function getObservedCoverageTotalMs(totals: ObservedTimelineTotals): number {
   return totals.activeMs + totals.idleMs + totals.unknownMs;
+}
+
+/**
+ * Returns the total Edited timeline coverage across observed active, manual entries,
+ * hidden spans, idle gaps, and unknown spans (never summing Observed and Edited together).
+ */
+export function getEditedCoverageTotalMs(totals: EditedTimelineTotals): number {
+  return (
+    totals.observedActiveMs +
+    totals.manualEntryMs +
+    totals.hiddenMs +
+    totals.idleMs +
+    totals.unknownMs
+  );
 }
 
 /**

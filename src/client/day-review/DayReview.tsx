@@ -1,11 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import type { DiscoveredDeviceV1 } from "../../contracts/index.ts";
-import { formatLocalDateLabel } from "../../domain/index.ts";
+import { formatLocalDateLabel, getLocalDateTimeInputParts } from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
 import { DEMO_DEVICE_DISPLAY_NAMES } from "./demoClient.ts";
+import { EntryEditorPanel, type EntryEditorSession } from "./EntryEditorPanel.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
-import { TimelineCardList } from "./TimelineCardList.tsx";
+import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import {
   useDayReview,
   type LoadError,
@@ -115,6 +117,20 @@ export function DayReview({
     ...(initialDeviceId !== undefined ? { initialDeviceId } : {}),
   });
 
+  const newEntryButtonRef = useRef<HTMLButtonElement>(null);
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
+  const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
+  const pendingFocusTargetRef = useRef<HTMLElement | "undo" | null>(null);
+
+  const [editorState, setEditorState] = useState<{
+    readonly scope: string;
+    readonly session: EntryEditorSession;
+  } | null>(null);
+  const [failedDirectAction, setFailedDirectAction] = useState<{
+    readonly label: string;
+    readonly retry: () => Promise<boolean>;
+  } | null>(null);
+
   const reportingTimeZone = resolveReportingTimeZone(review);
 
   const headingLabel =
@@ -136,6 +152,236 @@ export function DayReview({
       review.timeline?.status === "loading");
 
   const readyTimeline = review.timeline?.status === "ready" ? review.timeline.data : null;
+  const isEditBusy = review.isMutating || review.isRefreshing;
+  const editorScope = `${review.mode}:${review.selectedDeviceId ?? ""}:${review.selectedDate ?? ""}`;
+  const activeEditorSession =
+    editorState !== null && editorState.scope === editorScope ? editorState.session : null;
+
+  useEffect(() => {
+    const pending = pendingFocusTargetRef.current;
+    if (pending === null || activeEditorSession !== null || isEditBusy) {
+      return;
+    }
+    pendingFocusTargetRef.current = null;
+
+    if (pending === "undo") {
+      const undoEl = undoButtonRef.current;
+      if (undoEl !== null && !undoEl.disabled) {
+        undoEl.focus();
+      } else {
+        newEntryButtonRef.current?.focus();
+      }
+      return;
+    }
+
+    const isDisabledButton =
+      pending instanceof HTMLButtonElement && pending.disabled;
+    if (pending.isConnected && !isDisabledButton) {
+      pending.focus();
+    } else {
+      newEntryButtonRef.current?.focus();
+    }
+  }, [activeEditorSession, isEditBusy, readyTimeline?.canUndo]);
+
+  function openEditor(session: EntryEditorSession): void {
+    if (document.activeElement instanceof HTMLElement) {
+      lastEditorTriggerRef.current = document.activeElement;
+    }
+    review.clearMutationError();
+    setFailedDirectAction(null);
+    review.setViewBasis("edited");
+    setEditorState({ scope: editorScope, session });
+  }
+
+  function closeEditor(options?: { readonly restoreFocus?: boolean }): void {
+    review.clearMutationError();
+    setEditorState(null);
+    const trigger = lastEditorTriggerRef.current;
+    lastEditorTriggerRef.current = null;
+    if (options?.restoreFocus !== false) {
+      pendingFocusTargetRef.current = trigger ?? newEntryButtonRef.current;
+    }
+  }
+
+  function openBlankCreateForm(): void {
+    const baseDate = review.selectedDate ?? "2026-03-09";
+    openEditor({
+      mode: "create",
+      originLabel: `New entry on ${baseDate}`,
+      initialLabel: "",
+      initialNote: "",
+      startDate: baseDate,
+      startTime: "09:00",
+      endDate: baseDate,
+      endTime: "09:30",
+    });
+  }
+
+  async function runDirectAction(label: string, action: () => Promise<boolean>): Promise<void> {
+    setFailedDirectAction(null);
+    const ok = await action();
+    if (!ok) {
+      setFailedDirectAction({ label, retry: action });
+    }
+  }
+
+  const editHandlers: TimelineCardEditHandlers | undefined =
+    readyTimeline !== null && review.viewBasis === "edited"
+      ? {
+          savedEntries: readyTimeline.edited.entries,
+          isMutating: isEditBusy,
+          onCreateFromSpan: ({ originLabel, suggestedLabel, startIso, endIso }) => {
+            const startParts = getLocalDateTimeInputParts(startIso, readyTimeline.reportingTimeZone);
+            const endParts = getLocalDateTimeInputParts(endIso, readyTimeline.reportingTimeZone);
+            openEditor({
+              mode: "create",
+              originLabel,
+              initialLabel: suggestedLabel,
+              initialNote: "",
+              startDate: startParts.localDate,
+              startTime: startParts.localTime,
+              endDate: endParts.localDate,
+              endTime: endParts.localTime,
+              initialStartIso: startIso,
+              initialEndIso: endIso,
+              initialStartDst: startParts.dstOccurrence,
+              initialEndDst: endParts.dstOccurrence,
+            });
+          },
+          onCorrectCaptured: ({
+            originLabel,
+            suggestedLabel,
+            anchorStart,
+            anchorEnd,
+            sourceAnchors,
+          }) => {
+            openEditor({
+              mode: "correct",
+              originLabel,
+              initialLabel: suggestedLabel,
+              anchorStart,
+              anchorEnd,
+              sourceAnchors,
+            });
+          },
+          onHideCaptured: ({ startIso, endIso, sourceAnchors }) => {
+            void runDirectAction("Hide captured interval", () =>
+              review.hideSpan({
+                deviceId: readyTimeline.device.deviceId,
+                start: startIso,
+                end: endIso,
+                sourceAnchors: [...sourceAnchors],
+              }),
+            );
+          },
+          onEditEntry: (entry) => {
+            openEditor({ mode: "edit", entry });
+          },
+          onSplitEntry: (entry) => {
+            openEditor({ mode: "split", entry });
+          },
+          onMergeEntry: (entry) => {
+            openEditor({ mode: "merge", entry });
+          },
+          onDeleteEntry: (entryId) => {
+            void runDirectAction("Delete entry", async () => {
+              const ok = await review.deleteEntry(entryId);
+              if (ok) {
+                pendingFocusTargetRef.current = "undo";
+              }
+              return ok;
+            });
+          },
+          onRestoreSpan: (params) => {
+            void runDirectAction("Restore interval", () =>
+              review.restoreSpan({
+                deviceId: readyTimeline.device.deviceId,
+                ...(params.hiddenSpanId !== undefined ? { hiddenSpanId: params.hiddenSpanId } : {}),
+                ...(params.entryId !== undefined ? { entryId: params.entryId } : {}),
+              }),
+            );
+          },
+        }
+      : undefined;
+
+  function renderEditorOrActionError() {
+    if (readyTimeline === null) {
+      return null;
+    }
+
+    if (activeEditorSession !== null) {
+      const editorKey =
+        activeEditorSession.mode === "create"
+          ? `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`
+          : activeEditorSession.mode === "correct"
+            ? `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}`
+            : `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
+
+      return (
+        <EntryEditorPanel
+          key={editorKey}
+          session={activeEditorSession}
+          deviceId={readyTimeline.device.deviceId}
+          reportingTimeZone={readyTimeline.reportingTimeZone}
+          savedEntries={readyTimeline.edited.entries}
+          isMutating={isEditBusy}
+          mutationError={review.mutationError}
+          onCancel={() => closeEditor()}
+          onReload={() => review.refreshTimeline()}
+          onCreate={(payload) => review.createEntry(payload)}
+          onUpdate={(entryId, payload) => review.updateEntry(entryId, payload)}
+          onCorrect={(payload) =>
+            review.correctCapturedSpan({
+              ...payload,
+              sourceAnchors: [...payload.sourceAnchors],
+            })
+          }
+          onSplit={(entryId, payload) => review.splitEntry(entryId, payload)}
+          onMerge={(payload) => review.mergeEntries(payload)}
+        />
+      );
+    }
+
+    if (review.mutationError !== null) {
+      return (
+        <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
+          <div className={styles.failedSaveHeader}>
+            <DayReviewIcon name="alert" />
+            <strong>
+              {failedDirectAction !== null
+                ? `${failedDirectAction.label} failed`
+                : "Edit action failed"}
+            </strong>
+          </div>
+          <p className={styles.failedSaveCopy}>{review.mutationError.message}</p>
+          <div className={styles.editorActions}>
+            {failedDirectAction !== null && (
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={isEditBusy}
+                onClick={() => void runDirectAction(failedDirectAction.label, failedDirectAction.retry)}
+              >
+                Retry action
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => {
+                setFailedDirectAction(null);
+                review.clearMutationError();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  }
 
   function renderMainContent() {
     if (activeError !== null) {
@@ -155,7 +401,9 @@ export function DayReview({
             <DayReviewIcon name="clock" />
           </span>
           <h2>Loading day activity…</h2>
-          <p className={styles.stateCopy}>Reconstructing observed intervals in {reportingTimeZone ?? "reporting timezone"}.</p>
+          <p className={styles.stateCopy}>
+            Reconstructing observed intervals in {reportingTimeZone ?? "reporting timezone"}.
+          </p>
         </div>
       );
     }
@@ -190,35 +438,12 @@ export function DayReview({
       return null;
     }
 
-    if (readyTimeline.state === "empty") {
-      return (
-        <div className={styles.statePanel} role="status">
-          <span className={styles.stateIcon} data-tone="neutral">
-            <DayReviewIcon name="clock" />
-          </span>
-          <h2>No activity recorded</h2>
-          <p className={styles.stateCopy}>
-            No window or idle events were returned for {headingLabel}. Use the date controls above
-            to inspect another day.
-          </p>
-        </div>
-      );
-    }
+    const activeSpans =
+      review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans;
 
-    if (readyTimeline.state === "missing-watcher" && readyTimeline.spans.length === 0) {
-      return (
-        <div className={styles.statePanel} role="status">
-          <span className={styles.stateIcon} data-tone="neutral">
-            <DayReviewIcon name="info" />
-          </span>
-          <h2>Window watcher missing</h2>
-          <p className={styles.stateCopy}>
-            This device does not report a window watcher bucket, and no idle spans were found for{" "}
-            {headingLabel}.
-          </p>
-        </div>
-      );
-    }
+    const showEmptyState =
+      (readyTimeline.state === "empty" && activeSpans.length === 0) ||
+      (readyTimeline.state === "missing-watcher" && activeSpans.length === 0);
 
     return (
       <>
@@ -236,8 +461,8 @@ export function DayReview({
           <div className={styles.noticeBanner} role="status">
             <DayReviewIcon name="info" />
             <span>
-              Window watcher missing for this device. Only idle and missing-window spans can be
-              shown.
+              Window watcher missing for this device. Only idle, missing-window, and manual spans
+              can be shown.
             </span>
           </div>
         )}
@@ -253,12 +478,43 @@ export function DayReview({
           </div>
         )}
 
-        <TimelineCardList
-          key={`${review.mode}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`}
-          spans={readyTimeline.spans}
-          reportingTimeZone={readyTimeline.reportingTimeZone}
-          rangeEndIso={readyTimeline.range.end}
-        />
+        {renderEditorOrActionError()}
+
+        {showEmptyState ? (
+          <div className={styles.statePanel} role="status">
+            <span className={styles.stateIcon} data-tone="neutral">
+              <DayReviewIcon name={readyTimeline.state === "missing-watcher" ? "info" : "clock"} />
+            </span>
+            <h2>
+              {readyTimeline.state === "missing-watcher"
+                ? "Window watcher missing"
+                : "No activity recorded"}
+            </h2>
+            <p className={styles.stateCopy}>
+              {readyTimeline.state === "missing-watcher"
+                ? `This device does not report a window watcher bucket, and no spans were found for ${headingLabel}.`
+                : `No window or idle events were returned for ${headingLabel}. Use the date controls above or add a manual entry for offline work.`}
+            </p>
+            <div className={styles.stateActions}>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={isEditBusy}
+                onClick={openBlankCreateForm}
+              >
+                Add manual entry
+              </button>
+            </div>
+          </div>
+        ) : (
+          <TimelineCardList
+            key={`${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`}
+            spans={activeSpans}
+            reportingTimeZone={readyTimeline.reportingTimeZone}
+            rangeEndIso={readyTimeline.range.end}
+            editHandlers={editHandlers}
+          />
+        )}
       </>
     );
   }
@@ -348,36 +604,90 @@ export function DayReview({
             </div>
           </div>
 
-          <div className={styles.deviceControl}>
-            <label className={styles.deviceSelectShell}>
-              <span className={styles.selectIconLeft}>
-                <DayReviewIcon name="monitor" />
-              </span>
-              <select
-                aria-label="Device"
-                value={review.selectedDeviceId ?? ""}
-                disabled={deviceList.length === 0}
-                onChange={(event) => review.setDeviceId(event.target.value)}
+          <div className={styles.toolbarRight}>
+            <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
+              <button
+                type="button"
+                aria-pressed={review.viewBasis === "edited"}
+                onClick={() => review.setViewBasis("edited")}
               >
-                {deviceList.length === 0 ? (
-                  <option value="">No devices</option>
-                ) : (
-                  deviceList.map((device) => (
-                    <option key={device.deviceId} value={device.deviceId}>
-                      {getDeviceLabel(device, review.mode)}
-                    </option>
-                  ))
-                )}
-              </select>
-              <span className={styles.selectIconRight}>
-                <DayReviewIcon name="down" />
-              </span>
-            </label>
+                Edited
+              </button>
+              <button
+                type="button"
+                aria-pressed={review.viewBasis === "observed"}
+                onClick={() => {
+                  closeEditor({ restoreFocus: false });
+                  review.setViewBasis("observed");
+                }}
+              >
+                Observed
+              </button>
+            </div>
+
+            <button
+              ref={newEntryButtonRef}
+              type="button"
+              className={styles.primaryButton}
+              disabled={readyTimeline === null || isEditBusy}
+              onClick={openBlankCreateForm}
+            >
+              New entry
+            </button>
+
+            <button
+              ref={undoButtonRef}
+              type="button"
+              className={styles.secondaryButton}
+              aria-label="Undo last edit"
+              disabled={readyTimeline === null || !readyTimeline.canUndo || isEditBusy}
+              onClick={() => void runDirectAction("Undo last edit", () => review.undoLatest())}
+            >
+              Undo
+            </button>
+
+            <div className={styles.deviceControl}>
+              <label className={styles.deviceSelectShell}>
+                <span className={styles.selectIconLeft}>
+                  <DayReviewIcon name="monitor" />
+                </span>
+                <select
+                  aria-label="Device"
+                  value={review.selectedDeviceId ?? ""}
+                  disabled={deviceList.length === 0}
+                  onChange={(event) => review.setDeviceId(event.target.value)}
+                >
+                  {deviceList.length === 0 ? (
+                    <option value="">No devices</option>
+                  ) : (
+                    deviceList.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {getDeviceLabel(device, review.mode)}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <span className={styles.selectIconRight}>
+                  <DayReviewIcon name="down" />
+                </span>
+              </label>
+            </div>
           </div>
         </div>
 
+        <div className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+          {review.statusAnnouncement !== null ? (
+            <span key={review.statusAnnouncement.id}>{review.statusAnnouncement.text}</span>
+          ) : null}
+        </div>
+
         <div className={styles.workspace}>
-          <section className={styles.timelinePanel} aria-label="Observed day activity">
+          <section
+            className={styles.timelinePanel}
+            aria-label={
+              review.viewBasis === "edited" ? "Edited day activity" : "Observed day activity"
+            }
+          >
             <div className={styles.panelHeader}>
               <span className={styles.panelDevice}>
                 <DayReviewIcon name="monitor" />
@@ -385,6 +695,7 @@ export function DayReview({
               </span>
               <span className={styles.panelZone}>
                 <DayReviewIcon name="clock" />
+                {review.viewBasis === "edited" ? "Edited view" : "Observed view"} ·{" "}
                 {reportingTimeZone ?? "—"}
               </span>
             </div>
@@ -394,11 +705,12 @@ export function DayReview({
 
           <DaySummarySidebar
             mode={review.mode}
+            viewBasis={review.viewBasis}
             selectedDate={review.selectedDate}
             reportingTimeZone={reportingTimeZone}
             health={review.health}
             timeline={review.timeline}
-            onRefresh={review.retry}
+            onRefresh={review.refreshTimeline}
           />
         </div>
       </main>

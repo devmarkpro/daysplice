@@ -7,18 +7,21 @@ import {
   deleteManualEntryRequestV1Schema,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
+  mergeEntriesRequestV1Schema,
   parseApiErrorResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseEntryConflictResponseV1,
   parseRevisionsResponseV1,
   restoreCorrectionRequestV1Schema,
+  splitEntryRequestV1Schema,
   undoRevisionRequestV1Schema,
   updateManualEntryRequestV1Schema,
   type EditedTimelineResponseV1,
@@ -244,6 +247,53 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
           }),
         request.body,
       ),
+    );
+
+    mutationApp.post(EDIT_ENTRIES_MERGE_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        mergeEntriesRequestV1Schema,
+        "Invalid merge entries payload.",
+        200,
+        (repo, data) =>
+          repo.mergeEntries({
+            deviceId: data.deviceId,
+            firstEntryId: data.firstEntryId,
+            secondEntryId: data.secondEntryId,
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post<{ Params: { readonly entryId: string } }>(
+      `${EDIT_ENTRIES_ENDPOINT_PATH}/:entryId/split`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          splitEntryRequestV1Schema,
+          "Invalid split entry payload.",
+          201,
+          (repo, data) => {
+            const entryId = extractValidEntryId(request.params.entryId);
+            if (entryId === null) {
+              throw new RangeError("Invalid entry identifier.");
+            }
+            return repo.splitEntry(entryId, {
+              splitAt: data.splitAt,
+              ...(data.secondLabel !== undefined ? { secondLabel: data.secondLabel } : {}),
+              ...(data.secondNote !== undefined ? { secondNote: data.secondNote } : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
     );
 
     mutationApp.patch<{ Params: { readonly entryId: string } }>(

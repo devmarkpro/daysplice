@@ -6,7 +6,7 @@
 
 ## Project status
 
-Read-only day review UI plus durable local editing persistence (#8). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/session`, and `/api/v1/edits/*` over loopback. Open `/` for live ActivityWatch day review or `/demo` (or switch to **Demo** in the header) for the labeled synthetic demo without contacting ActivityWatch. Device discovery, bounded activity reads, and observed timeline reconstruction go exclusively through the single read-only adapter in `src/server/activitywatch/adapter.ts` and the pure interval engine in `src/domain/`; manual entries, fixed-instant hidden spans, linked capture corrections, monotonic revisions, and atomic undo persist in an owner-only local `node:sqlite` database behind `src/server/storage/` and require an authenticated UI session (`HttpOnly` cookie + CSRF header) on every write. Day-view editing controls (#9) and direct timeline move/resize gestures (#10) are next.
+Editable day review release (#8–#9). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/session`, and `/api/v1/edits/*` over loopback. Open `/` for live ActivityWatch day review and editing or `/demo` (or switch to **Demo** in the header) for the labeled synthetic demo with in-memory editing and zero ActivityWatch traffic. People can switch between **Edited** and **Observed** views, create manual entries from gaps or captured intervals with exact dates, times, and private notes, edit, split, merge compatible entries (with pre-save explanations for invalid intervals, DST gaps, conflicts, and incompatible metadata), hide/restore captured spans, undo atomically, and recover cleanly from failed saves. Device discovery, bounded activity reads, and observed timeline reconstruction go exclusively through the single read-only adapter in `src/server/activitywatch/adapter.ts` and the pure interval engine in `src/domain/`; edits persist in an owner-only local `node:sqlite` database behind `src/server/storage/` and require an authenticated UI session (`HttpOnly` cookie + CSRF header) on every write. Direct timeline move/resize gestures (#10) are next.
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
@@ -38,7 +38,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:43110` for live day review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, and canonical observed timeline reconstruction are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, and `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`). Combined Observed/Edited timeline reads, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/revisions`, `/api/v1/edits/entries`, `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
+Open `http://127.0.0.1:43110` for live day review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, and canonical observed timeline reconstruction are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, and `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`). Combined Observed/Edited timeline reads, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
 
 #### Configuration environment variables
 
@@ -137,6 +137,8 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/api-error.v1.json`: sanitized API error envelope v1.0 wire contract.
 - `fixtures/contracts/ui-session.v1.json`: authenticated UI session and CSRF token v1.0 wire contract.
 - `fixtures/contracts/edit-mutation.v1.json`: timeline edit mutation result v1.0 wire contract.
+- `fixtures/contracts/edit-split-mutation.v1.json`: atomic entry split mutation result v1.0 wire contract.
+- `fixtures/contracts/edit-merge-mutation.v1.json`: atomic entry merge mutation result v1.0 wire contract.
 - `fixtures/contracts/edited-timeline.v1.json`: combined Observed and Edited timeline v1.0 wire contract.
 - `fixtures/contracts/edit-revisions.v1.json`: monotonic edit revision log v1.0 wire contract.
 - `fixtures/contracts/entry-conflict.v1.json`: structured `409 entry-conflict` payload v1.0 wire contract.

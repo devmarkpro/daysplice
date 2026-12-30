@@ -269,7 +269,7 @@ describe("desktop portability boundaries (#7)", () => {
     expect(screen.getByText("Reporting timezone: America/New_York")).toBeInTheDocument();
     expect(ipcRequests.some((entry) => entry.startsWith("GET /api/v1/health"))).toBe(true);
     expect(ipcRequests.some((entry) => entry.startsWith("GET /api/v1/devices"))).toBe(true);
-    expect(ipcRequests.some((entry) => entry.startsWith("GET /api/v1/timeline?"))).toBe(true);
+    expect(ipcRequests.some((entry) => entry.startsWith("GET /api/v1/edits/timeline?"))).toBe(true);
 
     // Private window title stays hidden until expanded over the alternative transport
     expect(
@@ -441,6 +441,12 @@ describe("desktop portability boundaries (#7)", () => {
     expect(parseEditMutationResponseV1(readJson("edit-mutation.v1.json")).contractVersion).toBe(
       CONTRACT_VERSION,
     );
+    expect(
+      parseEditMutationResponseV1(readJson("edit-split-mutation.v1.json")).contractVersion,
+    ).toBe(CONTRACT_VERSION);
+    expect(
+      parseEditMutationResponseV1(readJson("edit-merge-mutation.v1.json")).contractVersion,
+    ).toBe(CONTRACT_VERSION);
     expect(parseEditedTimelineResponseV1(readJson("edited-timeline.v1.json")).contractVersion).toBe(
       CONTRACT_VERSION,
     );

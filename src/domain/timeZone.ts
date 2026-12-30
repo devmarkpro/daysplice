@@ -1,6 +1,7 @@
 import { assertValidHalfOpenInterval } from "./interval.ts";
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const LOCAL_TIME_PATTERN = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 const MAX_OFFSET_SEARCH_SECONDS = 18 * 60 * 60;
 const MAX_CACHED_FORMATTERS = 32;
 
@@ -251,6 +252,139 @@ export function getLocalDayStartMs(localDate: string, timeZone: string): number 
   }
 
   return low * 1000;
+}
+
+export type DstDisambiguation = "earlier" | "later";
+
+export interface LocalDateTimeInputParts {
+  readonly localDate: string;
+  readonly localTime: string;
+  readonly dstOccurrence: DstDisambiguation;
+  readonly isAmbiguousDst: boolean;
+}
+
+function getZoneOffsetMsAt(instantMs: number, timeZone: string): number {
+  const parts = getZonedDateTimeParts(instantMs, timeZone);
+  const wallAsUtcMs = makeUtcMs(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  return instantMs - wallAsUtcMs;
+}
+
+/**
+ * Lists all UTC ISO-8601 instants matching `localDate` + `localTime` in `timeZone`
+ * in chronological order:
+ * - `[]` when the wall time falls inside a spring-forward DST gap
+ * - `[instant]` on ordinary dates
+ * - `[earlier, later]` during a fall-back DST repeated hour
+ */
+export function listLocalDateTimeInstants(
+  localDate: string,
+  localTime: string,
+  timeZone: string,
+): readonly string[] {
+  const { year, month, day } = parseIsoDateParts(localDate);
+  assertValidReportingTimeZone(timeZone);
+
+  const timeMatch = LOCAL_TIME_PATTERN.exec(localTime.trim());
+  if (timeMatch === null) {
+    throw new RangeError(`Invalid local time "${localTime}": expected HH:MM or HH:MM:SS.`);
+  }
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  const second = timeMatch[3] !== undefined ? Number(timeMatch[3]) : 0;
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new RangeError(
+      `Invalid local time "${localTime}": hours must be 00–23 and minutes/seconds 00–59.`,
+    );
+  }
+
+  const dayRange = getLocalDayRange(localDate, timeZone);
+  const wallAsUtcMs = makeUtcMs(year, month - 1, day, hour, minute, second);
+
+  const offsetCandidates = new Set<number>([
+    getZoneOffsetMsAt(dayRange.startMs, timeZone),
+    getZoneOffsetMsAt(dayRange.endMs - 1000, timeZone),
+  ]);
+  const sortedCandidateMs = [...offsetCandidates]
+    .map((offset) => wallAsUtcMs + offset)
+    .sort((left, right) => left - right);
+
+  const matches: string[] = [];
+  for (const candidateMs of sortedCandidateMs) {
+    const parts = getZonedDateTimeParts(candidateMs, timeZone);
+    if (
+      parts.isoDate === localDate &&
+      parts.hour === hour &&
+      parts.minute === minute &&
+      parts.second === second
+    ) {
+      matches.push(new Date(candidateMs).toISOString());
+    }
+  }
+  return matches;
+}
+
+export function getLocalDateTimeInputParts(
+  instantIso: string,
+  timeZone: string,
+): LocalDateTimeInputParts {
+  const instantMs = Date.parse(instantIso);
+  if (!Number.isFinite(instantMs)) {
+    throw new RangeError(`Invalid ISO instant: "${instantIso}".`);
+  }
+  const parts = getZonedDateTimeParts(instantMs, timeZone);
+  const localTime =
+    parts.second !== 0
+      ? `${padTwo(parts.hour)}:${padTwo(parts.minute)}:${padTwo(parts.second)}`
+      : `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
+
+  const matchingInstants = listLocalDateTimeInstants(parts.isoDate, localTime, timeZone);
+  const isAmbiguousDst = matchingInstants.length > 1;
+  const secondMatch = matchingInstants[1];
+  const instantWholeSeconds = Math.floor(instantMs / 1000);
+  const dstOccurrence: DstDisambiguation =
+    isAmbiguousDst &&
+    secondMatch !== undefined &&
+    Math.floor(Date.parse(secondMatch) / 1000) === instantWholeSeconds
+      ? "later"
+      : "earlier";
+
+  return {
+    localDate: parts.isoDate,
+    localTime,
+    dstOccurrence,
+    isAmbiguousDst,
+  };
+}
+
+/**
+ * Resolves a local calendar date (`YYYY-MM-DD`) and 24-hour wall time (`HH:MM` or `HH:MM:SS`)
+ * in an explicit IANA timezone into a UTC ISO-8601 instant.
+ * - On fall-back DST repeated times, selects `disambiguation` (`"earlier"` by default or `"later"`).
+ * - On spring-forward DST nonexistent times, throws a RangeError explaining the gap.
+ */
+export function resolveLocalDateTimeToInstantIso(
+  localDate: string,
+  localTime: string,
+  timeZone: string,
+  disambiguation: DstDisambiguation = "earlier",
+): string {
+  const matches = listLocalDateTimeInstants(localDate, localTime, timeZone);
+  if (matches.length === 0) {
+    throw new RangeError(
+      `Local time ${localTime.trim()} on ${localDate} does not exist in ${timeZone} (daylight-saving spring-forward gap).`,
+    );
+  }
+  if (disambiguation === "later" && matches.length > 1) {
+    return matches[matches.length - 1] ?? matches[0] ?? "";
+  }
+  return matches[0] ?? "";
 }
 
 /**

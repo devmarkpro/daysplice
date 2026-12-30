@@ -11,6 +11,7 @@ import {
   CONTRACT_VERSION,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
@@ -45,6 +46,7 @@ export interface CreateAppOptions {
 
 const POST_ONLY_EDIT_PATHS = new Set<string>([
   EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
@@ -164,13 +166,15 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
   if (POST_ONLY_EDIT_PATHS.has(pathname)) {
     return ["POST"];
   }
-  const entrySegment = pathname.slice(EDIT_ENTRIES_ENDPOINT_PATH.length + 1);
-  if (
-    pathname.startsWith(`${EDIT_ENTRIES_ENDPOINT_PATH}/`) &&
-    entrySegment.length > 0 &&
-    !entrySegment.includes("/")
-  ) {
-    return ["PATCH", "DELETE"];
+  if (pathname.startsWith(`${EDIT_ENTRIES_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(EDIT_ENTRIES_ENDPOINT_PATH.length + 1);
+    const segments = remainder.split("/");
+    if (segments.length === 1 && (segments[0]?.length ?? 0) > 0) {
+      return ["PATCH", "DELETE"];
+    }
+    if (segments.length === 2 && (segments[0]?.length ?? 0) > 0 && segments[1] === "split") {
+      return ["POST"];
+    }
   }
   return ["GET", "HEAD"];
 }

@@ -13,6 +13,14 @@ const ICON_PATHS = {
   active: "M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
   idle: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z",
   unknown: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3m.08 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  manual: "M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z",
+  hidden: "M17.94 17.94A10.94 10.94 0 0 1 12 20C7 20 2.73 16.89 1 12a11.05 11.05 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c5 0 9.27 3.11 11 8a11.05 11.05 0 0 1-4.16 5.06M1 1l22 22",
+  plus: "M12 5v14M5 12h14",
+  undo: "M3 7v6h6M21 17a9 9 0 0 0-15-6.7L3 13",
+  split: "M12 3v18M4 9l4 3-4 3M20 9l-4 3 4 3",
+  merge: "M4 6l5 6-5 6M20 6l-5 6 5 6M9 12h6",
+  trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14",
+  restore: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5",
 } as const;
 
 export type DayReviewIconName = keyof typeof ICON_PATHS;

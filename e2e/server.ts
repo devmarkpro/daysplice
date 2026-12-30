@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 interface RunningServer {
   readonly baseUrl: string;
+  readonly dataDir: string;
   readonly stop: () => Promise<number | null>;
 }
 
@@ -24,21 +26,35 @@ export function startBuiltLoopbackServer(
     );
   }
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    DAYSPLICE_HOST: "127.0.0.1",
-    DAYSPLICE_PORT: "0",
-    DAYSPLICE_TIMEZONE: options.reportingTimeZone ?? "UTC",
-    DAYSPLICE_AW_URL: options.activityWatchUrl ?? "http://127.0.0.1:1",
-    DAYSPLICE_SERVE_CLIENT: "true",
+  const ownedTempDir =
+    options.dataDir === undefined
+      ? fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-e2e-data-"))
+      : null;
+  const resolvedDataDir = options.dataDir ?? ownedTempDir ?? "";
+
+  const cleanupOwnedTempDir = (): void => {
+    if (ownedTempDir !== null) {
+      fs.rmSync(ownedTempDir, { recursive: true, force: true });
+    }
   };
+
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !key.startsWith("DAYSPLICE_AW_") &&
+        key !== "DAYSPLICE_UI_BOOTSTRAP_SECRET" &&
+        key !== "DAYSPLICE_CONFIG_PATH",
+    ),
+  );
+
+  env["DAYSPLICE_HOST"] = "127.0.0.1";
+  env["DAYSPLICE_PORT"] = "0";
+  env["DAYSPLICE_TIMEZONE"] = options.reportingTimeZone ?? "UTC";
+  env["DAYSPLICE_AW_URL"] = options.activityWatchUrl ?? "http://127.0.0.1:1";
+  env["DAYSPLICE_SERVE_CLIENT"] = "true";
+  env["DAYSPLICE_DATA_DIR"] = resolvedDataDir;
   if (options.activityWatchApiKey !== undefined) {
     env["DAYSPLICE_AW_API_KEY"] = options.activityWatchApiKey;
-  } else {
-    delete env["DAYSPLICE_AW_API_KEY"];
-  }
-  if (options.dataDir !== undefined) {
-    env["DAYSPLICE_DATA_DIR"] = options.dataDir;
   }
 
   return new Promise((resolve, reject) => {
@@ -61,6 +77,7 @@ export function startBuiltLoopbackServer(
         if (child.exitCode === null && child.signalCode === null) {
           child.kill("SIGKILL");
         }
+        cleanupOwnedTempDir();
         reject(
           new Error(
             `Timed out waiting for Daysplice built server to listen.\nstdout:\n${stdoutBuffer}\nstderr:\n${stderrBuffer}`,
@@ -69,11 +86,13 @@ export function startBuiltLoopbackServer(
       }
     }, 10_000);
 
-    const stop = (): Promise<number | null> => {
+    const stop = async (): Promise<number | null> => {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGTERM");
       }
-      return exitPromise;
+      const code = await exitPromise;
+      cleanupOwnedTempDir();
+      return code;
     };
 
     child.stdout?.setEncoding("utf8");
@@ -83,7 +102,7 @@ export function startBuiltLoopbackServer(
       if (match?.[1] && !settled) {
         settled = true;
         clearTimeout(timeout);
-        resolve({ baseUrl: match[1], stop });
+        resolve({ baseUrl: match[1], dataDir: resolvedDataDir, stop });
       }
     });
 
@@ -96,6 +115,7 @@ export function startBuiltLoopbackServer(
       if (!settled) {
         settled = true;
         clearTimeout(timeout);
+        cleanupOwnedTempDir();
         reject(
           new Error(
             `Daysplice built server exited early with code ${String(code)}.\nstdout:\n${stdoutBuffer}\nstderr:\n${stderrBuffer}`,

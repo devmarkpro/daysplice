@@ -9,6 +9,7 @@ import {
 import { App } from "../../src/client/App.tsx";
 import {
   DEVICES_ENDPOINT_PATH,
+  EDITED_TIMELINE_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
   TIMELINE_ENDPOINT_PATH,
 } from "../../src/contracts/index.ts";
@@ -76,42 +77,98 @@ function createLiveTransport(options: {
         };
       }
 
-      if (req.path.startsWith(`${TIMELINE_ENDPOINT_PATH}?`)) {
-        const params = new URLSearchParams(req.path.slice(TIMELINE_ENDPOINT_PATH.length + 1));
+      if (
+        req.path.startsWith(`${TIMELINE_ENDPOINT_PATH}?`) ||
+        req.path.startsWith(`${EDITED_TIMELINE_ENDPOINT_PATH}?`)
+      ) {
+        const isEdited = req.path.startsWith(`${EDITED_TIMELINE_ENDPOINT_PATH}?`);
+        const prefixLen = isEdited
+          ? EDITED_TIMELINE_ENDPOINT_PATH.length
+          : TIMELINE_ENDPOINT_PATH.length;
+        const params = new URLSearchParams(req.path.slice(prefixLen + 1));
         const date = params.get("date") ?? "2026-03-10";
         const deviceId = params.get("deviceId") ?? "workstation-alpha";
-        const custom = options.timelineByDate?.[`${deviceId}:${date}`] ?? options.timelineByDate?.[date];
-        if (custom !== undefined) {
-          return { status: 200, body: custom };
-        }
+        const custom = (options.timelineByDate?.[`${deviceId}:${date}`] ??
+          options.timelineByDate?.[date]) as
+          | {
+              readonly contractVersion: "1.0";
+              readonly reportingTimeZone: string;
+              readonly device: unknown;
+              readonly query: unknown;
+              readonly range: unknown;
+              readonly state: string;
+              readonly truncated: boolean;
+              readonly incompleteRanges: readonly unknown[];
+              readonly spans: readonly unknown[];
+              readonly totals: {
+                readonly activeMs: number;
+                readonly idleMs: number;
+                readonly unknownMs: number;
+              };
+            }
+          | undefined;
         const dayRange = getLocalDayRange(date, reportingTimeZone);
+        const observedPayload = custom ?? {
+          contractVersion: "1.0" as const,
+          basis: "observed" as const,
+          reportingTimeZone,
+          device: {
+            deviceId,
+            hostname: deviceId,
+            windowBucketId: `aw-watcher-window_${deviceId}`,
+            afkBucketId: deviceId === "studio-mini" ? null : `aw-watcher-afk_${deviceId}`,
+            watchers: {
+              window: "present" as const,
+              afk: deviceId === "studio-mini" ? ("missing" as const) : ("present" as const),
+            },
+          },
+          query: { kind: "local-day" as const, localDate: date },
+          range: {
+            start: dayRange.start,
+            end: dayRange.end,
+            durationMs: dayRange.durationMs,
+          },
+          state: "empty" as const,
+          truncated: false,
+          incompleteRanges: [],
+          spans: [],
+          totals: { activeMs: 0, idleMs: 0, unknownMs: 0 },
+        };
+        if (!isEdited) {
+          return { status: 200, body: observedPayload };
+        }
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
-            basis: "observed",
-            reportingTimeZone,
-            device: {
-              deviceId,
-              hostname: deviceId,
-              windowBucketId: `aw-watcher-window_${deviceId}`,
-              afkBucketId: deviceId === "studio-mini" ? null : `aw-watcher-afk_${deviceId}`,
-              watchers: {
-                window: "present",
-                afk: deviceId === "studio-mini" ? "missing" : "present",
+            contractVersion: observedPayload.contractVersion,
+            reportingTimeZone: observedPayload.reportingTimeZone,
+            device: observedPayload.device,
+            query: observedPayload.query,
+            range: observedPayload.range,
+            state: observedPayload.state,
+            truncated: observedPayload.truncated,
+            incompleteRanges: observedPayload.incompleteRanges,
+            revision: 0,
+            canUndo: false,
+            observed: {
+              basis: "observed",
+              spans: observedPayload.spans,
+              totals: observedPayload.totals,
+            },
+            edited: {
+              basis: "edited",
+              spans: observedPayload.spans,
+              totals: {
+                activeMs: observedPayload.totals.activeMs,
+                observedActiveMs: observedPayload.totals.activeMs,
+                manualEntryMs: 0,
+                hiddenMs: 0,
+                idleMs: observedPayload.totals.idleMs,
+                unknownMs: observedPayload.totals.unknownMs,
               },
+              entries: [],
+              hiddenSpans: [],
             },
-            query: { kind: "local-day", localDate: date },
-            range: {
-              start: dayRange.start,
-              end: dayRange.end,
-              durationMs: dayRange.durationMs,
-            },
-            state: "empty",
-            truncated: false,
-            incompleteRanges: [],
-            spans: [],
-            totals: { activeMs: 0, idleMs: 0, unknownMs: 0 },
           },
         };
       }

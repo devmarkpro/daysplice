@@ -332,6 +332,91 @@ describe.each(ADAPTER_FACTORIES)("TimelineStorageRepository contract parity ($na
     expect(restoredPair.affectedEntryIds).toEqual([corr1.entry?.id]);
     expect(restoredPair.affectedHiddenSpanIds).toEqual([corr1.hiddenSpan?.id]);
   });
+
+  it("supports atomic splitEntry and mergeEntries with single-step LIFO undo and compatibility checks (#9)", async () => {
+    const repo = await create();
+    const initial = repo.createEntry({
+      deviceId: "workstation-alpha",
+      label: "Design workshop",
+      note: "Part A notes",
+      start: "2026-03-09T13:00:00.000Z",
+      end: "2026-03-09T14:00:00.000Z",
+    });
+    const initialId = initial.entry?.id ?? "";
+
+    // Split outside bounds throws RangeError without mutating state
+    expect(() =>
+      repo.splitEntry(initialId, {
+        splitAt: "2026-03-09T14:00:00.000Z",
+      }),
+    ).toThrow(RangeError);
+    expect(repo.listDeviceState("workstation-alpha").entries).toHaveLength(1);
+
+    // Atomic split into 13:00-13:20 and 13:20-14:00 with different second label
+    const split = repo.splitEntry(initialId, {
+      splitAt: "2026-03-09T13:20:00.000Z",
+      secondLabel: "Architecture follow-up",
+      secondNote: "",
+    });
+    expect(split.operation).toBe("split-entry");
+    const splitEntries = repo.listDeviceState("workstation-alpha").entries;
+    expect(splitEntries).toHaveLength(2);
+    const secondId = split.entry?.id ?? "";
+
+    // Merging incompatible labels throws RangeError without mutating state
+    expect(() =>
+      repo.mergeEntries({
+        deviceId: "workstation-alpha",
+        firstEntryId: initialId,
+        secondEntryId: secondId,
+      }),
+    ).toThrow(/Labels do not match/i);
+
+    // Align label, then merge atomically in one revision
+    repo.updateEntry(secondId, { label: "Design workshop" });
+    const merged = repo.mergeEntries({
+      deviceId: "workstation-alpha",
+      firstEntryId: initialId,
+      secondEntryId: secondId,
+    });
+    expect(merged.operation).toBe("merge-entries");
+    expect(merged.entry?.id).toBe(initialId);
+    expect(merged.entry?.start).toBe("2026-03-09T13:00:00.000Z");
+    expect(merged.entry?.end).toBe("2026-03-09T14:00:00.000Z");
+    expect(merged.entry?.note).toBe("Part A notes");
+    expect(repo.listDeviceState("workstation-alpha").entries).toHaveLength(1);
+
+    // Single undo restores BOTH entries before merge with their original IDs
+    repo.undoLatest();
+    expect(repo.listDeviceState("workstation-alpha").entries.map((e) => e.id)).toEqual([
+      initialId,
+      secondId,
+    ]);
+
+    // Undo label update + undo split restores the original single unsplit 13:00-14:00 entry
+    repo.undoLatest();
+    repo.undoLatest();
+    const backToSingle = repo.listDeviceState("workstation-alpha").entries;
+    expect(backToSingle).toHaveLength(1);
+    expect(backToSingle[0]?.id).toBe(initialId);
+    expect(backToSingle[0]?.end).toBe("2026-03-09T14:00:00.000Z");
+
+    // Linked captured-span corrections cannot be split (preserves atomic restore link integrity)
+    const linkedCorr = repo.correctCapturedSpan({
+      deviceId: "workstation-alpha",
+      label: "Moved block",
+      anchorStart: "2026-03-09T15:00:00.000Z",
+      anchorEnd: "2026-03-09T16:00:00.000Z",
+      start: "2026-03-09T16:00:00.000Z",
+      end: "2026-03-09T17:00:00.000Z",
+      reason: "moved",
+    });
+    expect(() =>
+      repo.splitEntry(linkedCorr.entry?.id ?? "", {
+        splitAt: "2026-03-09T16:30:00.000Z",
+      }),
+    ).toThrow(RangeError);
+  });
 });
 
 describe("SQLite persistence, owner-only permissions, backups, and migration recovery (#8)", () => {

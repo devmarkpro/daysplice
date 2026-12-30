@@ -9,9 +9,9 @@
 
 ## 2. Day view CRUD experience (#9)
 
-- [ ] 2.1 Add Observed/Edited view switcher and keyboard-accessible create, edit, delete, hide, restore, and undo flows in the Day Review UI with exact date/time and notes inputs.
-- [ ] 2.2 Support splitting and merging compatible entries with inline validation for invalid intervals, conflicts, and incompatible metadata.
-- [ ] 2.3 Verify persistence, undo, failed-save recovery, and recalculated Observed/Edited totals with Vitest and Playwright E2E tests.
+- [x] 2.1 Add Observed/Edited view switcher and keyboard-accessible create, edit, delete, hide, restore, and undo flows in the Day Review UI with exact date/time and notes inputs.
+- [x] 2.2 Support splitting and merging compatible entries with inline validation for invalid intervals, conflicts, and incompatible metadata.
+- [x] 2.3 Verify persistence, undo, failed-save recovery, and recalculated Observed/Edited totals with Vitest and Playwright E2E tests.
 
 ## 3. Direct timeline move and resize gestures (#10)
 

@@ -16,7 +16,9 @@ import {
   executeCreateEntry,
   executeDeleteEntry,
   executeHideSpan,
+  executeMergeEntries,
   executeRestoreSpan,
+  executeSplitEntry,
   executeUndoLatest,
   executeUpdateEntry,
   type MutationBackend,
@@ -654,6 +656,10 @@ export async function createSqliteTimelineRepository(
       runTransaction(() => executeCreateEntry(backend, command, now().toISOString())),
     updateEntry: (entryId, command) =>
       runTransaction(() => executeUpdateEntry(backend, entryId, command, now().toISOString())),
+    splitEntry: (entryId, command) =>
+      runTransaction(() => executeSplitEntry(backend, entryId, command, now().toISOString())),
+    mergeEntries: (command) =>
+      runTransaction(() => executeMergeEntries(backend, command, now().toISOString())),
     deleteEntry: (entryId, command) =>
       runTransaction(() => executeDeleteEntry(backend, entryId, command, now().toISOString())),
     hideSpan: (command) =>

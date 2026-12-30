@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
@@ -395,6 +396,88 @@ describe("authenticated timeline editing API routes (#8)", () => {
     const deleted = parseEditMutationResponseV1(await deleteNoBody.json());
     expect(deleted.revision).toBe(2);
     expect(deleted.operation).toBe("delete-entry");
+
+    // Split and merge routes enforce POST-only (405 on GET) and reject anonymous (401) and MCP (403) callers
+    const getMerge405 = await fetch(`${baseUrl}${EDIT_ENTRIES_MERGE_ENDPOINT_PATH}`);
+    expect(getMerge405.status).toBe(405);
+    expect(getMerge405.headers.get("allow")).toBe("POST");
+
+    const getSplit405 = await fetch(`${baseUrl}${EDIT_ENTRIES_ENDPOINT_PATH}/entry-any/split`);
+    expect(getSplit405.status).toBe(405);
+    expect(getSplit405.headers.get("allow")).toBe("POST");
+
+    const anonSplit = await fetch(
+      `${baseUrl}${EDIT_ENTRIES_ENDPOINT_PATH}/entry-any/split`,
+      {
+        method: "POST",
+        headers: { origin: baseUrl, "content-type": "application/json" },
+        body: JSON.stringify({ splitAt: "2026-03-09T13:20:00.000Z" }),
+      },
+    );
+    expect(anonSplit.status).toBe(401);
+
+    const mcpMerge = await fetch(`${baseUrl}${EDIT_ENTRIES_MERGE_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: baseUrl,
+        authorization: `Bearer ${mcpBearerToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "workstation-alpha",
+        firstEntryId: "a",
+        secondEntryId: "b",
+      }),
+    });
+    expect(mcpMerge.status).toBe(403);
+
+    // Undo delete so entry is back, then split and merge it back over authenticated HTTP
+    const undoDelete = await fetch(`${baseUrl}${EDIT_UNDO_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: baseUrl,
+        cookie: uiCookie,
+        [UI_CSRF_HEADER_NAME]: uiSession.csrfToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(undoDelete.status).toBe(200);
+
+    const splitRes = await fetch(
+      `${baseUrl}${EDIT_ENTRIES_ENDPOINT_PATH}/${encodeURIComponent(created.entry?.id ?? "")}/split`,
+      {
+        method: "POST",
+        headers: {
+          origin: baseUrl,
+          cookie: uiCookie,
+          [UI_CSRF_HEADER_NAME]: uiSession.csrfToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ splitAt: "2026-03-09T13:20:00.000Z" }),
+      },
+    );
+    expect(splitRes.status).toBe(201);
+    const splitBody = parseEditMutationResponseV1(await splitRes.json());
+    expect(splitBody.operation).toBe("split-entry");
+
+    const mergeRes = await fetch(`${baseUrl}${EDIT_ENTRIES_MERGE_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: baseUrl,
+        cookie: uiCookie,
+        [UI_CSRF_HEADER_NAME]: uiSession.csrfToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "workstation-alpha",
+        firstEntryId: created.entry?.id ?? "",
+        secondEntryId: splitBody.entry?.id ?? "",
+      }),
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergeBody = parseEditMutationResponseV1(await mergeRes.json());
+    expect(mergeBody.operation).toBe("merge-entries");
 
     // 8. Logs must not leak private notes, session cookie values, CSRF tokens, bootstrap secrets, or MCP tokens
     const logText = logs.getText();
