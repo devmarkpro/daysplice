@@ -841,6 +841,17 @@
   background: var(--ds-bg-ink);
 }
 
+.sankeyCanvasHost {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--sankey-height, var(--ds-report-sankey-height));
+  overflow: hidden;
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+}
+
 .treemapCategoryBar {
   display: flex;
   flex-wrap: wrap;

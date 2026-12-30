@@ -123,6 +123,12 @@
   --ds-treemap-label-line-height: 16px;
   --ds-treemap-label-pad-y: 4px;
   --ds-treemap-label-pad-x: 6px;
+  --ds-report-sankey-height: 360px;
+  --ds-sankey-row-height: 34px;
+  --ds-sankey-node-width: 14px;
+  --ds-sankey-node-gap: 10px;
+  --ds-sankey-label-max-width: 184px;
+  --ds-sankey-label-max-width-narrow: 104px;
   --ds-focus-scale-max-width: 440px;
   --ds-chart-symbol-size: 8px;
   --ds-chart-symbol-size-lg: 9px;

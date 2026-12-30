@@ -179,15 +179,27 @@ export {
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
 export {
+  DEFAULT_SANKEY_MAX_VISIBLE_TOOLS,
   DEFAULT_TREEMAP_MAX_VISIBLE_CHILDREN,
   DEFAULT_TREEMAP_MIN_TILE_SHARE_RATIO,
+  SANKEY_OTHER_TOOL_NODE_ID,
+  SANKEY_ROOT_NODE_ID,
   TREEMAP_OTHER_KEY,
   buildCategoryTreemap,
+  buildReportSankeyFlow,
+  computeSankeyHighlightSet,
   type CategoryTreemapLeaf,
   type CategoryTreemapModel,
   type CategoryTreemapNode,
   type CategoryTreemapOtherGroup,
   type CategoryTreemapTile,
+  type ReportSankeyGroupedTool,
+  type ReportSankeyLink,
+  type ReportSankeyModel,
+  type ReportSankeyNode,
+  type SankeyHighlightSet,
+  type SankeyNodeColumn,
+  type SankeyNodeKind,
 } from "./reportHierarchy.ts";
 export {
   buildCategoryDistribution,

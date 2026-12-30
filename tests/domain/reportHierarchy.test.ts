@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCategoryTreemap,
+  buildReportSankeyFlow,
   computeActivityReport,
+  computeSankeyHighlightSet,
   createDefaultGlobalCategories,
   getLocalWeekRange,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
+  SANKEY_OTHER_TOOL_NODE_ID,
+  SANKEY_ROOT_NODE_ID,
   TREEMAP_OTHER_KEY,
   type SavedTimelineEntry,
 } from "../../src/domain/index.ts";
@@ -290,5 +294,162 @@ describe("domain category app and site treemap hierarchy (#20)", () => {
     expect(archNode?.allChildren.map((ch) => ch.attributionKind)).toEqual(["app", "site"]);
     expect(unassNode?.name).toBe("Unassigned");
     expect(unassNode?.durationMs).toBe(15 * 60_000);
+  });
+
+  it("builds conserving range -> category -> tool Sankey flows matching the treemap, merging repeated apps without double counting, keeping Unattributed & grouped Other flows, and resolving exact path highlights (#21)", () => {
+    // 1) Empty range
+    const empty = buildReportSankeyFlow({
+      rangeLabel: "Selected week",
+      intervals: [],
+      categories,
+    });
+    expect(empty.totalActiveMs).toBe(0);
+    expect(empty.nodes).toEqual([]);
+    expect(empty.links).toEqual([]);
+
+    // 2) Reference week: exact 100% parity with buildCategoryTreemap + Kirchhoff conservation
+    const { dataset, device, windowEvents, idleEvents } = loadDenseWeekWorkstationAlpha();
+    const week = getLocalWeekRange("2026-03-09", dataset.reportingTimeZone);
+    const rep = buildEditedActivityReport({
+      query: { kind: "half-open-range", deviceId: device.deviceId, start: week.start, end: week.end, reportingTimeZone: dataset.reportingTimeZone },
+      windowEvents,
+      idleEvents,
+      rules: STANDARD_TEST_CATEGORY_RULES,
+      categories,
+    });
+
+    const treemap = buildCategoryTreemap({ intervals: rep.intervals, byCategory: rep.byCategory, categories });
+    const sankey = buildReportSankeyFlow({
+      rangeLabel: "Selected week",
+      intervals: rep.intervals,
+      byCategory: rep.byCategory,
+      categories,
+      maxVisibleTools: 5,
+    });
+
+    expect(sankey.totalActiveMs).toBe(treemap.totalActiveMs);
+    expect(sankey.categoryNodes.map((n) => [n.categoryFilterValue, n.durationMs])).toEqual(
+      treemap.categories.map((c) => [c.filterValue, c.durationMs]),
+    );
+    expect(sankey.toolNodes.reduce((acc, t) => acc + t.durationMs, 0)).toBe(treemap.totalActiveMs);
+
+    // Every category node obeys Kirchhoff conservation: incoming === durationMs === outgoing
+    for (const catNode of sankey.categoryNodes) {
+      const incoming = sankey.links
+        .filter((l) => l.targetId === catNode.id)
+        .reduce((acc, l) => acc + l.durationMs, 0);
+      const outgoing = sankey.links
+        .filter((l) => l.sourceId === catNode.id)
+        .reduce((acc, l) => acc + l.durationMs, 0);
+      expect(incoming).toBe(catNode.durationMs);
+      expect(outgoing).toBe(catNode.durationMs);
+    }
+
+    // Every tool node obeys incoming === durationMs
+    for (const toolNode of sankey.toolNodes) {
+      const incoming = sankey.categoryToToolLinks
+        .filter((l) => l.targetId === toolNode.id)
+        .reduce((acc, l) => acc + l.durationMs, 0);
+      expect(incoming).toBe(toolNode.durationMs);
+    }
+
+    // Grouped Other exists when >5 tools and expands cleanly conserving totals
+    expect(sankey.canToggleOther).toBe(true);
+    expect(sankey.toolNodes.some((n) => n.id === SANKEY_OTHER_TOOL_NODE_ID)).toBe(true);
+    const expanded = buildReportSankeyFlow({
+      rangeLabel: "Selected week",
+      intervals: rep.intervals,
+      byCategory: rep.byCategory,
+      categories,
+      maxVisibleTools: 5,
+      expandedOther: true,
+    });
+    expect(expanded.toolNodes.some((n) => n.id === SANKEY_OTHER_TOOL_NODE_ID)).toBe(false);
+    expect(expanded.toolNodes.reduce((acc, t) => acc + t.durationMs, 0)).toBe(treemap.totalActiveMs);
+
+    // Every expanded category->tool link reconciles 1:1 with the corresponding treemap leaf!
+    for (const cat of treemap.categories) {
+      for (const leaf of cat.allChildren) {
+        const matched = expanded.categoryToToolLinks.find(
+          (l) => l.sourceId === `cat:${cat.filterValue}` && l.targetId === `tool:${leaf.attributionKey}`,
+        );
+        expect(matched?.durationMs).toBe(leaf.durationMs);
+      }
+    }
+
+    // Highlight sets for a category node and for the Other node
+    const catHighlight = computeSankeyHighlightSet(sankey, sankey.categoryNodes[0]?.id ?? null);
+    expect(catHighlight?.activeNodeIds.has(SANKEY_ROOT_NODE_ID)).toBe(true);
+    expect(catHighlight?.activeLinkIds.size).toBeGreaterThanOrEqual(2);
+    const otherHighlight = computeSankeyHighlightSet(sankey, SANKEY_OTHER_TOOL_NODE_ID);
+    expect(otherHighlight?.activeNodeIds.has(SANKEY_OTHER_TOOL_NODE_ID)).toBe(true);
+    expect(otherHighlight?.activeNodeIds.has(SANKEY_ROOT_NODE_ID)).toBe(true);
+
+    // Single tail tool never collapses into Other (1 tool); Unattributed stays visible even when smaller than grouped tail tools!
+    const singleTail = buildReportSankeyFlow({
+      rangeLabel: "Selected week",
+      intervals: rep.intervals,
+      byCategory: rep.byCategory,
+      categories,
+      maxVisibleTools: expanded.toolNodes.length - 1,
+    });
+    expect(singleTail.canToggleOther).toBe(false);
+    expect(singleTail.toolNodes.some((n) => n.id === SANKEY_OTHER_TOOL_NODE_ID)).toBe(false);
+
+    // 3) Same app in two categories + Unattributed manual entry (smaller than tail tools!) + category named identically to an app (no DAG cycle!)
+    const baseCat = categories[0];
+    expect(baseCat).toBeDefined();
+    if (baseCat === undefined) {
+      return;
+    }
+    const sameNameCat = {
+      ...baseCat,
+      id: "cat-codestudio",
+      name: "Code Studio",
+    };
+    const multiIntervals = [
+      { id: "s1", selectionKey: "s1", kind: "active" as const, entryId: null, localDate: "2026-03-09", start: "2026-03-09T09:00:00.000Z", end: "2026-03-09T09:40:00.000Z", durationMs: 40 * 60_000, label: "Code Studio", attributionKind: "app" as const, attributionKey: "app:Code Studio", viaApp: null, projectId: null, categoryId: "cat-codestudio" },
+      { id: "s2", selectionKey: "s2", kind: "active" as const, entryId: null, localDate: "2026-03-09", start: "2026-03-09T09:40:00.000Z", end: "2026-03-09T10:00:00.000Z", durationMs: 20 * 60_000, label: "Code Studio", attributionKind: "app" as const, attributionKey: "app:Code Studio", viaApp: null, projectId: null, categoryId: "cat-research" },
+      { id: "s3", selectionKey: "s3", kind: "active" as const, entryId: null, localDate: "2026-03-09", start: "2026-03-09T10:00:00.000Z", end: "2026-03-09T10:15:00.000Z", durationMs: 15 * 60_000, label: "App B", attributionKind: "app" as const, attributionKey: "app:App B", viaApp: null, projectId: null, categoryId: "cat-research" },
+      { id: "s4", selectionKey: "s4", kind: "active" as const, entryId: null, localDate: "2026-03-09", start: "2026-03-09T10:15:00.000Z", end: "2026-03-09T10:25:00.000Z", durationMs: 10 * 60_000, label: "App C", attributionKind: "app" as const, attributionKey: "app:App C", viaApp: null, projectId: null, categoryId: "cat-meeting" },
+      { id: "s5", selectionKey: "s5", kind: "manual-entry" as const, entryId: "m1", localDate: "2026-03-09", start: "2026-03-09T10:25:00.000Z", end: "2026-03-09T10:30:00.000Z", durationMs: 5 * 60_000, label: "Planning", attributionKind: "unattributed" as const, attributionKey: "unattributed", viaApp: null, projectId: null, categoryId: "cat-meeting" },
+    ];
+    const multi = buildReportSankeyFlow({
+      rangeLabel: "Selected day",
+      intervals: multiIntervals,
+      categories: [...categories, sameNameCat],
+      maxVisibleTools: 2, // 1 named + Unattributed + Other(App B, App C) -> Unattributed stays visible even though 5m < 10m!
+    });
+    const codeCat = multi.categoryNodes.find((n) => n.categoryId === "cat-codestudio");
+    const codeTool = multi.toolNodes.find((n) => n.attributionKey === "app:Code Studio");
+    const unattrTool = multi.toolNodes.find((n) => n.attributionKey === "unattributed");
+    expect(codeCat?.id).toBe("cat:cat-codestudio");
+    expect(codeTool?.id).toBe("tool:app:Code Studio");
+    expect(codeCat?.id).not.toBe(codeTool?.id);
+    expect(codeTool?.durationMs).toBe(60 * 60_000);
+    expect(unattrTool?.durationMs).toBe(5 * 60_000);
+    // Per-category link to Other uses that category's own grouped count (Meeting feeds only 1 of the 2 tail tools!)
+    const meetingOtherLink = multi.categoryToToolLinks.find(
+      (l) => l.sourceId === "cat:cat-meeting" && l.targetId === SANKEY_OTHER_TOOL_NODE_ID,
+    );
+    expect(meetingOtherLink?.targetLabel).toBe("Other (1 tool)");
+
+    // Highlighting tool:app:Code Studio highlights root + BOTH feeding categories + all 4 connecting links
+    const toolHighlight = computeSankeyHighlightSet(multi, "tool:app:Code Studio");
+    expect(toolHighlight?.activeNodeIds.has(SANKEY_ROOT_NODE_ID)).toBe(true);
+    expect(toolHighlight?.activeNodeIds.has("cat:cat-codestudio")).toBe(true);
+    expect(toolHighlight?.activeNodeIds.has("cat:cat-research")).toBe(true);
+    expect(toolHighlight?.activeNodeIds.has("cat:cat-meeting")).toBe(false);
+    expect(toolHighlight?.activeLinkIds.size).toBe(4);
+
+    // Highlighting a single link highlights ONLY that range -> category -> tool path (3 nodes, 2 links)
+    const linkHighlight = computeSankeyHighlightSet(multi, "link:cat:cat-research->tool:app:Code Studio");
+    expect(linkHighlight?.activeNodeIds.size).toBe(3);
+    expect(linkHighlight?.activeLinkIds.size).toBe(2);
+
+    // Highlighting range -> category link includes downstream tools too
+    const rootCatHighlight = computeSankeyHighlightSet(multi, `link:${SANKEY_ROOT_NODE_ID}->cat:cat-research`);
+    expect(rootCatHighlight?.activeNodeIds.has("tool:app:Code Studio")).toBe(true);
+    expect(rootCatHighlight?.activeNodeIds.has(SANKEY_OTHER_TOOL_NODE_ID)).toBe(true);
   });
 });
