@@ -103,6 +103,9 @@
   --ds-rule-table-col-min: 112px;
   --ds-rule-table-why-min: 220px;
   --ds-report-chart-height: 260px;
+  --ds-report-ring-height: 260px;
+  --ds-report-ring-min-width: 240px;
+  --ds-report-heatmap-height: 280px;
   --ds-report-metric-min: 164px;
   --ds-report-table-min-width: 580px;
   --ds-report-drilldown-table-min-width: 660px;

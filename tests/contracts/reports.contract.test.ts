@@ -15,6 +15,12 @@ describe("report-summary.v1 contract fixture and conservation invariants (#17)",
     expect(parsed.totals.filteredActiveMs).toBe(5_400_000);
     expect(parsed.totals.unassignedAnyMs).toBe(1_800_000);
     expect(parsed.byAttribution).toHaveLength(3);
+    expect(parsed.coverageSpans).toHaveLength(2);
+
+    // Omitting optional coverageSpans stays valid for backward-compatible v1 consumers
+    const withoutCoverage = loadFixture();
+    delete withoutCoverage["coverageSpans"];
+    expect(parseReportSummaryResponseV1(withoutCoverage).coverageSpans).toBeUndefined();
 
     // Verify 260-char hostname and 320-char app name (matching activeTimelineSpanV1Schema) never 500
     const longHost = `${"a".repeat(247)}.example.test`;
@@ -67,5 +73,20 @@ describe("report-summary.v1 contract fixture and conservation invariants (#17)",
     const days = badDayUnknown["byDay"] as Record<string, unknown>[];
     days[0] = { ...days[0], unknownMs: 0 };
     expect(() => parseReportSummaryResponseV1(badDayUnknown)).toThrow(/byDay\.unknownMs/);
+
+    const badCovIdle = loadFixture();
+    const covIdle = badCovIdle["coverageSpans"] as Record<string, unknown>[];
+    covIdle[0] = { ...covIdle[0], end: "2026-03-09T10:45:00.000Z", durationMs: 900_000 };
+    expect(() => parseReportSummaryResponseV1(badCovIdle)).toThrow(/coverageSpans idle/);
+
+    const badCovUnknown = loadFixture();
+    const covUnk = badCovUnknown["coverageSpans"] as Record<string, unknown>[];
+    covUnk[1] = { ...covUnk[1], end: "2026-03-09T11:10:00.000Z", durationMs: 600_000 };
+    expect(() => parseReportSummaryResponseV1(badCovUnknown)).toThrow(/coverageSpans unknown/);
+
+    const badCovHalfOpen = loadFixture();
+    const covBad = badCovHalfOpen["coverageSpans"] as Record<string, unknown>[];
+    covBad[0] = { ...covBad[0], start: "2026-03-09T11:00:00.000Z", end: "2026-03-09T10:30:00.000Z" };
+    expect(() => parseReportSummaryResponseV1(badCovHalfOpen)).toThrow(/Invalid half-open/);
   });
 });

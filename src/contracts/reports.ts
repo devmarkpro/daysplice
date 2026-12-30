@@ -111,6 +111,18 @@ export const reportSourceIntervalV1Schema = z
     validateHalfOpenPair(interval.start, interval.end, ctx, interval.durationMs);
   });
 
+export const reportCoverageSpanV1Schema = z
+  .strictObject({
+    kind: z.enum(["idle", "unknown"]),
+    localDate: isoCalendarDateV1Schema,
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    durationMs: z.number().int().positive(),
+  })
+  .superRefine((span, ctx) => {
+    validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
+  });
+
 export const reportSummaryResponseV1Schema = z
   .strictObject({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -133,6 +145,7 @@ export const reportSummaryResponseV1Schema = z
     byAttribution: z.array(reportAttributionRowV1Schema),
     byDay: z.array(reportDailyRowV1Schema),
     intervals: z.array(reportSourceIntervalV1Schema),
+    coverageSpans: z.array(reportCoverageSpanV1Schema).optional(),
   })
   .superRefine((response, ctx) => {
     const { totals } = response;
@@ -287,6 +300,29 @@ export const reportSummaryResponseV1Schema = z
         message: "intervals durations must sum to totals.filteredActiveMs.",
       });
     }
+
+    if (response.coverageSpans !== undefined) {
+      const sumCovIdle = response.coverageSpans
+        .filter((span) => span.kind === "idle")
+        .reduce((acc, span) => acc + span.durationMs, 0);
+      if (sumCovIdle !== totals.idleMs) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["coverageSpans"],
+          message: "coverageSpans idle durations must sum to totals.idleMs.",
+        });
+      }
+      const sumCovUnknown = response.coverageSpans
+        .filter((span) => span.kind === "unknown")
+        .reduce((acc, span) => acc + span.durationMs, 0);
+      if (sumCovUnknown !== totals.unknownMs) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["coverageSpans"],
+          message: "coverageSpans unknown durations must sum to totals.unknownMs.",
+        });
+      }
+    }
   });
 
 export type ReportBasisV1 = z.infer<typeof reportBasisV1Schema>;
@@ -298,6 +334,7 @@ export type ReportProjectRowV1 = z.infer<typeof reportProjectRowV1Schema>;
 export type ReportAttributionRowV1 = z.infer<typeof reportAttributionRowV1Schema>;
 export type ReportDailyRowV1 = z.infer<typeof reportDailyRowV1Schema>;
 export type ReportSourceIntervalV1 = z.infer<typeof reportSourceIntervalV1Schema>;
+export type ReportCoverageSpanV1 = z.infer<typeof reportCoverageSpanV1Schema>;
 export type ReportSummaryResponseV1 = z.infer<typeof reportSummaryResponseV1Schema>;
 
 export function parseReportSummaryResponseV1(input: unknown): ReportSummaryResponseV1 {

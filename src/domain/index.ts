@@ -179,6 +179,18 @@ export {
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
 export {
+  buildCategoryDistribution,
+  buildHeatmapTimeSlots,
+  computeCategoryHeatmap,
+  type CategoryDistributionSlice,
+  type CategoryHeatmapModel,
+  type HeatmapBinMinutes,
+  type HeatmapCell,
+  type HeatmapCellCategoryShare,
+  type HeatmapCellStatus,
+  type HeatmapTimeSlot,
+} from "./reportPatterns.ts";
+export {
   MAX_REPORT_RANGE_DAYS,
   MAX_REPORT_RANGE_MS,
   REPORT_OTHER_GROUP_KEY,
@@ -196,6 +208,7 @@ export {
   type ReportAttributionRow,
   type ReportBasis,
   type ReportCategoryRow,
+  type ReportCoverageSpan,
   type ReportDailyRow,
   type ReportIntervalDrilldownFilter,
   type ReportProjectRow,

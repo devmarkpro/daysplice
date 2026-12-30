@@ -1,7 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseSyntheticActivityDatasetV1 } from "../../src/contracts/index.ts";
 import {
   buildReportRangeQuery,
   computeActivityReport,
@@ -13,11 +10,10 @@ import {
   reconstructObservedTimeline,
   UNASSIGNED_FILTER_VALUE,
   type HiddenTimelineSpan,
-  type ObservedIdleEventInput,
-  type ObservedWindowEventInput,
   type Project,
   type SavedTimelineEntry,
 } from "../../src/domain/index.ts";
+import { loadDenseWeekWorkstationAlpha } from "../helpers/reportFixtures.ts";
 
 describe("domain report calculation, attribution without double counting, conservation, and max range (#17)", () => {
   const projects: Project[] = [
@@ -260,37 +256,7 @@ describe("domain report calculation, attribution without double counting, conser
   });
 
   it("reconciles exact totals against the synthetic dense-week fixture with edited entries and overnight midnight crossings", () => {
-    const datasetPath = path.resolve(process.cwd(), "fixtures/synthetic/dense-week.v1.json");
-    const dataset = parseSyntheticActivityDatasetV1(JSON.parse(fs.readFileSync(datasetPath, "utf8")));
-    const device = dataset.devices[0];
-    if (device === undefined) {
-      throw new Error("Expected workstation-alpha in dense-week.v1.json");
-    }
-    const windowEvents: ObservedWindowEventInput[] = (
-      dataset.windowEventsByBucket[device.windowBucketId] ?? []
-    ).map((raw) => ({
-      eventId: `${device.windowBucketId}:${String(raw.id)}`,
-      bucketId: device.windowBucketId,
-      deviceId: device.deviceId,
-      app: raw.data.app,
-      title: raw.data.title,
-      start: new Date(Date.parse(raw.timestamp)).toISOString(),
-      end: new Date(
-        Math.round(Date.parse(raw.timestamp) + raw.durationSeconds * 1000),
-      ).toISOString(),
-    }));
-    const idleEvents: ObservedIdleEventInput[] = (
-      dataset.afkEventsByBucket[device.afkBucketId ?? ""] ?? []
-    ).map((raw) => ({
-      eventId: `${device.afkBucketId ?? ""}:${String(raw.id)}`,
-      bucketId: device.afkBucketId ?? "",
-      deviceId: device.deviceId,
-      status: raw.data.status,
-      start: new Date(Date.parse(raw.timestamp)).toISOString(),
-      end: new Date(
-        Math.round(Date.parse(raw.timestamp) + raw.durationSeconds * 1000),
-      ).toISOString(),
-    }));
+    const { dataset, device, windowEvents, idleEvents } = loadDenseWeekWorkstationAlpha();
 
     const week = getLocalWeekRange("2026-03-09", dataset.reportingTimeZone);
 

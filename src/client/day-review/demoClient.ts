@@ -664,6 +664,7 @@ export function createDemoClient(): DayspliceClient {
         byAttribution: report.byAttribution,
         byDay: report.byDay,
         intervals: report.intervals,
+        coverageSpans: report.coverageSpans,
       });
     },
 
