@@ -81,6 +81,7 @@ export function App({ client }: AppProps) {
         <p className={styles.subtitle}>
           Shape your time locally. Timeline review and editing features land in upcoming milestones.
         </p>
+        <a href="/design" className={styles.showcase}>Explore the design showcase</a>
       </header>
 
       <section className={styles.panel} aria-labelledby="service-status-heading">

@@ -27,6 +27,7 @@ jobs:
       TZ: UTC
       DAYSPLICE_AW_URL: http://127.0.0.1:1
       DAYSPLICE_TIMEZONE: UTC
+      DAYSPLICE_VISUAL: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

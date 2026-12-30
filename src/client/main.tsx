@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import { App } from "./App.tsx";
+import { Showcase } from "./design/Showcase.tsx";
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) {
@@ -11,6 +12,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    {window.location.pathname === "/design" ? <Showcase /> : <App />}
   </StrictMode>,
 );

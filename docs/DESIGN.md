@@ -1,6 +1,6 @@
 # Daysplice design principles
 
-**Time is the main visual element.** A person should see the shape of the day, find a questionable interval and correct it without losing their place. Keep this document and the eventual shared tokens in sync. Review it before changing any screen.
+**Time is the main visual element.** A person should see the shape of the day, find a questionable interval and correct it without losing their place. Keep this document and the shared tokens in sync. Review it before changing any screen.
 
 ## Visual language
 
@@ -9,6 +9,25 @@
 - Build on a 4 px grid. Use 8 px between related controls, 16 px inside panels and 24 px between sections. Prefer alignment and whitespace to nested boxes. Use 8 px corners on panels and 4 px on blocks. Keep shadows for lifted or dragged elements.
 - Give each category one stable color across timeline, legend, tooltip, treemap and flow. Start with teal, violet, sky, rose and gold. Always pair color with text, a symbol or a pattern. Keep neutral gray for unassigned, a hatch for unknown and quiet empty space with a label for idle.
 - Keep focus scores on a separate blue-to-orange scale with a labeled midpoint. Reserve error styling for actual failures. Never imply good or bad work through a category color.
+
+## Timeline examples
+
+Use the category tokens in `src/client/styles/tokens.css` for blocks, filters and the chart legend. Development uses teal, Research violet, Code review sky, Meeting rose and Study gold. Unassigned activity uses gray and still counts toward Observed. Keep the text labels visible when filtering. Dim the background of other blocks without reducing text contrast.
+
+An apricot outline and two grips identify selection. A separate near-white ring sits 2 px outside keyboard focus so you can see both on the same block. The grips in the showcase preview the two resize edges. They don't change the interval.
+
+Open `/design` and choose an example in the header. The screens use prepared intervals from Studio Workstation in `fixtures/synthetic/dense-week.v1.json`. The labels and assignments are invented. The Observed total covers the selected date, even in Week. Choose a category in the legend to highlight its blocks. Percentages round independently.
+
+Day shows the start of each interval. Week aligns the same times across dates and keeps the ruler in place when you scroll sideways. The examples expand short blocks to fit their labels and compress empty periods. Read the duration on the block for elapsed time. On phones, selection details sit below the timeline and above the legend.
+
+## Compare and update reference images
+
+The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 March 2026 with Atlas timeline selected in Day and Week. Each capture starts at 1440, 1024 or 390 px wide and 900 px high. It includes the full page with the timeline at its initial scroll position.
+
+1. Run the [Linux reproduction command](../README.md#local-reproduction) from the repository root. It uses the same Chromium build, fonts and CPU architecture as CI. Native runs still check keyboard use, layout, contrast and motion.
+2. Inspect the expected, actual and diff images in the [Playwright report](../README.md#failure-artifacts). A normal comparison fails on a missing or changed image and leaves the reference untouched.
+3. For an intentional change, use the same Docker command with `npm ci --ignore-scripts && npm run build && npm run test:e2e -- --grep reference --update-snapshots=all` as its final shell command. This replaces all six local PNGs. Check the diff against the previous version and run the original comparison again.
+4. Attach the synthetic candidates and any changed example states for review. Explain the decision here and include only approved references with the change.
 
 ## Interaction
 

@@ -10,6 +10,18 @@
   --ds-accent-ink: #191d29;
   --ds-status-ok: #5eead4;
   --ds-status-error: #fda4af;
+  --ds-category-development: #69dec6;
+  --ds-category-research: #c4acff;
+  --ds-category-review: #95cdff;
+  --ds-category-meeting: #ffa4bf;
+  --ds-category-study: #f6d17b;
+  --ds-category-unassigned: #bec7dc;
+  --ds-fill-development: #203d40;
+  --ds-fill-research: #34304d;
+  --ds-fill-review: #24394f;
+  --ds-fill-meeting: #422e41;
+  --ds-fill-study: #403831;
+  --ds-fill-unassigned: #303749;
 
   /* Typography */
   --ds-font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
@@ -24,25 +36,36 @@
   --ds-text-body-line: 22px;
   --ds-text-meta-size: 13px;
   --ds-text-meta-line: 18px;
+  --ds-text-total-size: 32px;
+  --ds-text-total-line: 40px;
 
   /* 4 px spacing grid */
   --ds-space-1: 4px;
   --ds-space-2: 8px;
   --ds-space-3: 12px;
   --ds-space-4: 16px;
+  --ds-space-5: 20px;
   --ds-space-6: 24px;
   --ds-space-8: 32px;
 
   /* Layout */
   --ds-shell-max-width: 760px;
   --ds-detail-min-width: 180px;
+  --ds-workspace-width: 1280px;
+  --ds-control-height: 40px;
+  --ds-arrow-height: 36px;
+  --ds-grip-height: 6px;
+  --ds-swatch-size: 10px;
+  --ds-icon-size: 18px;
 
   /* Radii */
   --ds-radius-panel: 8px;
   --ds-radius-block: 4px;
+  --ds-radius-swatch: 3px;
 
   /* Focus and motion */
-  --ds-focus-ring: 2px solid var(--ds-accent-apricot);
+  --ds-selection: 2px solid var(--ds-accent-apricot);
+  --ds-focus-ring: 2px solid var(--ds-text-primary);
   --ds-focus-offset: 2px;
   --ds-transition-fast: 150ms ease;
 }
