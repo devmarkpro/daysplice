@@ -183,6 +183,7 @@ export function registerReportRoutes(
         byAttribution: report.byAttribution,
         byDay: report.byDay,
         intervals: report.intervals,
+        coverageSpans: report.coverageSpans,
       });
     },
   );

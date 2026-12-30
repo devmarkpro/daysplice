@@ -418,3 +418,183 @@
   background: var(--ds-surface-slate);
   margin-bottom: var(--ds-space-3);
 }
+
+.distributionLayout {
+  display: grid;
+  grid-template-columns: minmax(var(--ds-report-ring-min-width), 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+
+.distributionTableOnly {
+  display: block;
+  min-width: 0;
+}
+
+.distributionLegendWrap {
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+}
+
+.ringStage {
+  position: relative;
+  width: 100%;
+  height: var(--ds-report-ring-height);
+  min-width: 0;
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  overflow: hidden;
+}
+
+.ringCanvasHost {
+  width: 100%;
+  height: 100%;
+}
+
+.ringCenterOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: var(--ds-space-4);
+}
+
+.ringCenterValue {
+  font-size: var(--ds-text-section-size);
+  line-height: var(--ds-text-section-line);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ringCenterBasis {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  line-height: var(--ds-text-meta-line);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ringFallbackCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-1);
+  min-height: var(--ds-report-ring-height);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-block);
+  border: 1px dashed var(--ds-edge-strong);
+  background: var(--ds-bg-ink);
+  text-align: center;
+}
+
+.heatmapCanvasHost {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  height: var(--ds-report-heatmap-height);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+}
+
+.heatmapLegendRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  color: var(--ds-text-secondary);
+}
+
+.heatmapLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.mixedGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ds-space-4);
+  height: var(--ds-space-4);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-text-primary);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 700;
+}
+
+.unknownSwatch {
+  width: var(--ds-swatch-size);
+  height: var(--ds-swatch-size);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-edge-strong);
+  flex: none;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ds-surface-slate),
+    var(--ds-surface-slate) var(--ds-space-half),
+    var(--ds-edge-strong) var(--ds-space-half),
+    var(--ds-edge-strong) var(--ds-space-1)
+  );
+}
+
+.idleSwatch {
+  width: var(--ds-swatch-size);
+  height: var(--ds-swatch-size);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-surface-slate);
+  flex: none;
+}
+
+.heatmapDetailBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: var(--ds-selection);
+  background: var(--ds-bg-ink);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.detailHeading {
+  margin: 0;
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+}
+
+.cellCategoryList {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+}
+
+@media (max-width: 820px) {
+  .distributionLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

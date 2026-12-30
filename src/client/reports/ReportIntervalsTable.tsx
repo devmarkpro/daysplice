@@ -1,0 +1,107 @@
+import type {
+  CategoryV1,
+  ProjectV1,
+  ReportSourceIntervalV1,
+} from "../../contracts/index.ts";
+import {
+  formatDurationMs,
+  formatLocalDateTimePreview,
+  formatOrganizationLabel,
+  formatShortLocalDateLabel,
+  getLocalDayRange,
+} from "../../domain/index.ts";
+import styles from "./ReportsWorkspace.module.css";
+
+export function resolveOrgName(
+  id: string | null,
+  map: ReadonlyMap<string, ProjectV1 | CategoryV1>,
+): string {
+  if (id === null) {
+    return "Unassigned";
+  }
+  const found = map.get(id);
+  return found !== undefined ? (formatOrganizationLabel(found) ?? id) : id;
+}
+
+export interface ReportIntervalsTableProps {
+  readonly ariaLabel: string;
+  readonly intervals: readonly ReportSourceIntervalV1[];
+  readonly reportingTimeZone: string;
+  readonly projectMap: ReadonlyMap<string, ProjectV1>;
+  readonly categoryMap: ReadonlyMap<string, CategoryV1>;
+  readonly includeDatePrefix?: boolean;
+  readonly onOpenIntervalInDayView: (interval: ReportSourceIntervalV1) => void;
+}
+
+export function ReportIntervalsTable({
+  ariaLabel,
+  intervals,
+  reportingTimeZone,
+  projectMap,
+  categoryMap,
+  includeDatePrefix = true,
+  onOpenIntervalInDayView,
+}: ReportIntervalsTableProps) {
+  return (
+    <div className={styles.tableScroll}>
+      <table className={`${styles.reportTable} ${styles.drilldownTable}`} aria-label={ariaLabel}>
+        <thead>
+          <tr>
+            <th scope="col">Interval</th>
+            <th scope="col">Activity</th>
+            <th scope="col">Project</th>
+            <th scope="col">Category</th>
+            <th scope="col">Duration</th>
+            <th scope="col">Timeline</th>
+          </tr>
+        </thead>
+        <tbody>
+          {intervals.map((interval) => {
+            const dayRange = getLocalDayRange(interval.localDate, reportingTimeZone);
+            const startLabel = formatLocalDateTimePreview(
+              interval.start,
+              reportingTimeZone,
+              interval.localDate,
+            );
+            const endLabel = formatLocalDateTimePreview(
+              interval.end,
+              reportingTimeZone,
+              interval.localDate,
+              { isRangeEnd: true, rangeEndIso: dayRange.end },
+            );
+            return (
+              <tr key={interval.id}>
+                <td>
+                  {includeDatePrefix
+                    ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
+                    : `${startLabel} – ${endLabel}`}
+                </td>
+                <td>
+                  <strong>{interval.label}</strong>
+                  {interval.viaApp !== null && (
+                    <div className={styles.metaText}>via {interval.viaApp}</div>
+                  )}
+                  {interval.kind === "manual-entry" && (
+                    <div className={styles.metaText}>Manual entry (Unattributed)</div>
+                  )}
+                </td>
+                <td>{resolveOrgName(interval.projectId, projectMap)}</td>
+                <td>{resolveOrgName(interval.categoryId, categoryMap)}</td>
+                <td>{formatDurationMs(interval.durationMs)}</td>
+                <td>
+                  <button
+                    type="button"
+                    className={styles.compactButton}
+                    onClick={() => onOpenIntervalInDayView(interval)}
+                  >
+                    Open in Day view
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

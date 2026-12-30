@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { BarChart, type BarSeriesOption } from "echarts/charts";
 import {
   GridComponent,
@@ -6,9 +6,15 @@ import {
   type GridComponentOption,
   type TooltipComponentOption,
 } from "echarts/components";
-import { init, use as registerECharts, type ComposeOption, type EChartsType } from "echarts/core";
+import { use as registerECharts, type ComposeOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
+import {
+  escapeTooltipHtml,
+  readCssToken,
+  readReportChartTheme,
+} from "./echartsTheme.ts";
 import styles from "./ReportsWorkspace.module.css";
+import { useManagedECharts } from "./useManagedECharts.ts";
 
 registerECharts([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
@@ -35,48 +41,6 @@ export interface EChartsBarPrototypeProps {
   readonly onSelectKey: (key: string) => void;
 }
 
-function readCssToken(name: string, fallback: string): string {
-  try {
-    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return value.length > 0 ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function readCssPxToken(name: string, fallbackPx: number): number {
-  const parsed = Number.parseFloat(readCssToken(name, ""));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackPx;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function prefersReducedMotion(): boolean {
-  try {
-    return typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      : false;
-  } catch {
-    return false;
-  }
-}
-
-function isCanvas2dAvailable(): boolean {
-  try {
-    const probe = document.createElement("canvas");
-    return typeof probe.getContext === "function" && probe.getContext("2d") !== null;
-  } catch {
-    return false;
-  }
-}
-
 export default function EChartsBarPrototype({
   ariaLabel,
   items,
@@ -84,126 +48,56 @@ export default function EChartsBarPrototype({
   selectedKey,
   onSelectKey,
 }: EChartsBarPrototypeProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const chartRef = useRef<EChartsType | null>(null);
-  const onSelectRef = useRef(onSelectKey);
-  const itemsRef = useRef(items);
-  const [renderFailed, setRenderFailed] = useState(() => !isCanvas2dAvailable());
-
-  useEffect(() => {
-    onSelectRef.current = onSelectKey;
-  }, [onSelectKey]);
-
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
-  // Initialize ECharts instance once per mount and dispose cleanly
-  useEffect(() => {
-    if (renderFailed) {
-      return;
-    }
-    const host = hostRef.current;
-    if (host === null) {
-      return;
-    }
-    let chart: EChartsType;
-    try {
-      chart = init(host, undefined, { renderer: "canvas" });
-    } catch {
-      queueMicrotask(() => setRenderFailed(true));
-      return;
-    }
-    chartRef.current = chart;
-
-    const handleClick = (params: { dataIndex?: number }): void => {
-      const idx = params.dataIndex;
-      if (idx === undefined) {
-        return;
-      }
-      const clicked = itemsRef.current[idx];
+  const { hostRef, chartRef, renderFailed, markRenderFailed } = useManagedECharts({
+    onDataIndexClick: (idx) => {
+      const clicked = items[idx];
       if (clicked !== undefined) {
-        onSelectRef.current(clicked.key);
+        onSelectKey(clicked.key);
       }
-    };
-    chart.on("click", handleClick);
-
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(() => {
-        if (!chart.isDisposed()) {
-          const narrow = host.clientWidth > 0 && host.clientWidth < 460;
-          try {
-            chart.setOption({
-              grid: {
-                left: narrow ? 108 : 152,
-                right: narrow ? 92 : 96,
-              },
-              yAxis: {
-                axisLabel: {
-                  width: narrow ? 96 : 140,
-                },
-              },
-            });
-            chart.resize();
-          } catch {
-            // Ignore transient resize failures during teardown
-          }
-        }
+    },
+    onResize: (chart, host) => {
+      const narrow = host.clientWidth > 0 && host.clientWidth < 460;
+      chart.setOption({
+        grid: {
+          left: narrow ? 108 : 152,
+          right: narrow ? 92 : 96,
+        },
+        yAxis: {
+          axisLabel: {
+            width: narrow ? 96 : 140,
+          },
+        },
       });
-      resizeObserver.observe(host);
-    }
+    },
+  });
 
-    return () => {
-      resizeObserver?.disconnect();
-      try {
-        chart.off("click", handleClick);
-        chart.dispose();
-      } catch {
-        // Ignore teardown errors when canvas context is unavailable
-      }
-      chartRef.current = null;
-    };
-  }, [renderFailed]);
-
-  // Update chart option whenever data or selection changes
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
       return;
     }
 
-    const textPrimary = readCssToken("--ds-text-primary", "");
-    const textSecondary = readCssToken("--ds-text-secondary", "");
-    const dividerQuiet = readCssToken("--ds-divider-quiet", "");
-    const surfaceSlate = readCssToken("--ds-surface-slate", "");
-    const edgeStrong = readCssToken("--ds-edge-strong", "");
-    const accentApricot = readCssToken("--ds-accent-apricot", "");
-    const fontSans = readCssToken("--ds-font-sans", "sans-serif");
-    const metaFontSize = readCssPxToken("--ds-text-meta-size", 13);
-    const compactFontSize = readCssPxToken("--ds-text-compact-size", 11);
-    const reduced = prefersReducedMotion();
-
+    const theme = readReportChartTheme();
     const hostWidth = hostRef.current?.clientWidth ?? 0;
     const isNarrow = hostWidth > 0 && hostWidth < 460;
 
     const option: PrototypeBarOption = {
-      animation: !reduced,
-      animationDuration: reduced ? 0 : 180,
+      animation: !theme.reducedMotion,
+      animationDuration: theme.reducedMotion ? 0 : 180,
       backgroundColor: "transparent",
       textStyle: {
-        color: textPrimary,
-        fontFamily: fontSans,
+        color: theme.textPrimary,
+        fontFamily: theme.fontSans,
       },
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        backgroundColor: surfaceSlate,
-        borderColor: edgeStrong,
+        backgroundColor: theme.surfaceSlate,
+        borderColor: theme.edgeStrong,
         borderWidth: 1,
         textStyle: {
-          color: textPrimary,
-          fontSize: metaFontSize,
+          color: theme.textPrimary,
+          fontSize: theme.metaFontSize,
         },
         formatter: (params: unknown) => {
           const entry = Array.isArray(params) ? params[0] : params;
@@ -217,9 +111,9 @@ export default function EChartsBarPrototype({
           }
           const detailLine =
             item.detail !== undefined && item.detail.length > 0
-              ? `<div style="color:${textSecondary};margin-top:2px">${escapeHtml(item.detail)}</div>`
+              ? `<div style="color:${theme.textSecondary};margin-top:2px">${escapeTooltipHtml(item.detail)}</div>`
               : "";
-          return `<div><strong>${escapeHtml(item.fullLabel)}</strong><div>${escapeHtml(item.durationLabel)} (${String(item.percent)}%)</div>${detailLine}</div>`;
+          return `<div><strong>${escapeTooltipHtml(item.fullLabel)}</strong><div>${escapeTooltipHtml(item.durationLabel)} (${String(item.percent)}%)</div>${detailLine}</div>`;
         },
       },
       grid: {
@@ -240,8 +134,8 @@ export default function EChartsBarPrototype({
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: textPrimary,
-          fontSize: metaFontSize,
+          color: theme.textPrimary,
+          fontSize: theme.metaFontSize,
           width: isNarrow ? 96 : 140,
           overflow: "truncate",
           ellipsis: "…",
@@ -256,8 +150,8 @@ export default function EChartsBarPrototype({
             return {
               value: item.durationMs,
               itemStyle: {
-                color: readCssToken(item.colorVar, accentApricot),
-                borderColor: isSelected ? accentApricot : dividerQuiet,
+                color: readCssToken(item.colorVar, theme.accentApricot),
+                borderColor: isSelected ? theme.accentApricot : theme.dividerQuiet,
                 borderWidth: isSelected ? 2 : 1,
                 borderRadius: [0, 4, 4, 0],
               },
@@ -265,15 +159,15 @@ export default function EChartsBarPrototype({
           }),
           emphasis: {
             itemStyle: {
-              borderColor: accentApricot,
+              borderColor: theme.accentApricot,
               borderWidth: 2,
             },
           },
           label: {
             show: true,
             position: "right",
-            color: textSecondary,
-            fontSize: compactFontSize,
+            color: theme.textSecondary,
+            fontSize: theme.compactFontSize,
             formatter: (params: { dataIndex: number }) => {
               const item = items[params.dataIndex];
               return item !== undefined ? `${item.durationLabel} · ${String(item.percent)}%` : "";
@@ -287,11 +181,10 @@ export default function EChartsBarPrototype({
       chart.setOption(option, true);
       chart.resize();
     } catch {
-      queueMicrotask(() => setRenderFailed(true));
+      markRenderFailed();
     }
-  }, [items, selectedKey, renderFailed]);
+  }, [items, selectedKey, renderFailed, chartRef, hostRef, markRenderFailed]);
 
-  // Sync keyboard focus / hover from the linked accessible table into ECharts highlight
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -305,7 +198,7 @@ export default function EChartsBarPrototype({
     if (idx >= 0) {
       chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: idx });
     }
-  }, [highlightedKey, items, renderFailed]);
+  }, [highlightedKey, items, renderFailed, chartRef]);
 
   if (renderFailed) {
     return (

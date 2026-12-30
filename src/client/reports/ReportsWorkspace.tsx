@@ -1,8 +1,6 @@
 import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
-  CategoryV1,
   OrganizationColorV1,
-  ProjectV1,
   ReportSourceIntervalV1,
   ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
@@ -10,19 +8,21 @@ import {
   filterReportIntervals,
   formatDurationMs,
   formatLocalDateInTimeZone,
-  formatLocalDateTimePreview,
-  formatOrganizationLabel,
   formatShortLocalDateLabel,
-  getLocalDayRange,
   groupDenseReportItems,
   REPORT_OTHER_GROUP_KEY,
   sumReportIntervalsDurationMs,
   UNASSIGNED_FILTER_VALUE,
+  type HeatmapBinMinutes,
   type ReportRangePreset,
 } from "../../domain/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
+import { CategoryDistributionRing } from "./CategoryDistributionRing.tsx";
 import type { EChartsBarItem } from "./EChartsBarPrototype.tsx";
+import { colorVarForCategoryColor } from "./echartsTheme.ts";
+import { ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
 import styles from "./ReportsWorkspace.module.css";
+import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
 
 const LazyEChartsBarPrototype = lazy(() => import("./EChartsBarPrototype.tsx"));
 
@@ -59,6 +59,9 @@ export interface ReportUiSnapshot {
   readonly dimension: ReportDimension;
   readonly drilldown: ReportDrilldownSelection | null;
   readonly otherExpanded: boolean;
+  readonly ringOtherExpanded?: boolean;
+  readonly heatmapBinMinutes?: HeatmapBinMinutes;
+  readonly heatmapSelectedCellKey?: string | null;
 }
 
 export interface ReportsWorkspaceProps {
@@ -109,21 +112,6 @@ const DIMENSION_QUESTIONS: Readonly<Record<ReportDimension, { readonly title: st
     subtitle: "Overnight intervals clip cleanly at local midnight in the reporting timezone.",
   },
 };
-
-function colorVarForOrgColor(color: OrganizationColorV1): string {
-  return `--ds-color-${color}`;
-}
-
-function resolveOrgName(
-  id: string | null,
-  map: ReadonlyMap<string, ProjectV1 | CategoryV1>,
-): string {
-  if (id === null) {
-    return "Unassigned";
-  }
-  const found = map.get(id);
-  return found !== undefined ? (formatOrganizationLabel(found) ?? id) : id;
-}
 
 function formatAttributionKindBadge(kind: "site" | "app" | "unattributed"): string {
   if (kind === "site") {
@@ -206,7 +194,7 @@ function buildOrgDimensionRows(
       key: entry.key,
       label: entry.label,
       fullLabel: entry.label,
-      colorVar: row.id === null ? "--ds-category-unassigned" : colorVarForOrgColor(row.color),
+      colorVar: colorVarForCategoryColor(row.id, row.color),
       kindBadge: row.id === null ? "Unassigned" : null,
       detail: `${String(row.spanCount)} ${row.spanCount === 1 ? "span" : "spans"}`,
       durationMs: row.durationMs,
@@ -243,6 +231,15 @@ export function ReportsWorkspace({
   );
   const [displayMode, setDisplayMode] = useState<ReportDisplayMode>("chart-and-table");
   const [otherExpanded, setOtherExpanded] = useState(initialSnapshot?.otherExpanded ?? false);
+  const [ringOtherExpanded, setRingOtherExpanded] = useState(
+    initialSnapshot?.ringOtherExpanded ?? false,
+  );
+  const [heatmapBinMinutes, setHeatmapBinMinutes] = useState<HeatmapBinMinutes>(
+    initialSnapshot?.heatmapBinMinutes ?? 60,
+  );
+  const [heatmapSelectedCellKey, setHeatmapSelectedCellKey] = useState<string | null>(
+    initialSnapshot?.heatmapSelectedCellKey ?? null,
+  );
   const [drilldown, setDrilldown] = useState<ReportDrilldownSelection | null>(
     initialSnapshot?.drilldown ?? null,
   );
@@ -682,6 +679,45 @@ export function ReportsWorkspace({
             </div>
           </section>
 
+          <CategoryDistributionRing
+            report={report}
+            showChart={displayMode === "chart-and-table"}
+            otherExpanded={ringOtherExpanded}
+            selectedCategoryKey={
+              activeDrilldown?.kind === "category" ? activeDrilldown.key : null
+            }
+            onChangeOtherExpanded={setRingOtherExpanded}
+            onSelectCategory={(categoryId, label, key) => {
+              setDimension("categories");
+              setDrilldown((current) =>
+                current?.key === key
+                  ? null
+                  : { kind: "category", key, categoryId, label },
+              );
+            }}
+          />
+
+          <WeeklyCategoryHeatmap
+            report={report}
+            showChart={displayMode === "chart-and-table"}
+            projectMap={projectMap}
+            categoryMap={categoryMap}
+            binMinutes={heatmapBinMinutes}
+            selectedCellKey={heatmapSelectedCellKey}
+            onChangeBinMinutes={setHeatmapBinMinutes}
+            onChangeSelectedCellKey={setHeatmapSelectedCellKey}
+            onOpenIntervalInDayView={(interval) =>
+              onOpenIntervalInDayView(interval, {
+                dimension,
+                drilldown: activeDrilldown,
+                otherExpanded,
+                ringOtherExpanded,
+                heatmapBinMinutes,
+                heatmapSelectedCellKey,
+              })
+            }
+          />
+
           <section className={styles.sectionPanel} aria-labelledby={breakdownHeadingId}>
             <div className={styles.sectionHeader}>
               <div>
@@ -880,80 +916,23 @@ export function ReportsWorkspace({
                   No supporting intervals in this slice match the active filters.
                 </p>
               ) : (
-                <div className={styles.tableScroll}>
-                  <table
-                    className={`${styles.reportTable} ${styles.drilldownTable}`}
-                    aria-label={`Supporting intervals for ${activeDrilldown.label}`}
-                  >
-                    <thead>
-                      <tr>
-                        <th scope="col">Interval</th>
-                        <th scope="col">Activity</th>
-                        <th scope="col">Project</th>
-                        <th scope="col">Category</th>
-                        <th scope="col">Duration</th>
-                        <th scope="col">Timeline</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {drilldownIntervals.map((interval) => {
-                        const dayRange = getLocalDayRange(
-                          interval.localDate,
-                          report.reportingTimeZone,
-                        );
-                        const startLabel = formatLocalDateTimePreview(
-                          interval.start,
-                          report.reportingTimeZone,
-                          interval.localDate,
-                        );
-                        const endLabel = formatLocalDateTimePreview(
-                          interval.end,
-                          report.reportingTimeZone,
-                          interval.localDate,
-                          { isRangeEnd: true, rangeEndIso: dayRange.end },
-                        );
-                        return (
-                          <tr key={interval.id}>
-                            <td>
-                              {formatShortLocalDateLabel(
-                                interval.localDate,
-                                report.reportingTimeZone,
-                              )}{" "}
-                              · {startLabel} – {endLabel}
-                            </td>
-                            <td>
-                              <strong>{interval.label}</strong>
-                              {interval.viaApp !== null && (
-                                <div className={styles.metaText}>via {interval.viaApp}</div>
-                              )}
-                              {interval.kind === "manual-entry" && (
-                                <div className={styles.metaText}>Manual entry (Unattributed)</div>
-                              )}
-                            </td>
-                            <td>{resolveOrgName(interval.projectId, projectMap)}</td>
-                            <td>{resolveOrgName(interval.categoryId, categoryMap)}</td>
-                            <td>{formatDurationMs(interval.durationMs)}</td>
-                            <td>
-                              <button
-                                type="button"
-                                className={styles.compactButton}
-                                onClick={() =>
-                                  onOpenIntervalInDayView(interval, {
-                                    dimension,
-                                    drilldown: activeDrilldown,
-                                    otherExpanded,
-                                  })
-                                }
-                              >
-                                Open in Day view
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <ReportIntervalsTable
+                  ariaLabel={`Supporting intervals for ${activeDrilldown.label}`}
+                  intervals={drilldownIntervals}
+                  reportingTimeZone={report.reportingTimeZone}
+                  projectMap={projectMap}
+                  categoryMap={categoryMap}
+                  onOpenIntervalInDayView={(interval) =>
+                    onOpenIntervalInDayView(interval, {
+                      dimension,
+                      drilldown: activeDrilldown,
+                      otherExpanded,
+                      ringOtherExpanded,
+                      heatmapBinMinutes,
+                      heatmapSelectedCellKey,
+                    })
+                  }
+                />
               )}
             </section>
           )}

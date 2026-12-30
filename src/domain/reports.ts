@@ -123,6 +123,14 @@ export interface ReportSourceInterval {
   readonly categoryId: string | null;
 }
 
+export interface ReportCoverageSpan {
+  readonly kind: "idle" | "unknown";
+  readonly localDate: string;
+  readonly start: string;
+  readonly end: string;
+  readonly durationMs: number;
+}
+
 export interface ActivityReport {
   readonly basis: ReportBasis;
   readonly reportingTimeZone: string;
@@ -138,6 +146,7 @@ export interface ActivityReport {
   readonly byAttribution: readonly ReportAttributionRow[];
   readonly byDay: readonly ReportDailyRow[];
   readonly intervals: readonly ReportSourceInterval[];
+  readonly coverageSpans: readonly ReportCoverageSpan[];
 }
 
 export interface ReportIntervalDrilldownFilter {
@@ -441,6 +450,7 @@ export function computeActivityReport(input: {
   >();
 
   const intervals: ReportSourceInterval[] = [];
+  const coverageSpans: ReportCoverageSpan[] = [];
 
   for (const span of sourceSpans) {
     const spanStartMs = parseIsoInstantMs(span.start);
@@ -449,9 +459,18 @@ export function computeActivityReport(input: {
     if (span.kind === "idle") {
       idleMs += span.durationMs;
       for (const bucket of dayBuckets) {
-        const overlap = Math.min(spanEndMs, bucket.endMs) - Math.max(spanStartMs, bucket.startMs);
+        const segStartMs = Math.max(spanStartMs, bucket.startMs);
+        const segEndMs = Math.min(spanEndMs, bucket.endMs);
+        const overlap = segEndMs - segStartMs;
         if (overlap > 0) {
           bucket.idleMs += overlap;
+          coverageSpans.push({
+            kind: "idle",
+            localDate: bucket.localDate,
+            start: new Date(segStartMs).toISOString(),
+            end: new Date(segEndMs).toISOString(),
+            durationMs: overlap,
+          });
         }
       }
       continue;
@@ -460,9 +479,18 @@ export function computeActivityReport(input: {
     if (span.kind === "unknown") {
       unknownMs += span.durationMs;
       for (const bucket of dayBuckets) {
-        const overlap = Math.min(spanEndMs, bucket.endMs) - Math.max(spanStartMs, bucket.startMs);
+        const segStartMs = Math.max(spanStartMs, bucket.startMs);
+        const segEndMs = Math.min(spanEndMs, bucket.endMs);
+        const overlap = segEndMs - segStartMs;
         if (overlap > 0) {
           bucket.unknownMs += overlap;
+          coverageSpans.push({
+            kind: "unknown",
+            localDate: bucket.localDate,
+            start: new Date(segStartMs).toISOString(),
+            end: new Date(segEndMs).toISOString(),
+            durationMs: overlap,
+          });
         }
       }
       continue;
@@ -661,6 +689,13 @@ export function computeActivityReport(input: {
       compareLexicographically(left.id, right.id),
   );
 
+  coverageSpans.sort(
+    (left, right) =>
+      compareLexicographically(left.start, right.start) ||
+      compareLexicographically(left.end, right.end) ||
+      compareLexicographically(left.kind, right.kind),
+  );
+
   return {
     basis: input.basis,
     reportingTimeZone: input.reportingTimeZone,
@@ -692,6 +727,7 @@ export function computeActivityReport(input: {
     byAttribution,
     byDay,
     intervals,
+    coverageSpans,
   };
 }
 
