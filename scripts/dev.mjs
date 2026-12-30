@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import process from "node:process";
 
 function parseDevPort(name, raw, fallback) {
@@ -18,12 +19,16 @@ const host = process.env["DAYSPLICE_HOST"]?.trim() || "127.0.0.1";
 const apiPort = parseDevPort("DAYSPLICE_PORT", process.env["DAYSPLICE_PORT"], 43110);
 const clientPort = parseDevPort("DAYSPLICE_CLIENT_PORT", process.env["DAYSPLICE_CLIENT_PORT"], 5173);
 
+const uiBootstrapSecret =
+  process.env["DAYSPLICE_UI_BOOTSTRAP_SECRET"]?.trim() || randomBytes(32).toString("base64url");
+
 const env = {
   ...process.env,
   DAYSPLICE_HOST: host,
   DAYSPLICE_PORT: apiPort,
   DAYSPLICE_CLIENT_PORT: clientPort,
   DAYSPLICE_SERVE_CLIENT: "false",
+  DAYSPLICE_UI_BOOTSTRAP_SECRET: uiBootstrapSecret,
 };
 
 const children = [

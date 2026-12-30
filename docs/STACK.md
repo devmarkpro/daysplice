@@ -9,7 +9,7 @@ Daysplice runs locally for one person. Keep one npm package with a browser clien
 | Server state | TanStack Query | Key reads by range, zone, device and filters. Invalidate affected ranges after edits. Keep gesture previews local. |
 | Local API | Fastify and Zod | Serve the built UI and narrow API from one loopback origin. Validate inputs and watcher responses at the boundary. |
 | Time | Pure ES2024 `Intl` IANA boundary helpers matching `Temporal` semantics | Distinguish local calendar arithmetic from elapsed durations while keeping `src/domain/` zero-dependency across runtimes; verified directly against native Node 26 `Temporal` across DST and midnight-DST transitions before adding drag controls. |
-| Persistence | SQLite behind a repository interface (`node:sqlite` evaluated first, Drizzle / `better-sqlite3` optional) | Local transactions and typed migrations for user-owned edits, projects, categories and rules. Node `26.15.0` ships built-in `node:sqlite` (`DatabaseSync` and `backup`) with zero native addon ABI rebuilds; keep SQL and migrations behind a repository interface with owner-only permissions and pre-migration backups. See [desktop portability review](DESKTOP-PORTABILITY.md). |
+| Persistence | Built-in `node:sqlite` (`DatabaseSync` and `backup`) behind `TimelineStorageRepository` (`src/server/storage/`) | Local ACID transactions, monotonic revisions, atomic undo, owner-only files (`0600`/`0700`), and verified online pre-migration backups with zero native C++ addon ABI rebuilds across macOS, Windows, and Linux; paired with an in-memory twin for contract-parity tests. See [desktop portability review](DESKTOP-PORTABILITY.md). |
 | Reports | Apache ECharts, imported by chart type | Cover distribution, lines, heatmaps, treemaps and Sankey. Use React for accessible tables, labels and drill-down controls. Prototype dense labels and keyboard access before committing to a renderer. |
 | Agents | MCP TypeScript SDK over local stdio | Reuse the dashboard service contract. Avoid a second database writer and a public listener. |
 | Verification | ESLint, Vitest, Playwright and GitHub Actions | Test calculations independently of the UI, exercise gestures and check visual changes against synthetic fixtures. |
@@ -42,4 +42,4 @@ Browser mutations and approvals require a separate authenticated UI session. Rej
 
 ## Deferred decisions
 
-Select the SQLite driver after checking installation on target platforms. Decide category-rule matching syntax and focus metrics in their own proposals. Defer cloud storage, model providers and desktop packaging.
+Decide category-rule matching syntax and focus metrics in their own proposals. Defer cloud storage, model providers and desktop packaging.

@@ -47,13 +47,17 @@ export interface ServerConfig {
   readonly reportingTimeZone: string;
   readonly activityWatchUrl: string;
   readonly activityWatchApiKey?: string;
+  readonly uiBootstrapSecret?: string;
   readonly activityWatch: ActivityWatchAdapterConfig;
   readonly appVersion: string;
   readonly logger: boolean;
   readonly now: () => Date;
 }
 
-export type PublicServerConfig = Omit<ServerConfig, "activityWatchApiKey"> & {
+export type PublicServerConfig = Omit<
+  ServerConfig,
+  "activityWatchApiKey" | "uiBootstrapSecret"
+> & {
   readonly hasActivityWatchApiKey: boolean;
 };
 
@@ -66,6 +70,7 @@ export interface ServerConfigOverrides {
   readonly reportingTimeZone?: string;
   readonly activityWatchUrl?: string;
   readonly activityWatchApiKey?: string;
+  readonly uiBootstrapSecret?: string;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly localConfigPath?: string;
   readonly appVersion?: string;
@@ -295,12 +300,12 @@ export function assertSafeActivityWatchPath(
   return trimmed;
 }
 
-function normalizeOptionalApiKey(raw: string | undefined): string | undefined {
+function normalizeOptionalSecret(raw: string | undefined, label: string): string | undefined {
   if (raw === undefined) {
     return undefined;
   }
   if (/\r|\n/.test(raw)) {
-    throw new Error("ActivityWatch API key must not contain CR or LF characters.");
+    throw new Error(`${label} must not contain CR or LF characters.`);
   }
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
@@ -512,7 +517,7 @@ function resolveActivityWatchAdapterConfig(
 }
 
 export function toPublicServerConfig(config: ServerConfig): PublicServerConfig {
-  const { activityWatchApiKey, ...rest } = config;
+  const { activityWatchApiKey, uiBootstrapSecret: _uiBootstrapSecret, ...rest } = config;
   return {
     ...rest,
     hasActivityWatchApiKey: activityWatchApiKey !== undefined,
@@ -557,10 +562,15 @@ export function resolveServerConfig(
       localConfig.activityWatchUrl ??
       "http://127.0.0.1:5600",
   );
-  const activityWatchApiKey = normalizeOptionalApiKey(
+  const activityWatchApiKey = normalizeOptionalSecret(
     overrides.activityWatchApiKey ??
       env["DAYSPLICE_AW_API_KEY"] ??
       localConfig.activityWatchApiKey,
+    "ActivityWatch API key",
+  );
+  const uiBootstrapSecret = normalizeOptionalSecret(
+    overrides.uiBootstrapSecret ?? env["DAYSPLICE_UI_BOOTSTRAP_SECRET"],
+    "UI bootstrap secret",
   );
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
@@ -576,6 +586,7 @@ export function resolveServerConfig(
     reportingTimeZone,
     activityWatchUrl,
     ...(activityWatchApiKey !== undefined ? { activityWatchApiKey } : {}),
+    ...(uiBootstrapSecret !== undefined ? { uiBootstrapSecret } : {}),
     activityWatch,
     appVersion,
     logger,

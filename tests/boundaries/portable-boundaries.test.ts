@@ -131,4 +131,26 @@ describe("portable architecture ESLint boundaries", () => {
     );
     expect(adapterHttpMessages.map((m) => m.ruleId)).toContain("no-restricted-imports");
   });
+
+  it("restricts node:sqlite, SQLite drivers, and ORM imports strictly to src/server/storage/", async () => {
+    const routeMessages = await lintSnippet(
+      "src/server/routes/violation.ts",
+      [
+        'import { DatabaseSync } from "node:sqlite";',
+        'import Database from "better-sqlite3";',
+        'import { sql } from "drizzle-orm";',
+        "export const bad = [DatabaseSync, Database, sql];",
+      ].join("\n"),
+    );
+    expect(routeMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(3);
+
+    const storageMessages = await lintSnippet(
+      "src/server/storage/ok.ts",
+      [
+        'import { DatabaseSync } from "node:sqlite";',
+        "export const ok = DatabaseSync;",
+      ].join("\n"),
+    );
+    expect(storageMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(0);
+  });
 });

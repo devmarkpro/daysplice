@@ -9,7 +9,9 @@ import {
 import {
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
+  EDIT_ENTRIES_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
+  SESSION_ENDPOINT_PATH,
   TIMELINE_ENDPOINT_PATH,
 } from "../../src/contracts/index.ts";
 
@@ -237,6 +239,72 @@ describe("DayspliceClient with configurable Transport", () => {
         localDate: "2026-02-29",
       }),
     ).rejects.toThrowError(new DayspliceApiError("Invalid timeline query parameters.", 400, "invalid-request"));
+  });
+
+  it("sends CSRF headers on edit mutations and attaches structured conflict summaries on 409 entry-conflict", async () => {
+    const seenRequests: TransportRequest[] = [];
+    const transport: ClientTransport = {
+      async request(req) {
+        seenRequests.push(req);
+        if (req.path === SESSION_ENDPOINT_PATH) {
+          return {
+            status: 200,
+            body: {
+              contractVersion: "1.0",
+              authenticated: true,
+              csrfToken: "synthetic-csrf-token-0123456789",
+              expiresAt: "2026-03-10T18:00:00.000Z",
+            },
+          };
+        }
+        return {
+          status: 409,
+          body: {
+            contractVersion: "1.0",
+            code: "entry-conflict",
+            message: "Overlaps saved entry.",
+            conflicts: [
+              {
+                entryId: "entry-1",
+                label: "Existing meeting",
+                start: "2026-03-09T13:00:00.000Z",
+                end: "2026-03-09T13:30:00.000Z",
+              },
+            ],
+          },
+        };
+      },
+    };
+
+    const client = createDayspliceClient(transport);
+    const session = await client.getSession();
+    expect(session.csrfToken).toBe("synthetic-csrf-token-0123456789");
+
+    let conflictErr: unknown;
+    try {
+      await client.createEntry(
+        {
+          deviceId: "workstation-alpha",
+          label: "Competing call",
+          start: "2026-03-09T13:15:00.000Z",
+          end: "2026-03-09T13:45:00.000Z",
+        },
+        session.csrfToken,
+      );
+    } catch (error) {
+      conflictErr = error;
+    }
+
+    expect(conflictErr).toBeInstanceOf(DayspliceApiError);
+    const apiErr = conflictErr as DayspliceApiError;
+    expect(apiErr.status).toBe(409);
+    expect(apiErr.code).toBe("entry-conflict");
+    expect(apiErr.conflicts).toHaveLength(1);
+    expect(seenRequests[1]).toMatchObject({
+      method: "POST",
+      path: EDIT_ENTRIES_ENDPOINT_PATH,
+      headers: { "x-daysplice-csrf": "synthetic-csrf-token-0123456789" },
+    });
   });
 });
 

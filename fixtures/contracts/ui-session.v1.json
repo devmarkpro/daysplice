@@ -1,0 +1,6 @@
+{
+  "contractVersion": "1.0",
+  "authenticated": true,
+  "csrfToken": "synthetic-ui-csrf-token-0123456789abcdef",
+  "expiresAt": "2026-03-10T18:00:00.000Z"
+}

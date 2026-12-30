@@ -1,6 +1,10 @@
+export type TransportMethod = "GET" | "POST" | "PATCH" | "DELETE";
+
 export interface TransportRequest {
-  readonly method: "GET";
+  readonly method: TransportMethod;
   readonly path: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
 

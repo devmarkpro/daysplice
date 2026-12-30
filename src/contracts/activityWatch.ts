@@ -11,9 +11,12 @@ function parseInstantMs(isoTimestamp: string): number {
 
 export const apiErrorCodeV1Schema = z.enum([
   "invalid-request",
+  "unauthorized",
   "forbidden",
   "not-found",
   "method-not-allowed",
+  "entry-conflict",
+  "revision-conflict",
   "device-not-found",
   "activitywatch-unavailable",
   "activitywatch-auth-required",

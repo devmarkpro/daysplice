@@ -1,35 +1,77 @@
+import type { z } from "zod";
 import {
   apiErrorResponseV1Schema,
+  correctCapturedSpanRequestV1Schema,
+  createManualEntryRequestV1Schema,
+  deleteManualEntryRequestV1Schema,
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
+  EDIT_CORRECT_ENDPOINT_PATH,
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
+  EDITED_TIMELINE_ENDPOINT_PATH,
+  entryConflictResponseV1Schema,
   HEALTH_ENDPOINT_PATH,
+  hideCapturedSpanRequestV1Schema,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
+  parseEditedTimelineResponseV1,
+  parseEditMutationResponseV1,
   parseHealthResponseV1,
+  parseRevisionsResponseV1,
   parseTimelineResponseV1,
+  parseUiSessionResponseV1,
+  restoreCorrectionRequestV1Schema,
+  SESSION_ENDPOINT_PATH,
   TIMELINE_ENDPOINT_PATH,
   timelineQueryV1Schema,
+  undoRevisionRequestV1Schema,
+  updateManualEntryRequestV1Schema,
   type ApiErrorCodeV1,
+  type CorrectCapturedSpanRequestV1,
+  type CreateManualEntryRequestV1,
+  type DeleteManualEntryRequestV1,
   type DeviceActivityQueryV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
+  type EditedTimelineResponseV1,
+  type EditMutationResponseV1,
+  type EntryConflictSummaryV1,
   type HealthResponseV1,
+  type HideCapturedSpanRequestV1,
+  type RestoreCorrectionRequestV1,
+  type RevisionsResponseV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
+  type UiSessionResponseV1,
+  type UndoRevisionRequestV1,
+  type UpdateManualEntryRequestV1,
 } from "../../contracts/index.ts";
-import type { ClientTransport } from "./transport.ts";
+import type { ClientTransport, TransportMethod } from "./transport.ts";
 
 export class DayspliceApiError extends Error {
   readonly status: number;
   readonly code?: ApiErrorCodeV1;
+  readonly conflicts?: readonly EntryConflictSummaryV1[];
 
-  constructor(message: string, status: number, code?: ApiErrorCodeV1) {
+  constructor(
+    message: string,
+    status: number,
+    code?: ApiErrorCodeV1,
+    conflicts?: readonly EntryConflictSummaryV1[],
+  ) {
     super(message);
     this.name = "DayspliceApiError";
     this.status = status;
     if (code !== undefined) {
       this.code = code;
+    }
+    if (conflicts !== undefined) {
+      this.conflicts = conflicts;
     }
   }
 }
@@ -42,9 +84,62 @@ export interface DayspliceClient {
     signal?: AbortSignal,
   ): Promise<DeviceActivityResponseV1>;
   getTimeline(query: TimelineQueryV1, signal?: AbortSignal): Promise<TimelineResponseV1>;
+  getSession(signal?: AbortSignal): Promise<UiSessionResponseV1>;
+  establishSession(bootstrapSecret?: string, signal?: AbortSignal): Promise<UiSessionResponseV1>;
+  getEditedTimeline(
+    query: TimelineQueryV1,
+    signal?: AbortSignal,
+  ): Promise<EditedTimelineResponseV1>;
+  getRevisions(signal?: AbortSignal): Promise<RevisionsResponseV1>;
+  createEntry(
+    request: CreateManualEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  updateEntry(
+    entryId: string,
+    request: UpdateManualEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  deleteEntry(
+    entryId: string,
+    request: DeleteManualEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  hideSpan(
+    request: HideCapturedSpanRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  correctCapturedSpan(
+    request: CorrectCapturedSpanRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  restoreSpan(
+    request: RestoreCorrectionRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  undoLatest(
+    request: UndoRevisionRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
 }
 
 function toApiError(body: unknown, status: number, fallbackMessage: string): DayspliceApiError {
+  const conflict = entryConflictResponseV1Schema.safeParse(body);
+  if (conflict.success) {
+    return new DayspliceApiError(
+      conflict.data.message,
+      status,
+      conflict.data.code,
+      conflict.data.conflicts,
+    );
+  }
   const parsed = apiErrorResponseV1Schema.safeParse(body);
   if (parsed.success) {
     return new DayspliceApiError(parsed.data.message, status, parsed.data.code);
@@ -52,148 +147,328 @@ function toApiError(body: unknown, status: number, fallbackMessage: string): Day
   return new DayspliceApiError(fallbackMessage, status);
 }
 
+function buildTimelineSearchParams(query: TimelineQueryV1): URLSearchParams {
+  const parsedQuery = timelineQueryV1Schema.safeParse(query);
+  if (!parsedQuery.success) {
+    throw new DayspliceApiError("Invalid timeline query parameters.", 400, "invalid-request");
+  }
+  return parsedQuery.data.kind === "local-day"
+    ? new URLSearchParams({
+        deviceId: parsedQuery.data.deviceId,
+        date: parsedQuery.data.localDate,
+      })
+    : new URLSearchParams({
+        deviceId: parsedQuery.data.deviceId,
+        start: parsedQuery.data.start,
+        end: parsedQuery.data.end,
+      });
+}
+
+function validateInput<T>(schema: z.ZodType<T>, input: T, errorMessage: string): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new DayspliceApiError(errorMessage, 400, "invalid-request");
+  }
+  return parsed.data;
+}
+
 export function createDayspliceClient(transport: ClientTransport): DayspliceClient {
+  async function requestAndParse<T>(params: {
+    readonly method: TransportMethod;
+    readonly path: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: unknown;
+    readonly signal?: AbortSignal;
+    readonly parse: (body: unknown) => T;
+    readonly failurePrefix: string;
+    readonly unexpectedMessage: string;
+  }): Promise<T> {
+    const response = await transport.request({
+      method: params.method,
+      path: params.path,
+      ...(params.headers !== undefined ? { headers: params.headers } : {}),
+      ...(params.body !== undefined ? { body: params.body } : {}),
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+    });
+
+    if (response.status < 200 || response.status >= 300) {
+      throw toApiError(
+        response.body,
+        response.status,
+        `${params.failurePrefix} with status ${String(response.status)}.`,
+      );
+    }
+
+    try {
+      return params.parse(response.body);
+    } catch {
+      throw new DayspliceApiError(params.unexpectedMessage, response.status);
+    }
+  }
+
+  async function runEditMutation<TBody>(params: {
+    readonly method: "POST" | "PATCH" | "DELETE";
+    readonly path: string;
+    readonly schema: z.ZodType<TBody>;
+    readonly input: TBody;
+    readonly invalidMessage: string;
+    readonly csrfToken: string;
+    readonly signal?: AbortSignal;
+  }): Promise<EditMutationResponseV1> {
+    const validated = validateInput(params.schema, params.input, params.invalidMessage);
+    return requestAndParse({
+      method: params.method,
+      path: params.path,
+      headers: { "x-daysplice-csrf": params.csrfToken },
+      body: validated,
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      parse: parseEditMutationResponseV1,
+      failurePrefix: "Timeline edit failed",
+      unexpectedMessage: "The local Daysplice service returned an unexpected edit response.",
+    });
+  }
+
   return {
-    async getHealth(signal?: AbortSignal): Promise<HealthResponseV1> {
-      const response = await transport.request({
+    getHealth(signal?: AbortSignal): Promise<HealthResponseV1> {
+      return requestAndParse({
         method: "GET",
         path: HEALTH_ENDPOINT_PATH,
         ...(signal !== undefined ? { signal } : {}),
+        parse: parseHealthResponseV1,
+        failurePrefix: "Health check failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected health response.",
       });
-
-      if (response.status < 200 || response.status >= 300) {
-        throw toApiError(
-          response.body,
-          response.status,
-          `Health check failed with status ${String(response.status)}.`,
-        );
-      }
-
-      try {
-        return parseHealthResponseV1(response.body);
-      } catch {
-        throw new DayspliceApiError(
-          "The local Daysplice service returned an unexpected health response.",
-          response.status,
-        );
-      }
     },
 
-    async getDevices(signal?: AbortSignal): Promise<DevicesResponseV1> {
-      const response = await transport.request({
+    getDevices(signal?: AbortSignal): Promise<DevicesResponseV1> {
+      return requestAndParse({
         method: "GET",
         path: DEVICES_ENDPOINT_PATH,
         ...(signal !== undefined ? { signal } : {}),
+        parse: parseDevicesResponseV1,
+        failurePrefix: "Device discovery failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected devices response.",
       });
-
-      if (response.status < 200 || response.status >= 300) {
-        throw toApiError(
-          response.body,
-          response.status,
-          `Device discovery failed with status ${String(response.status)}.`,
-        );
-      }
-
-      try {
-        return parseDevicesResponseV1(response.body);
-      } catch {
-        throw new DayspliceApiError(
-          "The local Daysplice service returned an unexpected devices response.",
-          response.status,
-        );
-      }
     },
 
     async getDeviceActivity(
       query: DeviceActivityQueryV1,
       signal?: AbortSignal,
     ): Promise<DeviceActivityResponseV1> {
-      const parsedQuery = deviceActivityQueryV1Schema.safeParse(query);
-      if (!parsedQuery.success) {
-        throw new DayspliceApiError(
-          "Invalid activity query parameters.",
-          400,
-          "invalid-request",
-        );
-      }
-
+      const parsed = validateInput(
+        deviceActivityQueryV1Schema,
+        query,
+        "Invalid activity query parameters.",
+      );
       const params = new URLSearchParams({
-        deviceId: parsedQuery.data.deviceId,
-        start: parsedQuery.data.start,
-        end: parsedQuery.data.end,
+        deviceId: parsed.deviceId,
+        start: parsed.start,
+        end: parsed.end,
       });
-
-      const response = await transport.request({
+      return requestAndParse({
         method: "GET",
         path: `${DEVICE_ACTIVITY_ENDPOINT_PATH}?${params.toString()}`,
         ...(signal !== undefined ? { signal } : {}),
+        parse: parseDeviceActivityResponseV1,
+        failurePrefix: "Activity read failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected activity response.",
       });
-
-      if (response.status < 200 || response.status >= 300) {
-        throw toApiError(
-          response.body,
-          response.status,
-          `Activity read failed with status ${String(response.status)}.`,
-        );
-      }
-
-      try {
-        return parseDeviceActivityResponseV1(response.body);
-      } catch {
-        throw new DayspliceApiError(
-          "The local Daysplice service returned an unexpected activity response.",
-          response.status,
-        );
-      }
     },
 
-    async getTimeline(
-      query: TimelineQueryV1,
-      signal?: AbortSignal,
-    ): Promise<TimelineResponseV1> {
-      const parsedQuery = timelineQueryV1Schema.safeParse(query);
-      if (!parsedQuery.success) {
-        throw new DayspliceApiError(
-          "Invalid timeline query parameters.",
-          400,
-          "invalid-request",
-        );
-      }
-
-      const params =
-        parsedQuery.data.kind === "local-day"
-          ? new URLSearchParams({
-              deviceId: parsedQuery.data.deviceId,
-              date: parsedQuery.data.localDate,
-            })
-          : new URLSearchParams({
-              deviceId: parsedQuery.data.deviceId,
-              start: parsedQuery.data.start,
-              end: parsedQuery.data.end,
-            });
-
-      const response = await transport.request({
+    async getTimeline(query: TimelineQueryV1, signal?: AbortSignal): Promise<TimelineResponseV1> {
+      const params = buildTimelineSearchParams(query);
+      return requestAndParse({
         method: "GET",
         path: `${TIMELINE_ENDPOINT_PATH}?${params.toString()}`,
         ...(signal !== undefined ? { signal } : {}),
+        parse: parseTimelineResponseV1,
+        failurePrefix: "Timeline read failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected timeline response.",
       });
+    },
 
-      if (response.status < 200 || response.status >= 300) {
-        throw toApiError(
-          response.body,
-          response.status,
-          `Timeline read failed with status ${String(response.status)}.`,
+    getSession(signal?: AbortSignal): Promise<UiSessionResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: SESSION_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseUiSessionResponseV1,
+        failurePrefix: "UI session check failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected session response.",
+      });
+    },
+
+    // Browsers obtain their HttpOnly UI session cookie via top-level HTML shell navigation
+    // and call getSession(); desktop or headless hosts supply their bootstrap secret explicitly.
+    establishSession(
+      bootstrapSecret?: string,
+      signal?: AbortSignal,
+    ): Promise<UiSessionResponseV1> {
+      return requestAndParse({
+        method: "POST",
+        path: SESSION_ENDPOINT_PATH,
+        ...(bootstrapSecret !== undefined
+          ? { headers: { "x-daysplice-bootstrap": bootstrapSecret } }
+          : {}),
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseUiSessionResponseV1,
+        failurePrefix: "UI session establishment failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected session response.",
+      });
+    },
+
+    async getEditedTimeline(
+      query: TimelineQueryV1,
+      signal?: AbortSignal,
+    ): Promise<EditedTimelineResponseV1> {
+      const params = buildTimelineSearchParams(query);
+      return requestAndParse({
+        method: "GET",
+        path: `${EDITED_TIMELINE_ENDPOINT_PATH}?${params.toString()}`,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseEditedTimelineResponseV1,
+        failurePrefix: "Edited timeline read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected edited timeline response.",
+      });
+    },
+
+    getRevisions(signal?: AbortSignal): Promise<RevisionsResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: EDIT_REVISIONS_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRevisionsResponseV1,
+        failurePrefix: "Revision history read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected revision history response.",
+      });
+    },
+
+    createEntry(
+      request: CreateManualEntryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_ENTRIES_ENDPOINT_PATH,
+        schema: createManualEntryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid manual entry payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    updateEntry(
+      entryId: string,
+      request: UpdateManualEntryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = entryId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid entry identifier.", 400, "invalid-request"),
         );
       }
+      return runEditMutation({
+        method: "PATCH",
+        path: `${EDIT_ENTRIES_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: updateManualEntryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid entry update payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
 
-      try {
-        return parseTimelineResponseV1(response.body);
-      } catch {
-        throw new DayspliceApiError(
-          "The local Daysplice service returned an unexpected timeline response.",
-          response.status,
+    deleteEntry(
+      entryId: string,
+      request: DeleteManualEntryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = entryId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid entry identifier.", 400, "invalid-request"),
         );
       }
+      return runEditMutation({
+        method: "DELETE",
+        path: `${EDIT_ENTRIES_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: deleteManualEntryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid entry delete payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    hideSpan(
+      request: HideCapturedSpanRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_HIDE_ENDPOINT_PATH,
+        schema: hideCapturedSpanRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid hide span payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    correctCapturedSpan(
+      request: CorrectCapturedSpanRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_CORRECT_ENDPOINT_PATH,
+        schema: correctCapturedSpanRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid captured-span correction payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    restoreSpan(
+      request: RestoreCorrectionRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_RESTORE_ENDPOINT_PATH,
+        schema: restoreCorrectionRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid restore payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    undoLatest(
+      request: UndoRevisionRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_UNDO_ENDPOINT_PATH,
+        schema: undoRevisionRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid undo payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
     },
   };
 }

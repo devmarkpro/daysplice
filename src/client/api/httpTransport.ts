@@ -14,12 +14,21 @@ export function createHttpTransport(options: HttpTransportOptions = {}): ClientT
   return {
     async request(request: TransportRequest): Promise<TransportResponse> {
       const url = `${baseUrl}${request.path}`;
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+        ...request.headers,
+      };
+      const hasBody = request.body !== undefined;
+      if (hasBody) {
+        headers["Content-Type"] = "application/json";
+      }
+
       const init: RequestInit = {
         method: request.method,
-        headers: {
-          Accept: "application/json",
-        },
+        headers,
+        credentials: "same-origin",
         cache: "no-store",
+        ...(hasBody ? { body: JSON.stringify(request.body) } : {}),
         ...(request.signal !== undefined ? { signal: request.signal } : {}),
       };
 

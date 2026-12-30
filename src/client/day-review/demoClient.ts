@@ -2,18 +2,26 @@ import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import {
   CONTRACT_VERSION,
   parseDevicesResponseV1,
+  parseEditedTimelineResponseV1,
   parseHealthResponseV1,
+  parseRevisionsResponseV1,
   parseSyntheticActivityDatasetV1,
   parseTimelineResponseV1,
+  parseUiSessionResponseV1,
   type ActivityReadStateV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
   type DiscoveredDeviceV1,
+  type EditedTimelineResponseV1,
+  type EditMutationResponseV1,
   type HealthResponseV1,
+  type RevisionsResponseV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
+  type UiSessionResponseV1,
 } from "../../contracts/index.ts";
 import {
+  reconstructEditedTimeline,
   reconstructObservedTimeline,
   type ObservedIdleEventInput,
   type ObservedTimelineQuery,
@@ -128,6 +136,62 @@ export function createDemoClient(): DayspliceClient {
     discoveredDevices.map((device) => [device.deviceId, buildDemoEvidenceForDevice(device)]),
   );
 
+  function unsupportedDemoMutation(): Promise<EditMutationResponseV1> {
+    return Promise.reject(
+      new DayspliceApiError(
+        "Demo mode edits are not available in read-only day review.",
+        400,
+        "invalid-request",
+      ),
+    );
+  }
+
+  function buildDemoSession(): Promise<UiSessionResponseV1> {
+    return Promise.resolve(
+      parseUiSessionResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        authenticated: true,
+        csrfToken: "demo-synthetic-csrf-token-00000000",
+        expiresAt: "2026-03-10T18:00:00.000Z",
+      }),
+    );
+  }
+
+  function computeDemoTimeline(query: TimelineQueryV1) {
+    const device = deviceMap.get(query.deviceId);
+    if (device === undefined) {
+      throw new DayspliceApiError(
+        "The requested demo device was not found.",
+        404,
+        "device-not-found",
+      );
+    }
+
+    const evidence = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+    const reconstructed = reconstructObservedTimeline({
+      query: toDomainQuery(query),
+      windowEvents: evidence.windowEvents,
+      idleEvents: evidence.idleEvents,
+    });
+
+    let state: ActivityReadStateV1 = "ok";
+    if (device.watchers.window === "missing") {
+      state = "missing-watcher";
+    } else if (reconstructed.spans.length === 0) {
+      state = "empty";
+    }
+
+    return {
+      device,
+      reconstructed,
+      state,
+      responseQuery:
+        query.kind === "local-day"
+          ? ({ kind: "local-day", localDate: query.localDate } as const)
+          : ({ kind: "half-open-range" } as const),
+    };
+  }
+
   return {
     async getHealth(): Promise<HealthResponseV1> {
       return parseHealthResponseV1({
@@ -160,38 +224,14 @@ export function createDemoClient(): DayspliceClient {
     },
 
     async getTimeline(query: TimelineQueryV1): Promise<TimelineResponseV1> {
-      const device = deviceMap.get(query.deviceId);
-      if (device === undefined) {
-        throw new DayspliceApiError(
-          "The requested demo device was not found.",
-          404,
-          "device-not-found",
-        );
-      }
-
-      const evidence = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
-      const reconstructed = reconstructObservedTimeline({
-        query: toDomainQuery(query),
-        windowEvents: evidence.windowEvents,
-        idleEvents: evidence.idleEvents,
-      });
-
-      let state: ActivityReadStateV1 = "ok";
-      if (device.watchers.window === "missing") {
-        state = "missing-watcher";
-      } else if (reconstructed.spans.length === 0) {
-        state = "empty";
-      }
+      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(query);
 
       return parseTimelineResponseV1({
         contractVersion: CONTRACT_VERSION,
         basis: "observed",
         reportingTimeZone: parsedDemoDataset.reportingTimeZone,
         device,
-        query:
-          query.kind === "local-day"
-            ? { kind: "local-day", localDate: query.localDate }
-            : { kind: "half-open-range" },
+        query: responseQuery,
         range: {
           start: reconstructed.rangeStart,
           end: reconstructed.rangeEnd,
@@ -204,5 +244,64 @@ export function createDemoClient(): DayspliceClient {
         totals: reconstructed.totals,
       });
     },
+
+    getSession: buildDemoSession,
+    establishSession: buildDemoSession,
+
+    async getEditedTimeline(query: TimelineQueryV1): Promise<EditedTimelineResponseV1> {
+      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(query);
+      const edited = reconstructEditedTimeline({
+        deviceId: device.deviceId,
+        observed: reconstructed,
+        entries: [],
+        hiddenSpans: [],
+      });
+
+      return parseEditedTimelineResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        device,
+        query: responseQuery,
+        range: {
+          start: reconstructed.rangeStart,
+          end: reconstructed.rangeEnd,
+          durationMs: reconstructed.rangeDurationMs,
+        },
+        state,
+        truncated: false,
+        incompleteRanges: [],
+        revision: 0,
+        canUndo: false,
+        observed: {
+          basis: "observed",
+          spans: reconstructed.spans,
+          totals: reconstructed.totals,
+        },
+        edited: {
+          basis: "edited",
+          spans: edited.spans,
+          totals: edited.totals,
+          entries: [],
+          hiddenSpans: [],
+        },
+      });
+    },
+
+    async getRevisions(): Promise<RevisionsResponseV1> {
+      return parseRevisionsResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        currentRevision: 0,
+        canUndo: false,
+        revisions: [],
+      });
+    },
+
+    createEntry: unsupportedDemoMutation,
+    updateEntry: unsupportedDemoMutation,
+    deleteEntry: unsupportedDemoMutation,
+    hideSpan: unsupportedDemoMutation,
+    correctCapturedSpan: unsupportedDemoMutation,
+    restoreSpan: unsupportedDemoMutation,
+    undoLatest: unsupportedDemoMutation,
   };
 }

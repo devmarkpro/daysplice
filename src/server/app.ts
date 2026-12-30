@@ -9,7 +9,13 @@ import Fastify, {
 } from "fastify";
 import {
   CONTRACT_VERSION,
+  EDIT_CORRECT_ENDPOINT_PATH,
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
   parseApiErrorResponseV1,
+  SESSION_ENDPOINT_PATH,
   type ApiErrorCodeV1,
 } from "../contracts/index.ts";
 import {
@@ -17,13 +23,33 @@ import {
   createActivityWatchAdapter,
   type ActivityWatchAdapter,
 } from "./activitywatch/index.ts";
+import {
+  createUiSessionManager,
+  type UiSessionManager,
+} from "./auth/index.ts";
 import { isLoopbackHost, type ServerConfig } from "./config.ts";
 import { registerApiRoutes } from "./routes/index.ts";
+import {
+  createSqliteTimelineRepository,
+  openExistingSqliteTimelineRepository,
+  type TimelineStorageRepository,
+} from "./storage/index.ts";
 
 export interface CreateAppOptions {
   readonly logStream?: Writable;
   readonly activityWatchAdapter?: ActivityWatchAdapter;
+  readonly timelineRepository?: TimelineStorageRepository;
+  readonly uiSessionManager?: UiSessionManager;
+  readonly uiBootstrapSecret?: string;
 }
+
+const POST_ONLY_EDIT_PATHS = new Set<string>([
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_CORRECT_ENDPOINT_PATH,
+  EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
+]);
 
 function sendApiError(
   reply: FastifyReply,
@@ -131,6 +157,26 @@ function hasFileExtension(pathname: string): boolean {
   return baseName.includes(".");
 }
 
+function getAllowedApiMethods(pathname: string): readonly string[] {
+  if (pathname === SESSION_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "POST"];
+  }
+  if (POST_ONLY_EDIT_PATHS.has(pathname)) {
+    return ["POST"];
+  }
+  const entrySegment = pathname.slice(EDIT_ENTRIES_ENDPOINT_PATH.length + 1);
+  if (
+    pathname.startsWith(`${EDIT_ENTRIES_ENDPOINT_PATH}/`) &&
+    entrySegment.length > 0 &&
+    !entrySegment.includes("/")
+  ) {
+    return ["PATCH", "DELETE"];
+  }
+  return ["GET", "HEAD"];
+}
+
+const STATE_CHANGING_METHODS = new Set<string>(["POST", "PATCH", "DELETE", "PUT"]);
+
 function enforceApiPolicy(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -138,8 +184,16 @@ function enforceApiPolicy(
   reply.header("Cache-Control", "no-store");
 
   const secFetchSite = request.headers["sec-fetch-site"];
-  if (typeof secFetchSite === "string" && secFetchSite.toLowerCase() === "cross-site") {
-    return sendApiError(reply, 403, "forbidden", "Cross-site API requests are rejected.");
+  if (typeof secFetchSite === "string") {
+    const normalizedSite = secFetchSite.toLowerCase();
+    if (normalizedSite !== "same-origin" && normalizedSite !== "none") {
+      return sendApiError(
+        reply,
+        403,
+        "forbidden",
+        "Cross-site and cross-port API requests are rejected.",
+      );
+    }
   }
 
   const originHeader = request.headers.origin;
@@ -151,17 +205,97 @@ function enforceApiPolicy(
     return sendApiError(reply, 403, "forbidden", "Cross-origin API requests are rejected.");
   }
 
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    reply.header("Allow", "GET, HEAD");
+  const pathname = decodeRequestPathname(request.url);
+  const allowedMethods = getAllowedApiMethods(pathname);
+  if (!allowedMethods.includes(request.method)) {
+    reply.header("Allow", allowedMethods.join(", "));
     return sendApiError(
       reply,
       405,
       "method-not-allowed",
-      "API routes accept only GET and HEAD requests.",
+      `Method ${request.method} is not allowed on this API route.`,
+    );
+  }
+
+  if (STATE_CHANGING_METHODS.has(request.method) && typeof originHeader !== "string") {
+    return sendApiError(
+      reply,
+      403,
+      "forbidden",
+      "Mutation API requests require a same-origin loopback Origin header.",
     );
   }
 
   return undefined;
+}
+
+function createRepositoryLifecycle(
+  config: ServerConfig,
+  injectedRepository: TimelineStorageRepository | undefined,
+): {
+  readonly openExistingIfPresent: () => Promise<void>;
+  readonly getForRead: () => TimelineStorageRepository | null;
+  readonly getForWrite: () => Promise<TimelineStorageRepository>;
+  readonly close: () => Promise<void>;
+} {
+  let ownedRepo: TimelineStorageRepository | null = null;
+  let initPromise: Promise<TimelineStorageRepository> | null = null;
+
+  function ensureOwnedRepo(): Promise<TimelineStorageRepository> {
+    if (ownedRepo !== null) {
+      return Promise.resolve(ownedRepo);
+    }
+    initPromise ??= createSqliteTimelineRepository({
+      dataDir: config.dataDir,
+      now: config.now,
+    })
+      .then((repo) => {
+        ownedRepo = repo;
+        return repo;
+      })
+      .catch((error: unknown) => {
+        initPromise = null;
+        throw error;
+      });
+    return initPromise;
+  }
+
+  return {
+    async openExistingIfPresent(): Promise<void> {
+      if (injectedRepository !== undefined || ownedRepo !== null) {
+        return;
+      }
+      const existing = await openExistingSqliteTimelineRepository({
+        dataDir: config.dataDir,
+        now: config.now,
+      });
+      if (existing !== null) {
+        ownedRepo = existing;
+      }
+    },
+    getForRead(): TimelineStorageRepository | null {
+      return injectedRepository ?? ownedRepo;
+    },
+    async getForWrite(): Promise<TimelineStorageRepository> {
+      if (injectedRepository !== undefined) {
+        return injectedRepository;
+      }
+      return ensureOwnedRepo();
+    },
+    async close(): Promise<void> {
+      if (initPromise !== null && ownedRepo === null) {
+        try {
+          await initPromise;
+        } catch {
+          // Ignore failed lazy initialization during shutdown
+        }
+      }
+      if (ownedRepo !== null) {
+        ownedRepo.close();
+        ownedRepo = null;
+      }
+    },
+  };
 }
 
 export async function createApp(
@@ -176,17 +310,32 @@ export async function createApp(
             "req.headers.authorization",
             "req.headers.cookie",
             "req.headers['x-api-key']",
+            "req.headers['x-daysplice-csrf']",
+            "req.headers['x-daysplice-bootstrap']",
+            "res.headers['set-cookie']",
             "headers.authorization",
             "headers.cookie",
+            "headers['x-daysplice-csrf']",
+            "headers['x-daysplice-bootstrap']",
             "*.authorization",
             "*.activityWatchApiKey",
+            "*.uiBootstrapSecret",
+            "*.bootstrapSecret",
             "*.apiKey",
+            "*.csrfToken",
+            "*.sessionId",
             "*.title",
+            "*.label",
+            "*.conflicts",
             "*.url",
+            "*.note",
+            "*.notes",
             "*.windowEvents",
             "*.idleEvents",
             "*.spans",
             "*.sources",
+            "*.entries",
+            "*.hiddenSpans",
           ],
           censor: "[redacted]",
         },
@@ -232,6 +381,21 @@ export async function createApp(
       adapterConfig: config.activityWatch,
     });
 
+  const bootstrapSecret = options.uiBootstrapSecret ?? config.uiBootstrapSecret;
+  const uiSessions =
+    options.uiSessionManager ??
+    createUiSessionManager({
+      now: config.now,
+      ...(bootstrapSecret !== undefined ? { bootstrapSecret } : {}),
+    });
+
+  const repoLifecycle = createRepositoryLifecycle(config, options.timelineRepository);
+  await repoLifecycle.openExistingIfPresent();
+
+  app.addHook("onClose", async () => {
+    await repoLifecycle.close();
+  });
+
   // Global Cache-Control and loopback Host validation on every request
   app.addHook("onRequest", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -252,6 +416,23 @@ export async function createApp(
 
     if (error instanceof ActivityWatchAdapterError) {
       return sendApiError(reply, error.httpStatus, error.code, error.message);
+    }
+
+    const statusCode =
+      typeof error === "object" &&
+      error !== null &&
+      "statusCode" in error &&
+      typeof (error as { statusCode: unknown }).statusCode === "number"
+        ? (error as { statusCode: number }).statusCode
+        : undefined;
+
+    if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
+      return sendApiError(
+        reply,
+        statusCode,
+        "invalid-request",
+        "Malformed or unsupported request body.",
+      );
     }
 
     const errorCode =
@@ -294,6 +475,9 @@ export async function createApp(
       reportingTimeZone: config.reportingTimeZone,
       now: config.now,
       activityWatchAdapter,
+      uiSessions,
+      getRepositoryForRead: repoLifecycle.getForRead,
+      getRepositoryForWrite: repoLifecycle.getForWrite,
     });
   });
 
@@ -304,6 +488,39 @@ export async function createApp(
         `Built client assets not found at "${indexHtmlPath}". Run "npm run build" first (or set DAYSPLICE_SERVE_CLIENT=false for API-only mode).`,
       );
     }
+
+    // Issue an HttpOnly SameSite=Strict UI session cookie on top-level HTML shell navigation
+    app.addHook("onSend", async (request, reply, payload) => {
+      const pathname = decodeRequestPathname(request.url);
+      const accept = request.headers.accept ?? "";
+      const secFetchSite = request.headers["sec-fetch-site"];
+      const secFetchMode = request.headers["sec-fetch-mode"];
+      const secFetchDest = request.headers["sec-fetch-dest"];
+      const isAllowedSite =
+        typeof secFetchSite === "string" &&
+        (secFetchSite.toLowerCase() === "same-origin" || secFetchSite.toLowerCase() === "none");
+      const isAllowedMode =
+        typeof secFetchMode === "string" && secFetchMode.toLowerCase() === "navigate";
+      const isAllowedDest =
+        typeof secFetchDest === "string" && secFetchDest.toLowerCase() === "document";
+
+      if (
+        request.method === "GET" &&
+        reply.statusCode === 200 &&
+        !isApiPathname(pathname) &&
+        !hasFileExtension(pathname) &&
+        accept.includes("text/html") &&
+        isAllowedSite &&
+        isAllowedMode &&
+        isAllowedDest &&
+        request.headers.authorization === undefined &&
+        uiSessions.getSessionFromRequest(request) === null
+      ) {
+        const issued = uiSessions.issueSession();
+        reply.header("Set-Cookie", issued.setCookieHeader);
+      }
+      return payload;
+    });
 
     await app.register(fastifyStatic, {
       root: config.clientDistDir,

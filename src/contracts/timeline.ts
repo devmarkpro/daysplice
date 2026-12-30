@@ -7,9 +7,12 @@ import {
 import {
   intervalTotalsV1Schema,
   timelineSpanV1Schema,
-  type TimelineSpanV1,
 } from "./intervalVectors.ts";
-import { validateHalfOpenPair } from "./validation.ts";
+import {
+  validateHalfOpenPair,
+  validateObservedSpansAndTotals,
+  validateObservedStateInvariants,
+} from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
 export const TIMELINE_ENDPOINT_PATH = "/api/v1/timeline" as const;
@@ -113,105 +116,6 @@ export const timelineRangeV1Schema = z
     validateHalfOpenPair(range.start, range.end, ctx, range.durationMs);
   });
 
-function validateTimelineSpansAndTotals(
-  spans: readonly TimelineSpanV1[],
-  rangeStartMs: number,
-  rangeEndMs: number,
-  expectedTotals: { readonly activeMs: number; readonly idleMs: number; readonly unknownMs: number },
-  ctx: z.RefinementCtx,
-): void {
-  let previousEndMs = rangeStartMs;
-  let activeMs = 0;
-  let idleMs = 0;
-  let unknownMs = 0;
-
-  for (const [index, span] of spans.entries()) {
-    const startMs = Date.parse(span.start);
-    const endMs = Date.parse(span.end);
-
-    if (startMs < rangeStartMs || endMs > rangeEndMs) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Timeline span must lie within [range.start, range.end).",
-        path: ["spans", index],
-      });
-    } else if (startMs < previousEndMs) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Timeline spans must be sorted chronologically without overlapping.",
-        path: ["spans", index, "start"],
-      });
-    }
-
-    previousEndMs = Math.max(previousEndMs, endMs);
-
-    if (span.kind === "active") {
-      activeMs += span.durationMs;
-    } else if (span.kind === "idle") {
-      idleMs += span.durationMs;
-    } else {
-      unknownMs += span.durationMs;
-    }
-  }
-
-  if (
-    expectedTotals.activeMs !== activeMs ||
-    expectedTotals.idleMs !== idleMs ||
-    expectedTotals.unknownMs !== unknownMs
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      message: "totals must equal the exact millisecond sums of spans by kind.",
-      path: ["totals"],
-    });
-  }
-}
-
-function validateTimelineStateInvariants(
-  response: {
-    readonly state: "ok" | "empty" | "missing-watcher";
-    readonly device: { readonly watchers: { readonly window: "present" | "missing" } };
-    readonly spans: readonly TimelineSpanV1[];
-    readonly incompleteRanges: readonly unknown[];
-  },
-  ctx: z.RefinementCtx,
-): void {
-  if (response.state === "empty") {
-    if (response.device.watchers.window !== "present") {
-      ctx.addIssue({
-        code: "custom",
-        message: 'state "empty" requires an available window watcher.',
-        path: ["state"],
-      });
-    }
-    if (response.spans.length > 0 || response.incompleteRanges.length > 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: 'state "empty" cannot include spans or incompleteRanges.',
-        path: ["state"],
-      });
-    }
-    return;
-  }
-
-  if (response.state === "missing-watcher") {
-    if (response.device.watchers.window !== "missing") {
-      ctx.addIssue({
-        code: "custom",
-        message: 'state "missing-watcher" requires watchers.window to be "missing".',
-        path: ["state"],
-      });
-    }
-    if (response.spans.some((span) => span.kind === "active")) {
-      ctx.addIssue({
-        code: "custom",
-        message: 'state "missing-watcher" cannot include active spans.',
-        path: ["spans"],
-      });
-    }
-  }
-}
-
 export const timelineResponseV1Schema = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -239,16 +143,26 @@ export const timelineResponseV1Schema = z
     const rangeStartMs = Date.parse(response.range.start);
     const rangeEndMs = Date.parse(response.range.end);
     if (Number.isFinite(rangeStartMs) && Number.isFinite(rangeEndMs) && rangeEndMs > rangeStartMs) {
-      validateTimelineSpansAndTotals(
+      validateObservedSpansAndTotals(
         response.spans,
         rangeStartMs,
         rangeEndMs,
         response.totals,
+        [],
         ctx,
       );
     }
 
-    validateTimelineStateInvariants(response, ctx);
+    validateObservedStateInvariants(
+      {
+        state: response.state,
+        device: response.device,
+        spans: response.spans,
+        incompleteRanges: response.incompleteRanges,
+        spansPath: ["spans"],
+      },
+      ctx,
+    );
   });
 
 export type TimelineLocalDayQueryV1 = z.infer<typeof timelineLocalDayQueryV1Schema>;

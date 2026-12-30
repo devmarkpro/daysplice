@@ -1,0 +1,21 @@
+{
+  "contractVersion": "1.0",
+  "currentRevision": 2,
+  "canUndo": true,
+  "revisions": [
+    {
+      "revision": 2,
+      "operation": "update-entry",
+      "deviceId": "workstation-alpha",
+      "createdAt": "2026-03-09T15:05:00.000Z",
+      "undoneByRevision": null
+    },
+    {
+      "revision": 1,
+      "operation": "create-entry",
+      "deviceId": "workstation-alpha",
+      "createdAt": "2026-03-09T15:00:00.000Z",
+      "undoneByRevision": null
+    }
+  ]
+}

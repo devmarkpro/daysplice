@@ -1,0 +1,546 @@
+import { z } from "zod";
+import {
+  activityReadStateV1Schema,
+  discoveredDeviceV1Schema,
+  incompleteRangeV1Schema,
+} from "./activityWatch.ts";
+import {
+  activeTimelineSpanV1Schema,
+  idleTimelineSpanV1Schema,
+  intervalTotalsV1Schema,
+  timelineSpanV1Schema,
+  unknownTimelineSpanV1Schema,
+} from "./intervalVectors.ts";
+import { timelineRangeV1Schema, timelineResponseQueryV1Schema } from "./timeline.ts";
+import {
+  validateHalfOpenPair,
+  validateObservedSpansAndTotals,
+  validateObservedStateInvariants,
+  validateOrderedRangeSpans,
+} from "./validation.ts";
+import { CONTRACT_VERSION } from "./version.ts";
+
+export const SESSION_ENDPOINT_PATH = "/api/v1/session" as const;
+export const EDITED_TIMELINE_ENDPOINT_PATH = "/api/v1/edits/timeline" as const;
+export const EDIT_ENTRIES_ENDPOINT_PATH = "/api/v1/edits/entries" as const;
+export const EDIT_HIDE_ENDPOINT_PATH = "/api/v1/edits/hide" as const;
+export const EDIT_CORRECT_ENDPOINT_PATH = "/api/v1/edits/correct" as const;
+export const EDIT_RESTORE_ENDPOINT_PATH = "/api/v1/edits/restore" as const;
+export const EDIT_UNDO_ENDPOINT_PATH = "/api/v1/edits/undo" as const;
+export const EDIT_REVISIONS_ENDPOINT_PATH = "/api/v1/edits/revisions" as const;
+
+export const uiSessionResponseV1Schema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION),
+  authenticated: z.literal(true),
+  csrfToken: z.string().min(16).max(256),
+  expiresAt: z.iso.datetime(),
+});
+
+export const sourceAnchorV1Schema = z
+  .object({
+    bucketId: z.string().min(1).max(256),
+    eventId: z.string().min(1).max(512),
+    originalStart: z.iso.datetime(),
+    originalEnd: z.iso.datetime(),
+  })
+  .superRefine((anchor, ctx) => {
+    validateHalfOpenPair(anchor.originalStart, anchor.originalEnd, ctx);
+  });
+
+export const sourceAnchorRequestV1Schema = z
+  .object({
+    bucketId: z.string().min(1).max(256),
+    eventId: z.string().min(1).max(512),
+    originalStart: z.iso.datetime({ offset: true }),
+    originalEnd: z.iso.datetime({ offset: true }),
+  })
+  .superRefine((anchor, ctx) => {
+    validateHalfOpenPair(anchor.originalStart, anchor.originalEnd, ctx);
+  });
+
+export const savedEntryKindV1Schema = z.enum(["manual", "correction"]);
+export const hiddenSpanReasonV1Schema = z.enum(["deleted", "moved", "resized"]);
+export const anchorSourceStatusV1Schema = z.enum([
+  "none",
+  "matched",
+  "changed",
+  "missing",
+  "outside-range",
+]);
+export const conflictResolutionStrategyV1Schema = z.enum([
+  "reject",
+  "trim-existing",
+  "replace-existing",
+]);
+
+export const savedTimelineEntryV1Schema = z
+  .object({
+    id: z.string().min(1).max(128),
+    deviceId: z.string().min(1).max(256),
+    kind: savedEntryKindV1Schema,
+    label: z.string().min(1).max(200),
+    note: z.string().max(4000),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    hiddenSpanId: z.string().min(1).max(128).nullable(),
+    sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .superRefine((entry, ctx) => {
+    validateHalfOpenPair(entry.start, entry.end, ctx);
+  });
+
+export const hiddenTimelineSpanV1Schema = z
+  .object({
+    id: z.string().min(1).max(128),
+    deviceId: z.string().min(1).max(256),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    reason: hiddenSpanReasonV1Schema,
+    linkedEntryId: z.string().min(1).max(128).nullable(),
+    sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
+    createdAt: z.iso.datetime(),
+  })
+  .superRefine((span, ctx) => {
+    validateHalfOpenPair(span.start, span.end, ctx);
+  });
+
+export const manualEntryEditedSpanV1Schema = z
+  .object({
+    kind: z.literal("manual-entry"),
+    entryId: z.string().min(1).max(128),
+    entryKind: savedEntryKindV1Schema,
+    label: z.string().min(1).max(200),
+    note: z.string().max(4000),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    durationMs: z.number().int().positive(),
+    originalStart: z.iso.datetime(),
+    originalEnd: z.iso.datetime(),
+    continuesBefore: z.boolean(),
+    continuesAfter: z.boolean(),
+    hiddenSpanId: z.string().min(1).max(128).nullable(),
+    sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
+    sourceStatus: anchorSourceStatusV1Schema,
+  })
+  .superRefine((span, ctx) => {
+    validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
+    validateHalfOpenPair(span.originalStart, span.originalEnd, ctx);
+  });
+
+export const hiddenEditedSpanV1Schema = z
+  .object({
+    kind: z.literal("hidden"),
+    hiddenSpanId: z.string().min(1).max(128),
+    reason: hiddenSpanReasonV1Schema,
+    linkedEntryId: z.string().min(1).max(128).nullable(),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    durationMs: z.number().int().positive(),
+    originalStart: z.iso.datetime(),
+    originalEnd: z.iso.datetime(),
+    continuesBefore: z.boolean(),
+    continuesAfter: z.boolean(),
+    sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
+    sourceStatus: anchorSourceStatusV1Schema,
+  })
+  .superRefine((span, ctx) => {
+    validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
+    validateHalfOpenPair(span.originalStart, span.originalEnd, ctx);
+  });
+
+export const editedTimelineSpanV1Schema = z.discriminatedUnion("kind", [
+  manualEntryEditedSpanV1Schema,
+  hiddenEditedSpanV1Schema,
+  activeTimelineSpanV1Schema,
+  idleTimelineSpanV1Schema,
+  unknownTimelineSpanV1Schema,
+]);
+
+export const editedTimelineTotalsV1Schema = z
+  .object({
+    activeMs: z.number().int().nonnegative(),
+    observedActiveMs: z.number().int().nonnegative(),
+    manualEntryMs: z.number().int().nonnegative(),
+    hiddenMs: z.number().int().nonnegative(),
+    idleMs: z.number().int().nonnegative(),
+    unknownMs: z.number().int().nonnegative(),
+  })
+  .superRefine((totals, ctx) => {
+    if (totals.activeMs !== totals.observedActiveMs + totals.manualEntryMs) {
+      ctx.addIssue({
+        code: "custom",
+        message: "edited totals.activeMs must equal observedActiveMs + manualEntryMs.",
+        path: ["activeMs"],
+      });
+    }
+  });
+
+export const entryConflictSummaryV1Schema = z
+  .object({
+    entryId: z.string().min(1).max(128),
+    label: z.string().min(1).max(200),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+  })
+  .superRefine((conflict, ctx) => {
+    validateHalfOpenPair(conflict.start, conflict.end, ctx);
+  });
+
+export const entryConflictResponseV1Schema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION),
+  code: z.literal("entry-conflict"),
+  message: z.string().min(1),
+  conflicts: z.array(entryConflictSummaryV1Schema).min(1),
+});
+
+export const createManualEntryRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    label: z.string().trim().min(1).max(200),
+    note: z.string().max(4000).optional(),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    conflictResolution: conflictResolutionStrategyV1Schema.optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.start, req.end, ctx);
+  });
+
+export const updateManualEntryRequestV1Schema = z
+  .strictObject({
+    label: z.string().trim().min(1).max(200).optional(),
+    note: z.string().max(4000).optional(),
+    start: z.iso.datetime({ offset: true }).optional(),
+    end: z.iso.datetime({ offset: true }).optional(),
+    conflictResolution: conflictResolutionStrategyV1Schema.optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    const hasStart = req.start !== undefined;
+    const hasEnd = req.end !== undefined;
+    if (hasStart !== hasEnd) {
+      ctx.addIssue({
+        code: "custom",
+        message: "start and end must be provided together when updating entry timing.",
+        path: [hasStart ? "end" : "start"],
+      });
+      return;
+    }
+    if (req.start !== undefined && req.end !== undefined) {
+      validateHalfOpenPair(req.start, req.end, ctx);
+    }
+    if (req.label === undefined && req.note === undefined && !hasStart) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one field (label, note, or start/end) must be provided.",
+        path: ["label"],
+      });
+    }
+  });
+
+export const deleteManualEntryRequestV1Schema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const hideCapturedSpanRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    sourceAnchors: z.array(sourceAnchorRequestV1Schema).max(64).optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.start, req.end, ctx);
+  });
+
+export const correctCapturedSpanRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    label: z.string().trim().min(1).max(200),
+    note: z.string().max(4000).optional(),
+    anchorStart: z.iso.datetime({ offset: true }),
+    anchorEnd: z.iso.datetime({ offset: true }),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    reason: z.enum(["moved", "resized"]),
+    sourceAnchors: z.array(sourceAnchorRequestV1Schema).max(64).optional(),
+    conflictResolution: conflictResolutionStrategyV1Schema.optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.anchorStart, req.anchorEnd, ctx);
+    validateHalfOpenPair(req.start, req.end, ctx);
+  });
+
+export const restoreCorrectionRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    hiddenSpanId: z.string().min(1).max(128).optional(),
+    entryId: z.string().min(1).max(128).optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if (req.hiddenSpanId === undefined && req.entryId === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Either hiddenSpanId or entryId is required to restore a correction.",
+        path: ["hiddenSpanId"],
+      });
+    }
+  });
+
+export const undoRevisionRequestV1Schema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const editOperationV1Schema = z.enum([
+  "create-entry",
+  "update-entry",
+  "delete-entry",
+  "hide-span",
+  "correct-span",
+  "restore-span",
+  "undo",
+]);
+
+export const editMutationResponseV1Schema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION),
+  revision: z.number().int().positive(),
+  operation: editOperationV1Schema,
+  entry: savedTimelineEntryV1Schema.nullable(),
+  hiddenSpan: hiddenTimelineSpanV1Schema.nullable(),
+  affectedEntryIds: z.array(z.string().min(1)),
+  affectedHiddenSpanIds: z.array(z.string().min(1)),
+  canUndo: z.boolean(),
+});
+
+export const revisionSummaryV1Schema = z.object({
+  revision: z.number().int().positive(),
+  operation: editOperationV1Schema,
+  deviceId: z.string().min(1).max(256).nullable(),
+  createdAt: z.iso.datetime(),
+  undoneByRevision: z.number().int().positive().nullable(),
+});
+
+export const revisionsResponseV1Schema = z.object({
+  contractVersion: z.literal(CONTRACT_VERSION),
+  currentRevision: z.number().int().nonnegative(),
+  canUndo: z.boolean(),
+  revisions: z.array(revisionSummaryV1Schema),
+});
+
+function validateEditedSpansAndTotals(
+  spans: readonly z.infer<typeof editedTimelineSpanV1Schema>[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+  expectedTotals: z.infer<typeof editedTimelineTotalsV1Schema>,
+  ctx: z.RefinementCtx,
+): void {
+  validateOrderedRangeSpans(spans, rangeStartMs, rangeEndMs, ["edited", "spans"], ctx);
+
+  let observedActiveMs = 0;
+  let manualEntryMs = 0;
+  let hiddenMs = 0;
+  let idleMs = 0;
+  let unknownMs = 0;
+
+  for (const span of spans) {
+    if (span.kind === "manual-entry") {
+      manualEntryMs += span.durationMs;
+    } else if (span.kind === "hidden") {
+      hiddenMs += span.durationMs;
+    } else if (span.kind === "active") {
+      observedActiveMs += span.durationMs;
+    } else if (span.kind === "idle") {
+      idleMs += span.durationMs;
+    } else {
+      unknownMs += span.durationMs;
+    }
+  }
+
+  if (
+    expectedTotals.observedActiveMs !== observedActiveMs ||
+    expectedTotals.manualEntryMs !== manualEntryMs ||
+    expectedTotals.activeMs !== observedActiveMs + manualEntryMs ||
+    expectedTotals.hiddenMs !== hiddenMs ||
+    expectedTotals.idleMs !== idleMs ||
+    expectedTotals.unknownMs !== unknownMs
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "edited.totals must equal the exact millisecond sums of edited.spans by kind.",
+      path: ["edited", "totals"],
+    });
+  }
+}
+
+function validateDeviceScopedEntriesAndHidden(
+  deviceId: string,
+  entries: readonly z.infer<typeof savedTimelineEntryV1Schema>[],
+  hiddenSpans: readonly z.infer<typeof hiddenTimelineSpanV1Schema>[],
+  ctx: z.RefinementCtx,
+): void {
+  const timedEntries: { readonly index: number; readonly startMs: number; readonly endMs: number }[] =
+    [];
+
+  for (const [index, entry] of entries.entries()) {
+    if (entry.deviceId !== deviceId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "edited.entries must belong to the response device.",
+        path: ["edited", "entries", index, "deviceId"],
+      });
+    }
+    timedEntries.push({
+      index,
+      startMs: Date.parse(entry.start),
+      endMs: Date.parse(entry.end),
+    });
+  }
+
+  timedEntries.sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
+  for (let i = 1; i < timedEntries.length; i += 1) {
+    const prev = timedEntries[i - 1];
+    const curr = timedEntries[i];
+    if (prev !== undefined && curr !== undefined && curr.startMs < prev.endMs) {
+      ctx.addIssue({
+        code: "custom",
+        message: "edited.entries must not overlap on the same device.",
+        path: ["edited", "entries", curr.index, "start"],
+      });
+    }
+  }
+
+  for (const [index, span] of hiddenSpans.entries()) {
+    if (span.deviceId !== deviceId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "edited.hiddenSpans must belong to the response device.",
+        path: ["edited", "hiddenSpans", index, "deviceId"],
+      });
+    }
+  }
+}
+
+export const editedTimelineResponseV1Schema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    reportingTimeZone: z.string().min(1),
+    device: discoveredDeviceV1Schema,
+    query: timelineResponseQueryV1Schema,
+    range: timelineRangeV1Schema,
+    state: activityReadStateV1Schema,
+    truncated: z.boolean(),
+    incompleteRanges: z.array(incompleteRangeV1Schema),
+    revision: z.number().int().nonnegative(),
+    canUndo: z.boolean(),
+    observed: z.object({
+      basis: z.literal("observed"),
+      spans: z.array(timelineSpanV1Schema),
+      totals: intervalTotalsV1Schema,
+    }),
+    edited: z.object({
+      basis: z.literal("edited"),
+      spans: z.array(editedTimelineSpanV1Schema),
+      totals: editedTimelineTotalsV1Schema,
+      entries: z.array(savedTimelineEntryV1Schema),
+      hiddenSpans: z.array(hiddenTimelineSpanV1Schema),
+    }),
+  })
+  .superRefine((response, ctx) => {
+    const expectedTruncated = response.incompleteRanges.length > 0;
+    if (response.truncated !== expectedTruncated) {
+      ctx.addIssue({
+        code: "custom",
+        message: "truncated must equal whether incompleteRanges is non-empty.",
+        path: ["truncated"],
+      });
+    }
+
+    const rangeStartMs = Date.parse(response.range.start);
+    const rangeEndMs = Date.parse(response.range.end);
+    if (Number.isFinite(rangeStartMs) && Number.isFinite(rangeEndMs) && rangeEndMs > rangeStartMs) {
+      validateObservedSpansAndTotals(
+        response.observed.spans,
+        rangeStartMs,
+        rangeEndMs,
+        response.observed.totals,
+        ["observed"],
+        ctx,
+      );
+      validateEditedSpansAndTotals(
+        response.edited.spans,
+        rangeStartMs,
+        rangeEndMs,
+        response.edited.totals,
+        ctx,
+      );
+    }
+
+    validateObservedStateInvariants(
+      {
+        state: response.state,
+        device: response.device,
+        spans: response.observed.spans,
+        incompleteRanges: response.incompleteRanges,
+        spansPath: ["observed", "spans"],
+      },
+      ctx,
+    );
+
+    validateDeviceScopedEntriesAndHidden(
+      response.device.deviceId,
+      response.edited.entries,
+      response.edited.hiddenSpans,
+      ctx,
+    );
+  });
+
+export type UiSessionResponseV1 = z.infer<typeof uiSessionResponseV1Schema>;
+export type SourceAnchorV1 = z.infer<typeof sourceAnchorV1Schema>;
+export type SavedEntryKindV1 = z.infer<typeof savedEntryKindV1Schema>;
+export type HiddenSpanReasonV1 = z.infer<typeof hiddenSpanReasonV1Schema>;
+export type AnchorSourceStatusV1 = z.infer<typeof anchorSourceStatusV1Schema>;
+export type ConflictResolutionStrategyV1 = z.infer<typeof conflictResolutionStrategyV1Schema>;
+export type SavedTimelineEntryV1 = z.infer<typeof savedTimelineEntryV1Schema>;
+export type HiddenTimelineSpanV1 = z.infer<typeof hiddenTimelineSpanV1Schema>;
+export type EditedTimelineSpanV1 = z.infer<typeof editedTimelineSpanV1Schema>;
+export type EditedTimelineTotalsV1 = z.infer<typeof editedTimelineTotalsV1Schema>;
+export type EntryConflictSummaryV1 = z.infer<typeof entryConflictSummaryV1Schema>;
+export type EntryConflictResponseV1 = z.infer<typeof entryConflictResponseV1Schema>;
+export type CreateManualEntryRequestV1 = z.infer<typeof createManualEntryRequestV1Schema>;
+export type UpdateManualEntryRequestV1 = z.infer<typeof updateManualEntryRequestV1Schema>;
+export type DeleteManualEntryRequestV1 = z.infer<typeof deleteManualEntryRequestV1Schema>;
+export type HideCapturedSpanRequestV1 = z.infer<typeof hideCapturedSpanRequestV1Schema>;
+export type CorrectCapturedSpanRequestV1 = z.infer<typeof correctCapturedSpanRequestV1Schema>;
+export type RestoreCorrectionRequestV1 = z.infer<typeof restoreCorrectionRequestV1Schema>;
+export type UndoRevisionRequestV1 = z.infer<typeof undoRevisionRequestV1Schema>;
+export type EditOperationV1 = z.infer<typeof editOperationV1Schema>;
+export type EditMutationResponseV1 = z.infer<typeof editMutationResponseV1Schema>;
+export type RevisionSummaryV1 = z.infer<typeof revisionSummaryV1Schema>;
+export type RevisionsResponseV1 = z.infer<typeof revisionsResponseV1Schema>;
+export type EditedTimelineResponseV1 = z.infer<typeof editedTimelineResponseV1Schema>;
+
+export function parseUiSessionResponseV1(input: unknown): UiSessionResponseV1 {
+  return uiSessionResponseV1Schema.parse(input);
+}
+
+export function parseEditMutationResponseV1(input: unknown): EditMutationResponseV1 {
+  return editMutationResponseV1Schema.parse(input);
+}
+
+export function parseEditedTimelineResponseV1(input: unknown): EditedTimelineResponseV1 {
+  return editedTimelineResponseV1Schema.parse(input);
+}
+
+export function parseRevisionsResponseV1(input: unknown): RevisionsResponseV1 {
+  return revisionsResponseV1Schema.parse(input);
+}
+
+export function parseEntryConflictResponseV1(input: unknown): EntryConflictResponseV1 {
+  return entryConflictResponseV1Schema.parse(input);
+}
