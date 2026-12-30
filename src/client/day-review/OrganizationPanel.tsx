@@ -204,14 +204,12 @@ function CatalogSection({
             return (
               <li key={item.id} className={styles.orgListItem}>
                 {isEditing ? (
-                  <div
+                  <form
                     className={styles.orgEditInline}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setEditingId(null);
-                      }
+                    noValidate
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleSaveEdit(item);
                     }}
                   >
                     <input
@@ -222,6 +220,13 @@ function CatalogSection({
                       value={editName}
                       disabled={isMutating}
                       onChange={(event) => setEditName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditingId(null);
+                        }
+                      }}
                     />
                     <ColorSwatchPicker
                       groupLabel={`Color for ${item.name}`}
@@ -231,10 +236,9 @@ function CatalogSection({
                     />
                     <div className={styles.orgItemActions}>
                       <button
-                        type="button"
+                        type="submit"
                         className={styles.primaryButton}
                         disabled={isMutating || editName.trim().length === 0}
-                        onClick={() => void handleSaveEdit(item)}
                       >
                         Save
                       </button>
@@ -247,7 +251,7 @@ function CatalogSection({
                         Cancel
                       </button>
                     </div>
-                  </div>
+                  </form>
                 ) : (
                   <>
                     <span className={styles.orgItemIdentity}>
