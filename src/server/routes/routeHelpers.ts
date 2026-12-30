@@ -161,6 +161,7 @@ export async function readObservedTimelineForRequest(
       query: domainQuery,
       windowEvents: result.evidence.windowEvents,
       idleEvents: result.evidence.idleEvents,
+      ...(result.evidence.webEvents !== undefined ? { webEvents: result.evidence.webEvents } : {}),
       uncertainIdleRanges,
     });
 

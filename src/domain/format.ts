@@ -15,7 +15,9 @@ const longDateFormatters = new Map<string, Intl.DateTimeFormat>();
 const shortDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export interface ObservedAppSummary {
+  /** Attributed website host when web evidence replaced browser app attribution, otherwise app name. */
   readonly app: string;
+  readonly kind: "app" | "site";
   readonly durationMs: number;
   readonly percent: number;
   readonly spanCount: number;
@@ -297,13 +299,17 @@ export function getEditedCoverageTotalMs(totals: EditedTimelineTotals): number {
 }
 
 /**
- * Aggregates confirmed active durations by application using exact milliseconds
- * before computing display share percentages.
+ * Aggregates confirmed active durations by attributed site or application using exact
+ * milliseconds before computing display share percentages. An attributed website replaces
+ * the corresponding browser app duration for that interval without double counting.
  */
 export function summarizeObservedApps(
   spans: readonly ObservedTimelineSpan[],
 ): ObservedAppSummary[] {
-  const totalsByApp = new Map<string, { durationMs: number; spanCount: number }>();
+  const totalsByKey = new Map<
+    string,
+    { readonly label: string; readonly kind: "app" | "site"; durationMs: number; spanCount: number }
+  >();
   let totalActiveMs = 0;
 
   for (const span of spans) {
@@ -311,12 +317,16 @@ export function summarizeObservedApps(
       continue;
     }
     totalActiveMs += span.durationMs;
-    const existing = totalsByApp.get(span.app);
+    const isSite = span.site !== undefined && span.site.length > 0;
+    const label = isSite ? span.site : span.app;
+    const kind: "app" | "site" = isSite ? "site" : "app";
+    const key = `${kind}\0${label}`;
+    const existing = totalsByKey.get(key);
     if (existing !== undefined) {
       existing.durationMs += span.durationMs;
       existing.spanCount += 1;
     } else {
-      totalsByApp.set(span.app, { durationMs: span.durationMs, spanCount: 1 });
+      totalsByKey.set(key, { label, kind, durationMs: span.durationMs, spanCount: 1 });
     }
   }
 
@@ -324,14 +334,16 @@ export function summarizeObservedApps(
     return [];
   }
 
-  return [...totalsByApp.entries()]
+  return [...totalsByKey.values()]
     .sort(
-      ([leftApp, leftStats], [rightApp, rightStats]) =>
-        rightStats.durationMs - leftStats.durationMs ||
-        compareLexicographically(leftApp, rightApp),
+      (left, right) =>
+        right.durationMs - left.durationMs ||
+        compareLexicographically(left.label, right.label) ||
+        compareLexicographically(left.kind, right.kind),
     )
-    .map(([app, stats]) => ({
-      app,
+    .map((stats) => ({
+      app: stats.label,
+      kind: stats.kind,
       durationMs: stats.durationMs,
       percent: Math.round((stats.durationMs / totalActiveMs) * 100),
       spanCount: stats.spanCount,

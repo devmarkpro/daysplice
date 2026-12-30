@@ -289,6 +289,7 @@ export function DayReview({
       | {
           readonly targetKind: "captured-active";
           readonly app: string;
+          readonly label: string;
           readonly originalStart: string;
           readonly originalEnd: string;
           readonly projectId?: string | null;
@@ -334,7 +335,7 @@ export function DayReview({
           {
             mode: "correct",
             originLabel: params.correctOriginLabel,
-            initialLabel: params.target.app,
+            initialLabel: params.target.label,
             anchorStart: params.target.originalStart,
             anchorEnd: params.target.originalEnd,
             ...(params.target.projectId !== undefined
@@ -392,7 +393,7 @@ export function DayReview({
         review.correctCapturedSpan(
           {
             deviceId: readyTimeline.device.deviceId,
-            label: capturedTarget.app,
+            label: capturedTarget.label,
             anchorStart: capturedTarget.originalStart,
             anchorEnd: capturedTarget.originalEnd,
             start: params.nextStart,
@@ -460,7 +461,7 @@ export function DayReview({
       ...(nonexistentDraft !== undefined ? { overrideDraftTimes: nonexistentDraft } : {}),
       correctOriginLabel:
         target.targetKind === "captured-active"
-          ? `Reschedule captured ${target.app} (${formatLocalDateTimePreview(target.originalStart, readyTimeline.reportingTimeZone, target.originLocalDate)})`
+          ? `Reschedule captured ${target.label} (${formatLocalDateTimePreview(target.originalStart, readyTimeline.reportingTimeZone, target.originLocalDate)})`
           : "",
       actionLabelPrefix: "Move or resize across dates:",
       focusSavedEntryOnSuccess: "undo",
@@ -706,7 +707,7 @@ export function DayReview({
               requiresEditorHandoff: preview.conflicts.length > 0,
               correctOriginLabel:
                 target.targetKind === "captured-active"
-                  ? `Resolve conflict for moved ${target.app}`
+                  ? `Resolve conflict for moved ${target.label}`
                   : "",
               actionLabelPrefix: "Move or resize",
               ...(movedOutOfDay ? { focusSavedEntryOnSuccess: "undo" as const } : {}),
@@ -907,7 +908,24 @@ export function DayReview({
             <span>
               Partial coverage: {String(readyTimeline.incompleteRanges.length)} upstream read{" "}
               {readyTimeline.incompleteRanges.length === 1 ? "range was" : "ranges were"} incomplete.
-              Uncertain idle periods are excluded from confirmed active totals.
+              {readyTimeline.incompleteRanges.some((range) => range.watcher === "afk")
+                ? " Uncertain idle periods are excluded from confirmed active totals."
+                : " Window evidence may be incomplete for the affected range."}
+            </span>
+          </div>
+        )}
+
+        {(readyTimeline.webIncompleteRanges?.length ?? 0) > 0 && (
+          <div className={styles.noticeBanner} role="status" data-testid="web-incomplete-notice">
+            <DayReviewIcon name="info" />
+            <span>
+              Partial website attribution: {String(readyTimeline.webIncompleteRanges?.length ?? 0)}{" "}
+              optional browser watcher{" "}
+              {(readyTimeline.webIncompleteRanges?.length ?? 0) === 1
+                ? "range was"
+                : "ranges were"}{" "}
+              incomplete. Uncovered browser time fell back to the browser app name without changing
+              confirmed active totals.
             </span>
           </div>
         )}

@@ -1,0 +1,91 @@
+{
+  "contractVersion": "1.0",
+  "basis": "observed",
+  "reportingTimeZone": "America/New_York",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "webBucketIds": [
+      "aw-watcher-web-chrome-work_workstation-alpha",
+      "aw-watcher-web-chrome_workstation-alpha"
+    ],
+    "watchers": {
+      "window": "present",
+      "afk": "present",
+      "web": "present"
+    }
+  },
+  "query": {
+    "kind": "local-day",
+    "localDate": "2026-03-09"
+  },
+  "range": {
+    "start": "2026-03-09T04:00:00.000Z",
+    "end": "2026-03-10T04:00:00.000Z",
+    "durationMs": 86400000
+  },
+  "state": "ok",
+  "truncated": false,
+  "incompleteRanges": [],
+  "spans": [
+    {
+      "kind": "active",
+      "start": "2026-03-09T13:00:00.000Z",
+      "end": "2026-03-09T13:20:00.000Z",
+      "durationMs": 1200000,
+      "app": "Google Chrome",
+      "site": "docs.example.test",
+      "url": "https://docs.example.test/guide",
+      "continuesBefore": false,
+      "continuesAfter": false,
+      "sources": [
+        {
+          "eventId": "aw-watcher-window_workstation-alpha:1",
+          "bucketId": "aw-watcher-window_workstation-alpha",
+          "app": "Google Chrome",
+          "title": "Guide - Example Docs (synthetic)",
+          "site": "docs.example.test",
+          "url": "https://docs.example.test/guide",
+          "start": "2026-03-09T13:00:00.000Z",
+          "end": "2026-03-09T13:20:00.000Z",
+          "durationMs": 1200000,
+          "originalStart": "2026-03-09T13:00:00.000Z",
+          "originalEnd": "2026-03-09T13:35:00.000Z",
+          "continuesBefore": false,
+          "continuesAfter": false
+        }
+      ]
+    },
+    {
+      "kind": "active",
+      "start": "2026-03-09T13:20:00.000Z",
+      "end": "2026-03-09T13:35:00.000Z",
+      "durationMs": 900000,
+      "app": "Google Chrome",
+      "continuesBefore": false,
+      "continuesAfter": false,
+      "sources": [
+        {
+          "eventId": "aw-watcher-window_workstation-alpha:1",
+          "bucketId": "aw-watcher-window_workstation-alpha",
+          "app": "Google Chrome",
+          "title": "Private session (synthetic)",
+          "start": "2026-03-09T13:20:00.000Z",
+          "end": "2026-03-09T13:35:00.000Z",
+          "durationMs": 900000,
+          "originalStart": "2026-03-09T13:00:00.000Z",
+          "originalEnd": "2026-03-09T13:35:00.000Z",
+          "continuesBefore": false,
+          "continuesAfter": false
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "activeMs": 2100000,
+    "idleMs": 0,
+    "unknownMs": 0
+  }
+}

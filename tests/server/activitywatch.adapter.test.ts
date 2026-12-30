@@ -147,6 +147,13 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
           hostname: "beta",
           created: "2026-03-01T10:00:00.000Z",
         },
+        "aw-watcher-editor_beta": {
+          id: "aw-watcher-editor_beta",
+          type: "app.editor.activity",
+          client: "aw-watcher-vim",
+          hostname: "beta",
+          created: "2026-03-01T10:00:00.000Z",
+        },
       },
       eventsByBucket: {
         "aw-watcher-afk_alpha": [
@@ -177,9 +184,19 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
     const devices = parseDevicesResponseV1(await devicesRes.json());
     expect(devices.status).toBe("ready");
     expect(devices.devices.map((d) => d.deviceId)).toEqual(["alpha", "beta"]);
-    expect(devices.devices[0]?.watchers).toEqual({ window: "missing", afk: "present" });
+    expect(devices.devices[0]?.watchers).toEqual({
+      window: "missing",
+      afk: "present",
+      web: "missing",
+    });
+    expect(devices.devices[0]?.webBucketIds).toEqual([]);
     expect(devices.devices[1]?.windowBucketId).toBe("aw-watcher-window_beta");
-    expect(devices.devices[1]?.watchers).toEqual({ window: "present", afk: "missing" });
+    expect(devices.devices[1]?.webBucketIds).toEqual(["aw-watcher-web-chrome_beta"]);
+    expect(devices.devices[1]?.watchers).toEqual({
+      window: "present",
+      afk: "missing",
+      web: "present",
+    });
 
     // Missing window watcher state
     const alphaRes = await fetch(

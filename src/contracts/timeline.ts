@@ -3,6 +3,7 @@ import {
   activityReadStateV1Schema,
   discoveredDeviceV1Schema,
   incompleteRangeV1Schema,
+  incompleteWebRangeV1Schema,
 } from "./activityWatch.ts";
 import {
   intervalTotalsV1Schema,
@@ -127,6 +128,7 @@ export const timelineResponseV1Schema = z
     state: activityReadStateV1Schema,
     truncated: z.boolean(),
     incompleteRanges: z.array(incompleteRangeV1Schema),
+    webIncompleteRanges: z.array(incompleteWebRangeV1Schema).optional(),
     spans: z.array(timelineSpanV1Schema),
     totals: intervalTotalsV1Schema,
   })
@@ -137,6 +139,18 @@ export const timelineResponseV1Schema = z
         code: "custom",
         message: "truncated must equal whether incompleteRanges is non-empty.",
         path: ["truncated"],
+      });
+    }
+
+    if (
+      (response.state === "empty" || response.state === "missing-watcher") &&
+      response.webIncompleteRanges !== undefined &&
+      response.webIncompleteRanges.length > 0
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `state "${response.state}" cannot include webIncompleteRanges.`,
+        path: ["webIncompleteRanges"],
       });
     }
 

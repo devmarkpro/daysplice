@@ -1,3 +1,9 @@
+import {
+  detectBrowserFamilyFromApp,
+  detectBrowserFamilyFromBucket,
+  sanitizeWebUrl,
+  type BrowserFamily,
+} from "./browserAttribution.ts";
 import { assertValidHalfOpenInterval } from "./interval.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
 import type { FieldAssignmentSource } from "./organization.ts";
@@ -21,6 +27,18 @@ export interface ObservedIdleEventInput {
   readonly bucketId: string;
   readonly deviceId: string;
   readonly status: "afk" | "not-afk";
+  readonly start: string;
+  readonly end: string;
+}
+
+export interface ObservedWebEventInput {
+  readonly eventId: string;
+  readonly bucketId: string;
+  readonly deviceId: string;
+  readonly browserFamily?: BrowserFamily | undefined;
+  readonly client?: string | undefined;
+  readonly url?: string | null | undefined;
+  readonly incognito?: boolean | undefined;
   readonly start: string;
   readonly end: string;
 }
@@ -59,6 +77,8 @@ export interface ObservedSourceReference {
   readonly bucketId: string;
   readonly app: string;
   readonly title: string;
+  readonly site?: string | undefined;
+  readonly url?: string | undefined;
   readonly start: string;
   readonly end: string;
   readonly durationMs: number;
@@ -74,6 +94,8 @@ export interface ActiveObservedSpan {
   readonly end: string;
   readonly durationMs: number;
   readonly app: string;
+  readonly site?: string | undefined;
+  readonly url?: string | undefined;
   readonly continuesBefore: boolean;
   readonly continuesAfter: boolean;
   readonly sources: readonly ObservedSourceReference[];
@@ -145,11 +167,23 @@ interface NormalizedIdleEvent extends ClippedSpanBounds {
   readonly originalEndMs: number;
 }
 
+interface NormalizedWebEvent extends ClippedSpanBounds {
+  readonly eventId: string;
+  readonly browserFamily: BrowserFamily;
+  readonly site: string | null;
+  readonly url: string | null;
+  readonly incognito: boolean;
+  readonly originalStartMs: number;
+  readonly originalEndMs: number;
+}
+
 interface MutableSourceSegment {
   readonly eventId: string;
   readonly bucketId: string;
   readonly app: string;
   readonly title: string;
+  readonly site: string | undefined;
+  readonly url: string | undefined;
   readonly startMs: number;
   endMs: number;
   readonly originalStartIso: string;
@@ -164,6 +198,7 @@ type MutableSpan =
       readonly startMs: number;
       endMs: number;
       readonly app: string;
+      readonly site: string | undefined;
       readonly continuesBefore: boolean;
       continuesAfter: boolean;
       readonly sources: MutableSourceSegment[];
@@ -408,6 +443,56 @@ function normalizeIdleEvents(
   return normalized;
 }
 
+function normalizeWebEvents(
+  events: readonly ObservedWebEventInput[],
+  deviceId: string,
+  rangeStartMs: number,
+  rangeEndMs: number,
+): NormalizedWebEvent[] {
+  const normalized: NormalizedWebEvent[] = [];
+
+  for (const event of events) {
+    const originalStartMs = parseIsoInstantMs(event.start);
+    const originalEndMs = parseIsoInstantMs(event.end);
+    assertValidHalfOpenInterval({ startMs: originalStartMs, endMs: originalEndMs });
+
+    if (event.deviceId !== deviceId) {
+      continue;
+    }
+
+    const clippedStartMs = Math.max(originalStartMs, rangeStartMs);
+    const clippedEndMs = Math.min(originalEndMs, rangeEndMs);
+    if (clippedEndMs <= clippedStartMs) {
+      continue;
+    }
+
+    const incognito = event.incognito === true;
+    const sanitized = sanitizeWebUrl(event.url, { incognito });
+    const browserFamily =
+      event.browserFamily ?? detectBrowserFamilyFromBucket(event.bucketId, event.client, deviceId);
+
+    normalized.push({
+      eventId: event.eventId,
+      browserFamily,
+      site: sanitized?.site ?? null,
+      url: sanitized?.url ?? null,
+      incognito,
+      originalStartMs,
+      originalEndMs,
+      clippedStartMs,
+      clippedEndMs,
+    });
+  }
+
+  normalized.sort(
+    (left, right) =>
+      left.clippedStartMs - right.clippedStartMs ||
+      left.clippedEndMs - right.clippedEndMs ||
+      compareLexicographically(left.eventId, right.eventId),
+  );
+  return normalized;
+}
+
 function normalizeUncertainRanges(
   ranges: readonly ObservedUncertainRangeInput[],
   rangeStartMs: number,
@@ -446,9 +531,17 @@ function collectSortedBoundaries(
   return [...pointSet].sort((left, right) => left - right);
 }
 
-function isHigherPriorityWindow(
-  candidate: NormalizedWindowEvent,
-  current: NormalizedWindowEvent,
+function isHigherPriorityTimedEvent(
+  candidate: {
+    readonly originalStartMs: number;
+    readonly originalEndMs: number;
+    readonly eventId: string;
+  },
+  current: {
+    readonly originalStartMs: number;
+    readonly originalEndMs: number;
+    readonly eventId: string;
+  },
 ): boolean {
   if (candidate.originalStartMs !== current.originalStartMs) {
     return candidate.originalStartMs > current.originalStartMs;
@@ -469,12 +562,15 @@ function createSourceSegment(
   sliceEndMs: number,
   rangeStartMs: number,
   rangeEndMs: number,
+  webAttribution?: { readonly site: string; readonly url: string },
 ): MutableSourceSegment {
   return {
     eventId: windowEvent.eventId,
     bucketId: windowEvent.bucketId,
     app: windowEvent.app,
     title: windowEvent.title,
+    site: webAttribution?.site,
+    url: webAttribution?.url,
     startMs: sliceStartMs,
     endMs: sliceEndMs,
     originalStartIso: windowEvent.originalStartIso,
@@ -492,6 +588,8 @@ function appendCoalescedSource(
   if (
     previous !== undefined &&
     previous.eventId === nextSegment.eventId &&
+    previous.site === nextSegment.site &&
+    previous.url === nextSegment.url &&
     previous.endMs === nextSegment.startMs
   ) {
     previous.endMs = nextSegment.endMs;
@@ -565,6 +663,7 @@ function appendIdleSlice(
 function appendActiveSlice(
   merged: MutableSpan[],
   winningWindow: NormalizedWindowEvent,
+  webAttribution: { readonly site: string; readonly url: string } | undefined,
   sliceStartMs: number,
   sliceEndMs: number,
   rangeStartMs: number,
@@ -576,13 +675,16 @@ function appendActiveSlice(
     sliceEndMs,
     rangeStartMs,
     rangeEndMs,
+    webAttribution,
   );
+  const resolvedSite = webAttribution?.site;
 
   const prev = merged[merged.length - 1];
   if (
     prev !== undefined &&
     prev.kind === "active" &&
     prev.app === winningWindow.app &&
+    prev.site === resolvedSite &&
     prev.endMs === sliceStartMs
   ) {
     prev.endMs = sliceEndMs;
@@ -596,6 +698,7 @@ function appendActiveSlice(
     startMs: sliceStartMs,
     endMs: sliceEndMs,
     app: winningWindow.app,
+    site: resolvedSite,
     continuesBefore: sourceSegment.continuesBefore,
     continuesAfter: sourceSegment.continuesAfter,
     sources: [sourceSegment],
@@ -685,9 +788,39 @@ function appendMissingWindowUnknownSlice(
   });
 }
 
+function resolveSliceWebAttribution(
+  winningWindow: NormalizedWindowEvent,
+  webHeapsByFamily: ReadonlyMap<BrowserFamily, BinaryHeap<NormalizedWebEvent>>,
+  sliceStartMs: number,
+): { readonly site: string; readonly url: string } | undefined {
+  if (webHeapsByFamily.size === 0) {
+    return undefined;
+  }
+  const appFamily = detectBrowserFamilyFromApp(winningWindow.app);
+  if (appFamily === null) {
+    return undefined;
+  }
+  const heap = webHeapsByFamily.get(appFamily);
+  if (heap === undefined) {
+    return undefined;
+  }
+  evictExpiredFromHeap(heap, sliceStartMs);
+  const winningWeb = heap.peek();
+  if (
+    winningWeb === undefined ||
+    winningWeb.incognito ||
+    winningWeb.site === null ||
+    winningWeb.url === null
+  ) {
+    return undefined;
+  }
+  return { site: winningWeb.site, url: winningWeb.url };
+}
+
 function classifyAndAppendSlice(
   merged: MutableSpan[],
   winningWindow: NormalizedWindowEvent | null,
+  webHeapsByFamily: ReadonlyMap<BrowserFamily, BinaryHeap<NormalizedWebEvent>>,
   activeAfk: ReadonlySet<NormalizedIdleEvent>,
   activeNotAfk: ReadonlySet<NormalizedIdleEvent>,
   idleCoverageUncertain: boolean,
@@ -703,7 +836,20 @@ function classifyAndAppendSlice(
 
   const confirmedNotAfk = !idleCoverageUncertain && activeNotAfk.size > 0;
   if (winningWindow !== null && confirmedNotAfk) {
-    appendActiveSlice(merged, winningWindow, sliceStartMs, sliceEndMs, rangeStartMs, rangeEndMs);
+    const webAttribution = resolveSliceWebAttribution(
+      winningWindow,
+      webHeapsByFamily,
+      sliceStartMs,
+    );
+    appendActiveSlice(
+      merged,
+      winningWindow,
+      webAttribution,
+      sliceStartMs,
+      sliceEndMs,
+      rangeStartMs,
+      rangeEndMs,
+    );
     return;
   }
 
@@ -739,6 +885,8 @@ function finalizeSources(
     bucketId: source.bucketId,
     app: source.app,
     title: source.title,
+    ...(source.site !== undefined ? { site: source.site } : {}),
+    ...(source.url !== undefined ? { url: source.url } : {}),
     start: new Date(source.startMs).toISOString(),
     end: new Date(source.endMs).toISOString(),
     durationMs: source.endMs - source.startMs,
@@ -749,21 +897,35 @@ function finalizeSources(
   }));
 }
 
+export function resolveUniformSourceUrl(
+  sources: readonly ObservedSourceReference[],
+): string | undefined {
+  const firstUrl = sources[0]?.url;
+  if (firstUrl === undefined) {
+    return undefined;
+  }
+  return sources.every((source) => source.url === firstUrl) ? firstUrl : undefined;
+}
+
 function finalizeSpan(span: MutableSpan): ObservedTimelineSpan {
   const start = new Date(span.startMs).toISOString();
   const end = new Date(span.endMs).toISOString();
   const durationMs = span.endMs - span.startMs;
 
   if (span.kind === "active") {
+    const finalizedSources = finalizeSources(span.sources);
+    const uniformUrl = span.site !== undefined ? resolveUniformSourceUrl(finalizedSources) : undefined;
     return {
       kind: "active",
       start,
       end,
       durationMs,
       app: span.app,
+      ...(span.site !== undefined ? { site: span.site } : {}),
+      ...(uniformUrl !== undefined ? { url: uniformUrl } : {}),
       continuesBefore: span.continuesBefore,
       continuesAfter: span.continuesAfter,
-      sources: finalizeSources(span.sources),
+      sources: finalizedSources,
     };
   }
 
@@ -891,6 +1053,7 @@ export function reconstructObservedTimeline(input: {
   readonly query: ObservedTimelineQuery;
   readonly windowEvents: readonly ObservedWindowEventInput[];
   readonly idleEvents: readonly ObservedIdleEventInput[];
+  readonly webEvents?: readonly ObservedWebEventInput[];
   readonly uncertainIdleRanges?: readonly ObservedUncertainRangeInput[];
 }): ReconstructedObservedTimeline {
   const resolvedRange = resolveObservedTimelineRange(input.query);
@@ -908,15 +1071,22 @@ export function reconstructObservedTimeline(input: {
     rangeStartMs,
     rangeEndMs,
   );
+  const webs = normalizeWebEvents(
+    input.webEvents ?? [],
+    input.query.deviceId,
+    rangeStartMs,
+    rangeEndMs,
+  );
   const uncertainIdle = normalizeUncertainRanges(
     input.uncertainIdleRanges ?? [],
     rangeStartMs,
     rangeEndMs,
   );
-  const boundaries = collectSortedBoundaries([windows, idles, uncertainIdle]);
+  const boundaries = collectSortedBoundaries([windows, idles, webs, uncertainIdle]);
 
   const merged: MutableSpan[] = [];
-  const windowHeap = new BinaryHeap<NormalizedWindowEvent>(isHigherPriorityWindow);
+  const windowHeap = new BinaryHeap<NormalizedWindowEvent>(isHigherPriorityTimedEvent);
+  const webHeapsByFamily = new Map<BrowserFamily, BinaryHeap<NormalizedWebEvent>>();
   const idleEndHeap = new BinaryHeap<NormalizedIdleEvent>(hasEarlierClippedEnd);
   const uncertainEndHeap = new BinaryHeap<ClippedSpanBounds>(hasEarlierClippedEnd);
   const activeAfk = new Set<NormalizedIdleEvent>();
@@ -924,6 +1094,7 @@ export function reconstructObservedTimeline(input: {
   let activeUncertainCount = 0;
 
   let winCursor = 0;
+  let webCursor = 0;
   let idleCursor = 0;
   let uncertainCursor = 0;
 
@@ -938,6 +1109,15 @@ export function reconstructObservedTimeline(input: {
       windowHeap.push(event);
     });
     evictExpiredFromHeap(windowHeap, sliceStartMs);
+
+    webCursor = enqueueStartingItems(webs, webCursor, sliceStartMs, (event) => {
+      let heap = webHeapsByFamily.get(event.browserFamily);
+      if (heap === undefined) {
+        heap = new BinaryHeap<NormalizedWebEvent>(isHigherPriorityTimedEvent);
+        webHeapsByFamily.set(event.browserFamily, heap);
+      }
+      heap.push(event);
+    });
 
     idleCursor = enqueueStartingItems(idles, idleCursor, sliceStartMs, (event) => {
       idleEndHeap.push(event);
@@ -966,6 +1146,7 @@ export function reconstructObservedTimeline(input: {
     classifyAndAppendSlice(
       merged,
       windowHeap.peek() ?? null,
+      webHeapsByFamily,
       activeAfk,
       activeNotAfk,
       activeUncertainCount > 0,

@@ -134,6 +134,7 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/devices.v1.json`: `/api/v1/devices` v1.0 wire contract.
 - `fixtures/contracts/device-activity.v1.json`: `/api/v1/activity` v1.0 wire contract.
 - `fixtures/contracts/timeline.v1.json`: `/api/v1/timeline` v1.0 observed timeline wire contract.
+- `fixtures/contracts/browser-attribution.v1.json`: `/api/v1/timeline` v1.0 observed timeline with optional browser-to-website attribution and private-session fallback.
 - `fixtures/contracts/api-error.v1.json`: sanitized API error envelope v1.0 wire contract.
 - `fixtures/contracts/ui-session.v1.json`: authenticated UI session and CSRF token v1.0 wire contract.
 - `fixtures/contracts/edit-mutation.v1.json`: timeline edit mutation result v1.0 wire contract.

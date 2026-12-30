@@ -81,9 +81,11 @@ function buildDemoDiscoveredDevices(): DiscoveredDeviceV1[] {
       hostname: device.hostname,
       windowBucketId: device.windowBucketId,
       afkBucketId: device.afkBucketId,
+      webBucketIds: [],
       watchers: {
         window: device.windowBucketId !== null ? "present" : "missing",
         afk: device.afkBucketId !== null ? "present" : "missing",
+        web: "missing",
       },
     }));
 }

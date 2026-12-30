@@ -141,7 +141,9 @@ function getSpanKey(span: EditedTimelineSpanV1): string {
     return `hidden:${span.hiddenSpanId}:${span.start}:${span.end}`;
   }
   if (span.kind === "active") {
-    return `active:${span.start}:${span.end}:${span.app}`;
+    return span.site !== undefined
+      ? `active:${span.start}:${span.end}:${span.app}:${span.site}`
+      : `active:${span.start}:${span.end}:${span.app}`;
   }
   if (span.kind === "unknown") {
     return `unknown:${span.reason}:${span.start}:${span.end}`;
@@ -699,6 +701,11 @@ function SourceEvidenceList({
               <span className={styles.sourceDuration}>{formatDurationMs(source.durationMs)}</span>
             </div>
             <p className={styles.sourceTitle}>{displayTitle}</p>
+            {source.url !== undefined && (
+              <p className={styles.sourceUrl} data-testid="source-sanitized-url">
+                {source.url}
+              </p>
+            )}
             {isClipped && (
               <p className={styles.sourceMeta}>
                 Original event: {originalStartTime} – {originalEndTime} ({reportingTimeZone})
@@ -1118,6 +1125,7 @@ function ActiveSpanRow({
   const hasManualOverride = org.projectSource === "manual" || org.categorySource === "manual";
   const colorStyle = getOrganizationColorStyle(assignedCategory?.color ?? null);
   const minimalAnchors = toMinimalSourceAnchors(span.sources);
+  const primaryLabel = span.site ?? span.app;
 
   const gestureTarget: TimelineGestureTarget | null =
     editHandlers !== undefined
@@ -1125,7 +1133,7 @@ function ActiveSpanRow({
           targetKind: "captured-active",
           spanKey,
           app: span.app,
-          label: span.app,
+          label: primaryLabel,
           originalStart: span.start,
           originalEnd: span.end,
           projectId: org.projectId,
@@ -1171,9 +1179,12 @@ function ActiveSpanRow({
             <span className={styles.cardHeadingRow}>
               <strong className={styles.cardTitle}>
                 {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
-                {span.app}
+                {primaryLabel}
               </strong>
               <span className={styles.cardPill}>Active</span>
+              {span.site !== undefined && (
+                <span className={styles.cardMetaText}>via {span.app}</span>
+              )}
               <OrganizationTagBadges
                 project={assignedProject}
                 category={assignedCategory}
@@ -1196,7 +1207,7 @@ function ActiveSpanRow({
           <div id={detailsId} className={styles.cardDetails}>
             {editHandlers !== undefined && (
               <OrganizationAssignmentControls
-                itemLabel={`${span.app} ${startTime} – ${endTime}`}
+                itemLabel={`${primaryLabel} ${startTime} – ${endTime}`}
                 projectId={org.projectId}
                 categoryId={org.categoryId}
                 projectSource={org.projectSource}
@@ -1240,7 +1251,7 @@ function ActiveSpanRow({
             />
             {gestureTarget !== null && editHandlers !== undefined && (
               <KeyboardNudgeBar
-                label={span.app}
+                label={primaryLabel}
                 target={gestureTarget}
                 disabled={editHandlers.isMutating}
                 gesture={gesture}
@@ -1250,7 +1261,7 @@ function ActiveSpanRow({
               <div
                 className={styles.cardActionRow}
                 role="group"
-                aria-label={`Edit actions for ${span.app} ${startTime} to ${endTime}`}
+                aria-label={`Edit actions for ${primaryLabel} ${startTime} to ${endTime}`}
               >
                 <button
                   type="button"
@@ -1258,8 +1269,8 @@ function ActiveSpanRow({
                   disabled={editHandlers.isMutating}
                   onClick={() =>
                     editHandlers.onCreateFromSpan({
-                      originLabel: `From captured ${span.app} (${startTime} – ${endTime})`,
-                      suggestedLabel: span.app,
+                      originLabel: `From captured ${primaryLabel} (${startTime} – ${endTime})`,
+                      suggestedLabel: primaryLabel,
                       startIso: span.start,
                       endIso: span.end,
                     })
@@ -1274,8 +1285,8 @@ function ActiveSpanRow({
                   disabled={editHandlers.isMutating}
                   onClick={() =>
                     editHandlers.onCorrectCaptured({
-                      originLabel: `Captured ${span.app} (${startTime} – ${endTime})`,
-                      suggestedLabel: span.app,
+                      originLabel: `Captured ${primaryLabel} (${startTime} – ${endTime})`,
+                      suggestedLabel: primaryLabel,
                       anchorStart: span.start,
                       anchorEnd: span.end,
                       projectId: org.projectId,

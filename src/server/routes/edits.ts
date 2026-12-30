@@ -183,6 +183,10 @@ async function handleGetEditedTimeline(
     state: read.evidence.state,
     truncated: read.evidence.truncated,
     incompleteRanges: read.evidence.incompleteRanges,
+    ...(read.evidence.webIncompleteRanges !== undefined &&
+    read.evidence.webIncompleteRanges.length > 0
+      ? { webIncompleteRanges: read.evidence.webIncompleteRanges }
+      : {}),
     revision: deviceState.revision,
     canUndo: deviceState.canUndo,
     projects: deviceState.projects,

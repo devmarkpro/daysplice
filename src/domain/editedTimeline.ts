@@ -1,13 +1,14 @@
 import { assertValidHalfOpenInterval } from "./interval.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
 import type { FieldAssignmentSource, SpanFieldOverride } from "./organization.ts";
-import type {
-  ActiveObservedSpan,
-  IdleObservedSpan,
-  ObservedSourceReference,
-  ObservedTimelineSpan,
-  ReconstructedObservedTimeline,
-  UnknownObservedSpan,
+import {
+  resolveUniformSourceUrl,
+  type ActiveObservedSpan,
+  type IdleObservedSpan,
+  type ObservedSourceReference,
+  type ObservedTimelineSpan,
+  type ReconstructedObservedTimeline,
+  type UnknownObservedSpan,
 } from "./reconstruct.ts";
 import {
   listLocalDateTimeInstants,
@@ -622,7 +623,13 @@ function mergeCoalescedSources(
   const merged = [...existing];
   for (const next of incoming) {
     const prev = merged[merged.length - 1];
-    if (prev !== undefined && prev.eventId === next.eventId && prev.end === next.start) {
+    if (
+      prev !== undefined &&
+      prev.eventId === next.eventId &&
+      prev.site === next.site &&
+      prev.url === next.url &&
+      prev.end === next.start
+    ) {
       const startMs = parseIsoInstantMs(prev.start);
       const endMs = parseIsoInstantMs(next.end);
       merged[merged.length - 1] = {
@@ -714,13 +721,16 @@ function sliceObservedSpan(
       rangeStartMs,
       rangeEndMs,
     );
+    const uniformUrl = span.site !== undefined ? resolveUniformSourceUrl(sources) : undefined;
+    const { url: _ignoredUrl, ...spanRest } = span;
     const slicedActive: ActiveObservedSpan = {
-      ...span,
+      ...spanRest,
       kind: "active",
       start,
       end,
       durationMs,
       app: span.app,
+      ...(uniformUrl !== undefined ? { url: uniformUrl } : {}),
       continuesBefore: sources[0]?.continuesBefore ?? continuesBefore,
       continuesAfter: sources[sources.length - 1]?.continuesAfter ?? continuesAfter,
       sources,
@@ -806,6 +816,7 @@ function tryMergeWithPrevious(
     prev.kind === "active" &&
     next.kind === "active" &&
     prev.app === next.app &&
+    (prev.site ?? null) === (next.site ?? null) &&
     (prev.projectId ?? null) === (next.projectId ?? null) &&
     (prev.categoryId ?? null) === (next.categoryId ?? null) &&
     (prev.projectSource ?? "unassigned") === (next.projectSource ?? "unassigned") &&
@@ -814,12 +825,17 @@ function tryMergeWithPrevious(
     const mergedOverrideIds = [
       ...new Set([...(prev.fieldOverrideIds ?? []), ...(next.fieldOverrideIds ?? [])]),
     ].sort(compareLexicographically);
+    const mergedSources = mergeCoalescedSources(prev.sources, next.sources);
+    const uniformUrl =
+      prev.site !== undefined ? resolveUniformSourceUrl(mergedSources) : undefined;
+    const { url: _ignoredPrevUrl, ...prevRest } = prev;
     return {
-      ...prev,
+      ...prevRest,
       end: next.end,
       durationMs,
       continuesAfter: next.continuesAfter,
-      sources: mergeCoalescedSources(prev.sources, next.sources),
+      sources: mergedSources,
+      ...(uniformUrl !== undefined ? { url: uniformUrl } : {}),
       ...(mergedOverrideIds.length > 0 ? { fieldOverrideIds: mergedOverrideIds } : {}),
     };
   }

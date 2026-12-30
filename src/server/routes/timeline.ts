@@ -39,6 +39,10 @@ export function registerTimelineRoutes(
         state: read.evidence.state,
         truncated: read.evidence.truncated,
         incompleteRanges: read.evidence.incompleteRanges,
+        ...(read.evidence.webIncompleteRanges !== undefined &&
+        read.evidence.webIncompleteRanges.length > 0
+          ? { webIncompleteRanges: read.evidence.webIncompleteRanges }
+          : {}),
         spans: read.observed.spans,
         totals: read.observed.totals,
       });
