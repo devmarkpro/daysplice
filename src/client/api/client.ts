@@ -7,11 +7,16 @@ import {
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
   parseHealthResponseV1,
+  parseTimelineResponseV1,
+  TIMELINE_ENDPOINT_PATH,
+  timelineQueryV1Schema,
   type ApiErrorCodeV1,
   type DeviceActivityQueryV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
   type HealthResponseV1,
+  type TimelineQueryV1,
+  type TimelineResponseV1,
 } from "../../contracts/index.ts";
 import type { ClientTransport } from "./transport.ts";
 
@@ -36,6 +41,7 @@ export interface DayspliceClient {
     query: DeviceActivityQueryV1,
     signal?: AbortSignal,
   ): Promise<DeviceActivityResponseV1>;
+  getTimeline(query: TimelineQueryV1, signal?: AbortSignal): Promise<TimelineResponseV1>;
 }
 
 function toApiError(body: unknown, status: number, fallbackMessage: string): DayspliceApiError {
@@ -136,6 +142,55 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       } catch {
         throw new DayspliceApiError(
           "The local Daysplice service returned an unexpected activity response.",
+          response.status,
+        );
+      }
+    },
+
+    async getTimeline(
+      query: TimelineQueryV1,
+      signal?: AbortSignal,
+    ): Promise<TimelineResponseV1> {
+      const parsedQuery = timelineQueryV1Schema.safeParse(query);
+      if (!parsedQuery.success) {
+        throw new DayspliceApiError(
+          "Invalid timeline query parameters.",
+          400,
+          "invalid-request",
+        );
+      }
+
+      const params =
+        parsedQuery.data.kind === "local-day"
+          ? new URLSearchParams({
+              deviceId: parsedQuery.data.deviceId,
+              date: parsedQuery.data.localDate,
+            })
+          : new URLSearchParams({
+              deviceId: parsedQuery.data.deviceId,
+              start: parsedQuery.data.start,
+              end: parsedQuery.data.end,
+            });
+
+      const response = await transport.request({
+        method: "GET",
+        path: `${TIMELINE_ENDPOINT_PATH}?${params.toString()}`,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+
+      if (response.status < 200 || response.status >= 300) {
+        throw toApiError(
+          response.body,
+          response.status,
+          `Timeline read failed with status ${String(response.status)}.`,
+        );
+      }
+
+      try {
+        return parseTimelineResponseV1(response.body);
+      } catch {
+        throw new DayspliceApiError(
+          "The local Daysplice service returned an unexpected timeline response.",
           response.status,
         );
       }

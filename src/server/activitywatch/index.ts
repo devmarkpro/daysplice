@@ -2,7 +2,9 @@ export {
   createActivityWatchAdapter,
   type ActivityWatchAdapter,
   type ActivityWatchAdapterOptions,
+  type DeviceActivityEvidence,
   type ReadDeviceActivityResult,
+  type ReadDeviceEvidenceResult,
 } from "./adapter.ts";
 export {
   ActivityWatchAdapterError,

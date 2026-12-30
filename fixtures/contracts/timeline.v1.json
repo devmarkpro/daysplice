@@ -1,0 +1,92 @@
+{
+  "contractVersion": "1.0",
+  "basis": "observed",
+  "reportingTimeZone": "America/New_York",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "watchers": {
+      "window": "present",
+      "afk": "present"
+    }
+  },
+  "query": {
+    "kind": "local-day",
+    "localDate": "2026-03-11"
+  },
+  "range": {
+    "start": "2026-03-11T04:00:00.000Z",
+    "end": "2026-03-12T04:00:00.000Z",
+    "durationMs": 86400000
+  },
+  "state": "ok",
+  "truncated": false,
+  "incompleteRanges": [],
+  "spans": [
+    {
+      "kind": "active",
+      "start": "2026-03-11T04:00:00.000Z",
+      "end": "2026-03-11T04:10:00.000Z",
+      "durationMs": 600000,
+      "app": "Code Studio",
+      "continuesBefore": true,
+      "continuesAfter": false,
+      "sources": [
+        {
+          "eventId": "aw-watcher-window_workstation-alpha:1025",
+          "bucketId": "aw-watcher-window_workstation-alpha",
+          "app": "Code Studio",
+          "title": "Atlas - midnight-crossing-patch.ts (synthetic)",
+          "start": "2026-03-11T04:00:00.000Z",
+          "end": "2026-03-11T04:10:00.000Z",
+          "durationMs": 600000,
+          "originalStart": "2026-03-11T03:55:00.000Z",
+          "originalEnd": "2026-03-11T04:10:00.000Z",
+          "continuesBefore": true,
+          "continuesAfter": false
+        }
+      ]
+    },
+    {
+      "kind": "idle",
+      "start": "2026-03-11T13:15:00.000Z",
+      "end": "2026-03-11T13:25:00.000Z",
+      "durationMs": 600000,
+      "continuesBefore": false,
+      "continuesAfter": false,
+      "sourceEventIds": ["aw-watcher-afk_workstation-alpha:2026"]
+    },
+    {
+      "kind": "unknown",
+      "reason": "missing-idle-status",
+      "start": "2026-03-11T13:25:00.000Z",
+      "end": "2026-03-11T13:30:00.000Z",
+      "durationMs": 300000,
+      "continuesBefore": false,
+      "continuesAfter": false,
+      "sources": [
+        {
+          "eventId": "aw-watcher-window_workstation-alpha:1026",
+          "bucketId": "aw-watcher-window_workstation-alpha",
+          "app": "Notebook",
+          "title": "Orbit - coverage-notes.md (synthetic)",
+          "start": "2026-03-11T13:25:00.000Z",
+          "end": "2026-03-11T13:30:00.000Z",
+          "durationMs": 300000,
+          "originalStart": "2026-03-11T13:25:00.000Z",
+          "originalEnd": "2026-03-11T13:30:00.000Z",
+          "continuesBefore": false,
+          "continuesAfter": false
+        }
+      ],
+      "sourceEventIds": ["aw-watcher-window_workstation-alpha:1026"]
+    }
+  ],
+  "totals": {
+    "activeMs": 600000,
+    "idleMs": 600000,
+    "unknownMs": 300000
+  }
+}

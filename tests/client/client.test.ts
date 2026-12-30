@@ -10,6 +10,7 @@ import {
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
+  TIMELINE_ENDPOINT_PATH,
 } from "../../src/contracts/index.ts";
 
 afterEach(() => {
@@ -163,6 +164,79 @@ describe("DayspliceClient with configurable Transport", () => {
       end: "2026-03-11T00:00:00.000Z",
     });
     expect(activity.state).toBe("empty");
+  });
+
+  it("fetches observed timelines for local-day and half-open-range queries and validates inputs", async () => {
+    const seenPaths: string[] = [];
+    const transport: ClientTransport = {
+      async request(req) {
+        seenPaths.push(req.path);
+        const isLocalDay = req.path.includes("date=2026-03-10");
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            basis: "observed",
+            reportingTimeZone: "America/New_York",
+            device: {
+              deviceId: "workstation-alpha",
+              hostname: "workstation-alpha",
+              windowBucketId: "aw-watcher-window_workstation-alpha",
+              afkBucketId: "aw-watcher-afk_workstation-alpha",
+              watchers: { window: "present", afk: "present" },
+            },
+            query: isLocalDay
+              ? { kind: "local-day", localDate: "2026-03-10" }
+              : { kind: "half-open-range" },
+            range: isLocalDay
+              ? {
+                  start: "2026-03-10T04:00:00.000Z",
+                  end: "2026-03-11T04:00:00.000Z",
+                  durationMs: 86_400_000,
+                }
+              : {
+                  start: "2026-03-10T09:15:00.000Z",
+                  end: "2026-03-10T09:45:00.000Z",
+                  durationMs: 1_800_000,
+                },
+            state: "empty",
+            truncated: false,
+            incompleteRanges: [],
+            spans: [],
+            totals: { activeMs: 0, idleMs: 0, unknownMs: 0 },
+          },
+        };
+      },
+    };
+
+    const client = createDayspliceClient(transport);
+    const dayTimeline = await client.getTimeline({
+      kind: "local-day",
+      deviceId: "workstation-alpha",
+      localDate: "2026-03-10",
+    });
+    expect(dayTimeline.basis).toBe("observed");
+    expect(dayTimeline.query).toEqual({ kind: "local-day", localDate: "2026-03-10" });
+
+    const rangeTimeline = await client.getTimeline({
+      kind: "half-open-range",
+      deviceId: "workstation-alpha",
+      start: "2026-03-10T09:15:00.000Z",
+      end: "2026-03-10T09:45:00.000Z",
+    });
+    expect(rangeTimeline.query).toEqual({ kind: "half-open-range" });
+    expect(seenPaths).toEqual([
+      `${TIMELINE_ENDPOINT_PATH}?deviceId=workstation-alpha&date=2026-03-10`,
+      `${TIMELINE_ENDPOINT_PATH}?deviceId=workstation-alpha&start=2026-03-10T09%3A15%3A00.000Z&end=2026-03-10T09%3A45%3A00.000Z`,
+    ]);
+
+    await expect(
+      client.getTimeline({
+        kind: "local-day",
+        deviceId: "workstation-alpha",
+        localDate: "2026-02-29",
+      }),
+    ).rejects.toThrowError(new DayspliceApiError("Invalid timeline query parameters.", 400, "invalid-request"));
   });
 });
 

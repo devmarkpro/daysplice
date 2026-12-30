@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { assertValidReportingTimeZone } from "../domain/index.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
@@ -136,12 +137,7 @@ export function assertValidPort(port: number): number {
 }
 
 export function assertValidTimeZone(timeZone: string): string {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return timeZone;
-  } catch {
-    throw new RangeError(`Invalid IANA reporting timezone: "${timeZone}".`);
-  }
+  return assertValidReportingTimeZone(timeZone);
 }
 
 function parsePort(raw: string | undefined, fallback: number): number {
@@ -545,9 +541,13 @@ export function resolveServerConfig(
       : path.join(PACKAGE_ROOT, "dist", "client");
 
   const serveClient = overrides.serveClient ?? parseBoolean(env["DAYSPLICE_SERVE_CLIENT"], true);
+  const envTimeZone =
+    env["DAYSPLICE_TIMEZONE"] !== undefined && env["DAYSPLICE_TIMEZONE"].trim() !== ""
+      ? env["DAYSPLICE_TIMEZONE"]
+      : undefined;
   const reportingTimeZone = assertValidTimeZone(
     overrides.reportingTimeZone ??
-      env["DAYSPLICE_TIMEZONE"] ??
+      envTimeZone ??
       localConfig.reportingTimeZone ??
       getDefaultReportingTimeZone(),
   );

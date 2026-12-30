@@ -257,14 +257,17 @@ export async function startFakeActivityWatch(
   });
 
   const info = server.address() as AddressInfo;
+  let closePromise: Promise<void> | undefined;
   return {
     url: `http://127.0.0.1:${String(info.port)}`,
     port: info.port,
     requests,
     behavior,
-    close: () =>
-      new Promise<void>((resolve) => {
+    close: () => {
+      closePromise ??= new Promise<void>((resolve) => {
         server.close(() => resolve());
-      }),
+      });
+      return closePromise;
+    },
   };
 }
