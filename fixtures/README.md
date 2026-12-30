@@ -20,6 +20,8 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/edit-revisions.v1.json` | `revisionsResponseV1Schema` | Monotonic revision history contract (`GET /api/v1/edits/revisions`, v1.0). |
 | `fixtures/contracts/entry-conflict.v1.json` | `entryConflictResponseV1Schema` | Structured competing-edit conflict contract (`409 entry-conflict`, v1.0). |
 | `fixtures/contracts/organization.v1.json` | `organizationResponseV1Schema` | Flat projects and reusable global categories catalog contract (`GET /api/v1/edits/organization`, v1.0). |
+| `fixtures/contracts/rules.v1.json` | `rulesResponseV1Schema` | Ordered deterministic assignment ruleset contract (`GET`/`PUT /api/v1/edits/rules`, v1.0). |
+| `fixtures/contracts/rules-preview.v1.json` | `rulesPreviewResponseV1Schema` | Read-only ruleset dry-run diff and match explanation contract (`POST /api/v1/edits/rules/preview`, v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 
@@ -33,7 +35,7 @@ Any runtime running `fixtures/contracts/interval-vectors.v1.json` must follow th
 4. **Missing coverage is unknown**: a window slice without any covering idle status is `unknown` (`reason: "missing-idle-status"`) and keeps its window `sources` for inspection while counting zero active time. A `not-afk` slice without any covering window event is `unknown` (`reason: "missing-window-data"`) with an empty `sources` array.
 5. **Most recently started window owns overlaps**: when window events overlap on the selected device, the event with the latest `originalStart` owns the sub-interval. Ties break by latest `originalEnd`, then lexicographically greater `eventId`.
 6. **Contiguous span merging**:
-   - Touching `active` slices with the same `app` and optional attributed `site` merge into one span while retaining chronological `sources`.
+   - Touching `active` slices with the same `app`, optional attributed `site`, effective `projectId`, effective `categoryId`, and winning rules merge into one span while retaining chronological `sources`; adjacent same-app slices split whenever effective project or category changes.
    - Touching `idle` slices merge into one `idle` span.
    - Touching `unknown` slices with the same `reason` merge into one `unknown` span (even across different apps when `reason` is `"missing-idle-status"`).
 7. **Source coalescing and ID ordering**: contiguous elementary slices owned by the same window `eventId` coalesce back into one entry in `sources`. Every `sourceEventIds` list on `idle` and `unknown` spans contains unique IDs sorted lexicographically ascending (matching the unique `eventId`s of `sources` for `"missing-idle-status"`).

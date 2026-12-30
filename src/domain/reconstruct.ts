@@ -1,4 +1,15 @@
 import {
+  compileAssignmentRuleset,
+  evaluateCompiledRuleset,
+  formatRuleReasonText,
+  type AssignmentRuleDraftInput,
+  type CompiledAssignmentRuleset,
+  type FieldAssignmentExplanation,
+  type MatchedConditionReason,
+  type RuleEvaluationOutcome,
+  type SpanAssignmentExplanation,
+} from "./assignmentRules.ts";
+import {
   detectBrowserFamilyFromApp,
   detectBrowserFamilyFromBucket,
   sanitizeWebUrl,
@@ -103,6 +114,9 @@ export interface ActiveObservedSpan {
   readonly categoryId?: string | null | undefined;
   readonly projectSource?: FieldAssignmentSource | undefined;
   readonly categorySource?: FieldAssignmentSource | undefined;
+  readonly projectRuleId?: string | null | undefined;
+  readonly categoryRuleId?: string | null | undefined;
+  readonly assignmentExplanation?: SpanAssignmentExplanation | undefined;
   readonly fieldOverrideIds?: readonly string[] | undefined;
 }
 
@@ -199,6 +213,13 @@ type MutableSpan =
       endMs: number;
       readonly app: string;
       readonly site: string | undefined;
+      readonly projectId: string | null | undefined;
+      readonly categoryId: string | null | undefined;
+      readonly projectSource: "rule" | "unassigned" | undefined;
+      readonly categorySource: "rule" | "unassigned" | undefined;
+      readonly projectRuleId: string | null | undefined;
+      readonly categoryRuleId: string | null | undefined;
+      assignmentExplanation: SpanAssignmentExplanation | undefined;
       readonly continuesBefore: boolean;
       continuesAfter: boolean;
       readonly sources: MutableSourceSegment[];
@@ -660,10 +681,38 @@ function appendIdleSlice(
   });
 }
 
+function mergeFieldExplanationConditions(
+  prev: FieldAssignmentExplanation,
+  next: FieldAssignmentExplanation,
+): FieldAssignmentExplanation {
+  if (prev.source !== "rule" || next.source !== "rule" || prev.ruleId !== next.ruleId) {
+    return prev;
+  }
+  const seen = new Set(prev.matchedConditions.map((c) => c.summary));
+  let added = false;
+  const combined: MatchedConditionReason[] = [...prev.matchedConditions];
+  for (const cond of next.matchedConditions) {
+    if (!seen.has(cond.summary)) {
+      seen.add(cond.summary);
+      combined.push(cond);
+      added = true;
+    }
+  }
+  if (!added) {
+    return prev;
+  }
+  return {
+    ...prev,
+    matchedConditions: combined,
+    reason: formatRuleReasonText(prev.ruleName ?? "", combined),
+  };
+}
+
 function appendActiveSlice(
   merged: MutableSpan[],
   winningWindow: NormalizedWindowEvent,
   webAttribution: { readonly site: string; readonly url: string } | undefined,
+  ruleOutcome: RuleEvaluationOutcome | undefined,
   sliceStartMs: number,
   sliceEndMs: number,
   rangeStartMs: number,
@@ -678,6 +727,12 @@ function appendActiveSlice(
     webAttribution,
   );
   const resolvedSite = webAttribution?.site;
+  const resolvedProjectId = ruleOutcome !== undefined ? ruleOutcome.projectId : undefined;
+  const resolvedCategoryId = ruleOutcome !== undefined ? ruleOutcome.categoryId : undefined;
+  const resolvedProjectSource = ruleOutcome !== undefined ? ruleOutcome.projectSource : undefined;
+  const resolvedCategorySource = ruleOutcome !== undefined ? ruleOutcome.categorySource : undefined;
+  const resolvedProjectRuleId = ruleOutcome !== undefined ? ruleOutcome.projectRuleId : undefined;
+  const resolvedCategoryRuleId = ruleOutcome !== undefined ? ruleOutcome.categoryRuleId : undefined;
 
   const prev = merged[merged.length - 1];
   if (
@@ -685,10 +740,26 @@ function appendActiveSlice(
     prev.kind === "active" &&
     prev.app === winningWindow.app &&
     prev.site === resolvedSite &&
+    prev.projectId === resolvedProjectId &&
+    prev.categoryId === resolvedCategoryId &&
+    prev.projectRuleId === resolvedProjectRuleId &&
+    prev.categoryRuleId === resolvedCategoryRuleId &&
     prev.endMs === sliceStartMs
   ) {
     prev.endMs = sliceEndMs;
     prev.continuesAfter = sourceSegment.continuesAfter;
+    if (prev.assignmentExplanation !== undefined && ruleOutcome !== undefined) {
+      prev.assignmentExplanation = {
+        project: mergeFieldExplanationConditions(
+          prev.assignmentExplanation.project,
+          ruleOutcome.explanation.project,
+        ),
+        category: mergeFieldExplanationConditions(
+          prev.assignmentExplanation.category,
+          ruleOutcome.explanation.category,
+        ),
+      };
+    }
     appendCoalescedSource(prev.sources, sourceSegment);
     return;
   }
@@ -699,6 +770,13 @@ function appendActiveSlice(
     endMs: sliceEndMs,
     app: winningWindow.app,
     site: resolvedSite,
+    projectId: resolvedProjectId,
+    categoryId: resolvedCategoryId,
+    projectSource: resolvedProjectSource,
+    categorySource: resolvedCategorySource,
+    projectRuleId: resolvedProjectRuleId,
+    categoryRuleId: resolvedCategoryRuleId,
+    assignmentExplanation: ruleOutcome?.explanation,
     continuesBefore: sourceSegment.continuesBefore,
     continuesAfter: sourceSegment.continuesAfter,
     sources: [sourceSegment],
@@ -821,6 +899,7 @@ function classifyAndAppendSlice(
   merged: MutableSpan[],
   winningWindow: NormalizedWindowEvent | null,
   webHeapsByFamily: ReadonlyMap<BrowserFamily, BinaryHeap<NormalizedWebEvent>>,
+  compiledRuleset: CompiledAssignmentRuleset | null,
   activeAfk: ReadonlySet<NormalizedIdleEvent>,
   activeNotAfk: ReadonlySet<NormalizedIdleEvent>,
   idleCoverageUncertain: boolean,
@@ -841,10 +920,21 @@ function classifyAndAppendSlice(
       webHeapsByFamily,
       sliceStartMs,
     );
+    const ruleOutcome =
+      compiledRuleset !== null
+        ? evaluateCompiledRuleset(compiledRuleset, {
+            app: winningWindow.app,
+            title: winningWindow.title,
+            ...(webAttribution !== undefined
+              ? { site: webAttribution.site, url: webAttribution.url }
+              : {}),
+          })
+        : undefined;
     appendActiveSlice(
       merged,
       winningWindow,
       webAttribution,
+      ruleOutcome,
       sliceStartMs,
       sliceEndMs,
       rangeStartMs,
@@ -926,6 +1016,27 @@ function finalizeSpan(span: MutableSpan): ObservedTimelineSpan {
       continuesBefore: span.continuesBefore,
       continuesAfter: span.continuesAfter,
       sources: finalizedSources,
+      ...(span.projectId !== undefined && span.projectId !== null
+        ? {
+            projectId: span.projectId,
+            projectSource: span.projectSource ?? "rule",
+            ...(span.projectRuleId !== undefined && span.projectRuleId !== null
+              ? { projectRuleId: span.projectRuleId }
+              : {}),
+          }
+        : {}),
+      ...(span.categoryId !== undefined && span.categoryId !== null
+        ? {
+            categoryId: span.categoryId,
+            categorySource: span.categorySource ?? "rule",
+            ...(span.categoryRuleId !== undefined && span.categoryRuleId !== null
+              ? { categoryRuleId: span.categoryRuleId }
+              : {}),
+          }
+        : {}),
+      ...(span.assignmentExplanation !== undefined
+        ? { assignmentExplanation: span.assignmentExplanation }
+        : {}),
     };
   }
 
@@ -1054,10 +1165,19 @@ export function reconstructObservedTimeline(input: {
   readonly windowEvents: readonly ObservedWindowEventInput[];
   readonly idleEvents: readonly ObservedIdleEventInput[];
   readonly webEvents?: readonly ObservedWebEventInput[];
+  readonly rules?: readonly AssignmentRuleDraftInput[];
+  readonly compiledRuleset?: CompiledAssignmentRuleset;
   readonly uncertainIdleRanges?: readonly ObservedUncertainRangeInput[];
 }): ReconstructedObservedTimeline {
   const resolvedRange = resolveObservedTimelineRange(input.query);
   const { rangeStartMs, rangeEndMs, rangeDurationMs, rangeStart, rangeEnd } = resolvedRange;
+  const compiledCandidate =
+    input.compiledRuleset ??
+    (input.rules !== undefined && input.rules.length > 0
+      ? compileAssignmentRuleset(input.rules)
+      : null);
+  const activeCompiledRuleset =
+    compiledCandidate !== null && compiledCandidate.rules.length > 0 ? compiledCandidate : null;
 
   const windows = normalizeWindowEvents(
     input.windowEvents,
@@ -1147,6 +1267,7 @@ export function reconstructObservedTimeline(input: {
       merged,
       windowHeap.peek() ?? null,
       webHeapsByFamily,
+      activeCompiledRuleset,
       activeAfk,
       activeNotAfk,
       activeUncertainCount > 0,

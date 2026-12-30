@@ -196,6 +196,40 @@ export const deleteSpanFieldOverrideRequestV1Schema = z.strictObject({
   expectedRevision: z.number().int().nonnegative().optional(),
 });
 
+export const assignmentRuleFieldV1Schema = z.enum(["app", "title", "site", "url"]);
+export const assignmentRuleOperatorV1Schema = z.enum([
+  "equals",
+  "contains",
+  "starts-with",
+  "ends-with",
+  "domain-matches",
+  "glob",
+]);
+
+export const matchedConditionReasonV1Schema = z.object({
+  field: assignmentRuleFieldV1Schema,
+  operator: assignmentRuleOperatorV1Schema,
+  pattern: z.string().min(1).max(256),
+  summary: z.string().min(1).max(512),
+});
+
+export const fieldAssignmentExplanationV1Schema = z.object({
+  field: z.enum(["project", "category"]),
+  source: fieldAssignmentSourceV1Schema,
+  valueId: z.string().min(1).max(128).nullable(),
+  ruleId: z.string().min(1).max(128).nullable(),
+  ruleName: z.string().min(1).max(120).nullable(),
+  overriddenRuleId: z.string().min(1).max(128).nullable().optional(),
+  overriddenRuleName: z.string().min(1).max(120).nullable().optional(),
+  matchedConditions: z.array(matchedConditionReasonV1Schema),
+  reason: z.string().min(1).max(1024),
+});
+
+export const spanAssignmentExplanationV1Schema = z.object({
+  project: fieldAssignmentExplanationV1Schema,
+  category: fieldAssignmentExplanationV1Schema,
+});
+
 export const organizationResponseV1Schema = z.object({
   contractVersion: z.literal(CONTRACT_VERSION),
   revision: z.number().int().nonnegative(),
@@ -207,6 +241,11 @@ export const organizationResponseV1Schema = z.object({
 export type OrganizationColorV1 = z.infer<typeof organizationColorV1Schema>;
 export type CategoryScopeV1 = z.infer<typeof categoryScopeV1Schema>;
 export type FieldAssignmentSourceV1 = z.infer<typeof fieldAssignmentSourceV1Schema>;
+export type AssignmentRuleFieldV1 = z.infer<typeof assignmentRuleFieldV1Schema>;
+export type AssignmentRuleOperatorV1 = z.infer<typeof assignmentRuleOperatorV1Schema>;
+export type MatchedConditionReasonV1 = z.infer<typeof matchedConditionReasonV1Schema>;
+export type FieldAssignmentExplanationV1 = z.infer<typeof fieldAssignmentExplanationV1Schema>;
+export type SpanAssignmentExplanationV1 = z.infer<typeof spanAssignmentExplanationV1Schema>;
 export type ProjectV1 = z.infer<typeof projectV1Schema>;
 export type CategoryV1 = z.infer<typeof categoryV1Schema>;
 export type SpanFieldOverrideV1 = z.infer<typeof spanFieldOverrideV1Schema>;

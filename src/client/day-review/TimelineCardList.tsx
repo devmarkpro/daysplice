@@ -44,6 +44,7 @@ import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationColorStyle } from "./organizationColors.ts";
 import {
+  AssignmentExplanationDetails,
   OrganizationAssignmentControls,
   OrganizationTagBadges,
 } from "./OrganizationControls.tsx";
@@ -1243,6 +1244,7 @@ function ActiveSpanRow({
                 }
               />
             )}
+            <AssignmentExplanationDetails explanation={span.assignmentExplanation} />
             <SourceEvidenceList
               sources={span.sources}
               reportingTimeZone={reportingTimeZone}

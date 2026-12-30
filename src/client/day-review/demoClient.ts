@@ -7,6 +7,8 @@ import {
   parseHealthResponseV1,
   parseOrganizationResponseV1,
   parseRevisionsResponseV1,
+  parseRulesPreviewResponseV1,
+  parseRulesResponseV1,
   parseSyntheticActivityDatasetV1,
   parseTimelineResponseV1,
   parseUiSessionResponseV1,
@@ -25,9 +27,13 @@ import {
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
   type OrganizationResponseV1,
+  type PreviewRulesRequestV1,
+  type ReplaceRulesRequestV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RevisionSummaryV1,
+  type RulesPreviewResponseV1,
+  type RulesResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type TimelineQueryV1,
@@ -41,14 +47,20 @@ import {
   checkMergeCompatibility,
   compareLexicographically,
   createDefaultGlobalCategories,
+  materializeAssignmentRules,
   parseIsoInstantMs,
   planEntryConflictResolution,
   planSpanFieldOverrideMutation,
+  previewAssignmentRuleset,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
+  resolveObservedTimelineRange,
   resolveUniformOverrideFieldForRange,
+  sortAssignmentRules,
   sortCatalogItems,
+  validateAssignmentRuleset,
   validateSplitEntry,
+  type AssignmentRule,
   type Category,
   type HiddenTimelineSpan,
   type ObservedIdleEventInput,
@@ -164,6 +176,7 @@ interface DemoSnapshot {
   readonly projects: readonly Project[];
   readonly categories: readonly Category[];
   readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly rules: readonly AssignmentRule[];
 }
 
 /**
@@ -201,6 +214,7 @@ export function createDemoClient(): DayspliceClient {
   ];
   let categories: Category[] = createDefaultGlobalCategories(DEMO_NOW_ISO);
   let fieldOverrides: SpanFieldOverride[] = [];
+  let rules: AssignmentRule[] = [];
   const undoStack: DemoSnapshot[] = [];
   const revisionLog: RevisionSummaryV1[] = [];
 
@@ -252,6 +266,7 @@ export function createDemoClient(): DayspliceClient {
     readonly nextProjects?: Project[];
     readonly nextCategories?: Category[];
     readonly nextFieldOverrides?: SpanFieldOverride[];
+    readonly nextRules?: AssignmentRule[];
     readonly entry: SavedTimelineEntry | null;
     readonly hiddenSpan: HiddenTimelineSpan | null;
     readonly project?: Project | null;
@@ -268,6 +283,7 @@ export function createDemoClient(): DayspliceClient {
         projects: [...projects],
         categories: [...categories],
         fieldOverrides: [...fieldOverrides],
+        rules: [...rules],
       });
     }
     entries = params.nextEntries;
@@ -280,6 +296,9 @@ export function createDemoClient(): DayspliceClient {
     }
     if (params.nextFieldOverrides !== undefined) {
       fieldOverrides = params.nextFieldOverrides;
+    }
+    if (params.nextRules !== undefined) {
+      rules = params.nextRules;
     }
     revision += 1;
     revisionLog.unshift({
@@ -418,6 +437,7 @@ export function createDemoClient(): DayspliceClient {
       query: toDomainQuery(query),
       windowEvents: evidence.windowEvents,
       idleEvents: evidence.idleEvents,
+      ...(rules.length > 0 ? { rules } : {}),
     });
 
     let state: ActivityReadStateV1 = "ok";
@@ -1200,6 +1220,88 @@ export function createDemoClient(): DayspliceClient {
       });
     },
 
+    async getRules(): Promise<RulesResponseV1> {
+      return parseRulesResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        revision,
+        canUndo: undoStack.length > 0,
+        rules: sortAssignmentRules(rules),
+      });
+    },
+
+    async previewRules(request: PreviewRulesRequestV1): Promise<RulesPreviewResponseV1> {
+      const device = deviceMap.get(request.query.deviceId);
+      if (device === undefined) {
+        throw new DayspliceApiError(
+          "The requested demo device was not found.",
+          404,
+          "device-not-found",
+        );
+      }
+      const domainQuery = toDomainQuery(request.query);
+      const resolvedRange = resolveObservedTimelineRange(domainQuery);
+      const evidence = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+      const preview = previewAssignmentRuleset({
+        query: domainQuery,
+        windowEvents: evidence.windowEvents,
+        idleEvents: evidence.idleEvents,
+        currentRules: rules,
+        candidateRules: request.rules,
+        entries: entries.filter((e) => e.deviceId === device.deviceId),
+        hiddenSpans: hiddenSpans.filter((h) => h.deviceId === device.deviceId),
+        fieldOverrides: fieldOverrides.filter((o) => o.deviceId === device.deviceId),
+        projects,
+        categories,
+        ...(request.maxExamples !== undefined ? { maxExamples: request.maxExamples } : {}),
+      });
+      return parseRulesPreviewResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        deviceId: device.deviceId,
+        baseRevision: revision,
+        range: {
+          start: resolvedRange.rangeStart,
+          end: resolvedRange.rangeEnd,
+          durationMs: resolvedRange.rangeDurationMs,
+        },
+        validation: preview.validation,
+        summary: preview.summary,
+        examples: preview.examples,
+      });
+    },
+
+    async replaceRules(request: ReplaceRulesRequestV1): Promise<RulesResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const validation = validateAssignmentRuleset(request.rules, { projects, categories });
+      if (!validation.valid) {
+        throw new DayspliceApiError(
+          validation.issues[0]?.message ?? "Invalid assignment ruleset.",
+          400,
+          "invalid-request",
+        );
+      }
+      const nowIso = nextDemoNowIso();
+      const nextRules = materializeAssignmentRules(request.rules, rules, nowIso);
+      recordDemoCommit({
+        operation: "replace-rules",
+        deviceId: null,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextRules,
+        entry: null,
+        hiddenSpan: null,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+      return parseRulesResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        revision,
+        canUndo: undoStack.length > 0,
+        rules: nextRules,
+      });
+    },
+
     async undoLatest(request): Promise<EditMutationResponseV1> {
       assertExpectedRevision(request.expectedRevision);
       const previous = undoStack.pop();
@@ -1214,6 +1316,7 @@ export function createDemoClient(): DayspliceClient {
         nextProjects: [...previous.projects],
         nextCategories: [...previous.categories],
         nextFieldOverrides: [...previous.fieldOverrides],
+        nextRules: [...previous.rules],
         entry: null,
         hiddenSpan: null,
         affectedEntryIds: [],

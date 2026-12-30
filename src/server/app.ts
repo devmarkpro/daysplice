@@ -17,6 +17,8 @@ import {
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_RULES_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   parseApiErrorResponseV1,
   SESSION_ENDPOINT_PATH,
@@ -56,6 +58,7 @@ const POST_ONLY_EDIT_PATHS = new Set<string>([
   EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
 ]);
 
@@ -168,6 +171,9 @@ function hasFileExtension(pathname: string): boolean {
 function getAllowedApiMethods(pathname: string): readonly string[] {
   if (pathname === SESSION_ENDPOINT_PATH) {
     return ["GET", "HEAD", "POST"];
+  }
+  if (pathname === EDIT_RULES_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "PUT"];
   }
   if (POST_ONLY_EDIT_PATHS.has(pathname)) {
     return ["POST"];

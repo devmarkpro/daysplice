@@ -1,5 +1,9 @@
 import { useId } from "react";
-import type { CategoryV1, ProjectV1 } from "../../contracts/index.ts";
+import type {
+  CategoryV1,
+  ProjectV1,
+  SpanAssignmentExplanationV1,
+} from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatOrganizationLabel,
@@ -60,6 +64,34 @@ export function OrganizationTagBadges({
         </span>
       )}
     </span>
+  );
+}
+
+export function AssignmentExplanationDetails({
+  explanation,
+}: {
+  readonly explanation: SpanAssignmentExplanationV1 | undefined;
+}) {
+  if (explanation === undefined) {
+    return null;
+  }
+  const hasDetail =
+    explanation.project.source !== "unassigned" || explanation.category.source !== "unassigned";
+  if (!hasDetail) {
+    return null;
+  }
+
+  return (
+    <dl className={styles.assignmentExplanation} data-testid="assignment-explanation">
+      <div>
+        <dt>Project:</dt>
+        <dd>{explanation.project.reason}</dd>
+      </div>
+      <div>
+        <dt>Category:</dt>
+        <dd>{explanation.category.reason}</dd>
+      </div>
+    </dl>
   );
 }
 

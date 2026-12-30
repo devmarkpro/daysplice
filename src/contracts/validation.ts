@@ -34,6 +34,12 @@ export interface TimedSpanLike {
   readonly kind: string;
   readonly projectSource?: string | undefined;
   readonly categorySource?: string | undefined;
+  readonly assignmentExplanation?:
+    | {
+        readonly project: { readonly source: string };
+        readonly category: { readonly source: string };
+      }
+    | undefined;
   readonly fieldOverrideIds?: readonly string[] | undefined;
 }
 
@@ -87,6 +93,8 @@ export function validateObservedSpansAndTotals(
       if (
         span.projectSource === "manual" ||
         span.categorySource === "manual" ||
+        span.assignmentExplanation?.project.source === "manual" ||
+        span.assignmentExplanation?.category.source === "manual" ||
         (span.fieldOverrideIds !== undefined && span.fieldOverrideIds.length > 0)
       ) {
         ctx.addIssue({

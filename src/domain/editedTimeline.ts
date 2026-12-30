@@ -1,3 +1,9 @@
+import {
+  buildManualFieldExplanation,
+  filterRuleExplanationForSources,
+  type FieldAssignmentExplanation,
+  type SpanAssignmentExplanation,
+} from "./assignmentRules.ts";
 import { assertValidHalfOpenInterval } from "./interval.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
 import type { FieldAssignmentSource, SpanFieldOverride } from "./organization.ts";
@@ -676,6 +682,8 @@ function applyEditedFieldOverridesToActiveSpan(
     categoryWinner !== null
       ? "manual"
       : (span.categorySource ?? (categoryId !== null ? "rule" : "unassigned"));
+  const projectRuleId = projectWinner !== null ? null : (span.projectRuleId ?? null);
+  const categoryRuleId = categoryWinner !== null ? null : (span.categoryRuleId ?? null);
 
   const overrideIds = [
     ...new Set(
@@ -685,14 +693,66 @@ function applyEditedFieldOverridesToActiveSpan(
     ),
   ].sort(compareLexicographically);
 
+  const buildDefaultUnassigned = (field: "project" | "category"): FieldAssignmentExplanation => ({
+    field,
+    source: "unassigned",
+    valueId: null,
+    ruleId: null,
+    ruleName: null,
+    matchedConditions: [],
+    reason: "No enabled rule matched",
+  });
+
+  let assignmentExplanation: SpanAssignmentExplanation | undefined;
+  if (
+    span.assignmentExplanation !== undefined ||
+    projectWinner !== null ||
+    categoryWinner !== null
+  ) {
+    const slicedProjectAuto =
+      span.assignmentExplanation !== undefined
+        ? filterRuleExplanationForSources(span.assignmentExplanation.project, span.sources)
+        : undefined;
+    const slicedCategoryAuto =
+      span.assignmentExplanation !== undefined
+        ? filterRuleExplanationForSources(span.assignmentExplanation.category, span.sources)
+        : undefined;
+
+    assignmentExplanation = {
+      project:
+        projectWinner !== null
+          ? buildManualFieldExplanation("project", projectId, slicedProjectAuto)
+          : (slicedProjectAuto ?? buildDefaultUnassigned("project")),
+      category:
+        categoryWinner !== null
+          ? buildManualFieldExplanation("category", categoryId, slicedCategoryAuto)
+          : (slicedCategoryAuto ?? buildDefaultUnassigned("category")),
+    };
+  }
+
+  const {
+    projectId: _p,
+    categoryId: _c,
+    projectSource: _ps,
+    categorySource: _cs,
+    projectRuleId: _pr,
+    categoryRuleId: _cr,
+    assignmentExplanation: _ae,
+    fieldOverrideIds: _fo,
+    ...spanBase
+  } = span;
+
   return {
-    ...span,
+    ...spanBase,
     ...(projectId !== null || projectSource !== "unassigned"
       ? { projectId, projectSource }
       : {}),
     ...(categoryId !== null || categorySource !== "unassigned"
       ? { categoryId, categorySource }
       : {}),
+    ...(projectRuleId !== null ? { projectRuleId } : {}),
+    ...(categoryRuleId !== null ? { categoryRuleId } : {}),
+    ...(assignmentExplanation !== undefined ? { assignmentExplanation } : {}),
     ...(overrideIds.length > 0 ? { fieldOverrideIds: overrideIds } : {}),
   };
 }
@@ -820,7 +880,13 @@ function tryMergeWithPrevious(
     (prev.projectId ?? null) === (next.projectId ?? null) &&
     (prev.categoryId ?? null) === (next.categoryId ?? null) &&
     (prev.projectSource ?? "unassigned") === (next.projectSource ?? "unassigned") &&
-    (prev.categorySource ?? "unassigned") === (next.categorySource ?? "unassigned")
+    (prev.categorySource ?? "unassigned") === (next.categorySource ?? "unassigned") &&
+    (prev.projectRuleId ?? null) === (next.projectRuleId ?? null) &&
+    (prev.categoryRuleId ?? null) === (next.categoryRuleId ?? null) &&
+    (prev.assignmentExplanation?.project.overriddenRuleId ?? null) ===
+      (next.assignmentExplanation?.project.overriddenRuleId ?? null) &&
+    (prev.assignmentExplanation?.category.overriddenRuleId ?? null) ===
+      (next.assignmentExplanation?.category.overriddenRuleId ?? null)
   ) {
     const mergedOverrideIds = [
       ...new Set([...(prev.fieldOverrideIds ?? []), ...(next.fieldOverrideIds ?? [])]),

@@ -20,6 +20,8 @@ import {
   EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_RULES_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   entryConflictResponseV1Schema,
@@ -33,8 +35,12 @@ import {
   parseHealthResponseV1,
   parseOrganizationResponseV1,
   parseRevisionsResponseV1,
+  parseRulesPreviewResponseV1,
+  parseRulesResponseV1,
   parseTimelineResponseV1,
   parseUiSessionResponseV1,
+  previewRulesRequestV1Schema,
+  replaceRulesRequestV1Schema,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
   setSpanFieldOverrideRequestV1Schema,
@@ -62,8 +68,12 @@ import {
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
   type OrganizationResponseV1,
+  type PreviewRulesRequestV1,
+  type ReplaceRulesRequestV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
+  type RulesPreviewResponseV1,
+  type RulesResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type TimelineQueryV1,
@@ -191,6 +201,17 @@ export interface DayspliceClient {
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
+  getRules(signal?: AbortSignal): Promise<RulesResponseV1>;
+  previewRules(
+    request: PreviewRulesRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<RulesPreviewResponseV1>;
+  replaceRules(
+    request: ReplaceRulesRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<RulesResponseV1>;
   undoLatest(
     request: UndoRevisionRequestV1,
     csrfToken: string,
@@ -688,6 +709,62 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         invalidMessage: "Invalid field override delete payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    getRules(signal?: AbortSignal): Promise<RulesResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: EDIT_RULES_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRulesResponseV1,
+        failurePrefix: "Rules request failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected rules response.",
+      });
+    },
+
+    async previewRules(
+      request: PreviewRulesRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<RulesPreviewResponseV1> {
+      const validated = validateInput(
+        previewRulesRequestV1Schema,
+        request,
+        "Invalid rules preview payload.",
+      );
+      return requestAndParse({
+        method: "POST",
+        path: EDIT_RULES_PREVIEW_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRulesPreviewResponseV1,
+        failurePrefix: "Rules preview failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected rules preview response.",
+      });
+    },
+
+    async replaceRules(
+      request: ReplaceRulesRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<RulesResponseV1> {
+      const validated = validateInput(
+        replaceRulesRequestV1Schema,
+        request,
+        "Invalid assignment rules payload.",
+      );
+      return requestAndParse({
+        method: "PUT",
+        path: EDIT_RULES_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRulesResponseV1,
+        failurePrefix: "Rules update failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected rules response.",
       });
     },
 

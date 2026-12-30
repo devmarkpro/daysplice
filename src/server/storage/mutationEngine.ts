@@ -3,11 +3,14 @@ import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.t
 import {
   assertValidHalfOpenInterval,
   checkMergeCompatibility,
+  materializeAssignmentRules,
   parseIsoInstantMs,
   planEntryConflictResolution,
   planSpanFieldOverrideMutation,
   resolveUniformOverrideFieldForRange,
+  validateAssignmentRuleset,
   validateSplitEntry,
+  type AssignmentRule,
   type Category,
   type ConflictResolutionPlan,
   type HiddenTimelineSpan,
@@ -29,6 +32,7 @@ import {
   type DeleteSpanFieldOverrideCommand,
   type HideSpanCommand,
   type MergeEntriesCommand,
+  type ReplaceRulesCommand,
   type RepositoryMutationResult,
   type RestoreCorrectionCommand,
   type SetSpanFieldOverrideCommand,
@@ -50,6 +54,8 @@ export interface RevisionSnapshot {
   readonly afterCategories?: readonly Category[];
   readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
   readonly afterFieldOverrides?: readonly SpanFieldOverride[];
+  readonly beforeRules?: readonly AssignmentRule[];
+  readonly afterRules?: readonly AssignmentRule[];
 }
 
 export interface StoredRevisionRecord extends RevisionSummaryV1 {
@@ -78,6 +84,9 @@ export interface MutationBackend {
   listFieldOverridesForDevice(deviceId: string): SpanFieldOverride[];
   upsertFieldOverride(override: SpanFieldOverride): void;
   deleteFieldOverrideById(overrideId: string): void;
+  listRules(): AssignmentRule[];
+  upsertRule(rule: AssignmentRule): void;
+  deleteRuleById(ruleId: string): void;
   appendRevision(record: StoredRevisionRecord): void;
   findLatestUndoableRevision(): StoredRevisionRecord | undefined;
   markRevisionUndone(targetRevision: number, undoneByRevision: number): void;
@@ -255,6 +264,7 @@ function commitRevision(
     readonly project?: Project | null;
     readonly category?: Category | null;
     readonly fieldOverride?: SpanFieldOverride | null;
+    readonly rules?: readonly AssignmentRule[];
     readonly beforeEntries: readonly SavedTimelineEntry[];
     readonly afterEntries: readonly SavedTimelineEntry[];
     readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
@@ -265,6 +275,8 @@ function commitRevision(
     readonly afterCategories?: readonly Category[];
     readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
     readonly afterFieldOverrides?: readonly SpanFieldOverride[];
+    readonly beforeRules?: readonly AssignmentRule[];
+    readonly afterRules?: readonly AssignmentRule[];
     readonly affectedEntryIds: readonly string[];
     readonly affectedHiddenSpanIds: readonly string[];
   },
@@ -294,6 +306,8 @@ function commitRevision(
       ...(params.afterFieldOverrides !== undefined
         ? { afterFieldOverrides: params.afterFieldOverrides }
         : {}),
+      ...(params.beforeRules !== undefined ? { beforeRules: params.beforeRules } : {}),
+      ...(params.afterRules !== undefined ? { afterRules: params.afterRules } : {}),
     },
   });
 
@@ -305,6 +319,7 @@ function commitRevision(
     ...(params.project !== undefined ? { project: params.project } : {}),
     ...(params.category !== undefined ? { category: params.category } : {}),
     ...(params.fieldOverride !== undefined ? { fieldOverride: params.fieldOverride } : {}),
+    ...(params.rules !== undefined ? { rules: params.rules } : {}),
     affectedEntryIds: [...params.affectedEntryIds],
     affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
     canUndo: backend.hasUndoableRevision(),
@@ -1171,6 +1186,53 @@ export function executeDeleteSpanFieldOverride(
   });
 }
 
+export function executeReplaceRules(
+  backend: MutationBackend,
+  command: ReplaceRulesCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const validation = validateAssignmentRuleset(command.rules, {
+    projects: backend.listProjects(),
+    categories: backend.listCategories(),
+  });
+  if (!validation.valid) {
+    const firstIssue = validation.issues[0];
+    throw new RangeError(firstIssue?.message ?? "Invalid assignment ruleset.");
+  }
+
+  const beforeRules = backend.listRules();
+  const afterRules = materializeAssignmentRules(command.rules, beforeRules, nowIso);
+
+  const afterIds = new Set(afterRules.map((rule) => rule.id));
+  for (const prev of beforeRules) {
+    if (!afterIds.has(prev.id)) {
+      backend.deleteRuleById(prev.id);
+    }
+  }
+  for (const next of afterRules) {
+    backend.upsertRule(next);
+  }
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "replace-rules",
+    deviceId: null,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    rules: afterRules,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeRules,
+    afterRules,
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
 function reverseCollectionSnapshot<T extends { readonly id: string }>(
   beforeItems: readonly T[],
   afterItems: readonly T[],
@@ -1210,6 +1272,8 @@ export function executeUndoLatest(
   const afterCategories = target.snapshot.afterCategories ?? [];
   const beforeOverrides = target.snapshot.beforeFieldOverrides ?? [];
   const afterOverrides = target.snapshot.afterFieldOverrides ?? [];
+  const beforeRules = target.snapshot.beforeRules ?? [];
+  const afterRules = target.snapshot.afterRules ?? [];
 
   reverseCollectionSnapshot(
     target.snapshot.beforeEntries,
@@ -1243,6 +1307,12 @@ export function executeUndoLatest(
     (item) => backend.upsertFieldOverride(item),
     (id) => backend.deleteFieldOverrideById(id),
   );
+  reverseCollectionSnapshot(
+    beforeRules,
+    afterRules,
+    (item) => backend.upsertRule(item),
+    (id) => backend.deleteRuleById(id),
+  );
 
   const nextRevision = currentRevision + 1;
   backend.setCurrentRevision(nextRevision);
@@ -1267,6 +1337,9 @@ export function executeUndoLatest(
       ...(beforeOverrides.length > 0 || afterOverrides.length > 0
         ? { beforeFieldOverrides: afterOverrides, afterFieldOverrides: beforeOverrides }
         : {}),
+      ...(beforeRules.length > 0 || afterRules.length > 0
+        ? { beforeRules: afterRules, afterRules: beforeRules }
+        : {}),
     },
   });
 
@@ -1284,6 +1357,7 @@ export function executeUndoLatest(
     ...(beforeOverrides.length > 0 || afterOverrides.length > 0
       ? { fieldOverride: beforeOverrides[0] ?? null }
       : {}),
+    ...(beforeRules.length > 0 || afterRules.length > 0 ? { rules: backend.listRules() } : {}),
     affectedEntryIds: [...affectedEntryIds],
     affectedHiddenSpanIds: [...affectedHiddenIds],
     canUndo: backend.hasUndoableRevision(),

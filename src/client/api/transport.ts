@@ -1,4 +1,4 @@
-export type TransportMethod = "GET" | "POST" | "PATCH" | "DELETE";
+export type TransportMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface TransportRequest {
   readonly method: TransportMethod;

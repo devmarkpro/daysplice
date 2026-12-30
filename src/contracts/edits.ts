@@ -360,6 +360,7 @@ export const editOperationV1Schema = z.enum([
   "update-category",
   "set-field-override",
   "delete-field-override",
+  "replace-rules",
   "undo",
 ]);
 
