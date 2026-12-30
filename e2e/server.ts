@@ -147,12 +147,13 @@ export async function putRulesetWithSession(
   page: Page,
   baseUrl: string,
   rules: readonly Record<string, unknown>[],
+  expectedRevision = 0,
 ): Promise<string> {
   const sessionRes = await page.request.get(`${baseUrl}/api/v1/session`);
   const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
   const res = await page.request.put(`${baseUrl}/api/v1/edits/rules`, {
     headers: { Origin: baseUrl, "x-daysplice-csrf": csrfToken },
-    data: { expectedRevision: 0, rules },
+    data: { expectedRevision, rules },
   });
   expect(res.status()).toBe(200);
   return csrfToken;

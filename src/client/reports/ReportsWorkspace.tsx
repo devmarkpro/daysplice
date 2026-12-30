@@ -12,6 +12,7 @@ import {
   formatShortLocalDateLabel,
   groupDenseReportItems,
   REPORT_OTHER_GROUP_KEY,
+  serializeReportCsv,
   sumReportIntervalsDurationMs,
   UNASSIGNED_FILTER_VALUE,
   type FocusMetricSettings,
@@ -267,8 +268,84 @@ export function ReportsWorkspace({
     initialSnapshot?.drilldown ?? null,
   );
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
+  const [csvNotice, setCsvNotice] = useState<
+    {
+      readonly reportRef: ReportSummaryResponseV1;
+      readonly kind: "ok" | "error";
+      readonly message: string;
+    } | null
+  >(null);
 
   const report = reportResource?.status === "ready" ? reportResource.data : null;
+  const activeCsvNotice =
+    csvNotice !== null && report !== null && csvNotice.reportRef === report ? csvNotice : null;
+
+  function handleExportCsv(): void {
+    if (report === null) {
+      return;
+    }
+    const hasPartialCoverage =
+      report.truncated ||
+      report.incompleteRanges.length > 0 ||
+      (report.webIncompleteRanges?.length ?? 0) > 0;
+
+    let objectUrl: string | null = null;
+    try {
+      const csv = serializeReportCsv({
+        basis: report.basis,
+        reportingTimeZone: report.reportingTimeZone,
+        deviceId: report.device.deviceId,
+        range: report.range,
+        filter: report.filter,
+        partialCoverage: hasPartialCoverage,
+        projects: report.projects,
+        categories: report.categories,
+        intervals: report.intervals,
+      });
+
+      if (csv.totalDurationMs !== report.totals.filteredActiveMs) {
+        setCsvNotice({
+          reportRef: report,
+          kind: "error",
+          message: "CSV duration did not reconcile with the filtered report total; export canceled.",
+        });
+        return;
+      }
+
+      const blob = new Blob([csv.content], { type: csv.mimeType });
+      objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = csv.filename;
+      link.style.display = "none";
+      document.body.append(link);
+      link.click();
+      link.remove();
+
+      // Defer revocation so Safari and Firefox finish reading the Blob after click() returns.
+      const urlToRevoke = objectUrl;
+      objectUrl = null;
+      window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 30_000);
+
+      const partialNote = hasPartialCoverage ? " Partial watcher coverage flagged." : "";
+      setCsvNotice({
+        reportRef: report,
+        kind: "ok",
+        message: csv.isEmpty
+          ? `Exported empty filtered report (${csv.filename}) with selected basis, timezone, and range (0m).${partialNote}`
+          : `Exported ${String(csv.intervalRowCount)} filtered ${csv.intervalRowCount === 1 ? "row" : "rows"} (${formatDurationMs(csv.totalDurationMs)}) as ${csv.filename}. Private titles, full URLs, and notes omitted.${partialNote}`,
+      });
+    } catch {
+      if (objectUrl !== null) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      setCsvNotice({
+        reportRef: report,
+        kind: "error",
+        message: "Could not start the CSV download in this browser environment.",
+      });
+    }
+  }
 
   function handleChangeSharedBinMinutes(next: HeatmapBinMinutes): void {
     setHeatmapBinMinutes(next);
@@ -593,20 +670,31 @@ export function ReportsWorkspace({
             )}
           </div>
 
-          <div className={styles.modeSwitch} role="group" aria-label="Report presentation">
+          <div className={styles.controlsGroup}>
+            <div className={styles.modeSwitch} role="group" aria-label="Report presentation">
+              <button
+                type="button"
+                aria-pressed={displayMode === "chart-and-table"}
+                onClick={() => setDisplayMode("chart-and-table")}
+              >
+                Chart + table
+              </button>
+              <button
+                type="button"
+                aria-pressed={displayMode === "table-only"}
+                onClick={() => setDisplayMode("table-only")}
+              >
+                Table only
+              </button>
+            </div>
+
             <button
               type="button"
-              aria-pressed={displayMode === "chart-and-table"}
-              onClick={() => setDisplayMode("chart-and-table")}
+              className={styles.secondaryButton}
+              disabled={report === null}
+              onClick={handleExportCsv}
             >
-              Chart + table
-            </button>
-            <button
-              type="button"
-              aria-pressed={displayMode === "table-only"}
-              onClick={() => setDisplayMode("table-only")}
-            >
-              Table only
+              Export CSV
             </button>
           </div>
         </div>
@@ -616,6 +704,16 @@ export function ReportsWorkspace({
             ? `${formatReportRangeBanner(report)} · Max range: 14 days (336 hours)`
             : "Shared range, device, timezone, basis, and project/category filters · Max range: 14 days (336 hours)"}
         </p>
+
+        {activeCsvNotice !== null && (
+          <p
+            className={activeCsvNotice.kind === "error" ? styles.errorBanner : styles.metaText}
+            role={activeCsvNotice.kind === "error" ? "alert" : "status"}
+            data-testid="report-csv-notice"
+          >
+            {activeCsvNotice.message}
+          </p>
+        )}
       </section>
 
       {rangeError !== null && (

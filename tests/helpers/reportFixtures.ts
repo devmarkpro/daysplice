@@ -17,6 +17,55 @@ import {
   type Project,
 } from "../../src/domain/index.ts";
 
+export function parseRfc4180Csv(raw: string): string[][] {
+  const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch ?? "";
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\r" && text[i + 1] === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i += 1;
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch ?? "";
+    }
+  }
+
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
 export function loadDenseWeekWorkstationAlpha() {
   const datasetPath = path.resolve(process.cwd(), "fixtures/synthetic/dense-week.v1.json");
   const dataset = parseSyntheticActivityDatasetV1(JSON.parse(fs.readFileSync(datasetPath, "utf8")));
