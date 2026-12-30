@@ -779,6 +779,7 @@
 .gapTitle {
   font-weight: 600;
   color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .cardPill {
@@ -1611,6 +1612,14 @@
   color: var(--ds-text-primary);
   font-size: var(--ds-text-body-size);
   line-height: var(--ds-text-body-line);
+}
+
+.sourceUrl {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  overflow-wrap: anywhere;
 }
 
 .sourceMeta {

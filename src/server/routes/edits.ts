@@ -51,7 +51,11 @@ import {
   type RepositoryMutationResult,
   type TimelineStorageRepository,
 } from "../storage/index.ts";
-import { readObservedTimelineForRequest, sendInvalidRequest } from "./routeHelpers.ts";
+import {
+  getOptionalWebIncompleteRangesField,
+  readObservedTimelineForRequest,
+  sendInvalidRequest,
+} from "./routeHelpers.ts";
 
 export interface EditRouteOptions {
   readonly reportingTimeZone: string;
@@ -183,6 +187,7 @@ async function handleGetEditedTimeline(
     state: read.evidence.state,
     truncated: read.evidence.truncated,
     incompleteRanges: read.evidence.incompleteRanges,
+    ...getOptionalWebIncompleteRangesField(read.evidence),
     revision: deviceState.revision,
     canUndo: deviceState.canUndo,
     projects: deviceState.projects,

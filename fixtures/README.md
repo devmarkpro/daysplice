@@ -10,6 +10,7 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/devices.v1.json` | `devicesResponseV1Schema` | Discovered ActivityWatch devices wire contract (`GET /api/v1/devices`, v1.0). |
 | `fixtures/contracts/device-activity.v1.json` | `deviceActivityResponseV1Schema` | Bounded device window and idle evidence wire contract (`GET /api/v1/activity`, v1.0). |
 | `fixtures/contracts/timeline.v1.json` | `timelineResponseV1Schema` | Canonical reconstructed observed timeline wire contract (`GET /api/v1/timeline`, v1.0). |
+| `fixtures/contracts/browser-attribution.v1.json` | `timelineResponseV1Schema` | Observed timeline with optional browser-to-website attribution and private-session fallback (`GET /api/v1/timeline`, v1.0). |
 | `fixtures/contracts/api-error.v1.json` | `apiErrorResponseV1Schema` | Sanitized API error envelope contract (v1.0). |
 | `fixtures/contracts/ui-session.v1.json` | `uiSessionResponseV1Schema` | Authenticated UI session and CSRF token contract (`GET`/`POST /api/v1/session`, v1.0). |
 | `fixtures/contracts/edit-mutation.v1.json` | `editMutationResponseV1Schema` | Timeline edit mutation result contract (`/api/v1/edits/*`, v1.0). |
@@ -18,6 +19,7 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/edited-timeline.v1.json` | `editedTimelineResponseV1Schema` | Combined immutable Observed and computed Edited timeline contract (`GET /api/v1/edits/timeline`, v1.0). |
 | `fixtures/contracts/edit-revisions.v1.json` | `revisionsResponseV1Schema` | Monotonic revision history contract (`GET /api/v1/edits/revisions`, v1.0). |
 | `fixtures/contracts/entry-conflict.v1.json` | `entryConflictResponseV1Schema` | Structured competing-edit conflict contract (`409 entry-conflict`, v1.0). |
+| `fixtures/contracts/organization.v1.json` | `organizationResponseV1Schema` | Flat projects and reusable global categories catalog contract (`GET /api/v1/edits/organization`, v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 
@@ -31,7 +33,7 @@ Any runtime running `fixtures/contracts/interval-vectors.v1.json` must follow th
 4. **Missing coverage is unknown**: a window slice without any covering idle status is `unknown` (`reason: "missing-idle-status"`) and keeps its window `sources` for inspection while counting zero active time. A `not-afk` slice without any covering window event is `unknown` (`reason: "missing-window-data"`) with an empty `sources` array.
 5. **Most recently started window owns overlaps**: when window events overlap on the selected device, the event with the latest `originalStart` owns the sub-interval. Ties break by latest `originalEnd`, then lexicographically greater `eventId`.
 6. **Contiguous span merging**:
-   - Touching `active` slices with the same `app` merge into one span while retaining chronological `sources`.
+   - Touching `active` slices with the same `app` and optional attributed `site` merge into one span while retaining chronological `sources`.
    - Touching `idle` slices merge into one `idle` span.
    - Touching `unknown` slices with the same `reason` merge into one `unknown` span (even across different apps when `reason` is `"missing-idle-status"`).
 7. **Source coalescing and ID ordering**: contiguous elementary slices owned by the same window `eventId` coalesce back into one entry in `sources`. Every `sourceEventIds` list on `idle` and `unknown` spans contains unique IDs sorted lexicographically ascending (matching the unique `eventId`s of `sources` for `"missing-idle-status"`).

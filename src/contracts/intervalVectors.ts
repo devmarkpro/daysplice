@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sanitizedWebUrlV1Schema } from "./activityWatch.ts";
 import { fieldAssignmentSourceV1Schema } from "./organization.ts";
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
@@ -64,6 +65,8 @@ export const intervalSourceReferenceV1Schema = z
     bucketId: z.string().min(1),
     app: z.string().min(1),
     title: z.string(),
+    site: z.string().min(1).max(260).optional(),
+    url: sanitizedWebUrlV1Schema.optional(),
     start: z.iso.datetime(),
     end: z.iso.datetime(),
     durationMs: z.number().int().positive(),
@@ -99,6 +102,14 @@ export const intervalSourceReferenceV1Schema = z
         path: ["start"],
       });
     }
+
+    if (source.url !== undefined && source.site === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Source segment cannot include url without site.",
+        path: ["url"],
+      });
+    }
   });
 
 function compareLexicographically(left: string, right: string): number {
@@ -124,13 +135,23 @@ function validateSortedUniqueIds(ids: readonly string[], ctx: z.RefinementCtx): 
 }
 
 function validateCoalescedSources(
-  sources: readonly { readonly eventId: string }[],
+  sources: readonly {
+    readonly eventId: string;
+    readonly site?: string | undefined;
+    readonly url?: string | undefined;
+  }[],
   ctx: z.RefinementCtx,
 ): void {
   for (let index = 1; index < sources.length; index += 1) {
     const prev = sources[index - 1];
     const curr = sources[index];
-    if (prev !== undefined && curr !== undefined && prev.eventId === curr.eventId) {
+    if (
+      prev !== undefined &&
+      curr !== undefined &&
+      prev.eventId === curr.eventId &&
+      (prev.site ?? null) === (curr.site ?? null) &&
+      (prev.url ?? null) === (curr.url ?? null)
+    ) {
       ctx.addIssue({
         code: "custom",
         message: `Adjacent source segments for the same event "${curr.eventId}" must be coalesced.`,
@@ -148,6 +169,8 @@ export const activeTimelineSpanV1Schema = z
     end: z.iso.datetime(),
     durationMs: z.number().int().positive(),
     app: z.string().min(1),
+    site: z.string().min(1).max(260).optional(),
+    url: sanitizedWebUrlV1Schema.optional(),
     continuesBefore: z.boolean(),
     continuesAfter: z.boolean(),
     sources: z.array(intervalSourceReferenceV1Schema).min(1),
@@ -160,6 +183,13 @@ export const activeTimelineSpanV1Schema = z
   .superRefine((span, ctx) => {
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
     validateCoalescedSources(span.sources, ctx);
+    if (span.url !== undefined && span.site === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Active span cannot include url without site.",
+        path: ["url"],
+      });
+    }
   });
 
 export const idleTimelineSpanV1Schema = z
@@ -227,6 +257,16 @@ export const unknownTimelineSpanV1Schema = z
         message: "Unknown spans with reason 'missing-window-data' cannot include window sources.",
         path: ["sources"],
       });
+    }
+
+    for (const [index, source] of span.sources.entries()) {
+      if (source.site !== undefined || source.url !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Unknown spans cannot carry website attribution.",
+          path: ["sources", index],
+        });
+      }
     }
   });
 

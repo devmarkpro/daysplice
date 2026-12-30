@@ -167,7 +167,7 @@ function getBlockPrimaryLabel(span: EditedTimelineSpanV1): string {
     case "manual-entry":
       return span.label;
     case "active":
-      return span.app;
+      return span.site ?? span.app;
     case "hidden":
       if (span.reason === "moved") {
         return "Moved";
@@ -256,7 +256,7 @@ function buildWeekGestureTarget(
       continuationGroupId,
       originLocalDate: localDate,
       app: fullSpan.app,
-      label: fullSpan.app,
+      label: fullSpan.site ?? fullSpan.app,
       originalStart: fullSpan.start,
       originalEnd: fullSpan.end,
       projectId: fullSpan.projectId ?? null,
@@ -617,6 +617,9 @@ function WeekSelectionInspector({
           <span className={span.kind === "manual-entry" ? styles.manualPill : styles.cardPill}>
             {badge}
           </span>
+          {span.kind === "active" && span.site !== undefined && (
+            <span className={styles.cardMetaText}>via {span.app}</span>
+          )}
           <OrganizationTagBadges
             project={assignedProject}
             category={assignedCategory}
@@ -754,6 +757,11 @@ function WeekSelectionInspector({
                   <p className={styles.sourceTitle}>
                     {source.title.length > 0 ? source.title : "(Untitled window)"}
                   </p>
+                  {source.url !== undefined && (
+                    <p className={styles.sourceUrl} data-testid="source-sanitized-url">
+                      {source.url}
+                    </p>
+                  )}
                 </li>
               ))}
             </ol>
@@ -834,8 +842,8 @@ function WeekSelectionInspector({
               disabled={editHandlers.isMutating}
               onClick={() =>
                 editHandlers.onCreateFromSpan({
-                  originLabel: `From captured ${span.app} (${dateLabel} ${startTime} – ${endTime})`,
-                  suggestedLabel: span.app,
+                  originLabel: `From captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
+                  suggestedLabel: label,
                   startIso: span.start,
                   endIso: span.end,
                 })
@@ -850,8 +858,8 @@ function WeekSelectionInspector({
               disabled={editHandlers.isMutating}
               onClick={() =>
                 editHandlers.onCorrectCaptured({
-                  originLabel: `Captured ${span.app} (${dateLabel} ${startTime} – ${endTime})`,
-                  suggestedLabel: span.app,
+                  originLabel: `Captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
+                  suggestedLabel: label,
                   anchorStart: capturedOverrideTarget?.startIso ?? span.start,
                   anchorEnd: capturedOverrideTarget?.endIso ?? span.end,
                   projectId: org.projectId,

@@ -57,10 +57,22 @@ export const awAfkEventRawSchema = z.object({
   }),
 });
 
+export const awWebEventRawSchema = z.object({
+  id: awEventIdRawSchema,
+  timestamp: z.iso.datetime({ offset: true }),
+  duration: z.number().finite().nonnegative().max(MAX_AW_EVENT_DURATION_SECONDS),
+  data: z.object({
+    url: z.string().nullable().optional(),
+    incognito: z.boolean().nullable().optional(),
+  }),
+});
+
 export const awWindowEventsArrayRawSchema = z.array(awWindowEventRawSchema);
 export const awAfkEventsArrayRawSchema = z.array(awAfkEventRawSchema);
+export const awWebEventsArrayRawSchema = z.array(awWebEventRawSchema);
 
 export type AwBucketRaw = z.infer<typeof awBucketRawSchema>;
 export type AwBucketsMapRaw = z.infer<typeof awBucketsMapRawSchema>;
 export type AwWindowEventRaw = z.infer<typeof awWindowEventRawSchema>;
 export type AwAfkEventRaw = z.infer<typeof awAfkEventRawSchema>;
+export type AwWebEventRaw = z.infer<typeof awWebEventRawSchema>;

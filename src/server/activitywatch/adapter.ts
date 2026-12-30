@@ -1,8 +1,13 @@
 import { Buffer } from "node:buffer";
 import type { z } from "zod";
-import type {
-  ObservedIdleEventInput,
-  ObservedWindowEventInput,
+import {
+  detectBrowserFamilyFromApp,
+  detectBrowserFamilyFromBucket,
+  sanitizeWebUrl,
+  type BrowserFamily,
+  type ObservedIdleEventInput,
+  type ObservedWebEventInput,
+  type ObservedWindowEventInput,
 } from "../../domain/index.ts";
 import {
   CONTRACT_VERSION,
@@ -11,12 +16,14 @@ import {
   parseDevicesResponseV1,
   type ActivityIdleEventV1,
   type ActivityReadStateV1,
+  type ActivityWebEventV1,
   type ActivityWindowEventV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
   type DiscoveredDeviceV1,
   type IncompleteRangeReasonV1,
   type IncompleteRangeV1,
+  type IncompleteWebRangeV1,
 } from "../../contracts/index.ts";
 import {
   assertLoopbackActivityWatchUrl,
@@ -28,10 +35,12 @@ import { ActivityWatchAdapterError } from "./errors.ts";
 import {
   awAfkEventsArrayRawSchema,
   awBucketsMapRawSchema,
+  awWebEventsArrayRawSchema,
   awWindowEventsArrayRawSchema,
   isSafeBucketId,
   type AwAfkEventRaw,
   type AwBucketRaw,
+  type AwWebEventRaw,
   type AwWindowEventRaw,
 } from "./schemas.ts";
 
@@ -63,8 +72,10 @@ export interface DeviceActivityEvidence {
   readonly state: ActivityReadStateV1;
   readonly truncated: boolean;
   readonly incompleteRanges: readonly IncompleteRangeV1[];
+  readonly webIncompleteRanges?: readonly IncompleteWebRangeV1[];
   readonly windowEvents: readonly ObservedWindowEventInput[];
   readonly idleEvents: readonly ObservedIdleEventInput[];
+  readonly webEvents?: readonly ObservedWebEventInput[];
 }
 
 export type ReadDeviceEvidenceResult =
@@ -88,8 +99,20 @@ interface TimeChunk {
   readonly endMs: number;
 }
 
+interface MinimizedWebEventPayload {
+  readonly site: string | null;
+  readonly url: string | null;
+  readonly incognito: boolean;
+}
+
+interface StitchedDeviceWebEvent {
+  readonly bucketId: string;
+  readonly browserFamily: BrowserFamily;
+  readonly event: StitchedEvent<MinimizedWebEventPayload>;
+}
+
 interface NumericIncompleteRange {
-  readonly watcher: "window" | "afk";
+  readonly watcher: "window" | "afk" | "web";
   readonly bucketId: string;
   readonly startMs: number;
   readonly endMs: number;
@@ -150,9 +173,17 @@ function normalizeUpstreamEventId(rawId: number | string | null | undefined): st
   return text.length > 0 ? text : null;
 }
 
+interface CoalescedIncompleteRange {
+  readonly watcher: "window" | "afk" | "web";
+  readonly bucketId: string;
+  readonly start: string;
+  readonly end: string;
+  readonly reason: IncompleteRangeReasonV1;
+}
+
 function coalesceIncompleteRanges(
   ranges: readonly NumericIncompleteRange[],
-): IncompleteRangeV1[] {
+): CoalescedIncompleteRange[] {
   if (ranges.length === 0) {
     return [];
   }
@@ -463,8 +494,72 @@ function buildInitialChunks(
   return chunks;
 }
 
+function collectActiveForegroundBrowserFamilies(
+  windowEvents: readonly StitchedEvent<AwWindowEventRaw["data"]>[],
+  idleEvents: readonly StitchedEvent<AwAfkEventRaw["data"]>[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+): Set<BrowserFamily> {
+  const notAfkIntervals: TimeChunk[] = [];
+  for (const event of idleEvents) {
+    if (event.payload.status !== "not-afk") {
+      continue;
+    }
+    const startMs = Math.max(event.startMs, rangeStartMs);
+    const endMs = Math.min(event.endMs, rangeEndMs);
+    if (endMs > startMs) {
+      notAfkIntervals.push({ startMs, endMs });
+    }
+  }
+
+  const families = new Set<BrowserFamily>();
+  if (notAfkIntervals.length === 0 || windowEvents.length === 0) {
+    return families;
+  }
+
+  notAfkIntervals.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  const mergedNotAfk: TimeChunk[] = [];
+  for (const interval of notAfkIntervals) {
+    const prev = mergedNotAfk[mergedNotAfk.length - 1];
+    if (prev !== undefined && interval.startMs <= prev.endMs) {
+      mergedNotAfk[mergedNotAfk.length - 1] = {
+        startMs: prev.startMs,
+        endMs: Math.max(prev.endMs, interval.endMs),
+      };
+    } else {
+      mergedNotAfk.push(interval);
+    }
+  }
+
+  let idleIdx = 0;
+  for (const event of windowEvents) {
+    const family = detectBrowserFamilyFromApp(event.payload.app);
+    if (family === null || families.has(family)) {
+      continue;
+    }
+    const winStartMs = Math.max(event.startMs, rangeStartMs);
+    const winEndMs = Math.min(event.endMs, rangeEndMs);
+    if (winEndMs <= winStartMs) {
+      continue;
+    }
+    while (idleIdx < mergedNotAfk.length) {
+      const candidate = mergedNotAfk[idleIdx];
+      if (candidate === undefined || candidate.endMs > winStartMs) {
+        break;
+      }
+      idleIdx += 1;
+    }
+    const candidate = mergedNotAfk[idleIdx];
+    if (candidate !== undefined && candidate.startMs < winEndMs) {
+      families.add(family);
+    }
+  }
+
+  return families;
+}
+
 interface BucketReadSession<TRaw> {
-  readonly watcher: "window" | "afk";
+  readonly watcher: "window" | "afk" | "web";
   readonly bucketId: string;
   readonly schema: z.ZodType<TRaw[]>;
   readonly fragments: { readonly chunkIndex: number; readonly raw: TRaw }[];
@@ -701,7 +796,7 @@ export function createActivityWatchAdapter(
   }
 
   async function readAndStitchBucket<TRaw, TPayload>(params: {
-    readonly watcher: "window" | "afk";
+    readonly watcher: "window" | "afk" | "web";
     readonly bucketId: string;
     readonly rangeStartMs: number;
     readonly rangeEndMs: number;
@@ -717,7 +812,7 @@ export function createActivityWatchAdapter(
     readonly signal?: AbortSignal;
   }): Promise<{
     readonly events: StitchedEvent<TPayload>[];
-    readonly incompleteRanges: IncompleteRangeV1[];
+    readonly incompleteRanges: CoalescedIncompleteRange[];
   }> {
     const coreChunks = buildInitialChunks(
       params.rangeStartMs,
@@ -942,7 +1037,10 @@ export function createActivityWatchAdapter(
     }
   }
 
-  async function discoverDevices(signal?: AbortSignal): Promise<DevicesResponseV1> {
+  async function discoverDevicesInternal(signal?: AbortSignal): Promise<{
+    readonly response: DevicesResponseV1;
+    readonly webBucketsByDeviceId: ReadonlyMap<string, readonly AwBucketRaw[]>;
+  }> {
     const rawJson = await fetchJson(buildBucketsUrl(), signal);
     const parsed = awBucketsMapRawSchema.safeParse(rawJson);
     if (!parsed.success) {
@@ -955,11 +1053,15 @@ export function createActivityWatchAdapter(
 
     const byHostname = new Map<
       string,
-      { window?: AwBucketRaw; afk?: AwBucketRaw }
+      { window?: AwBucketRaw; afk?: AwBucketRaw; web: AwBucketRaw[] }
     >();
 
     for (const bucket of Object.values(parsed.data)) {
-      if (bucket.type !== "currentwindow" && bucket.type !== "afkstatus") {
+      if (
+        bucket.type !== "currentwindow" &&
+        bucket.type !== "afkstatus" &&
+        bucket.type !== "web.tab.current"
+      ) {
         continue;
       }
 
@@ -971,42 +1073,62 @@ export function createActivityWatchAdapter(
         );
       }
 
-      const current = byHostname.get(bucket.hostname) ?? {};
+      const current = byHostname.get(bucket.hostname) ?? { web: [] };
       if (bucket.type === "currentwindow") {
         current.window = selectPreferredBucket(
           current.window,
           bucket,
           STANDARD_WINDOW_CLIENT,
         );
-      } else {
+      } else if (bucket.type === "afkstatus") {
         current.afk = selectPreferredBucket(current.afk, bucket, STANDARD_AFK_CLIENT);
+      } else {
+        current.web.push(bucket);
       }
       byHostname.set(bucket.hostname, current);
     }
 
+    const webBucketsByDeviceId = new Map<string, readonly AwBucketRaw[]>();
     const devices: DiscoveredDeviceV1[] = [...byHostname.entries()]
+      .filter(([, buckets]) => buckets.window !== undefined || buckets.afk !== undefined)
       .sort(([leftHost], [rightHost]) => compareLexicographically(leftHost, rightHost))
-      .map(([hostname, buckets]) => ({
-        deviceId: hostname,
-        hostname,
-        windowBucketId: buckets.window?.id ?? null,
-        afkBucketId: buckets.afk?.id ?? null,
-        watchers: {
-          window: buckets.window !== undefined ? "present" : "missing",
-          afk: buckets.afk !== undefined ? "present" : "missing",
-        },
-      }));
+      .map(([hostname, buckets]) => {
+        const sortedWebBuckets = [...buckets.web].sort((left, right) =>
+          compareLexicographically(left.id, right.id),
+        );
+        webBucketsByDeviceId.set(hostname, sortedWebBuckets);
+        const webBucketIds = sortedWebBuckets.map((bucket) => bucket.id);
+        return {
+          deviceId: hostname,
+          hostname,
+          windowBucketId: buckets.window?.id ?? null,
+          afkBucketId: buckets.afk?.id ?? null,
+          webBucketIds,
+          watchers: {
+            window: buckets.window !== undefined ? "present" : "missing",
+            afk: buckets.afk !== undefined ? "present" : "missing",
+            web: webBucketIds.length > 0 ? "present" : "missing",
+          },
+        };
+      });
 
     const hasWindowWatcher = devices.some(
       (device) => device.watchers.window === "present",
     );
 
-    return parseDevicesResponseV1({
+    const response = parseDevicesResponseV1({
       contractVersion: CONTRACT_VERSION,
       reportingTimeZone: options.reportingTimeZone,
       status: hasWindowWatcher ? "ready" : "missing-watchers",
       devices,
     });
+
+    return { response, webBucketsByDeviceId };
+  }
+
+  async function discoverDevices(signal?: AbortSignal): Promise<DevicesResponseV1> {
+    const { response } = await discoverDevicesInternal(signal);
+    return response;
   }
 
   async function readStitchedDeviceBuckets(
@@ -1022,10 +1144,12 @@ export function createActivityWatchAdapter(
         readonly rangeEndIso: string;
         readonly state: ActivityReadStateV1;
         readonly incompleteRanges: readonly IncompleteRangeV1[];
+        readonly webIncompleteRanges: readonly IncompleteWebRangeV1[];
         readonly windowBucketId: string | null;
         readonly afkBucketId: string | null;
         readonly windowEvents: readonly StitchedEvent<AwWindowEventRaw["data"]>[];
         readonly idleEvents: readonly StitchedEvent<AwAfkEventRaw["data"]>[];
+        readonly webEvents: readonly StitchedDeviceWebEvent[];
       }
   > {
     const parsedQuery = deviceActivityQueryV1Schema.safeParse(query);
@@ -1047,8 +1171,8 @@ export function createActivityWatchAdapter(
       );
     }
 
-    const discovery = await discoverDevices(signal);
-    const device = discovery.devices.find(
+    const discovery = await discoverDevicesInternal(signal);
+    const device = discovery.response.devices.find(
       (candidate) => candidate.deviceId === parsedQuery.data.deviceId,
     );
     if (device === undefined) {
@@ -1057,7 +1181,11 @@ export function createActivityWatchAdapter(
 
     let windowEvents: StitchedEvent<AwWindowEventRaw["data"]>[] = [];
     let idleEvents: StitchedEvent<AwAfkEventRaw["data"]>[] = [];
+    const webEvents: StitchedDeviceWebEvent[] = [];
     const incompleteRanges: IncompleteRangeV1[] = [];
+    const webIncompleteRanges: IncompleteWebRangeV1[] = [];
+    const rangeStartIso = new Date(rangeStartMs).toISOString();
+    const rangeEndIso = new Date(rangeEndMs).toISOString();
 
     if (device.windowBucketId !== null) {
       const result = await readAndStitchBucket<AwWindowEventRaw, AwWindowEventRaw["data"]>({
@@ -1076,7 +1204,17 @@ export function createActivityWatchAdapter(
         }),
         ...(signal !== undefined ? { signal } : {}),
       });
-      incompleteRanges.push(...result.incompleteRanges);
+      for (const entry of result.incompleteRanges) {
+        if (entry.watcher === "window" || entry.watcher === "afk") {
+          incompleteRanges.push({
+            watcher: entry.watcher,
+            bucketId: entry.bucketId,
+            start: entry.start,
+            end: entry.end,
+            reason: entry.reason,
+          });
+        }
+      }
       windowEvents = result.events;
     }
 
@@ -1097,8 +1235,104 @@ export function createActivityWatchAdapter(
         }),
         ...(signal !== undefined ? { signal } : {}),
       });
-      incompleteRanges.push(...result.incompleteRanges);
+      for (const entry of result.incompleteRanges) {
+        if (entry.watcher === "window" || entry.watcher === "afk") {
+          incompleteRanges.push({
+            watcher: entry.watcher,
+            bucketId: entry.bucketId,
+            start: entry.start,
+            end: entry.end,
+            reason: entry.reason,
+          });
+        }
+      }
       idleEvents = result.events;
+    }
+
+    const deviceWebBuckets = discovery.webBucketsByDeviceId.get(device.deviceId) ?? [];
+    if (deviceWebBuckets.length > 0 && windowEvents.length > 0 && idleEvents.length > 0) {
+      const activeForegroundFamilies = collectActiveForegroundBrowserFamilies(
+        windowEvents,
+        idleEvents,
+        rangeStartMs,
+        rangeEndMs,
+      );
+      if (activeForegroundFamilies.size > 0) {
+        for (const webBucket of deviceWebBuckets) {
+          const browserFamily = detectBrowserFamilyFromBucket(
+            webBucket.id,
+            webBucket.client,
+            device.hostname,
+          );
+          if (!activeForegroundFamilies.has(browserFamily)) {
+            continue;
+          }
+          try {
+            const result = await readAndStitchBucket<AwWebEventRaw, MinimizedWebEventPayload>({
+              watcher: "web",
+              bucketId: webBucket.id,
+              rangeStartMs,
+              rangeEndMs,
+              resolveClippedBoundaries,
+              schema: awWebEventsArrayRawSchema,
+              extract: (raw) => {
+                const incognito = raw.data.incognito === true;
+                const sanitized = sanitizeWebUrl(raw.data.url, { incognito });
+                const payload: MinimizedWebEventPayload = {
+                  site: sanitized?.site ?? null,
+                  url: sanitized?.url ?? null,
+                  incognito,
+                };
+                return {
+                  rawId: raw.id,
+                  timestamp: raw.timestamp,
+                  durationSeconds: raw.duration,
+                  payloadKey: JSON.stringify([payload.incognito, payload.url]),
+                  payload,
+                };
+              },
+              ...(signal !== undefined ? { signal } : {}),
+            });
+            for (const entry of result.incompleteRanges) {
+              webIncompleteRanges.push({
+                bucketId: entry.bucketId,
+                start: entry.start,
+                end: entry.end,
+                reason: entry.reason,
+              });
+            }
+            for (const event of result.events) {
+              webEvents.push({
+                bucketId: webBucket.id,
+                browserFamily,
+                event,
+              });
+            }
+          } catch (error: unknown) {
+            if (
+              signal?.aborted ||
+              (error instanceof ActivityWatchAdapterError &&
+                error.code === "activitywatch-auth-required")
+            ) {
+              throw error;
+            }
+            // Optional web bucket failure must not discard usable window and AFK evidence;
+            // record explicit web incompleteness and fall back to browser app attribution.
+            webIncompleteRanges.push({
+              bucketId: webBucket.id,
+              start: rangeStartIso,
+              end: rangeEndIso,
+              reason: "read-failed",
+            });
+          }
+        }
+        webEvents.sort(
+          (left, right) =>
+            left.event.startMs - right.event.startMs ||
+            left.event.endMs - right.event.endMs ||
+            compareLexicographically(left.event.eventId, right.event.eventId),
+        );
+      }
     }
 
     let state: ActivityReadStateV1 = "ok";
@@ -1107,7 +1341,9 @@ export function createActivityWatchAdapter(
     } else if (
       windowEvents.length === 0 &&
       idleEvents.length === 0 &&
-      incompleteRanges.length === 0
+      webEvents.length === 0 &&
+      incompleteRanges.length === 0 &&
+      webIncompleteRanges.length === 0
     ) {
       state = "empty";
     }
@@ -1115,14 +1351,16 @@ export function createActivityWatchAdapter(
     return {
       found: true,
       device,
-      rangeStartIso: new Date(rangeStartMs).toISOString(),
-      rangeEndIso: new Date(rangeEndMs).toISOString(),
+      rangeStartIso,
+      rangeEndIso,
       state,
       incompleteRanges,
+      webIncompleteRanges,
       windowBucketId: device.windowBucketId,
       afkBucketId: device.afkBucketId,
       windowEvents,
       idleEvents,
+      webEvents,
     };
   }
 
@@ -1156,6 +1394,18 @@ export function createActivityWatchAdapter(
       start: new Date(event.startMs).toISOString(),
       end: new Date(event.endMs).toISOString(),
     }));
+    const webEvents: ActivityWebEventV1[] = read.webEvents.map((entry) => ({
+      eventId: entry.event.eventId,
+      upstreamEventId: entry.event.upstreamEventId,
+      bucketId: entry.bucketId,
+      deviceId: read.device.deviceId,
+      browserFamily: entry.browserFamily,
+      site: entry.event.payload.site,
+      url: entry.event.payload.url,
+      incognito: entry.event.payload.incognito,
+      start: new Date(entry.event.startMs).toISOString(),
+      end: new Date(entry.event.endMs).toISOString(),
+    }));
 
     const response = parseDeviceActivityResponseV1({
       contractVersion: CONTRACT_VERSION,
@@ -1168,8 +1418,12 @@ export function createActivityWatchAdapter(
       state: read.state,
       truncated: read.incompleteRanges.length > 0,
       incompleteRanges: read.incompleteRanges,
+      ...(read.webIncompleteRanges.length > 0
+        ? { webIncompleteRanges: read.webIncompleteRanges }
+        : {}),
       windowEvents,
       idleEvents,
+      webEvents,
     });
 
     return { found: true, response };
@@ -1203,6 +1457,16 @@ export function createActivityWatchAdapter(
       start: new Date(event.originalStartMs).toISOString(),
       end: new Date(event.originalEndMs).toISOString(),
     }));
+    const webEvents: ObservedWebEventInput[] = read.webEvents.map((entry) => ({
+      eventId: entry.event.eventId,
+      bucketId: entry.bucketId,
+      deviceId: read.device.deviceId,
+      browserFamily: entry.browserFamily,
+      url: entry.event.payload.url,
+      incognito: entry.event.payload.incognito,
+      start: new Date(entry.event.originalStartMs).toISOString(),
+      end: new Date(entry.event.originalEndMs).toISOString(),
+    }));
 
     return {
       found: true,
@@ -1216,8 +1480,12 @@ export function createActivityWatchAdapter(
         state: read.state,
         truncated: read.incompleteRanges.length > 0,
         incompleteRanges: read.incompleteRanges,
+        ...(read.webIncompleteRanges.length > 0
+          ? { webIncompleteRanges: read.webIncompleteRanges }
+          : {}),
         windowEvents,
         idleEvents,
+        webEvents,
       },
     };
   }

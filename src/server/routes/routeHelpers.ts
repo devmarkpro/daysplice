@@ -19,6 +19,14 @@ import {
   type DeviceActivityEvidence,
 } from "../activitywatch/index.ts";
 
+export function getOptionalWebIncompleteRangesField(
+  evidence: DeviceActivityEvidence,
+): { readonly webIncompleteRanges: NonNullable<DeviceActivityEvidence["webIncompleteRanges"]> } | Record<string, never> {
+  return evidence.webIncompleteRanges !== undefined && evidence.webIncompleteRanges.length > 0
+    ? { webIncompleteRanges: evidence.webIncompleteRanges }
+    : {};
+}
+
 export function createResponseAbortSignal(reply: FastifyReply): {
   readonly signal: AbortSignal;
   readonly cleanup: () => void;
@@ -161,6 +169,7 @@ export async function readObservedTimelineForRequest(
       query: domainQuery,
       windowEvents: result.evidence.windowEvents,
       idleEvents: result.evidence.idleEvents,
+      ...(result.evidence.webEvents !== undefined ? { webEvents: result.evidence.webEvents } : {}),
       uncertainIdleRanges,
     });
 

@@ -6,6 +6,7 @@ import {
 import { parseIsoInstantMs } from "./isoInstant.ts";
 import {
   computeObservedTimelineTotals,
+  resolveUniformSourceUrl,
   type ObservedSourceReference,
   type ObservedTimelineSpan,
   type ObservedTimelineTotals,
@@ -232,7 +233,9 @@ export function getTimelineSpanContinuationGroupId(span: EditedTimelineSpan): st
     return `hidden:${span.hiddenSpanId}`;
   }
   if (span.kind === "active") {
-    return `active:${span.start}:${span.end}:${span.app}`;
+    return span.site !== undefined
+      ? `active:${span.start}:${span.end}:${span.app}:${span.site}`
+      : `active:${span.start}:${span.end}:${span.app}`;
   }
   if (span.kind === "unknown") {
     return `unknown:${span.reason}:${span.start}:${span.end}`;
@@ -245,19 +248,7 @@ export function getTimelineSpanContinuationGroupId(span: EditedTimelineSpan): st
  * Saved entries identify by `entryId`; hidden spans by `hiddenSpanId`; observed spans by kind/instants/app.
  */
 export function getTimelineSpanSelectionKey(span: EditedTimelineSpan): string {
-  if (span.kind === "manual-entry") {
-    return `entry:${span.entryId}`;
-  }
-  if (span.kind === "hidden") {
-    return `hidden:${span.hiddenSpanId}`;
-  }
-  if (span.kind === "active") {
-    return `active:${span.start}:${span.end}:${span.app}`;
-  }
-  if (span.kind === "unknown") {
-    return `unknown:${span.reason}:${span.start}:${span.end}`;
-  }
-  return `idle:${span.start}:${span.end}`;
+  return getTimelineSpanContinuationGroupId(span);
 }
 
 function clipObservedSpanToDay(
@@ -286,14 +277,19 @@ function clipObservedSpanToDay(
 
   let clipped: ObservedTimelineSpan;
   if (span.kind === "active") {
+    const clippedSources = clipSourceReferencesToDay(span.sources, day.startMs, day.endMs);
+    const uniformUrl =
+      span.site !== undefined ? resolveUniformSourceUrl(clippedSources) : undefined;
+    const { url: _ignoredUrl, ...spanRest } = span;
     clipped = {
-      ...span,
+      ...spanRest,
       start: nextStart,
       end: nextEnd,
       durationMs,
       continuesBefore,
       continuesAfter,
-      sources: clipSourceReferencesToDay(span.sources, day.startMs, day.endMs),
+      ...(uniformUrl !== undefined ? { url: uniformUrl } : {}),
+      sources: clippedSources,
     };
   } else if (span.kind === "unknown") {
     clipped = {

@@ -1,4 +1,12 @@
 export {
+  BROWSER_FAMILIES,
+  detectBrowserFamilyFromApp,
+  detectBrowserFamilyFromBucket,
+  sanitizeWebUrl,
+  type BrowserFamily,
+  type SanitizedWebUrl,
+} from "./browserAttribution.ts";
+export {
   canMergeSavedEntry,
   canSplitSavedEntry,
   checkMergeCompatibility,
@@ -98,6 +106,7 @@ export {
   type ObservedTimelineSpan,
   type ObservedTimelineTotals,
   type ObservedUncertainRangeInput,
+  type ObservedWebEventInput,
   type ObservedWindowEventInput,
   type ReconstructedObservedTimeline,
   type ResolvedTimelineRange,

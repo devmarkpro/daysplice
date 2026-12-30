@@ -36,6 +36,8 @@ export interface FakeAwBehavior {
   authFailureStatus?: 401 | 403;
   bucketsStatusOverride?: number | undefined;
   eventsStatusOverride?: number | undefined;
+  bucketStatusOverrides?: Record<string, number> | undefined;
+  invalidSchemaBuckets?: Record<string, boolean> | undefined;
   redirectTo?: string | undefined;
   malformedJson?: boolean;
   invalidSchema?: "buckets" | "events" | undefined;
@@ -181,6 +183,13 @@ export async function startFakeActivityWatch(
         );
         const bucketId = decodeURIComponent(encodedBucketId);
 
+        const perBucketStatus = behavior.bucketStatusOverrides?.[bucketId];
+        if (perBucketStatus !== undefined) {
+          sendJson(res, perBucketStatus, {
+            message: `Synthetic bucket ${bucketId} error`,
+          });
+          return;
+        }
         if (behavior.eventsStatusOverride !== undefined) {
           sendJson(res, behavior.eventsStatusOverride, {
             message: "Synthetic events error",
@@ -192,7 +201,7 @@ export async function startFakeActivityWatch(
           res.end("[{broken");
           return;
         }
-        if (behavior.invalidSchema === "events") {
+        if (behavior.invalidSchema === "events" || behavior.invalidSchemaBuckets?.[bucketId]) {
           sendJson(res, 200, [{ timestamp: "not-a-date", duration: -5, data: {} }]);
           return;
         }

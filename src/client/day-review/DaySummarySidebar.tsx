@@ -126,6 +126,7 @@ export function DaySummarySidebar({
   const totalEditedMs = getEditedCoverageTotalMs(editedTotals);
   const appSummaries =
     readyTimeline !== null ? summarizeObservedApps(readyTimeline.observed.spans) : [];
+  const hasAttributedSites = appSummaries.some((entry) => entry.kind === "site");
   const activeBasisSpans =
     readyTimeline !== null
       ? viewBasis === "edited"
@@ -407,16 +408,25 @@ export function DaySummarySidebar({
       {appSummaries.length > 0 && (
         <section className={styles.sideCard} aria-labelledby="observed-apps-heading">
           <div className={styles.sideCardHeader}>
-            <h2 id="observed-apps-heading">Applications</h2>
+            <h2 id="observed-apps-heading">
+              {hasAttributedSites ? "Apps & sites" : "Applications"}
+            </h2>
             <span className={styles.metaText}>
               {rangeView === "week" ? "Week · " : ""}
               {String(appSummaries.length)} active
             </span>
           </div>
-          <table className={styles.appsTable} aria-label="Observed active time by application">
+          <table
+            className={styles.appsTable}
+            aria-label={
+              hasAttributedSites
+                ? "Observed active time by application and site"
+                : "Observed active time by application"
+            }
+          >
             <tbody>
               {appSummaries.map((entry) => (
-                <tr key={entry.app}>
+                <tr key={`${entry.kind}:${entry.app}`}>
                   <th scope="row">{entry.app}</th>
                   <td>{formatDurationMs(entry.durationMs)}</td>
                   <td className={styles.percentCell}>{entry.percent}%</td>
