@@ -20,6 +20,8 @@ Open `/design` and choose an example in the header. The screens use prepared int
 
 Day shows the start of each interval. Week aligns the same times across dates and keeps the ruler in place when you scroll sideways. The examples expand short blocks to fit their labels and compress empty periods. Read the duration on the block for elapsed time. On phones, selection details sit below the timeline and above the legend.
 
+In the shipped Day Review workspace (`/` and `/demo`), uncategorized observed active cards use the neutral unassigned tokens (`--ds-fill-unassigned` / `--ds-category-unassigned`) so category colors stay reserved for assigned categories, with an apricot border (`--ds-selection`) when expanded. Idle gaps use quiet dashed ink cards, unknown spans use the shared diagonal hatch with expandable disclosures when window evidence exists without idle confirmation, and operational notices use neutral slate with an apricot indicator instead of category colors. Window titles stay absent from the DOM until a person expands a card, and loading/unavailable states show `—` in the Observed sidebar so they stay visually distinct from an empty `0m` day.
+
 ## Compare and update reference images
 
 The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 March 2026 with Atlas timeline selected in Day and Week. Each capture starts at 1440, 1024 or 390 px wide and 900 px high. It includes the full page with the timeline at its initial scroll position.
