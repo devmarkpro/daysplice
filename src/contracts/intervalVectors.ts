@@ -126,6 +126,13 @@ export const intervalSourceReferenceV1Schema = z
     }
   });
 
+function compareLexicographically(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  return left > right ? 1 : 0;
+}
+
 function validateSortedUniqueIds(ids: readonly string[], ctx: z.RefinementCtx): void {
   for (let index = 1; index < ids.length; index += 1) {
     const prev = ids[index - 1];
@@ -217,7 +224,9 @@ export const unknownTimelineSpanV1Schema = z
         return;
       }
 
-      const expectedIds = [...new Set(span.sources.map((source) => source.eventId))].sort();
+      const expectedIds = [...new Set(span.sources.map((source) => source.eventId))].sort(
+        compareLexicographically,
+      );
       const matchesSources =
         expectedIds.length === span.sourceEventIds.length &&
         expectedIds.every((id, index) => id === span.sourceEventIds[index]);

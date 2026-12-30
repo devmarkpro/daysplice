@@ -36,7 +36,7 @@ describe("CI workflow and visual baseline pinning", () => {
 
   it("runs npm ci and every check pipeline step without contacting a live ActivityWatch server", () => {
     expect(ciWorkflow).toContain("node-version-file: .node-version");
-    expect(ciWorkflow).toContain("npm ci");
+    expect(ciWorkflow).toContain("npm ci --ignore-scripts");
     expect(ciWorkflow).toContain("DAYSPLICE_AW_URL: http://127.0.0.1:1");
     expect(ciWorkflow).toContain("TZ: UTC");
 

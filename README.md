@@ -66,7 +66,7 @@ npm run spec -- list  # Inspect active OpenSpec changes
 
 ### Continuous integration and visual baseline
 
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`) in a pinned Linux environment so browser smoke checks and upcoming visual reference images stay consistent across machines:
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`) in a pinned Linux environment so browser smoke checks and upcoming visual reference images stay consistent across machines:
 
 - Runner: `ubuntu-24.04`
 - Container: `mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199` (multi-arch Linux `amd64`/`arm64` with Chromium and Noble fonts preinstalled)
@@ -90,7 +90,7 @@ docker run --rm --ipc=host --init \
   -v "$PWD":/work -v /work/node_modules -w /work \
   -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
   mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
-  bash -lc "npm ci && npm run check"
+  bash -lc "npm ci --ignore-scripts && npm run check"
 ```
 
 On Linux hosts, mount a user-owned temporary directory for `/work/node_modules` and pass `--user` so `npm ci` can write dependencies and generated `dist/`, `playwright-report/`, and `test-results/` files keep your user ownership instead of `root`:
@@ -102,7 +102,7 @@ docker run --rm --ipc=host --init \
   -v "$PWD":/work -v "$tmp_modules":/work/node_modules -w /work \
   -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
   mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
-  bash -lc "npm ci && npm run check"
+  bash -lc "npm ci --ignore-scripts && npm run check"
 rm -rf "$tmp_modules"
 ```
 

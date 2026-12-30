@@ -297,7 +297,9 @@ describe("interval vectors v1 JSON contract fixture", () => {
             }
             expect(cursorMs).toBe(spanEndMs);
             expect(span.sourceEventIds).toEqual(
-              [...new Set(span.sources.map((source) => source.eventId))].sort(),
+              [...new Set(span.sources.map((source) => source.eventId))].sort((left, right) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              ),
             );
             expect(span.continuesBefore).toBe(span.sources[0]?.continuesBefore ?? false);
             expect(span.continuesAfter).toBe(
