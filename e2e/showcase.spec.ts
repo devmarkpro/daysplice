@@ -102,8 +102,7 @@ test("inspect midnight and sparse activity", async ({ page }) => {
 
 test("select a block and filter by category with the keyboard", async ({ page }) => {
   const { timeline, planning, atlas, filter, week, details } = controls(page);
-  await timeline.focus();
-  await page.keyboard.press("Tab");
+  await filter.press("Tab");
   await expect(planning).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
@@ -175,9 +174,9 @@ test("returning to each view preserves its scroll position until the selection c
 
 test("tabbing reveals partially visible dates in Week", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 450 });
-  const { week, timeline } = controls(page);
+  const { week, timeline, filter } = controls(page);
   await week.click();
-  await timeline.focus();
+  await filter.focus();
   for (const date of ["Monday", "Tuesday", "Wednesday"]) {
     await page.keyboard.press("Tab");
     const header = timeline.getByRole("button", { name: new RegExp(`^${date}, March`) });

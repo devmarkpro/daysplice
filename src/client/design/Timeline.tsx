@@ -38,7 +38,8 @@ function Activity({ block, active, filter }: { block: Block; active: boolean; fi
 // intervals grow to fit labels and collapse the long overnight breaks.
 export function Timeline({ day, weekly, filter, selected, select }: TimelineProps) {
   const days = weekly ? week : [day];
-  const slots = [...new Set(days.flatMap(d => d.blocks.flatMap(b => [b.start, b.end])))].sort();
+  const slots = [...new Set(days.flatMap(d => d.blocks.flatMap(b => [b.start, b.end])))]
+    .sort((a, b) => a.localeCompare(b, "en"));
   const line = (time: string) => slots.indexOf(time) + 2;
   const chosen = useRef<HTMLButtonElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -73,7 +74,7 @@ export function Timeline({ day, weekly, filter, selected, select }: TimelineProp
   }, [day, selected, weekly]);
 
   return (
-    <div ref={viewport} className={s.viewport} role="region" aria-label="Timeline" tabIndex={0}
+    <div ref={viewport} className={s.viewport} role="region" aria-label="Timeline"
       onScroll={({ currentTarget }) => {
         positions.current.set(weekly, { top: currentTarget.scrollTop, left: currentTarget.scrollLeft });
       }}
