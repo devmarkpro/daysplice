@@ -9,7 +9,7 @@ Daysplice runs locally for one person. Keep one npm package with a browser clien
 | Server state | TanStack Query | Key reads by range, zone, device and filters. Invalidate affected ranges after edits. Keep gesture previews local. |
 | Local API | Fastify and Zod | Serve the built UI and narrow API from one loopback origin. Validate inputs and watcher responses at the boundary. |
 | Time | Pure ES2024 `Intl` IANA boundary helpers matching `Temporal` semantics | Distinguish local calendar arithmetic from elapsed durations while keeping `src/domain/` zero-dependency across runtimes; verified directly against native Node 26 `Temporal` across DST and midnight-DST transitions before adding drag controls. |
-| Persistence | SQLite and Drizzle ORM | Local transactions and typed migrations for user-owned edits, projects, categories and rules. Test better-sqlite3 first against the pinned Node version. Use owner-only permissions and back up before migrations. |
+| Persistence | SQLite behind a repository interface (`node:sqlite` evaluated first, Drizzle / `better-sqlite3` optional) | Local transactions and typed migrations for user-owned edits, projects, categories and rules. Node `26.15.0` ships built-in `node:sqlite` (`DatabaseSync` and `backup`) with zero native addon ABI rebuilds; keep SQL and migrations behind a repository interface with owner-only permissions and pre-migration backups. See [desktop portability review](DESKTOP-PORTABILITY.md). |
 | Reports | Apache ECharts, imported by chart type | Cover distribution, lines, heatmaps, treemaps and Sankey. Use React for accessible tables, labels and drill-down controls. Prototype dense labels and keyboard access before committing to a renderer. |
 | Agents | MCP TypeScript SDK over local stdio | Reuse the dashboard service contract. Avoid a second database writer and a public listener. |
 | Verification | ESLint, Vitest, Playwright and GitHub Actions | Test calculations independently of the UI, exercise gestures and check visual changes against synthetic fixtures. |
@@ -31,7 +31,7 @@ Browser mutations and approvals require a separate authenticated UI session. Rej
 
 **Required from issue 1.** Keep React behind a typed client with a versioned JSON contract. Enforce import boundaries so interval calculations and rule evaluation have no Node, DOM, Fastify or database dependencies. Use plain JSON fixtures with expected outputs to test a replacement runtime. Inject port, service location, data directory and lifecycle. Keep app startup and shutdown separate from HTTP routes. Isolate SQL and migrations behind a repository interface. The browser never opens SQLite or manages watchers.
 
-**Decision after day review.** Verify portability before selecting the SQLite driver. A desktop build is optional. Record unknowns and defer the shell choice if distribution is still exploratory.
+**Decision after day review.** Reviewed in [docs/DESKTOP-PORTABILITY.md](DESKTOP-PORTABILITY.md) (#7), with transport, data-directory, and adapter/service-restart boundary checks in `tests/boundaries/desktop-portability.test.tsx`. **Decision: continue local web delivery and defer desktop shell selection and installer packaging** while preserving clean boundaries for both Electron and Tauri. Evaluate built-in `node:sqlite` behind a repository interface first in #8 before taking on a native C++ SQLite addon.
 
 | Candidate | What carries over | What to verify |
 | --- | --- | --- |

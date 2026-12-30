@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
-import { createApp } from "./app.ts";
+import { createApp, type CreateAppOptions } from "./app.ts";
 import {
   resolveServerConfig,
   toPublicServerConfig,
@@ -44,6 +44,7 @@ function extractAddress(app: FastifyInstance, fallbackHost: string): ServiceAddr
 
 export function createDayspliceService(
   configOrOverrides: ServerConfigOverrides = {},
+  appOptions: CreateAppOptions = {},
 ): DayspliceService {
   const config = resolveServerConfig(configOrOverrides);
   let activeApp: FastifyInstance | null = null;
@@ -64,7 +65,7 @@ export function createDayspliceService(
       return activeAddress;
     }
 
-    const app = await createApp(config);
+    const app = await createApp(config, appOptions);
     try {
       await app.listen({
         host: config.host,
