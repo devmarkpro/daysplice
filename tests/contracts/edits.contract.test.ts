@@ -6,12 +6,14 @@ import {
   correctCapturedSpanRequestV1Schema,
   createManualEntryRequestV1Schema,
   hideCapturedSpanRequestV1Schema,
+  mergeEntriesRequestV1Schema,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseEntryConflictResponseV1,
   parseRevisionsResponseV1,
   parseUiSessionResponseV1,
   restoreCorrectionRequestV1Schema,
+  splitEntryRequestV1Schema,
   updateManualEntryRequestV1Schema,
 } from "../../src/contracts/index.ts";
 
@@ -173,5 +175,37 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
         }),
       ).toThrow(/overlap/i);
     }
+
+    // Split and merge request contracts
+    expect(
+      splitEntryRequestV1Schema.parse({
+        splitAt: "2026-03-09T09:20:00-04:00",
+        secondLabel: "Follow-up",
+      }).secondLabel,
+    ).toBe("Follow-up");
+
+    expect(() =>
+      mergeEntriesRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        firstEntryId: "entry-1",
+        secondEntryId: "entry-1",
+      }),
+    ).toThrow(/two different entries/i);
+
+    const splitFixture = parseEditMutationResponseV1(
+      readFixture("edit-split-mutation.v1.json").json,
+    );
+    expect(splitFixture.operation).toBe("split-entry");
+    expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(splitFixture)))).toEqual(
+      splitFixture,
+    );
+
+    const mergeFixture = parseEditMutationResponseV1(
+      readFixture("edit-merge-mutation.v1.json").json,
+    );
+    expect(mergeFixture.operation).toBe("merge-entries");
+    expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(mergeFixture)))).toEqual(
+      mergeFixture,
+    );
   });
 });

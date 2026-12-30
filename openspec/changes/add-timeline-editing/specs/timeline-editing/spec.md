@@ -57,8 +57,12 @@ Every mutation endpoint SHALL require an authenticated UI session bound to a loo
 The day view SHALL allow creating, editing, splitting, merging, deleting, hiding, restoring, and undoing entries using keyboard and exact time controls, plus direct move and resize gestures with live previews and Escape cancellation.
 
 #### Scenario: Keyboard day editing and failed-save recovery
-- **WHEN** a person creates, edits, splits, merges, or deletes an entry in the day view using keyboard controls and a save fails
-- **THEN** the UI preserves the pending edit, explains the failure or conflict, and recovers cleanly on retry or undo
+- **WHEN** a person creates, edits, or deletes an entry in the day view using keyboard controls with exact dates, times, and private notes and a save fails (including a transient error or stale revision conflict)
+- **THEN** private notes stay hidden until expanded, unmodified exact instants (including sub-minute seconds and fall-back DST occurrences) are preserved, the UI preserves the pending edit on failure, refreshes stale revisions without closing the form, explains the failure or conflict, restores keyboard focus cleanly on close, and recovers on retry or undo
+
+#### Scenario: Atomic split and merge with pre-save compatibility checks
+- **WHEN** a person splits a plain manual entry at an exact timestamp strictly inside its interval (including sub-minute entries) or merges two plain manual entries on the same device
+- **THEN** split and merge each commit atomically in one undoable revision; linked captured-span corrections cannot be split or merged so atomic restore integrity holds; merging absorbs an empty gap when no saved entry lies between the two entries while rejecting mismatched labels, conflicting non-empty notes, or intervening saved entries with clear inline explanations before saving
 
 #### Scenario: Direct timeline move and resize
 - **WHEN** a person drags a block body to move or drags either edge to resize on the daily timeline

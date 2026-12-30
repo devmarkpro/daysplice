@@ -101,6 +101,20 @@ export interface RestoreCorrectionCommand {
   readonly expectedRevision?: number;
 }
 
+export interface SplitEntryCommand {
+  readonly splitAt: string;
+  readonly secondLabel?: string;
+  readonly secondNote?: string;
+  readonly expectedRevision?: number;
+}
+
+export interface MergeEntriesCommand {
+  readonly deviceId: string;
+  readonly firstEntryId: string;
+  readonly secondEntryId: string;
+  readonly expectedRevision?: number;
+}
+
 export interface UndoRevisionCommand {
   readonly expectedRevision?: number;
 }
@@ -137,6 +151,8 @@ export interface TimelineStorageRepository {
   listRevisions(limit?: number): RepositoryRevisionsState;
   createEntry(command: CreateEntryCommand): RepositoryMutationResult;
   updateEntry(entryId: string, command: UpdateEntryCommand): RepositoryMutationResult;
+  splitEntry(entryId: string, command: SplitEntryCommand): RepositoryMutationResult;
+  mergeEntries(command: MergeEntriesCommand): RepositoryMutationResult;
   deleteEntry(entryId: string, command?: DeleteEntryCommand): RepositoryMutationResult;
   hideSpan(command: HideSpanCommand): RepositoryMutationResult;
   correctCapturedSpan(command: CorrectCapturedSpanCommand): RepositoryMutationResult;

@@ -1,19 +1,21 @@
-import type { HealthResponseV1, TimelineResponseV1 } from "../../contracts/index.ts";
+import type { EditedTimelineResponseV1, HealthResponseV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatShortLocalDateLabel,
+  getEditedCoverageTotalMs,
   getObservedCoverageTotalMs,
   summarizeObservedApps,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
-import type { AsyncResource, ReviewMode } from "./useDayReview.ts";
+import type { AsyncResource, ReviewMode, TimelineViewBasis } from "./useDayReview.ts";
 
 export interface DaySummarySidebarProps {
   readonly mode: ReviewMode;
+  readonly viewBasis: TimelineViewBasis;
   readonly selectedDate: string | null;
   readonly reportingTimeZone: string | null;
   readonly health: AsyncResource<HealthResponseV1>;
-  readonly timeline: AsyncResource<TimelineResponseV1> | null;
+  readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly onRefresh: () => void;
 }
 
@@ -27,8 +29,8 @@ function ServiceStatusBody({
   if (mode === "demo") {
     return (
       <p className={styles.sideCopy}>
-        Using the bundled synthetic week through the shared interval calculation. No requests reach
-        ActivityWatch.
+        Using the bundled synthetic week through the shared interval calculation. Demo edits stay in
+        memory with zero ActivityWatch traffic.
       </p>
     );
   }
@@ -58,6 +60,7 @@ function ServiceStatusBody({
 
 export function DaySummarySidebar({
   mode,
+  viewBasis,
   selectedDate,
   reportingTimeZone,
   health,
@@ -65,9 +68,19 @@ export function DaySummarySidebar({
   onRefresh,
 }: DaySummarySidebarProps) {
   const readyTimeline = timeline?.status === "ready" ? timeline.data : null;
-  const totals = readyTimeline?.totals ?? { activeMs: 0, idleMs: 0, unknownMs: 0 };
-  const totalObservedMs = getObservedCoverageTotalMs(totals);
-  const appSummaries = readyTimeline !== null ? summarizeObservedApps(readyTimeline.spans) : [];
+  const observedTotals = readyTimeline?.observed.totals ?? { activeMs: 0, idleMs: 0, unknownMs: 0 };
+  const editedTotals = readyTimeline?.edited.totals ?? {
+    activeMs: 0,
+    observedActiveMs: 0,
+    manualEntryMs: 0,
+    hiddenMs: 0,
+    idleMs: 0,
+    unknownMs: 0,
+  };
+  const totalObservedMs = getObservedCoverageTotalMs(observedTotals);
+  const totalEditedMs = getEditedCoverageTotalMs(editedTotals);
+  const appSummaries =
+    readyTimeline !== null ? summarizeObservedApps(readyTimeline.observed.spans) : [];
 
   const shortDate =
     selectedDate !== null && reportingTimeZone !== null
@@ -89,31 +102,131 @@ export function DaySummarySidebar({
 
   return (
     <aside className={styles.sidebar} aria-label="Day summary">
-      <section className={styles.sideCard} aria-labelledby="observed-totals-heading">
+      <section
+        className={styles.sideCard}
+        data-active-basis={viewBasis === "edited"}
+        aria-labelledby="edited-totals-heading"
+      >
+        <div className={styles.sideCardHeader}>
+          <h2 id="edited-totals-heading">Edited</h2>
+          {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
+        </div>
+
+        <strong className={styles.totalValue} data-testid="edited-active-total">
+          {readyTimeline !== null ? formatDurationMs(editedTotals.activeMs) : "—"}
+        </strong>
+
+        {readyTimeline !== null && totalEditedMs > 0 && (
+          <div className={styles.breakdownBar} aria-hidden="true">
+            {editedTotals.observedActiveMs > 0 && (
+              <span
+                className={styles.barSegmentActive}
+                style={{ flex: editedTotals.observedActiveMs }}
+              />
+            )}
+            {editedTotals.manualEntryMs > 0 && (
+              <span
+                className={styles.barSegmentManual}
+                style={{ flex: editedTotals.manualEntryMs }}
+              />
+            )}
+            {editedTotals.hiddenMs > 0 && (
+              <span className={styles.barSegmentHidden} style={{ flex: editedTotals.hiddenMs }} />
+            )}
+            {editedTotals.idleMs > 0 && (
+              <span className={styles.barSegmentIdle} style={{ flex: editedTotals.idleMs }} />
+            )}
+            {editedTotals.unknownMs > 0 && (
+              <span
+                className={styles.barSegmentUnknown}
+                style={{ flex: editedTotals.unknownMs }}
+              />
+            )}
+          </div>
+        )}
+
+        <dl className={styles.totalsList}>
+          <div className={styles.totalsRow}>
+            <dt className={styles.totalsTerm}>
+              <span className={styles.dotActive} aria-hidden="true" />
+              Observed kept
+            </dt>
+            <dd className={styles.totalsMetric} data-testid="edited-observed-kept">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.observedActiveMs) : "—"}
+            </dd>
+          </div>
+          <div className={styles.totalsRow}>
+            <dt className={styles.totalsTerm}>
+              <span className={styles.dotManual} aria-hidden="true" />
+              Manual entries
+            </dt>
+            <dd className={styles.totalsMetric} data-testid="edited-manual-total">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.manualEntryMs) : "—"}
+            </dd>
+          </div>
+          <div className={styles.totalsRow}>
+            <dt className={styles.totalsTerm}>
+              <span className={styles.dotHidden} aria-hidden="true" />
+              Hidden
+            </dt>
+            <dd className={styles.totalsMetric} data-testid="edited-hidden-total">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.hiddenMs) : "—"}
+            </dd>
+          </div>
+          <div className={styles.totalsRow}>
+            <dt className={styles.totalsTerm}>
+              <span className={styles.dotIdle} aria-hidden="true" />
+              Idle
+            </dt>
+            <dd className={styles.totalsMetric} data-testid="edited-idle-total">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.idleMs) : "—"}
+            </dd>
+          </div>
+          <div className={styles.totalsRow}>
+            <dt className={styles.totalsTerm}>
+              <span className={styles.dotUnknown} aria-hidden="true" />
+              Unknown
+            </dt>
+            <dd className={styles.totalsMetric} data-testid="edited-unknown-total">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.unknownMs) : "—"}
+            </dd>
+          </div>
+        </dl>
+
+        <p className={styles.zoneFootnote}>
+          Manual entries replace covered Observed time in Edited.
+        </p>
+      </section>
+
+      <section
+        className={styles.sideCard}
+        data-active-basis={viewBasis === "observed"}
+        aria-labelledby="observed-totals-heading"
+      >
         <div className={styles.sideCardHeader}>
           <h2 id="observed-totals-heading">Observed</h2>
           {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
         </div>
 
         <strong className={styles.totalValue} data-testid="observed-active-total">
-          {readyTimeline !== null ? formatDurationMs(totals.activeMs) : "—"}
+          {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "—"}
         </strong>
 
         {readyTimeline !== null && totalObservedMs > 0 && (
           <div className={styles.breakdownBar} aria-hidden="true">
-            {totals.activeMs > 0 && (
+            {observedTotals.activeMs > 0 && (
               <span
                 className={styles.barSegmentActive}
-                style={{ flex: totals.activeMs }}
+                style={{ flex: observedTotals.activeMs }}
               />
             )}
-            {totals.idleMs > 0 && (
-              <span className={styles.barSegmentIdle} style={{ flex: totals.idleMs }} />
+            {observedTotals.idleMs > 0 && (
+              <span className={styles.barSegmentIdle} style={{ flex: observedTotals.idleMs }} />
             )}
-            {totals.unknownMs > 0 && (
+            {observedTotals.unknownMs > 0 && (
               <span
                 className={styles.barSegmentUnknown}
-                style={{ flex: totals.unknownMs }}
+                style={{ flex: observedTotals.unknownMs }}
               />
             )}
           </div>
@@ -126,7 +239,7 @@ export function DaySummarySidebar({
               Confirmed active
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(totals.activeMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "—"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -135,7 +248,7 @@ export function DaySummarySidebar({
               Idle
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(totals.idleMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.idleMs) : "—"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -144,7 +257,7 @@ export function DaySummarySidebar({
               Unknown
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(totals.unknownMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.unknownMs) : "—"}
             </dd>
           </div>
         </dl>

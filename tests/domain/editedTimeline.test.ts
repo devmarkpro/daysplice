@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  canSplitSavedEntry,
+  checkMergeCompatibility,
+  computeMidpointInstantIso,
+  getLocalDateTimeInputParts,
   planEntryConflictResolution,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
+  resolveLocalDateTimeToInstantIso,
+  validateEntryDraftRange,
+  validateSplitEntry,
   type HiddenTimelineSpan,
   type SavedTimelineEntry,
 } from "../../src/domain/index.ts";
@@ -641,5 +648,212 @@ describe("pure Edited timeline reconstruction (#8)", () => {
     if (offsetOverlapEdited.spans[0]?.kind === "hidden") {
       expect(offsetOverlapEdited.spans[0].hiddenSpanId).toBe("hidden-newer-offset");
     }
+  });
+
+  it("resolves exact local date/time fields across DST transitions and validates split and merge compatibility (#9)", () => {
+    // Normal time in America/New_York EDT (UTC-4)
+    expect(resolveLocalDateTimeToInstantIso("2026-03-09", "09:15", "America/New_York")).toBe(
+      "2026-03-09T13:15:00.000Z",
+    );
+    expect(getLocalDateTimeInputParts("2026-03-09T13:15:00.000Z", "America/New_York")).toEqual({
+      localDate: "2026-03-09",
+      localTime: "09:15",
+      dstOccurrence: "earlier",
+      isAmbiguousDst: false,
+    });
+
+    // Spring-forward nonexistent wall time (02:30 on 2026-03-08 in America/New_York) is rejected clearly
+    expect(() =>
+      resolveLocalDateTimeToInstantIso("2026-03-08", "02:30", "America/New_York"),
+    ).toThrow(/spring-forward/i);
+
+    // Fall-back repeated wall time (01:30 on 2026-11-01 in America/New_York): earlier EDT (05:30Z) and later EST (06:30Z)
+    expect(resolveLocalDateTimeToInstantIso("2026-11-01", "01:30", "America/New_York")).toBe(
+      "2026-11-01T05:30:00.000Z",
+    );
+    expect(
+      resolveLocalDateTimeToInstantIso("2026-11-01", "01:30", "America/New_York", "later"),
+    ).toBe("2026-11-01T06:30:00.000Z");
+    expect(getLocalDateTimeInputParts("2026-11-01T06:30:15.123Z", "America/New_York")).toEqual({
+      localDate: "2026-11-01",
+      localTime: "01:30:15",
+      dstOccurrence: "later",
+      isAmbiguousDst: true,
+    });
+
+    // Midnight-DST transition (America/Havana springs forward at 00:00 on 2026-03-08: 00:30 does not exist)
+    expect(() =>
+      resolveLocalDateTimeToInstantIso("2026-03-08", "00:30", "America/Havana"),
+    ).toThrow(/spring-forward/i);
+    expect(resolveLocalDateTimeToInstantIso("2026-03-08", "01:30", "America/Havana")).toBe(
+      "2026-03-08T05:30:00.000Z",
+    );
+
+    // Entry draft range validation
+    const badRange = validateEntryDraftRange({
+      startDate: "2026-03-09",
+      startTime: "10:00",
+      endDate: "2026-03-09",
+      endTime: "09:30",
+      reportingTimeZone: "America/New_York",
+    });
+    expect(badRange.ok).toBe(false);
+
+    const midnightCrossingDraft = validateEntryDraftRange({
+      startDate: "2026-03-09",
+      startTime: "23:30",
+      endDate: "2026-03-10",
+      endTime: "00:30",
+      reportingTimeZone: "America/New_York",
+    });
+    expect(midnightCrossingDraft).toEqual({
+      ok: true,
+      startIso: "2026-03-10T03:30:00.000Z",
+      endIso: "2026-03-10T04:30:00.000Z",
+      durationMs: 60 * 60_000,
+    });
+
+    // Split midpoint & validation (including sub-minute tiny entries and rejection of linked corrections)
+    expect(
+      computeMidpointInstantIso("2026-03-09T13:00:00.000Z", "2026-03-09T14:00:00.000Z"),
+    ).toBe("2026-03-09T13:30:00.000Z");
+    const tinyMid = computeMidpointInstantIso(
+      "2026-03-09T13:00:00.000Z",
+      "2026-03-09T13:00:45.000Z",
+    );
+    expect(
+      canSplitSavedEntry({
+        kind: "manual",
+        hiddenSpanId: null,
+        start: "2026-03-09T13:00:00.000Z",
+        end: "2026-03-09T13:00:00.001Z",
+      }),
+    ).toBe(false);
+    expect(() =>
+      computeMidpointInstantIso("2026-03-09T13:00:00.000Z", "2026-03-09T13:00:00.001Z"),
+    ).toThrow(/too short/i);
+    expect(
+      validateSplitEntry(
+        {
+          kind: "manual",
+          hiddenSpanId: null,
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T13:00:45.000Z",
+        },
+        tinyMid,
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateSplitEntry(
+        {
+          kind: "correction",
+          hiddenSpanId: "hidden-1",
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T14:00:00.000Z",
+        },
+        "2026-03-09T13:30:00.000Z",
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateSplitEntry(
+        {
+          kind: "manual",
+          hiddenSpanId: null,
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T14:00:00.000Z",
+        },
+        "2026-03-09T13:00:00.000Z",
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateSplitEntry(
+        {
+          kind: "manual",
+          hiddenSpanId: null,
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T14:00:00.000Z",
+        },
+        "2026-03-09T13:20:00.000Z",
+      ),
+    ).toEqual({
+      ok: true,
+      splitAtIso: "2026-03-09T13:20:00.000Z",
+      firstDurationMs: 20 * 60_000,
+      secondDurationMs: 40 * 60_000,
+    });
+
+    // Merge compatibility: compatible adjacent, incompatible labels/notes, intervening entry, linked correction
+    const entryA: SavedTimelineEntry = {
+      id: "e-a",
+      deviceId: "workstation-alpha",
+      kind: "manual",
+      label: "Design sync",
+      note: "Whiteboard decisions",
+      start: "2026-03-09T13:00:00.000Z",
+      end: "2026-03-09T13:30:00.000Z",
+      hiddenSpanId: null,
+      sourceAnchors: [],
+      createdAt: "2026-03-09T15:00:00.000Z",
+      updatedAt: "2026-03-09T15:00:00.000Z",
+    };
+    const entryB: SavedTimelineEntry = {
+      ...entryA,
+      id: "e-b",
+      note: "",
+      start: "2026-03-09T13:30:00.000Z",
+      end: "2026-03-09T14:00:00.000Z",
+    };
+    const compatible = checkMergeCompatibility(entryA, entryB, [entryA, entryB]);
+    expect(compatible.ok).toBe(true);
+    if (compatible.ok) {
+      expect(compatible.mergedDurationMs).toBe(60 * 60_000);
+      expect(compatible.note).toBe("Whiteboard decisions");
+      expect(compatible.gapMs).toBe(0);
+    }
+
+    const diffMetadata = checkMergeCompatibility(
+      entryA,
+      { ...entryB, label: "Client call", note: "Different notes" },
+      [entryA, entryB],
+    );
+    expect(diffMetadata.ok).toBe(false);
+    if (!diffMetadata.ok) {
+      expect(diffMetadata.reasons.some((r) => /Labels do not match/i.test(r))).toBe(true);
+      expect(diffMetadata.reasons.some((r) => /different notes/i.test(r))).toBe(true);
+    }
+
+    const entryMiddle: SavedTimelineEntry = {
+      ...entryA,
+      id: "e-mid",
+      label: "Interruption",
+      start: "2026-03-09T13:30:00.000Z",
+      end: "2026-03-09T13:45:00.000Z",
+    };
+    const entryLate: SavedTimelineEntry = {
+      ...entryA,
+      id: "e-late",
+      start: "2026-03-09T13:45:00.000Z",
+      end: "2026-03-09T14:00:00.000Z",
+    };
+    const blockedByMiddle = checkMergeCompatibility(entryA, entryLate, [
+      entryA,
+      entryMiddle,
+      entryLate,
+    ]);
+    expect(blockedByMiddle.ok).toBe(false);
+    if (!blockedByMiddle.ok) {
+      expect(blockedByMiddle.reasons.some((r) => /between these entries/i.test(r))).toBe(true);
+    }
+
+    const linkedCorrection: SavedTimelineEntry = {
+      ...entryB,
+      kind: "correction",
+      hiddenSpanId: "hidden-1",
+    };
+    const blockedCorrection = checkMergeCompatibility(entryA, linkedCorrection, [
+      entryA,
+      linkedCorrection,
+    ]);
+    expect(blockedCorrection.ok).toBe(false);
   });
 });

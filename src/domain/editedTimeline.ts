@@ -8,6 +8,11 @@ import type {
   ReconstructedObservedTimeline,
   UnknownObservedSpan,
 } from "./reconstruct.ts";
+import {
+  listLocalDateTimeInstants,
+  resolveLocalDateTimeToInstantIso,
+  type DstDisambiguation,
+} from "./timeZone.ts";
 
 export interface SourceAnchor {
   readonly bucketId: string;
@@ -746,6 +751,334 @@ function sumEditedTotals(spans: readonly EditedTimelineSpan[]): EditedTimelineTo
     hiddenMs,
     idleMs,
     unknownMs,
+  };
+}
+
+export type EntryDraftRangeValidation =
+  | {
+      readonly ok: true;
+      readonly startIso: string;
+      readonly endIso: string;
+      readonly durationMs: number;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
+export type SplitEntryValidation =
+  | {
+      readonly ok: true;
+      readonly splitAtIso: string;
+      readonly firstDurationMs: number;
+      readonly secondDurationMs: number;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
+export type MergeCompatibilityResult =
+  | {
+      readonly ok: true;
+      readonly earlier: SavedTimelineEntry;
+      readonly later: SavedTimelineEntry;
+      readonly mergedStart: string;
+      readonly mergedEnd: string;
+      readonly mergedDurationMs: number;
+      readonly label: string;
+      readonly note: string;
+      readonly gapMs: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reasons: readonly string[];
+    };
+
+export function canSplitSavedEntry(
+  entry: Pick<SavedTimelineEntry, "kind" | "hiddenSpanId" | "start" | "end">,
+): boolean {
+  if (entry.kind !== "manual" || entry.hiddenSpanId !== null) {
+    return false;
+  }
+  const { startMs, endMs } = assertValidRangePair(entry.start, entry.end);
+  return endMs - startMs >= 2;
+}
+
+export function canMergeSavedEntry(
+  entry: Pick<SavedTimelineEntry, "id" | "deviceId" | "kind" | "hiddenSpanId">,
+  allDeviceEntries: readonly SavedTimelineEntry[],
+): boolean {
+  if (entry.kind !== "manual" || entry.hiddenSpanId !== null) {
+    return false;
+  }
+  return allDeviceEntries.some(
+    (other) => other.id !== entry.id && other.deviceId === entry.deviceId,
+  );
+}
+
+export function pickDefaultMergeTarget(
+  entry: SavedTimelineEntry,
+  allDeviceEntries: readonly SavedTimelineEntry[],
+): SavedTimelineEntry | null {
+  const candidates = allDeviceEntries.filter(
+    (candidate) => candidate.id !== entry.id && candidate.deviceId === entry.deviceId,
+  );
+  if (candidates.length === 0) {
+    return null;
+  }
+  const entryEndMs = parseIsoInstantMs(entry.end);
+  const nextChronological = candidates.find(
+    (candidate) => parseIsoInstantMs(candidate.start) >= entryEndMs,
+  );
+  return nextChronological ?? candidates[0] ?? null;
+}
+
+export function classifyCorrectionReason(
+  anchorStartIso: string,
+  anchorEndIso: string,
+  nextStartIso: string,
+  nextEndIso: string,
+): "moved" | "resized" {
+  const anchorStartMs = parseIsoInstantMs(anchorStartIso);
+  const anchorEndMs = parseIsoInstantMs(anchorEndIso);
+  const nextStartMs = parseIsoInstantMs(nextStartIso);
+  const nextEndMs = parseIsoInstantMs(nextEndIso);
+  return nextStartMs === anchorStartMs || nextEndMs === anchorEndMs ? "resized" : "moved";
+}
+
+export function isAmbiguousLocalWallTime(
+  localDate: string,
+  localTime: string,
+  reportingTimeZone: string,
+): boolean {
+  try {
+    return listLocalDateTimeInstants(localDate, localTime, reportingTimeZone).length > 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates exact local start/end date and time fields in `reportingTimeZone`
+ * and resolves them to UTC ISO-8601 half-open boundaries `[startIso, endIso)`.
+ * When `preservedStartIso` / `preservedEndIso` are supplied for unmodified fields,
+ * those exact instants (including sub-minute seconds or fall-back DST occurrence) are preserved.
+ */
+export function validateEntryDraftRange(input: {
+  readonly startDate: string;
+  readonly startTime: string;
+  readonly endDate: string;
+  readonly endTime: string;
+  readonly reportingTimeZone: string;
+  readonly startDisambiguation?: DstDisambiguation;
+  readonly endDisambiguation?: DstDisambiguation;
+  readonly preservedStartIso?: string;
+  readonly preservedEndIso?: string;
+}): EntryDraftRangeValidation {
+  let startIso: string;
+  if (input.preservedStartIso !== undefined) {
+    startIso = new Date(parseIsoInstantMs(input.preservedStartIso)).toISOString();
+  } else {
+    try {
+      startIso = resolveLocalDateTimeToInstantIso(
+        input.startDate,
+        input.startTime,
+        input.reportingTimeZone,
+        input.startDisambiguation ?? "earlier",
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : "Invalid start date or time.",
+      };
+    }
+  }
+
+  let endIso: string;
+  if (input.preservedEndIso !== undefined) {
+    endIso = new Date(parseIsoInstantMs(input.preservedEndIso)).toISOString();
+  } else {
+    try {
+      endIso = resolveLocalDateTimeToInstantIso(
+        input.endDate,
+        input.endTime,
+        input.reportingTimeZone,
+        input.endDisambiguation ?? "earlier",
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : "Invalid end date or time.",
+      };
+    }
+  }
+
+  const startMs = parseIsoInstantMs(startIso);
+  const endMs = parseIsoInstantMs(endIso);
+  if (endMs <= startMs) {
+    return {
+      ok: false,
+      message: "End date and time must be strictly after start date and time.",
+    };
+  }
+
+  return {
+    ok: true,
+    startIso,
+    endIso,
+    durationMs: endMs - startMs,
+  };
+}
+
+/**
+ * Computes a clean whole-minute midpoint instant inside `(startIso, endIso)` when possible
+ * (falling back to whole-second or exact millisecond midpoint for tiny entries) for split defaults.
+ */
+export function computeMidpointInstantIso(startIso: string, endIso: string): string {
+  const { startMs, endMs } = assertValidRangePair(startIso, endIso);
+  if (endMs - startMs < 2) {
+    throw new RangeError("Interval is too short to split into two non-empty half-open intervals.");
+  }
+  const rawMidMs = startMs + Math.floor((endMs - startMs) / 2);
+  const roundedMinuteMs = Math.round(rawMidMs / 60_000) * 60_000;
+  if (roundedMinuteMs > startMs && roundedMinuteMs < endMs) {
+    return new Date(roundedMinuteMs).toISOString();
+  }
+  const roundedSecondMs = Math.round(rawMidMs / 1000) * 1000;
+  if (roundedSecondMs > startMs && roundedSecondMs < endMs) {
+    return new Date(roundedSecondMs).toISOString();
+  }
+  return new Date(rawMidMs).toISOString();
+}
+
+/**
+ * Validates splitting a plain manual saved entry strictly inside `(entry.start, entry.end)`.
+ * Rejects linked captured-span corrections so atomic restore link integrity is never broken.
+ */
+export function validateSplitEntry(
+  entry: Pick<SavedTimelineEntry, "kind" | "hiddenSpanId" | "start" | "end">,
+  splitAtIso: string,
+): SplitEntryValidation {
+  if (!canSplitSavedEntry(entry)) {
+    return {
+      ok: false,
+      message:
+        "Captured-span corrections linked to hidden anchors cannot be split; edit or restore them individually.",
+    };
+  }
+
+  const { startMs, endMs } = assertValidRangePair(entry.start, entry.end);
+  let splitMs: number;
+  try {
+    splitMs = parseIsoInstantMs(splitAtIso);
+  } catch {
+    return { ok: false, message: "Split time must be a valid date and time." };
+  }
+
+  if (splitMs <= startMs || splitMs >= endMs) {
+    return {
+      ok: false,
+      message: "Split time must fall strictly between the entry's start and end times.",
+    };
+  }
+
+  return {
+    ok: true,
+    splitAtIso: new Date(splitMs).toISOString(),
+    firstDurationMs: splitMs - startMs,
+    secondDurationMs: endMs - splitMs,
+  };
+}
+
+/**
+ * Evaluates whether two saved entries can be merged without silently discarding
+ * metadata, skipping over another saved entry, or breaking linked correction anchors.
+ */
+export function checkMergeCompatibility(
+  first: SavedTimelineEntry,
+  second: SavedTimelineEntry,
+  allDeviceEntries: readonly SavedTimelineEntry[],
+): MergeCompatibilityResult {
+  const reasons: string[] = [];
+
+  if (first.id === second.id) {
+    reasons.push("Choose two different entries to merge.");
+  }
+  if (first.deviceId !== second.deviceId) {
+    reasons.push("Entries belong to different devices and cannot be merged.");
+  }
+  if (
+    first.kind !== "manual" ||
+    second.kind !== "manual" ||
+    first.hiddenSpanId !== null ||
+    second.hiddenSpanId !== null
+  ) {
+    reasons.push(
+      "Captured-span corrections linked to hidden anchors cannot be merged; restore or edit them individually.",
+    );
+  }
+
+  const firstRange = assertValidRangePair(first.start, first.end);
+  const secondRange = assertValidRangePair(second.start, second.end);
+  const [earlier, earlierRange, later, laterRange] =
+    firstRange.startMs <= secondRange.startMs
+      ? [first, firstRange, second, secondRange]
+      : [second, secondRange, first, firstRange];
+
+  if (earlierRange.endMs > laterRange.startMs && first.id !== second.id) {
+    reasons.push("Selected entries overlap and cannot be merged cleanly.");
+  }
+
+  const earlierLabel = earlier.label.trim();
+  const laterLabel = later.label.trim();
+  if (earlierLabel !== laterLabel) {
+    reasons.push(
+      `Labels do not match ("${earlierLabel}" vs "${laterLabel}"). Align their labels before merging.`,
+    );
+  }
+
+  const earlierNote = earlier.note.trim();
+  const laterNote = later.note.trim();
+  if (earlierNote.length > 0 && laterNote.length > 0 && earlierNote !== laterNote) {
+    reasons.push(
+      "Both entries contain different notes. Align or clear one note before merging so text is not lost.",
+    );
+  }
+
+  // Ensure no third saved entry on the same device sits between earlier.end and later.start
+  for (const candidate of allDeviceEntries) {
+    if (
+      candidate.deviceId !== earlier.deviceId ||
+      candidate.id === earlier.id ||
+      candidate.id === later.id
+    ) {
+      continue;
+    }
+    const candidateRange = assertValidRangePair(candidate.start, candidate.end);
+    if (candidateRange.startMs < laterRange.endMs && candidateRange.endMs > earlierRange.startMs) {
+      reasons.push(
+        `Another saved entry ("${candidate.label}") falls between these entries and blocks merging.`,
+      );
+      break;
+    }
+  }
+
+  if (reasons.length > 0) {
+    return { ok: false, reasons };
+  }
+
+  const mergedNote = earlierNote.length > 0 ? earlier.note : later.note;
+  return {
+    ok: true,
+    earlier,
+    later,
+    mergedStart: earlier.start,
+    mergedEnd: later.end,
+    mergedDurationMs: laterRange.endMs - earlierRange.startMs,
+    label: earlierLabel,
+    note: mergedNote,
+    gapMs: Math.max(0, laterRange.startMs - earlierRange.endMs),
   };
 }
 

@@ -13,6 +13,8 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/api-error.v1.json` | `apiErrorResponseV1Schema` | Sanitized API error envelope contract (v1.0). |
 | `fixtures/contracts/ui-session.v1.json` | `uiSessionResponseV1Schema` | Authenticated UI session and CSRF token contract (`GET`/`POST /api/v1/session`, v1.0). |
 | `fixtures/contracts/edit-mutation.v1.json` | `editMutationResponseV1Schema` | Timeline edit mutation result contract (`/api/v1/edits/*`, v1.0). |
+| `fixtures/contracts/edit-split-mutation.v1.json` | `editMutationResponseV1Schema` | Atomic entry split mutation result contract (`POST /api/v1/edits/entries/:entryId/split`, v1.0). |
+| `fixtures/contracts/edit-merge-mutation.v1.json` | `editMutationResponseV1Schema` | Atomic entry merge mutation result contract (`POST /api/v1/edits/entries/merge`, v1.0). |
 | `fixtures/contracts/edited-timeline.v1.json` | `editedTimelineResponseV1Schema` | Combined immutable Observed and computed Edited timeline contract (`GET /api/v1/edits/timeline`, v1.0). |
 | `fixtures/contracts/edit-revisions.v1.json` | `revisionsResponseV1Schema` | Monotonic revision history contract (`GET /api/v1/edits/revisions`, v1.0). |
 | `fixtures/contracts/entry-conflict.v1.json` | `entryConflictResponseV1Schema` | Structured competing-edit conflict contract (`409 entry-conflict`, v1.0). |

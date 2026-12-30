@@ -9,6 +9,7 @@ import {
   deviceActivityQueryV1Schema,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
@@ -17,6 +18,7 @@ import {
   entryConflictResponseV1Schema,
   HEALTH_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
+  mergeEntriesRequestV1Schema,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
@@ -27,6 +29,7 @@ import {
   parseUiSessionResponseV1,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
+  splitEntryRequestV1Schema,
   TIMELINE_ENDPOINT_PATH,
   timelineQueryV1Schema,
   undoRevisionRequestV1Schema,
@@ -43,8 +46,10 @@ import {
   type EntryConflictSummaryV1,
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
+  type MergeEntriesRequestV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
+  type SplitEntryRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiSessionResponseV1,
@@ -99,6 +104,17 @@ export interface DayspliceClient {
   updateEntry(
     entryId: string,
     request: UpdateManualEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  splitEntry(
+    entryId: string,
+    request: SplitEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  mergeEntries(
+    request: MergeEntriesRequestV1,
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
@@ -379,6 +395,45 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         schema: updateManualEntryRequestV1Schema,
         input: request,
         invalidMessage: "Invalid entry update payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    splitEntry(
+      entryId: string,
+      request: SplitEntryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = entryId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid entry identifier.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "POST",
+        path: `${EDIT_ENTRIES_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}/split`,
+        schema: splitEntryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid split entry payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    mergeEntries(
+      request: MergeEntriesRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
+        schema: mergeEntriesRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid merge entries payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
       });

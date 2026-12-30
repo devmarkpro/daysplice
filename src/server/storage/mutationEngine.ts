@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
 import {
   assertValidHalfOpenInterval,
+  checkMergeCompatibility,
   parseIsoInstantMs,
   planEntryConflictResolution,
+  validateSplitEntry,
   type ConflictResolutionPlan,
   type HiddenTimelineSpan,
   type SavedTimelineEntry,
@@ -18,8 +20,10 @@ import {
   type CreateEntryCommand,
   type DeleteEntryCommand,
   type HideSpanCommand,
+  type MergeEntriesCommand,
   type RepositoryMutationResult,
   type RestoreCorrectionCommand,
+  type SplitEntryCommand,
   type UndoRevisionCommand,
   type UpdateEntryCommand,
 } from "./repository.ts";
@@ -152,13 +156,13 @@ function applyConflictPlan(
     const splitEntry: SavedTimelineEntry = {
       id: `entry-${randomUUID()}`,
       deviceId: split.fromEntry.deviceId,
-      kind: split.fromEntry.kind,
+      kind: "manual",
       label: split.fromEntry.label,
       note: split.fromEntry.note,
       start: normalizeIsoInstant(split.start),
       end: normalizeIsoInstant(split.end),
       hiddenSpanId: null,
-      sourceAnchors: split.fromEntry.sourceAnchors,
+      sourceAnchors: [],
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -368,6 +372,119 @@ export function executeUpdateEntry(
     afterHiddenSpans: [...afterHidden.values()],
     affectedEntryIds: [...affectedEntryIds],
     affectedHiddenSpanIds: [...affectedHiddenIds],
+  });
+}
+
+export function executeSplitEntry(
+  backend: MutationBackend,
+  entryId: string,
+  command: SplitEntryCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const existing = backend.getEntryById(entryId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Saved entry "${entryId}" was not found.`);
+  }
+
+  const splitAtIso = normalizeIsoInstant(command.splitAt);
+  const validation = validateSplitEntry(existing, splitAtIso);
+  if (!validation.ok) {
+    throw new RangeError(validation.message);
+  }
+
+  const secondLabel =
+    command.secondLabel !== undefined ? normalizeRequiredLabel(command.secondLabel) : existing.label;
+  const secondNote = command.secondNote !== undefined ? command.secondNote : existing.note;
+
+  const firstPart: SavedTimelineEntry = {
+    ...existing,
+    end: validation.splitAtIso,
+    updatedAt: nowIso,
+  };
+  const secondPart: SavedTimelineEntry = {
+    id: `entry-${randomUUID()}`,
+    deviceId: existing.deviceId,
+    kind: existing.kind,
+    label: secondLabel,
+    note: secondNote,
+    start: validation.splitAtIso,
+    end: existing.end,
+    hiddenSpanId: null,
+    sourceAnchors: existing.sourceAnchors,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  backend.upsertEntry(firstPart);
+  backend.upsertEntry(secondPart);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "split-entry",
+    deviceId: existing.deviceId,
+    createdAt: nowIso,
+    entry: secondPart,
+    hiddenSpan: null,
+    beforeEntries: [existing],
+    afterEntries: [firstPart, secondPart],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    affectedEntryIds: [firstPart.id, secondPart.id],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+export function executeMergeEntries(
+  backend: MutationBackend,
+  command: MergeEntriesCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const first = backend.getEntryById(command.firstEntryId);
+  if (first === undefined || first.deviceId !== command.deviceId) {
+    throw new StorageNotFoundError(
+      `Saved entry "${command.firstEntryId}" was not found for device "${command.deviceId}".`,
+    );
+  }
+  const second = backend.getEntryById(command.secondEntryId);
+  if (second === undefined || second.deviceId !== command.deviceId) {
+    throw new StorageNotFoundError(
+      `Saved entry "${command.secondEntryId}" was not found for device "${command.deviceId}".`,
+    );
+  }
+
+  const deviceEntries = backend.listEntriesForDevice(command.deviceId);
+  const compatibility = checkMergeCompatibility(first, second, deviceEntries);
+  if (!compatibility.ok) {
+    throw new RangeError(compatibility.reasons.join(" "));
+  }
+
+  const mergedEntry: SavedTimelineEntry = {
+    ...compatibility.earlier,
+    label: compatibility.label,
+    note: compatibility.note,
+    start: compatibility.mergedStart,
+    end: compatibility.mergedEnd,
+    updatedAt: nowIso,
+  };
+
+  backend.upsertEntry(mergedEntry);
+  backend.deleteEntryById(compatibility.later.id);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "merge-entries",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: mergedEntry,
+    hiddenSpan: null,
+    beforeEntries: [compatibility.earlier, compatibility.later],
+    afterEntries: [mergedEntry],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    affectedEntryIds: [compatibility.earlier.id, compatibility.later.id],
+    affectedHiddenSpanIds: [],
   });
 }
 

@@ -23,6 +23,7 @@ import { CONTRACT_VERSION } from "./version.ts";
 export const SESSION_ENDPOINT_PATH = "/api/v1/session" as const;
 export const EDITED_TIMELINE_ENDPOINT_PATH = "/api/v1/edits/timeline" as const;
 export const EDIT_ENTRIES_ENDPOINT_PATH = "/api/v1/edits/entries" as const;
+export const EDIT_ENTRIES_MERGE_ENDPOINT_PATH = "/api/v1/edits/entries/merge" as const;
 export const EDIT_HIDE_ENDPOINT_PATH = "/api/v1/edits/hide" as const;
 export const EDIT_CORRECT_ENDPOINT_PATH = "/api/v1/edits/correct" as const;
 export const EDIT_RESTORE_ENDPOINT_PATH = "/api/v1/edits/restore" as const;
@@ -293,6 +294,30 @@ export const restoreCorrectionRequestV1Schema = z
     }
   });
 
+export const splitEntryRequestV1Schema = z.strictObject({
+  splitAt: z.iso.datetime({ offset: true }),
+  secondLabel: z.string().trim().min(1).max(200).optional(),
+  secondNote: z.string().max(4000).optional(),
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const mergeEntriesRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    firstEntryId: z.string().min(1).max(128),
+    secondEntryId: z.string().min(1).max(128),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if (req.firstEntryId === req.secondEntryId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose two different entries to merge.",
+        path: ["secondEntryId"],
+      });
+    }
+  });
+
 export const undoRevisionRequestV1Schema = z.strictObject({
   expectedRevision: z.number().int().nonnegative().optional(),
 });
@@ -300,6 +325,8 @@ export const undoRevisionRequestV1Schema = z.strictObject({
 export const editOperationV1Schema = z.enum([
   "create-entry",
   "update-entry",
+  "split-entry",
+  "merge-entries",
   "delete-entry",
   "hide-span",
   "correct-span",
@@ -518,6 +545,8 @@ export type DeleteManualEntryRequestV1 = z.infer<typeof deleteManualEntryRequest
 export type HideCapturedSpanRequestV1 = z.infer<typeof hideCapturedSpanRequestV1Schema>;
 export type CorrectCapturedSpanRequestV1 = z.infer<typeof correctCapturedSpanRequestV1Schema>;
 export type RestoreCorrectionRequestV1 = z.infer<typeof restoreCorrectionRequestV1Schema>;
+export type SplitEntryRequestV1 = z.infer<typeof splitEntryRequestV1Schema>;
+export type MergeEntriesRequestV1 = z.infer<typeof mergeEntriesRequestV1Schema>;
 export type UndoRevisionRequestV1 = z.infer<typeof undoRevisionRequestV1Schema>;
 export type EditOperationV1 = z.infer<typeof editOperationV1Schema>;
 export type EditMutationResponseV1 = z.infer<typeof editMutationResponseV1Schema>;
