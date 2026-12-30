@@ -1,4 +1,10 @@
-import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import type {
   ActiveTimelineSpanV1,
   AnchorSourceStatusV1,
@@ -239,6 +245,98 @@ function DestinationSlotMarker({
   );
 }
 
+function TimelineRowFrame({
+  startTime,
+  destinationMarker,
+  activeGesture,
+  reportingTimeZone,
+  baseLocalDate,
+  rangeEndIso,
+  children,
+}: {
+  readonly startTime: string;
+  readonly destinationMarker: "top" | "bottom" | null;
+  readonly activeGesture: ActiveTimelineGesture | null;
+  readonly reportingTimeZone: string;
+  readonly baseLocalDate: string;
+  readonly rangeEndIso: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <li className={styles.timelineRow}>
+      {destinationMarker !== null && activeGesture !== null && (
+        <DestinationSlotMarker
+          position={destinationMarker}
+          activeGesture={activeGesture}
+          reportingTimeZone={reportingTimeZone}
+          baseLocalDate={baseLocalDate}
+          rangeEndIso={rangeEndIso}
+        />
+      )}
+      <span className={styles.rulerTick} aria-hidden="true">
+        {startTime}
+      </span>
+      {children}
+    </li>
+  );
+}
+
+function DraggableCardTrigger({
+  spanKey,
+  detailsId,
+  isExpanded,
+  gestureTarget,
+  gesture,
+  onToggle,
+  children,
+}: {
+  readonly spanKey: string;
+  readonly detailsId: string;
+  readonly isExpanded: boolean;
+  readonly gestureTarget: TimelineGestureTarget | null;
+  readonly gesture: GestureController;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.cardTrigger}
+      data-draggable={gestureTarget !== null}
+      aria-expanded={isExpanded}
+      aria-controls={detailsId}
+      aria-keyshortcuts={
+        gestureTarget !== null
+          ? "Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
+          : undefined
+      }
+      onPointerDown={
+        gestureTarget !== null
+          ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
+          : undefined
+      }
+      onPointerMove={gestureTarget !== null ? gesture.handlePointerMove : undefined}
+      onPointerUp={gestureTarget !== null ? gesture.handlePointerUp : undefined}
+      onPointerCancel={gestureTarget !== null ? gesture.handlePointerCancel : undefined}
+      onLostPointerCapture={
+        gestureTarget !== null ? gesture.handleLostPointerCapture : undefined
+      }
+      onKeyDown={
+        gestureTarget !== null
+          ? (event) => handleCardShortcutKeyDown(event, gestureTarget, gesture)
+          : undefined
+      }
+      onClick={() => {
+        if (!gesture.consumeSuppressedClick(spanKey)) {
+          onToggle();
+        }
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 function GestureGhostPreview({
   activeGesture,
   reportingTimeZone,
@@ -369,6 +467,50 @@ function GestureGhostPreview({
   );
 }
 
+const KEYBOARD_NUDGE_ACTIONS: readonly {
+  readonly kind: TimelineGestureKind;
+  readonly deltaMs: number;
+  readonly buttonText: string;
+  readonly buildAriaLabel: (label: string) => string;
+}[] = [
+  {
+    kind: "move",
+    deltaMs: -MOVE_NUDGE_MS,
+    buttonText: "Move −15m",
+    buildAriaLabel: (label) => `Move ${label} 15 minutes earlier`,
+  },
+  {
+    kind: "move",
+    deltaMs: MOVE_NUDGE_MS,
+    buttonText: "Move +15m",
+    buildAriaLabel: (label) => `Move ${label} 15 minutes later`,
+  },
+  {
+    kind: "resize-start",
+    deltaMs: -EDGE_NUDGE_MS,
+    buttonText: "Start −5m",
+    buildAriaLabel: (label) => `Resize start of ${label} 5 minutes earlier`,
+  },
+  {
+    kind: "resize-start",
+    deltaMs: EDGE_NUDGE_MS,
+    buttonText: "Start +5m",
+    buildAriaLabel: (label) => `Resize start of ${label} 5 minutes later`,
+  },
+  {
+    kind: "resize-end",
+    deltaMs: -EDGE_NUDGE_MS,
+    buttonText: "End −5m",
+    buildAriaLabel: (label) => `Resize end of ${label} 5 minutes earlier`,
+  },
+  {
+    kind: "resize-end",
+    deltaMs: EDGE_NUDGE_MS,
+    buttonText: "End +5m",
+    buildAriaLabel: (label) => `Resize end of ${label} 5 minutes later`,
+  },
+];
+
 function KeyboardNudgeBar({
   label,
   target,
@@ -387,60 +529,18 @@ function KeyboardNudgeBar({
       aria-label={`Keyboard move and resize controls for ${label}`}
     >
       <span className={styles.nudgeLabel}>Quick adjust</span>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Move ${label} 15 minutes earlier`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "move", -MOVE_NUDGE_MS)}
-      >
-        Move −15m
-      </button>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Move ${label} 15 minutes later`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "move", MOVE_NUDGE_MS)}
-      >
-        Move +15m
-      </button>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Resize start of ${label} 5 minutes earlier`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "resize-start", -EDGE_NUDGE_MS)}
-      >
-        Start −5m
-      </button>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Resize start of ${label} 5 minutes later`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "resize-start", EDGE_NUDGE_MS)}
-      >
-        Start +5m
-      </button>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Resize end of ${label} 5 minutes earlier`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "resize-end", -EDGE_NUDGE_MS)}
-      >
-        End −5m
-      </button>
-      <button
-        type="button"
-        className={styles.nudgeButton}
-        aria-label={`Resize end of ${label} 5 minutes later`}
-        disabled={disabled}
-        onClick={() => gesture.nudgeByKeyboard(target, "resize-end", EDGE_NUDGE_MS)}
-      >
-        End +5m
-      </button>
+      {KEYBOARD_NUDGE_ACTIONS.map((action) => (
+        <button
+          key={action.buttonText}
+          type="button"
+          className={styles.nudgeButton}
+          aria-label={action.buildAriaLabel(label)}
+          disabled={disabled}
+          onClick={() => gesture.nudgeByKeyboard(target, action.kind, action.deltaMs)}
+        >
+          {action.buttonText}
+        </button>
+      ))}
     </div>
   );
 }
@@ -452,30 +552,39 @@ function ResizeEdgeHandles({
   readonly target: TimelineGestureTarget;
   readonly gesture: GestureController;
 }) {
+  const handles: readonly {
+    readonly kind: "resize-start" | "resize-end";
+    readonly className: string | undefined;
+    readonly title: string;
+  }[] = [
+    {
+      kind: "resize-start",
+      className: styles.resizeHandleTop,
+      title: "Drag top edge to resize start (Hold Shift for 1m snap)",
+    },
+    {
+      kind: "resize-end",
+      className: styles.resizeHandleBottom,
+      title: "Drag bottom edge to resize end (Hold Shift for 1m snap)",
+    },
+  ];
+
   return (
     <>
-      <span
-        aria-hidden="true"
-        className={styles.resizeHandleTop}
-        title="Drag top edge to resize start (Hold Shift for 1m snap)"
-        data-gesture-handle="resize-start"
-        onPointerDown={(event) => gesture.startPointerGesture(event, target, "resize-start")}
-        onPointerMove={gesture.handlePointerMove}
-        onPointerUp={gesture.handlePointerUp}
-        onPointerCancel={gesture.handlePointerCancel}
-        onLostPointerCapture={gesture.handleLostPointerCapture}
-      />
-      <span
-        aria-hidden="true"
-        className={styles.resizeHandleBottom}
-        title="Drag bottom edge to resize end (Hold Shift for 1m snap)"
-        data-gesture-handle="resize-end"
-        onPointerDown={(event) => gesture.startPointerGesture(event, target, "resize-end")}
-        onPointerMove={gesture.handlePointerMove}
-        onPointerUp={gesture.handlePointerUp}
-        onPointerCancel={gesture.handlePointerCancel}
-        onLostPointerCapture={gesture.handleLostPointerCapture}
-      />
+      {handles.map((handle) => (
+        <span
+          key={handle.kind}
+          aria-hidden="true"
+          className={handle.className}
+          title={handle.title}
+          data-gesture-handle={handle.kind}
+          onPointerDown={(event) => gesture.startPointerGesture(event, target, handle.kind)}
+          onPointerMove={gesture.handlePointerMove}
+          onPointerUp={gesture.handlePointerUp}
+          onPointerCancel={gesture.handlePointerCancel}
+          onLostPointerCapture={gesture.handleLostPointerCapture}
+        />
+      ))}
     </>
   );
 }
@@ -584,19 +693,14 @@ function ManualEntrySpanRow({
   const isDraggingThis = gesture.activeGesture?.target.spanKey === spanKey;
 
   return (
-    <li className={styles.timelineRow}>
-      {destinationMarker !== null && gesture.activeGesture !== null && (
-        <DestinationSlotMarker
-          position={destinationMarker}
-          activeGesture={gesture.activeGesture}
-          reportingTimeZone={reportingTimeZone}
-          baseLocalDate={baseLocalDate}
-          rangeEndIso={rangeEndIso}
-        />
-      )}
-      <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
-      </span>
+    <TimelineRowFrame
+      startTime={startTime}
+      destinationMarker={destinationMarker}
+      activeGesture={gesture.activeGesture}
+      reportingTimeZone={reportingTimeZone}
+      baseLocalDate={baseLocalDate}
+      rangeEndIso={rangeEndIso}
+    >
       <div
         className={styles.cardShell}
         data-kind="manual-entry"
@@ -605,62 +709,37 @@ function ManualEntrySpanRow({
         data-dragging={isDraggingThis}
         data-conflict-target={isConflictTarget}
       >
-        <button
-          type="button"
-          className={styles.cardTrigger}
-          data-draggable={gestureTarget !== null}
-          aria-expanded={isExpanded}
-          aria-controls={detailsId}
-          aria-keyshortcuts={
-            gestureTarget !== null
-              ? "Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
-              : undefined
-          }
-            onPointerDown={
-              gestureTarget !== null
-                ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
-                : undefined
-            }
-            onPointerMove={gestureTarget !== null ? gesture.handlePointerMove : undefined}
-            onPointerUp={gestureTarget !== null ? gesture.handlePointerUp : undefined}
-            onPointerCancel={gestureTarget !== null ? gesture.handlePointerCancel : undefined}
-            onLostPointerCapture={
-              gestureTarget !== null ? gesture.handleLostPointerCapture : undefined
-            }
-            onKeyDown={
-              gestureTarget !== null
-                ? (event) => handleCardShortcutKeyDown(event, gestureTarget, gesture)
-                : undefined
-            }
-            onClick={() => {
-              if (!gesture.consumeSuppressedClick(spanKey)) {
-                onToggle();
-              }
-            }}
-          >
-            <span className={styles.cardIcon} data-tone="manual">
-              <DayReviewIcon name="manual" />
-            </span>
-            <span className={styles.cardMain}>
-              <span className={styles.cardHeadingRow}>
-                <strong className={styles.cardTitle}>{span.label}</strong>
-                <span className={styles.manualPill}>
-                  {span.entryKind === "correction" ? "Correction" : "Manual"}
-                </span>
-                {span.note.trim().length > 0 && (
-                  <span className={styles.cardMetaText}>Has note</span>
-                )}
+        <DraggableCardTrigger
+          spanKey={spanKey}
+          detailsId={detailsId}
+          isExpanded={isExpanded}
+          gestureTarget={gestureTarget}
+          gesture={gesture}
+          onToggle={onToggle}
+        >
+          <span className={styles.cardIcon} data-tone="manual">
+            <DayReviewIcon name="manual" />
+          </span>
+          <span className={styles.cardMain}>
+            <span className={styles.cardHeadingRow}>
+              <strong className={styles.cardTitle}>{span.label}</strong>
+              <span className={styles.manualPill}>
+                {span.entryKind === "correction" ? "Correction" : "Manual"}
               </span>
-              {continuation !== null && <span className={styles.cardContinuation}>{continuation}</span>}
+              {span.note.trim().length > 0 && (
+                <span className={styles.cardMetaText}>Has note</span>
+              )}
             </span>
-            <span className={styles.cardTimeRange}>
-              {startTime} – {endTime}
-            </span>
-            <span className={styles.cardDuration}>{durationLabel}</span>
+            {continuation !== null && <span className={styles.cardContinuation}>{continuation}</span>}
+          </span>
+          <span className={styles.cardTimeRange}>
+            {startTime} – {endTime}
+          </span>
+          <span className={styles.cardDuration}>{durationLabel}</span>
           <span className={styles.cardChevron}>
             <DayReviewIcon name={isExpanded ? "up" : "down"} />
           </span>
-        </button>
+        </DraggableCardTrigger>
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
@@ -750,7 +829,7 @@ function ManualEntrySpanRow({
 
         {gestureTarget !== null && <ResizeEdgeHandles target={gestureTarget} gesture={gesture} />}
       </div>
-    </li>
+    </TimelineRowFrame>
   );
 }
 
@@ -791,19 +870,14 @@ function HiddenSpanRow({
   }
 
   return (
-    <li className={styles.timelineRow}>
-      {destinationMarker !== null && gesture.activeGesture !== null && (
-        <DestinationSlotMarker
-          position={destinationMarker}
-          activeGesture={gesture.activeGesture}
-          reportingTimeZone={reportingTimeZone}
-          baseLocalDate={baseLocalDate}
-          rangeEndIso={rangeEndIso}
-        />
-      )}
-      <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
-      </span>
+    <TimelineRowFrame
+      startTime={startTime}
+      destinationMarker={destinationMarker}
+      activeGesture={gesture.activeGesture}
+      reportingTimeZone={reportingTimeZone}
+      baseLocalDate={baseLocalDate}
+      rangeEndIso={rangeEndIso}
+    >
       <div
         className={styles.gapCard}
         data-kind="hidden"
@@ -857,7 +931,7 @@ function HiddenSpanRow({
           </div>
         )}
       </div>
-    </li>
+    </TimelineRowFrame>
   );
 }
 
@@ -911,19 +985,14 @@ function ActiveSpanRow({
   const isDraggingThis = gesture.activeGesture?.target.spanKey === spanKey;
 
   return (
-    <li className={styles.timelineRow}>
-      {destinationMarker !== null && gesture.activeGesture !== null && (
-        <DestinationSlotMarker
-          position={destinationMarker}
-          activeGesture={gesture.activeGesture}
-          reportingTimeZone={reportingTimeZone}
-          baseLocalDate={baseLocalDate}
-          rangeEndIso={rangeEndIso}
-        />
-      )}
-      <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
-      </span>
+    <TimelineRowFrame
+      startTime={startTime}
+      destinationMarker={destinationMarker}
+      activeGesture={gesture.activeGesture}
+      reportingTimeZone={reportingTimeZone}
+      baseLocalDate={baseLocalDate}
+      rangeEndIso={rangeEndIso}
+    >
       <div
         className={styles.cardShell}
         data-kind="active"
@@ -931,58 +1000,33 @@ function ActiveSpanRow({
         data-draggable={gestureTarget !== null}
         data-dragging={isDraggingThis}
       >
-        <button
-          type="button"
-          className={styles.cardTrigger}
-          data-draggable={gestureTarget !== null}
-          aria-expanded={isExpanded}
-          aria-controls={detailsId}
-          aria-keyshortcuts={
-            gestureTarget !== null
-              ? "Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
-              : undefined
-          }
-            onPointerDown={
-              gestureTarget !== null
-                ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
-                : undefined
-            }
-            onPointerMove={gestureTarget !== null ? gesture.handlePointerMove : undefined}
-            onPointerUp={gestureTarget !== null ? gesture.handlePointerUp : undefined}
-            onPointerCancel={gestureTarget !== null ? gesture.handlePointerCancel : undefined}
-            onLostPointerCapture={
-              gestureTarget !== null ? gesture.handleLostPointerCapture : undefined
-            }
-            onKeyDown={
-              gestureTarget !== null
-                ? (event) => handleCardShortcutKeyDown(event, gestureTarget, gesture)
-                : undefined
-            }
-            onClick={() => {
-              if (!gesture.consumeSuppressedClick(spanKey)) {
-                onToggle();
-              }
-            }}
-          >
-            <span className={styles.cardIcon} data-tone="active">
-              <DayReviewIcon name="active" />
+        <DraggableCardTrigger
+          spanKey={spanKey}
+          detailsId={detailsId}
+          isExpanded={isExpanded}
+          gestureTarget={gestureTarget}
+          gesture={gesture}
+          onToggle={onToggle}
+        >
+          <span className={styles.cardIcon} data-tone="active">
+            <DayReviewIcon name="active" />
+          </span>
+          <span className={styles.cardMain}>
+            <span className={styles.cardHeadingRow}>
+              <strong className={styles.cardTitle}>{span.app}</strong>
+              <span className={styles.cardPill}>Active</span>
+              <span className={styles.cardMetaText}>{sourceCountLabel}</span>
             </span>
-            <span className={styles.cardMain}>
-              <span className={styles.cardHeadingRow}>
-                <strong className={styles.cardTitle}>{span.app}</strong>
-                <span className={styles.cardPill}>Active</span>
-                <span className={styles.cardMetaText}>{sourceCountLabel}</span>
-              </span>
-              {continuation !== null && <span className={styles.cardContinuation}>{continuation}</span>}
-            </span>
-            <span className={styles.cardTimeRange}>
-              {startTime} – {endTime}
-            </span>
-            <span className={styles.cardDuration}>{durationLabel}</span>
+            {continuation !== null && <span className={styles.cardContinuation}>{continuation}</span>}
+          </span>
+          <span className={styles.cardTimeRange}>
+            {startTime} – {endTime}
+          </span>
+          <span className={styles.cardDuration}>{durationLabel}</span>
           <span className={styles.cardChevron}>
             <DayReviewIcon name={isExpanded ? "up" : "down"} />
           </span>
-        </button>
+        </DraggableCardTrigger>
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
@@ -1061,7 +1105,7 @@ function ActiveSpanRow({
 
         {gestureTarget !== null && <ResizeEdgeHandles target={gestureTarget} gesture={gesture} />}
       </div>
-    </li>
+    </TimelineRowFrame>
   );
 }
 
@@ -1091,19 +1135,14 @@ function IdleSpanRow({
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
 
   return (
-    <li className={styles.timelineRow}>
-      {destinationMarker !== null && gesture.activeGesture !== null && (
-        <DestinationSlotMarker
-          position={destinationMarker}
-          activeGesture={gesture.activeGesture}
-          reportingTimeZone={reportingTimeZone}
-          baseLocalDate={baseLocalDate}
-          rangeEndIso={rangeEndIso}
-        />
-      )}
-      <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
-      </span>
+    <TimelineRowFrame
+      startTime={startTime}
+      destinationMarker={destinationMarker}
+      activeGesture={gesture.activeGesture}
+      reportingTimeZone={reportingTimeZone}
+      baseLocalDate={baseLocalDate}
+      rangeEndIso={rangeEndIso}
+    >
       <div
         className={styles.gapCard}
         data-kind="idle"
@@ -1145,7 +1184,7 @@ function IdleSpanRow({
           </div>
         )}
       </div>
-    </li>
+    </TimelineRowFrame>
   );
 }
 
@@ -1181,19 +1220,14 @@ function UnknownSpanRow({
 
   if (span.reason === "missing-window-data" || span.sources.length === 0) {
     return (
-      <li className={styles.timelineRow}>
-        {destinationMarker !== null && gesture.activeGesture !== null && (
-          <DestinationSlotMarker
-            position={destinationMarker}
-            activeGesture={gesture.activeGesture}
-            reportingTimeZone={reportingTimeZone}
-            baseLocalDate={baseLocalDate}
-            rangeEndIso={rangeEndIso}
-          />
-        )}
-        <span className={styles.rulerTick} aria-hidden="true">
-          {startTime}
-        </span>
+      <TimelineRowFrame
+        startTime={startTime}
+        destinationMarker={destinationMarker}
+        activeGesture={gesture.activeGesture}
+        reportingTimeZone={reportingTimeZone}
+        baseLocalDate={baseLocalDate}
+        rangeEndIso={rangeEndIso}
+      >
         <div
           className={styles.gapCard}
           data-kind="unknown"
@@ -1237,7 +1271,7 @@ function UnknownSpanRow({
             </div>
           )}
         </div>
-      </li>
+      </TimelineRowFrame>
     );
   }
 
@@ -1245,19 +1279,14 @@ function UnknownSpanRow({
     span.sources.length === 1 ? "1 window" : `${String(span.sources.length)} windows`;
 
   return (
-    <li className={styles.timelineRow}>
-      {destinationMarker !== null && gesture.activeGesture !== null && (
-        <DestinationSlotMarker
-          position={destinationMarker}
-          activeGesture={gesture.activeGesture}
-          reportingTimeZone={reportingTimeZone}
-          baseLocalDate={baseLocalDate}
-          rangeEndIso={rangeEndIso}
-        />
-      )}
-      <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
-      </span>
+    <TimelineRowFrame
+      startTime={startTime}
+      destinationMarker={destinationMarker}
+      activeGesture={gesture.activeGesture}
+      reportingTimeZone={reportingTimeZone}
+      baseLocalDate={baseLocalDate}
+      rangeEndIso={rangeEndIso}
+    >
       <div className={styles.cardShell} data-kind="unknown" data-expanded={isExpanded}>
         <button
           type="button"
@@ -1340,7 +1369,7 @@ function UnknownSpanRow({
           </div>
         )}
       </div>
-    </li>
+    </TimelineRowFrame>
   );
 }
 

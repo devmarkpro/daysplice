@@ -123,46 +123,10 @@ export function formatExactDurationMs(durationMs: number): string {
   return parts.join(" ");
 }
 
-/**
- * Formats an ISO-8601 instant as 24-hour HH:MM in an explicit IANA timezone.
- * When formatting the right endpoint of a local day that lands on next-day 00:00,
- * pass `isRangeEnd: true` and `rangeEndIso` to render `"24:00"`.
- */
-export function formatLocalTimeInTimeZone(
+function formatZonedTime(
   instantIso: string,
   timeZone: string,
-  options?: {
-    readonly isRangeEnd?: boolean;
-    readonly rangeEndIso?: string;
-  },
-): string {
-  const instantMs = Date.parse(instantIso);
-  if (!Number.isFinite(instantMs)) {
-    throw new RangeError(`Invalid ISO instant: "${instantIso}".`);
-  }
-
-  const parts = getZonedDateTimeParts(instantMs, timeZone);
-  if (
-    options?.isRangeEnd === true &&
-    options.rangeEndIso !== undefined &&
-    instantMs === Date.parse(options.rangeEndIso) &&
-    parts.hour === 0 &&
-    parts.minute === 0 &&
-    parts.second === 0
-  ) {
-    return "24:00";
-  }
-
-  return `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
-}
-
-/**
- * Formats an ISO-8601 instant as 24-hour HH:MM when seconds are zero, or HH:MM:SS
- * when seconds are non-zero (preserving `"24:00"` for exact local-day end boundaries).
- */
-export function formatExactLocalTimeInTimeZone(
-  instantIso: string,
-  timeZone: string,
+  includeNonZeroSeconds: boolean,
   options?: {
     readonly isRangeEnd?: boolean;
     readonly rangeEndIso?: string;
@@ -186,7 +150,38 @@ export function formatExactLocalTimeInTimeZone(
   }
 
   const hhmm = `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
-  return parts.second === 0 ? hhmm : `${hhmm}:${padTwo(parts.second)}`;
+  return includeNonZeroSeconds && parts.second !== 0 ? `${hhmm}:${padTwo(parts.second)}` : hhmm;
+}
+
+/**
+ * Formats an ISO-8601 instant as 24-hour HH:MM in an explicit IANA timezone.
+ * When formatting the right endpoint of a local day that lands on next-day 00:00,
+ * pass `isRangeEnd: true` and `rangeEndIso` to render `"24:00"`.
+ */
+export function formatLocalTimeInTimeZone(
+  instantIso: string,
+  timeZone: string,
+  options?: {
+    readonly isRangeEnd?: boolean;
+    readonly rangeEndIso?: string;
+  },
+): string {
+  return formatZonedTime(instantIso, timeZone, false, options);
+}
+
+/**
+ * Formats an ISO-8601 instant as 24-hour HH:MM when seconds are zero, or HH:MM:SS
+ * when seconds are non-zero (preserving `"24:00"` for exact local-day end boundaries).
+ */
+export function formatExactLocalTimeInTimeZone(
+  instantIso: string,
+  timeZone: string,
+  options?: {
+    readonly isRangeEnd?: boolean;
+    readonly rangeEndIso?: string;
+  },
+): string {
+  return formatZonedTime(instantIso, timeZone, true, options);
 }
 
 /**
