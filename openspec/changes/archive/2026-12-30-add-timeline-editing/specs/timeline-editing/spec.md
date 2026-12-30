@@ -65,5 +65,5 @@ The day view SHALL allow creating, editing, splitting, merging, deleting, hiding
 - **THEN** split and merge each commit atomically in one undoable revision; linked captured-span corrections cannot be split or merged so atomic restore integrity holds; merging absorbs an empty gap when no saved entry lies between the two entries while rejecting mismatched labels, conflicting non-empty notes, or intervening saved entries with clear inline explanations before saving
 
 #### Scenario: Direct timeline move and resize
-- **WHEN** a person drags a block body to move or drags either edge to resize on the daily timeline
-- **THEN** the timeline previews the destination times, duration, and any conflicts before release, cancels on Escape, and supports undo after release
+- **WHEN** a person drags a block body to move or drags either edge to resize on the daily timeline (including very short sub-minute blocks, while scrolling, across local midnight, or onto an overlapping entry) or uses equivalent keyboard controls
+- **THEN** the timeline previews the destination slot, snapped times, exact duration, midnight-crossing date, and any colliding saved entries without layout shift before release, cancels cleanly on Escape or pointer cancellation, hands overlapping drops into explicit conflict resolution without overwriting silently, and supports atomic undo after release

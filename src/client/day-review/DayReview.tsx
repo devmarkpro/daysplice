@@ -183,11 +183,18 @@ export function DayReview({
     }
   }, [activeEditorSession, isEditBusy, readyTimeline?.canUndo]);
 
-  function openEditor(session: EntryEditorSession): void {
-    if (document.activeElement instanceof HTMLElement) {
+  function openEditor(
+    session: EntryEditorSession,
+    options?: { readonly preserveMutationError?: boolean },
+  ): void {
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
       lastEditorTriggerRef.current = document.activeElement;
+    } else {
+      lastEditorTriggerRef.current = null;
     }
-    review.clearMutationError();
+    if (options?.preserveMutationError !== true) {
+      review.clearMutationError();
+    }
     setFailedDirectAction(null);
     review.setViewBasis("edited");
     setEditorState({ scope: editorScope, session });
@@ -217,11 +224,17 @@ export function DayReview({
     });
   }
 
-  async function runDirectAction(label: string, action: () => Promise<boolean>): Promise<void> {
+  async function runDirectAction(
+    label: string,
+    action: () => Promise<boolean>,
+    options?: { readonly focusTargetOnSuccess?: "undo" },
+  ): Promise<void> {
     setFailedDirectAction(null);
     const ok = await action();
     if (!ok) {
       setFailedDirectAction({ label, retry: action });
+    } else if (options?.focusTargetOnSuccess !== undefined) {
+      pendingFocusTargetRef.current = options.focusTargetOnSuccess;
     }
   }
 
@@ -301,6 +314,87 @@ export function DayReview({
               }),
             );
           },
+          onCommitGesture: (target, preview) => {
+            const openConflictEditor = (preserveMutationError: boolean): void => {
+              if (target.targetKind === "saved-entry") {
+                openEditor(
+                  {
+                    mode: "edit",
+                    entry: target.entry,
+                    overrideStartIso: preview.nextStart,
+                    overrideEndIso: preview.nextEnd,
+                    hideNoteUntilRevealed: !target.isExpanded,
+                  },
+                  { preserveMutationError },
+                );
+              } else {
+                openEditor(
+                  {
+                    mode: "correct",
+                    originLabel: `Resolve conflict for moved ${target.app}`,
+                    initialLabel: target.app,
+                    anchorStart: target.originalStart,
+                    anchorEnd: target.originalEnd,
+                    overrideStartIso: preview.nextStart,
+                    overrideEndIso: preview.nextEnd,
+                    sourceAnchors: target.sourceAnchors,
+                  },
+                  { preserveMutationError },
+                );
+              }
+            };
+
+            if (preview.conflicts.length > 0) {
+              openConflictEditor(false);
+              return;
+            }
+
+            const movedOutOfDay = preview.crossesMidnightBefore || preview.crossesMidnightAfter;
+
+            if (target.targetKind === "saved-entry") {
+              void runDirectAction(
+                "Move or resize entry",
+                () =>
+                  review.updateEntry(
+                    target.entry.id,
+                    {
+                      start: preview.nextStart,
+                      end: preview.nextEnd,
+                    },
+                    {
+                      onEntryConflict: () => {
+                        openConflictEditor(true);
+                      },
+                    },
+                  ),
+                movedOutOfDay ? { focusTargetOnSuccess: "undo" } : undefined,
+              );
+              return;
+            }
+
+            void runDirectAction(
+              "Move or resize captured interval",
+              () =>
+                review.correctCapturedSpan(
+                  {
+                    deviceId: readyTimeline.device.deviceId,
+                    label: target.app,
+                    anchorStart: target.originalStart,
+                    anchorEnd: target.originalEnd,
+                    start: preview.nextStart,
+                    end: preview.nextEnd,
+                    reason: preview.correctionReason,
+                    sourceAnchors: [...target.sourceAnchors],
+                  },
+                  {
+                    onEntryConflict: () => {
+                      openConflictEditor(true);
+                    },
+                  },
+                ),
+              { focusTargetOnSuccess: "undo" },
+            );
+          },
         }
       : undefined;
 
@@ -310,12 +404,16 @@ export function DayReview({
     }
 
     if (activeEditorSession !== null) {
-      const editorKey =
-        activeEditorSession.mode === "create"
-          ? `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`
-          : activeEditorSession.mode === "correct"
-            ? `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}`
-            : `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
+      let editorKey: string;
+      if (activeEditorSession.mode === "create") {
+        editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
+      } else if (activeEditorSession.mode === "correct") {
+        editorKey = `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}:${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+      } else if (activeEditorSession.mode === "edit") {
+        editorKey = `edit:${activeEditorSession.entry.id}:${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+      } else {
+        editorKey = `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
+      }
 
       return (
         <EntryEditorPanel
@@ -509,8 +607,10 @@ export function DayReview({
         ) : (
           <TimelineCardList
             key={`${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`}
+            deviceId={readyTimeline.device.deviceId}
             spans={activeSpans}
             reportingTimeZone={readyTimeline.reportingTimeZone}
+            rangeStartIso={readyTimeline.range.start}
             rangeEndIso={readyTimeline.range.end}
             editHandlers={editHandlers}
           />

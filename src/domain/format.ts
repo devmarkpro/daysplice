@@ -4,6 +4,7 @@ import {
   assertValidReportingTimeZone,
   getLocalDayStartMs,
   getZonedDateTimeParts,
+  listLocalDateTimeInstants,
 } from "./timeZone.ts";
 
 const MS_PER_SECOND = 1000;
@@ -87,6 +88,42 @@ export function formatDurationMs(durationMs: number): string {
 }
 
 /**
+ * Formats an exact elapsed duration in milliseconds without rounding away non-zero seconds.
+ * Whole-minute durations render identically to `formatDurationMs` (e.g. `"15m"`, `"1h 30m"`),
+ * while sub-minute or mixed durations preserve exact seconds (e.g. `"45s"`, `"1m 30s"`, `"1h 1m 30s"`).
+ */
+export function formatExactDurationMs(durationMs: number): string {
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    throw new RangeError(`Expected a non-negative finite durationMs. Received: ${String(durationMs)}.`);
+  }
+
+  if (durationMs === 0) {
+    return "0m";
+  }
+
+  if (durationMs < MS_PER_SECOND) {
+    return "<1s";
+  }
+
+  const totalSeconds = Math.round(durationMs / MS_PER_SECOND);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(`${String(hours)}h`);
+  }
+  if (minutes > 0) {
+    parts.push(`${String(minutes)}m`);
+  }
+  if (seconds > 0) {
+    parts.push(`${String(seconds)}s`);
+  }
+  return parts.join(" ");
+}
+
+/**
  * Formats an ISO-8601 instant as 24-hour HH:MM in an explicit IANA timezone.
  * When formatting the right endpoint of a local day that lands on next-day 00:00,
  * pass `isRangeEnd: true` and `rangeEndIso` to render `"24:00"`.
@@ -117,6 +154,79 @@ export function formatLocalTimeInTimeZone(
   }
 
   return `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
+}
+
+/**
+ * Formats an ISO-8601 instant as 24-hour HH:MM when seconds are zero, or HH:MM:SS
+ * when seconds are non-zero (preserving `"24:00"` for exact local-day end boundaries).
+ */
+export function formatExactLocalTimeInTimeZone(
+  instantIso: string,
+  timeZone: string,
+  options?: {
+    readonly isRangeEnd?: boolean;
+    readonly rangeEndIso?: string;
+  },
+): string {
+  const instantMs = Date.parse(instantIso);
+  if (!Number.isFinite(instantMs)) {
+    throw new RangeError(`Invalid ISO instant: "${instantIso}".`);
+  }
+
+  const parts = getZonedDateTimeParts(instantMs, timeZone);
+  if (
+    options?.isRangeEnd === true &&
+    options.rangeEndIso !== undefined &&
+    instantMs === Date.parse(options.rangeEndIso) &&
+    parts.hour === 0 &&
+    parts.minute === 0 &&
+    parts.second === 0
+  ) {
+    return "24:00";
+  }
+
+  const hhmm = `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
+  return parts.second === 0 ? hhmm : `${hhmm}:${padTwo(parts.second)}`;
+}
+
+/**
+ * Formats an instant for live gesture previews, adding a compact short local date prefix
+ * (e.g. `"Tue, Mar 10 00:10"`) whenever the instant falls on a different local calendar day
+ * than `baseLocalDate` (unless rendered as `"24:00"` at the exact end of `baseLocalDate`),
+ * and disambiguating repeated fall-back DST local wall times with `"(earlier)"` / `"(later)"`.
+ */
+export function formatLocalDateTimePreview(
+  instantIso: string,
+  timeZone: string,
+  baseLocalDate: string,
+  options?: {
+    readonly isRangeEnd?: boolean;
+    readonly rangeEndIso?: string;
+  },
+): string {
+  const timeText = formatExactLocalTimeInTimeZone(instantIso, timeZone, options);
+  if (timeText === "24:00") {
+    return timeText;
+  }
+  const instantMs = Date.parse(instantIso);
+  const parts = getZonedDateTimeParts(instantMs, timeZone);
+  const localDate = `${String(parts.year)}-${padTwo(parts.month)}-${padTwo(parts.day)}`;
+  const hhmmss = `${padTwo(parts.hour)}:${padTwo(parts.minute)}:${padTwo(parts.second)}`;
+  const candidates = listLocalDateTimeInstants(localDate, hhmmss, timeZone);
+  let dstSuffix = "";
+  if (candidates.length > 1) {
+    const truncatedMs = Math.floor(instantMs / MS_PER_SECOND) * MS_PER_SECOND;
+    const matchIndex = candidates.findIndex(
+      (candidateIso) =>
+        Math.floor(Date.parse(candidateIso) / MS_PER_SECOND) * MS_PER_SECOND === truncatedMs,
+    );
+    dstSuffix = matchIndex === 1 ? " (later)" : " (earlier)";
+  }
+  const displayTime = `${timeText}${dstSuffix}`;
+  if (localDate === baseLocalDate) {
+    return displayTime;
+  }
+  return `${formatShortLocalDateLabel(localDate, timeZone)} ${displayTime}`;
 }
 
 export function formatLocalDateLabel(localDate: string, timeZone: string): string {

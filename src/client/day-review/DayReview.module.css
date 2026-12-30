@@ -395,10 +395,64 @@
 }
 
 .timelineRow {
+  position: relative;
   display: grid;
   grid-template-columns: var(--ds-ruler-width) minmax(0, 1fr);
   gap: var(--ds-space-3);
   align-items: start;
+}
+
+.destinationMarker {
+  position: absolute;
+  left: calc(var(--ds-ruler-width) + var(--ds-space-3));
+  right: 0;
+  height: 2px;
+  overflow: visible;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+
+.destinationMarker[data-position="top"] {
+  top: -5px;
+}
+
+.destinationMarker[data-position="bottom"] {
+  bottom: -5px;
+}
+
+.destinationLine {
+  flex: 1;
+  height: 2px;
+  border-radius: var(--ds-radius-swatch);
+  background: var(--ds-accent-apricot);
+}
+
+.destinationMarker[data-has-conflict="true"] .destinationLine {
+  background: var(--ds-status-error);
+}
+
+.destinationTag {
+  flex: none;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: var(--ds-space-2);
+  padding: 2px var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  background: var(--ds-accent-apricot);
+  color: var(--ds-accent-ink);
+  font-size: var(--ds-text-meta-size);
+  line-height: 1.2;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--ds-shadow-tag);
+}
+
+.destinationMarker[data-has-conflict="true"] .destinationTag {
+  background: var(--ds-status-error);
+  color: var(--ds-accent-ink);
 }
 
 .rulerTick {
@@ -410,8 +464,173 @@
 }
 
 .cardShell {
+  position: relative;
   border-radius: var(--ds-radius-block);
   min-width: 0;
+  transition: opacity var(--ds-transition-fast), border-color var(--ds-transition-fast);
+}
+
+.cardTrigger[data-draggable="true"] {
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.cardTrigger[data-draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.resizeHandleTop,
+.resizeHandleBottom {
+  position: absolute;
+  left: var(--ds-space-4);
+  right: var(--ds-space-4);
+  height: var(--ds-resize-handle-height);
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.resizeHandleTop {
+  top: calc(-1 * var(--ds-space-1));
+}
+
+.resizeHandleBottom {
+  bottom: calc(-1 * var(--ds-space-1));
+}
+
+.resizeHandleTop::after,
+.resizeHandleBottom::after {
+  content: "";
+  width: var(--ds-space-8);
+  height: var(--ds-grip-height);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-accent-apricot);
+  opacity: 0;
+  transition: opacity var(--ds-transition-fast);
+}
+
+.cardShell:hover .resizeHandleTop::after,
+.cardShell:hover .resizeHandleBottom::after,
+.cardShell[data-expanded="true"] .resizeHandleTop::after,
+.cardShell[data-expanded="true"] .resizeHandleBottom::after,
+.cardShell[data-dragging="true"] .resizeHandleTop::after,
+.cardShell[data-dragging="true"] .resizeHandleBottom::after,
+.cardShell:focus-within .resizeHandleTop::after,
+.cardShell:focus-within .resizeHandleBottom::after,
+.resizeHandleTop:hover::after,
+.resizeHandleBottom:hover::after {
+  opacity: 1;
+}
+
+.gestureGhostDock {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(var(--ds-gesture-ghost-width), calc(100vw - var(--ds-space-8)));
+  z-index: 40;
+  pointer-events: none;
+}
+
+.gestureGhostDock[data-dock-edge="bottom"] {
+  bottom: var(--ds-space-5);
+}
+
+.gestureGhostDock[data-dock-edge="top"] {
+  top: var(--ds-space-4);
+}
+
+.gestureGhostDock[data-input-mode="keyboard"] {
+  pointer-events: auto;
+}
+
+.gestureGhost {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface-slate);
+  border: var(--ds-selection);
+  box-shadow: var(--ds-shadow-lifted);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.gestureGhost[data-has-conflict="true"] {
+  border-color: var(--ds-status-error);
+}
+
+.gestureGhostHeader {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.gestureGhostHeader .durationBadge {
+  margin-left: auto;
+}
+
+.gestureGhostTimes {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+}
+
+.gestureGhostConflicts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+
+.gestureGhostFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.nudgeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+  margin-top: var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.nudgeLabel {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 600;
+  margin-right: var(--ds-space-1);
+}
+
+.nudgeButton {
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-block);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--ds-transition-fast);
+}
+
+.nudgeButton:hover:enabled {
+  background: var(--ds-divider-quiet);
+}
+
+.nudgeButton:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .cardShell[data-kind="active"] {
@@ -437,6 +656,16 @@
 
 .cardShell[data-expanded="true"] {
   border: var(--ds-selection);
+}
+
+.cardShell[data-dragging="true"] {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.cardShell[data-conflict-target="true"] {
+  border-color: var(--ds-status-error);
+  box-shadow: 0 0 0 1px var(--ds-status-error);
 }
 
 .cardTrigger {
@@ -1274,6 +1503,22 @@
     gap: var(--ds-space-2);
   }
 
+  .destinationMarker {
+    left: calc(var(--ds-ruler-width-compact) + var(--ds-space-2));
+  }
+
+  .gestureGhostDock[data-dock-edge="bottom"] {
+    bottom: var(--ds-space-3);
+  }
+
+  .gestureGhostDock[data-dock-edge="top"] {
+    top: var(--ds-space-3);
+  }
+
+  .gestureGhostDock {
+    width: calc(100vw - var(--ds-space-4));
+  }
+
   .cardTrigger,
   .gapCard {
     padding: var(--ds-space-2) var(--ds-space-3);
@@ -1311,6 +1556,10 @@
   .timelineRow {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ds-space-1);
+  }
+
+  .destinationMarker {
+    left: 0;
   }
 
   .rulerTick {
