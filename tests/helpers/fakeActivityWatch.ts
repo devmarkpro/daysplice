@@ -12,6 +12,29 @@ export interface FakeAwRawBucket {
   readonly created?: string;
 }
 
+export function createStandardWebBuckets(hostname = "work-mac"): Record<string, FakeAwRawBucket> {
+  return {
+    [`aw-watcher-window_${hostname}`]: {
+      id: `aw-watcher-window_${hostname}`,
+      type: "currentwindow",
+      client: "aw-watcher-window",
+      hostname,
+    },
+    [`aw-watcher-afk_${hostname}`]: {
+      id: `aw-watcher-afk_${hostname}`,
+      type: "afkstatus",
+      client: "aw-watcher-afk",
+      hostname,
+    },
+    [`aw-watcher-web-chrome_${hostname}`]: {
+      id: `aw-watcher-web-chrome_${hostname}`,
+      type: "web.tab.current",
+      client: "aw-watcher-web-chrome",
+      hostname,
+    },
+  };
+}
+
 export interface FakeAwRawEvent {
   readonly id?: number | string | null;
   readonly timestamp: string;

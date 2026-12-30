@@ -34,6 +34,7 @@ import {
   parseEditMutationResponseV1,
   parseHealthResponseV1,
   parseOrganizationResponseV1,
+  parseReportSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -41,6 +42,7 @@ import {
   parseUiSessionResponseV1,
   previewRulesRequestV1Schema,
   replaceRulesRequestV1Schema,
+  REPORTS_SUMMARY_ENDPOINT_PATH,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
   setSpanFieldOverrideRequestV1Schema,
@@ -70,6 +72,8 @@ import {
   type OrganizationResponseV1,
   type PreviewRulesRequestV1,
   type ReplaceRulesRequestV1,
+  type ReportBasisV1,
+  type ReportSummaryResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RulesPreviewResponseV1,
@@ -109,6 +113,13 @@ export class DayspliceApiError extends Error {
   }
 }
 
+export interface ReportSummaryQuery {
+  readonly timelineQuery: TimelineQueryV1;
+  readonly basis?: ReportBasisV1;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
+}
+
 export interface DayspliceClient {
   getHealth(signal?: AbortSignal): Promise<HealthResponseV1>;
   getDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
@@ -123,6 +134,10 @@ export interface DayspliceClient {
     query: TimelineQueryV1,
     signal?: AbortSignal,
   ): Promise<EditedTimelineResponseV1>;
+  getReportSummary(
+    query: ReportSummaryQuery,
+    signal?: AbortSignal,
+  ): Promise<ReportSummaryResponseV1>;
   getRevisions(signal?: AbortSignal): Promise<RevisionsResponseV1>;
   getOrganization(signal?: AbortSignal): Promise<OrganizationResponseV1>;
   createEntry(
@@ -419,6 +434,31 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         failurePrefix: "Edited timeline read failed",
         unexpectedMessage:
           "The local Daysplice service returned an unexpected edited timeline response.",
+      });
+    },
+
+    async getReportSummary(
+      query: ReportSummaryQuery,
+      signal?: AbortSignal,
+    ): Promise<ReportSummaryResponseV1> {
+      const params = buildTimelineSearchParams(query.timelineQuery);
+      if (query.basis !== undefined) {
+        params.set("basis", query.basis);
+      }
+      if (query.projectId !== undefined && query.projectId !== null) {
+        params.set("projectId", query.projectId);
+      }
+      if (query.categoryId !== undefined && query.categoryId !== null) {
+        params.set("categoryId", query.categoryId);
+      }
+      return requestAndParse({
+        method: "GET",
+        path: `${REPORTS_SUMMARY_ENDPOINT_PATH}?${params.toString()}`,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseReportSummaryResponseV1,
+        failurePrefix: "Report summary read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected report summary response.",
       });
     },
 

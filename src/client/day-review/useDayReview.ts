@@ -17,6 +17,7 @@ import type {
   PreviewRulesRequestV1,
   ProjectV1,
   ReplaceRulesRequestV1,
+  ReportSummaryResponseV1,
   RestoreCorrectionRequestV1,
   RulesPreviewResponseV1,
   RulesResponseV1,
@@ -28,11 +29,13 @@ import type {
 } from "../../contracts/index.ts";
 import {
   addCalendarDays,
+  buildReportRangeQuery,
   createDefaultGlobalCategories,
   formatLocalDateInTimeZone,
   getLocalWeekRange,
   isValidIsoDate,
   UNASSIGNED_FILTER_VALUE,
+  type ReportRangePreset,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
@@ -40,7 +43,7 @@ import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
 
 export type ReviewMode = "live" | "demo";
 export type TimelineViewBasis = "edited" | "observed";
-export type TimelineRangeView = "day" | "week";
+export type TimelineRangeView = "day" | "week" | "reports";
 
 export interface LoadError {
   readonly message: string;
@@ -85,6 +88,13 @@ export interface DayReviewController {
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly reportSummary: AsyncResource<ReportSummaryResponseV1> | null;
+  readonly reportPreset: ReportRangePreset;
+  readonly reportCustomStartDate: string;
+  readonly reportCustomEndDate: string;
+  readonly reportRangeError: string | null;
+  readonly setReportPreset: (preset: ReportRangePreset) => void;
+  readonly setReportCustomDates: (startDate: string, endDate: string) => void;
   readonly catalogProjects: readonly ProjectV1[];
   readonly catalogCategories: readonly CategoryV1[];
   readonly selectedDeviceId: string | null;
@@ -211,8 +221,12 @@ function readInitialUrlSelection(): {
   readonly date?: string;
   readonly device?: string;
   readonly rangeView?: TimelineRangeView;
+  readonly viewBasis?: TimelineViewBasis;
   readonly projectFilter?: string;
   readonly categoryFilter?: string;
+  readonly reportPreset?: ReportRangePreset;
+  readonly reportStart?: string;
+  readonly reportEnd?: string;
 } {
   try {
     const pathname = window.location.pathname;
@@ -221,8 +235,12 @@ function readInitialUrlSelection(): {
     const dateParam = params.get("date");
     const deviceParam = params.get("device");
     const viewParam = params.get("view");
+    const basisParam = params.get("basis");
     const projectParam = params.get("project");
     const categoryParam = params.get("category");
+    const reportPresetParam = params.get("reportPreset");
+    const reportStartParam = params.get("reportStart");
+    const reportEndParam = params.get("reportEnd");
 
     let mode: ReviewMode | undefined;
     if (pathname === "/demo" || modeParam === "demo") {
@@ -232,8 +250,22 @@ function readInitialUrlSelection(): {
     }
 
     let rangeView: TimelineRangeView | undefined;
-    if (viewParam === "week" || viewParam === "day") {
+    if (viewParam === "week" || viewParam === "day" || viewParam === "reports") {
       rangeView = viewParam;
+    }
+
+    let viewBasis: TimelineViewBasis | undefined;
+    if (basisParam === "edited" || basisParam === "observed") {
+      viewBasis = basisParam;
+    }
+
+    let reportPreset: ReportRangePreset | undefined;
+    if (
+      reportPresetParam === "day" ||
+      reportPresetParam === "week" ||
+      reportPresetParam === "custom"
+    ) {
+      reportPreset = reportPresetParam;
     }
 
     const date = dateParam !== null && isValidIsoDate(dateParam) ? dateParam : undefined;
@@ -242,17 +274,47 @@ function readInitialUrlSelection(): {
       projectParam !== null && projectParam.trim().length > 0 ? projectParam.trim() : undefined;
     const categoryFilter =
       categoryParam !== null && categoryParam.trim().length > 0 ? categoryParam.trim() : undefined;
+    const reportStart =
+      reportStartParam !== null && isValidIsoDate(reportStartParam) ? reportStartParam : undefined;
+    const reportEnd =
+      reportEndParam !== null && isValidIsoDate(reportEndParam) ? reportEndParam : undefined;
 
     return {
       ...(mode !== undefined ? { mode } : {}),
       ...(date !== undefined ? { date } : {}),
       ...(device !== undefined ? { device } : {}),
       ...(rangeView !== undefined ? { rangeView } : {}),
+      ...(viewBasis !== undefined ? { viewBasis } : {}),
       ...(projectFilter !== undefined ? { projectFilter } : {}),
       ...(categoryFilter !== undefined ? { categoryFilter } : {}),
+      ...(reportPreset !== undefined ? { reportPreset } : {}),
+      ...(reportStart !== undefined ? { reportStart } : {}),
+      ...(reportEnd !== undefined ? { reportEnd } : {}),
     };
   } catch {
     return {};
+  }
+}
+
+function syncReportParamsToUrl(
+  preset: ReportRangePreset,
+  customStart: string,
+  customEnd: string,
+  hasCustomDates: boolean,
+): void {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("reportPreset", preset);
+    if (preset === "custom" && hasCustomDates) {
+      url.searchParams.set("reportStart", customStart);
+      url.searchParams.set("reportEnd", customEnd);
+    } else {
+      url.searchParams.delete("reportStart");
+      url.searchParams.delete("reportEnd");
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore restricted history environments
   }
 }
 
@@ -285,10 +347,24 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const [rangeView, setRangeViewState] = useState<TimelineRangeView>(
     () => options.initialRangeView ?? urlDefaults.rangeView ?? "day",
   );
-  const [viewBasis, setViewBasis] = useState<TimelineViewBasis>("edited");
+  const [viewBasis, setViewBasisState] = useState<TimelineViewBasis>(
+    () => urlDefaults.viewBasis ?? "edited",
+  );
   const [organizationFilter, setOrganizationFilter] = useState<TimelineOrganizationFilter>(() => ({
     projectId: urlDefaults.projectFilter ?? null,
     categoryId: urlDefaults.categoryFilter ?? null,
+  }));
+  const [reportPreset, setReportPresetState] = useState<ReportRangePreset>(
+    () => urlDefaults.reportPreset ?? "week",
+  );
+  const [reportCustomDates, setReportCustomDatesState] = useState<{
+    readonly touched: boolean;
+    readonly startDate: string;
+    readonly endDate: string;
+  }>(() => ({
+    touched: urlDefaults.reportStart !== undefined && urlDefaults.reportEnd !== undefined,
+    startDate: urlDefaults.reportStart ?? "",
+    endDate: urlDefaults.reportEnd ?? "",
   }));
   const [attempt, setAttempt] = useState(0);
   const [mutationRefresh, setMutationRefresh] = useState(0);
@@ -362,6 +438,18 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     readonly baseKey: string;
     readonly refreshVersion: number;
     readonly resource: AsyncResource<EditedTimelineResponseV1>;
+  }>(() => ({
+    client: activeClient,
+    baseKey: "",
+    refreshVersion: -1,
+    resource: { status: "loading" },
+  }));
+
+  const [reportEntry, setReportEntry] = useState<{
+    readonly client: DayspliceClient;
+    readonly baseKey: string;
+    readonly refreshVersion: number;
+    readonly resource: AsyncResource<ReportSummaryResponseV1>;
   }>(() => ({
     client: activeClient,
     baseKey: "",
@@ -625,6 +713,119 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     };
   }, [rangeView, activeClient, selectedDeviceId, weekRange, weekBaseKey, mutationRefresh]);
 
+  const effectiveReportCustomStart = reportCustomDates.touched
+    ? reportCustomDates.startDate
+    : (selectedDate ?? "");
+  const effectiveReportCustomEnd = reportCustomDates.touched
+    ? reportCustomDates.endDate
+    : (selectedDate ?? "");
+
+  const reportRangeResolution = useMemo(() => {
+    if (
+      rangeView !== "reports" ||
+      selectedDeviceId === null ||
+      selectedDate === null ||
+      reportingTimeZone === null
+    ) {
+      return null;
+    }
+    return buildReportRangeQuery({
+      preset: reportPreset,
+      deviceId: selectedDeviceId,
+      selectedDate,
+      reportingTimeZone,
+      customStartDate: effectiveReportCustomStart,
+      customEndDate: effectiveReportCustomEnd,
+    });
+  }, [
+    rangeView,
+    selectedDeviceId,
+    selectedDate,
+    reportingTimeZone,
+    reportPreset,
+    effectiveReportCustomStart,
+    effectiveReportCustomEnd,
+  ]);
+
+  const reportRangeError =
+    reportRangeResolution !== null && !reportRangeResolution.ok
+      ? reportRangeResolution.message
+      : null;
+
+  const reportBaseKey =
+    reportRangeResolution !== null && reportRangeResolution.ok
+      ? `${scopeKey}:${viewBasis}:${organizationFilter.projectId ?? ""}:${organizationFilter.categoryId ?? ""}:${JSON.stringify(reportRangeResolution.query)}`
+      : "";
+
+  // 3c. Load shared Report summary when in Reports view
+  useEffect(() => {
+    if (
+      rangeView !== "reports" ||
+      reportRangeResolution === null ||
+      !reportRangeResolution.ok ||
+      reportBaseKey === ""
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timelineQuery = reportRangeResolution.query;
+    const baseKey = reportBaseKey;
+    const targetRefreshVersion = mutationRefresh;
+    const basis = viewBasis;
+    const projectId = organizationFilter.projectId;
+    const categoryId = organizationFilter.categoryId;
+
+    async function loadReport(): Promise<void> {
+      try {
+        const data = await activeClient.getReportSummary(
+          {
+            timelineQuery,
+            basis,
+            projectId,
+            categoryId,
+          },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setReportEntry({
+            client: activeClient,
+            baseKey,
+            refreshVersion: targetRefreshVersion,
+            resource: { status: "ready", data },
+          });
+        }
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setReportEntry({
+          client: activeClient,
+          baseKey,
+          refreshVersion: targetRefreshVersion,
+          resource: {
+            status: "error",
+            error: toLoadError(error, "Unable to load report totals for this range."),
+          },
+        });
+      }
+    }
+
+    void loadReport();
+    return () => {
+      controller.abort();
+    };
+  }, [
+    rangeView,
+    activeClient,
+    reportRangeResolution,
+    reportBaseKey,
+    viewBasis,
+    organizationFilter.projectId,
+    organizationFilter.categoryId,
+    mutationRefresh,
+  ]);
+
   let timeline: AsyncResource<EditedTimelineResponseV1> | null = null;
   let isDayRefreshing = false;
   if (timelineBaseKey !== "") {
@@ -643,16 +844,34 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     isWeekRefreshing = matchesBase && weekTimelineEntry.refreshVersion !== mutationRefresh;
   }
 
-  const isRefreshing = rangeView === "week" ? isWeekRefreshing : isDayRefreshing;
+  let reportSummary: AsyncResource<ReportSummaryResponseV1> | null = null;
+  let isReportRefreshing = false;
+  if (reportBaseKey !== "") {
+    const matchesBase =
+      reportEntry.client === activeClient && reportEntry.baseKey === reportBaseKey;
+    reportSummary = matchesBase ? reportEntry.resource : { status: "loading" };
+    isReportRefreshing = matchesBase && reportEntry.refreshVersion !== mutationRefresh;
+  }
+
+  const isRefreshing =
+    rangeView === "reports"
+      ? isReportRefreshing
+      : rangeView === "week"
+        ? isWeekRefreshing
+        : isDayRefreshing;
   const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
   const fallbackCatalogSource =
+    (rangeView === "reports" && reportSummary?.status === "ready" ? reportSummary.data : null) ??
     (activeTimelineResource?.status === "ready" ? activeTimelineResource.data : null) ??
     (timelineEntry.client === activeClient && timelineEntry.resource.status === "ready"
       ? timelineEntry.resource.data
       : null) ??
     (weekTimelineEntry.client === activeClient && weekTimelineEntry.resource.status === "ready"
       ? weekTimelineEntry.resource.data
+      : null) ??
+    (reportEntry.client === activeClient && reportEntry.resource.status === "ready"
+      ? reportEntry.resource.data
       : null);
 
   const catalogProjects = useMemo(
@@ -665,9 +884,16 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   useEffect(() => {
-    currentRevisionRef.current =
-      activeTimelineResource?.status === "ready" ? activeTimelineResource.data.revision : undefined;
-  }, [activeTimelineResource]);
+    if (rangeView === "reports") {
+      currentRevisionRef.current =
+        reportSummary?.status === "ready" ? reportSummary.data.revision : undefined;
+    } else {
+      currentRevisionRef.current =
+        activeTimelineResource?.status === "ready"
+          ? activeTimelineResource.data.revision
+          : undefined;
+    }
+  }, [rangeView, activeTimelineResource, reportSummary]);
 
   const announce = useCallback((text: string) => {
     announcementIdRef.current += 1;
@@ -1007,13 +1233,17 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
   // a newly created project or category), preserving archived IDs and __unassigned__.
   const latestCatalogData =
-    rangeView === "week"
-      ? weekTimeline?.status === "ready"
-        ? weekTimeline.data
+    rangeView === "reports"
+      ? reportSummary?.status === "ready"
+        ? reportSummary.data
         : null
-      : timeline?.status === "ready"
-        ? timeline.data
-        : null;
+      : rangeView === "week"
+        ? weekTimeline?.status === "ready"
+          ? weekTimeline.data
+          : null
+        : timeline?.status === "ready"
+          ? timeline.data
+          : null;
   const loadedProjects = latestCatalogData?.projects;
   const loadedCategories = latestCatalogData?.categories;
 
@@ -1149,11 +1379,43 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setModeState(nextMode);
   }, []);
 
+  const setViewBasis = useCallback((basis: TimelineViewBasis) => {
+    setViewBasisState(basis);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("basis") || basis === "observed") {
+        url.searchParams.set("basis", basis);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // Ignore restricted history environments
+    }
+  }, []);
+
+  const setReportPreset = useCallback(
+    (preset: ReportRangePreset) => {
+      setReportPresetState(preset);
+      syncReportParamsToUrl(
+        preset,
+        effectiveReportCustomStart,
+        effectiveReportCustomEnd,
+        reportCustomDates.touched,
+      );
+    },
+    [effectiveReportCustomStart, effectiveReportCustomEnd, reportCustomDates.touched],
+  );
+
+  const setReportCustomDates = useCallback((startDate: string, endDate: string) => {
+    setReportPresetState("custom");
+    setReportCustomDatesState({ touched: true, startDate, endDate });
+    syncReportParamsToUrl("custom", startDate, endDate, true);
+  }, []);
+
   const setRangeView = useCallback((nextView: TimelineRangeView) => {
     setRangeViewState(nextView);
     try {
       const url = new URL(window.location.href);
-      if (url.searchParams.has("view") || nextView === "week") {
+      if (url.searchParams.has("view") || nextView !== "day") {
         url.searchParams.set("view", nextView);
         window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
       }
@@ -1254,6 +1516,13 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     devices,
     timeline,
     weekTimeline,
+    reportSummary,
+    reportPreset,
+    reportCustomStartDate: effectiveReportCustomStart,
+    reportCustomEndDate: effectiveReportCustomEnd,
+    reportRangeError,
+    setReportPreset,
+    setReportCustomDates,
     catalogProjects,
     catalogCategories,
     selectedDeviceId,

@@ -1,0 +1,233 @@
+{
+  "contractVersion": "1.0",
+  "basis": "edited",
+  "reportingTimeZone": "UTC",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "webBucketIds": ["aw-watcher-web-chrome_workstation-alpha"],
+    "watchers": {
+      "window": "present",
+      "afk": "present",
+      "web": "present"
+    }
+  },
+  "query": {
+    "kind": "local-day",
+    "localDate": "2026-03-09"
+  },
+  "range": {
+    "start": "2026-03-09T00:00:00.000Z",
+    "end": "2026-03-10T00:00:00.000Z",
+    "durationMs": 86400000
+  },
+  "state": "ok",
+  "truncated": false,
+  "incompleteRanges": [],
+  "revision": 4,
+  "projects": [
+    {
+      "id": "proj-atlas",
+      "name": "Atlas",
+      "color": "teal",
+      "archivedAt": null,
+      "createdAt": "2026-03-09T00:00:00.000Z",
+      "updatedAt": "2026-03-09T00:00:00.000Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-development",
+      "name": "Development",
+      "color": "teal",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-03-09T00:00:00.000Z",
+      "updatedAt": "2026-03-09T00:00:00.000Z"
+    },
+    {
+      "id": "cat-meeting",
+      "name": "Meeting",
+      "color": "rose",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-03-09T00:00:00.000Z",
+      "updatedAt": "2026-03-09T00:00:00.000Z"
+    }
+  ],
+  "filter": {
+    "projectId": null,
+    "categoryId": null
+  },
+  "totals": {
+    "rangeDurationMs": 86400000,
+    "totalActiveMs": 5400000,
+    "filteredActiveMs": 5400000,
+    "observedActiveMs": 4500000,
+    "manualEntryMs": 900000,
+    "unassignedAnyMs": 1800000,
+    "unassignedProjectMs": 1800000,
+    "unassignedCategoryMs": 1800000,
+    "unattributedMs": 900000,
+    "idleMs": 1800000,
+    "unknownMs": 1200000,
+    "hiddenMs": 0
+  },
+  "byCategory": [
+    {
+      "categoryId": "cat-development",
+      "filterValue": "cat-development",
+      "name": "Development",
+      "color": "teal",
+      "archived": false,
+      "durationMs": 2700000,
+      "shareRatio": 0.5,
+      "percent": 50,
+      "spanCount": 1
+    },
+    {
+      "categoryId": null,
+      "filterValue": "__unassigned__",
+      "name": "Unassigned",
+      "color": "slate",
+      "archived": false,
+      "durationMs": 1800000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "spanCount": 1
+    },
+    {
+      "categoryId": "cat-meeting",
+      "filterValue": "cat-meeting",
+      "name": "Meeting",
+      "color": "rose",
+      "archived": false,
+      "durationMs": 900000,
+      "shareRatio": 0.16666666666666666,
+      "percent": 17,
+      "spanCount": 1
+    }
+  ],
+  "byProject": [
+    {
+      "projectId": "proj-atlas",
+      "filterValue": "proj-atlas",
+      "name": "Atlas",
+      "color": "teal",
+      "archived": false,
+      "durationMs": 3600000,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "spanCount": 2
+    },
+    {
+      "projectId": null,
+      "filterValue": "__unassigned__",
+      "name": "Unassigned",
+      "color": "slate",
+      "archived": false,
+      "durationMs": 1800000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "spanCount": 1
+    }
+  ],
+  "byAttribution": [
+    {
+      "kind": "app",
+      "key": "app:Code Studio",
+      "label": "Code Studio",
+      "viaApps": [],
+      "durationMs": 2700000,
+      "shareRatio": 0.5,
+      "percent": 50,
+      "spanCount": 1
+    },
+    {
+      "kind": "site",
+      "key": "site:docs.example.test",
+      "label": "docs.example.test",
+      "viaApps": ["Google Chrome"],
+      "durationMs": 1800000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "spanCount": 1
+    },
+    {
+      "kind": "unattributed",
+      "key": "unattributed",
+      "label": "Unattributed",
+      "viaApps": [],
+      "durationMs": 900000,
+      "shareRatio": 0.16666666666666666,
+      "percent": 17,
+      "spanCount": 1
+    }
+  ],
+  "byDay": [
+    {
+      "localDate": "2026-03-09",
+      "filteredActiveMs": 5400000,
+      "shareRatio": 1,
+      "percent": 100,
+      "totalActiveMs": 5400000,
+      "idleMs": 1800000,
+      "unknownMs": 1200000,
+      "hiddenMs": 0
+    }
+  ],
+  "intervals": [
+    {
+      "id": "2026-03-09:active:2026-03-09T09:00:00.000Z:2026-03-09T09:45:00.000Z:Code Studio",
+      "selectionKey": "active:2026-03-09T09:00:00.000Z:2026-03-09T09:45:00.000Z:Code Studio",
+      "kind": "active",
+      "entryId": null,
+      "localDate": "2026-03-09",
+      "start": "2026-03-09T09:00:00.000Z",
+      "end": "2026-03-09T09:45:00.000Z",
+      "durationMs": 2700000,
+      "label": "Code Studio",
+      "attributionKind": "app",
+      "attributionKey": "app:Code Studio",
+      "viaApp": null,
+      "projectId": "proj-atlas",
+      "categoryId": "cat-development"
+    },
+    {
+      "id": "2026-03-09:entry:entry-1",
+      "selectionKey": "entry:entry-1",
+      "kind": "manual-entry",
+      "entryId": "entry-1",
+      "localDate": "2026-03-09",
+      "start": "2026-03-09T09:45:00.000Z",
+      "end": "2026-03-09T10:00:00.000Z",
+      "durationMs": 900000,
+      "label": "Architecture review",
+      "attributionKind": "unattributed",
+      "attributionKey": "unattributed",
+      "viaApp": null,
+      "projectId": "proj-atlas",
+      "categoryId": "cat-meeting"
+    },
+    {
+      "id": "2026-03-09:active:2026-03-09T10:00:00.000Z:2026-03-09T10:30:00.000Z:Google Chrome:docs.example.test",
+      "selectionKey": "active:2026-03-09T10:00:00.000Z:2026-03-09T10:30:00.000Z:Google Chrome:docs.example.test",
+      "kind": "active",
+      "entryId": null,
+      "localDate": "2026-03-09",
+      "start": "2026-03-09T10:00:00.000Z",
+      "end": "2026-03-09T10:30:00.000Z",
+      "durationMs": 1800000,
+      "label": "docs.example.test",
+      "attributionKind": "site",
+      "attributionKey": "site:docs.example.test",
+      "viaApp": "Google Chrome",
+      "projectId": null,
+      "categoryId": null
+    }
+  ]
+}

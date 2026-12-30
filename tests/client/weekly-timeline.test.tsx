@@ -13,6 +13,7 @@ const activeClosers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
   while (activeClosers.length > 0) {
     const close = activeClosers.pop();

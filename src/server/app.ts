@@ -402,6 +402,28 @@ export async function createApp(
 
   const app = Fastify({
     logger: loggerConfig,
+    forceCloseConnections: "idle",
+  });
+
+  // Gracefully drain in-flight keep-alive connections once app.close() starts (preClose)
+  // so browser connection pools do not stall shutdown after the last response finishes,
+  // while leaving app.inject() (which never triggers preClose) untouched.
+  let isClosing = false;
+  app.addHook("preClose", async () => {
+    isClosing = true;
+  });
+  app.addHook("onSend", async (_request, reply, payload) => {
+    if (isClosing) {
+      reply.header("connection", "close");
+    }
+    return payload;
+  });
+  app.addHook("onResponse", async () => {
+    if (isClosing) {
+      queueMicrotask(() => {
+        app.server.closeIdleConnections();
+      });
+    }
   });
 
   const activityWatchAdapter =

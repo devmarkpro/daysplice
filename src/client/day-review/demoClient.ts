@@ -6,6 +6,7 @@ import {
   parseEditMutationResponseV1,
   parseHealthResponseV1,
   parseOrganizationResponseV1,
+  parseReportSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -29,6 +30,7 @@ import {
   type OrganizationResponseV1,
   type PreviewRulesRequestV1,
   type ReplaceRulesRequestV1,
+  type ReportSummaryResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RevisionSummaryV1,
@@ -46,7 +48,10 @@ import {
 import {
   checkMergeCompatibility,
   compareLexicographically,
+  computeActivityReport,
   createDefaultGlobalCategories,
+  MAX_REPORT_RANGE_DAYS,
+  MAX_REPORT_RANGE_MS,
   materializeAssignmentRules,
   parseIsoInstantMs,
   planEntryConflictResolution,
@@ -70,7 +75,7 @@ import {
   type SavedTimelineEntry,
   type SpanFieldOverride,
 } from "../../domain/index.ts";
-import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
+import { DayspliceApiError, type DayspliceClient, type ReportSummaryQuery } from "../api/index.ts";
 
 const parsedDemoDataset = parseSyntheticActivityDatasetV1(denseWeekRaw);
 
@@ -584,6 +589,81 @@ export function createDemoClient(): DayspliceClient {
           hiddenSpans: deviceHidden,
           fieldOverrides: deviceOverrides,
         },
+      });
+    },
+
+    async getReportSummary(query: ReportSummaryQuery): Promise<ReportSummaryResponseV1> {
+      const domainQuery = toDomainQuery(query.timelineQuery);
+      let resolvedRange;
+      try {
+        resolvedRange = resolveObservedTimelineRange(domainQuery);
+      } catch {
+        throw new DayspliceApiError(
+          "Invalid report date or range parameters.",
+          400,
+          "invalid-request",
+        );
+      }
+      if (resolvedRange.rangeDurationMs > MAX_REPORT_RANGE_MS) {
+        throw new DayspliceApiError(
+          `Report range cannot exceed ${String(MAX_REPORT_RANGE_DAYS)} days (336 hours).`,
+          400,
+          "invalid-request",
+        );
+      }
+      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(
+        query.timelineQuery,
+      );
+      const deviceEntries = entries.filter((item) => item.deviceId === device.deviceId);
+      const deviceHidden = hiddenSpans.filter((item) => item.deviceId === device.deviceId);
+      const deviceOverrides = fieldOverrides.filter((item) => item.deviceId === device.deviceId);
+      const edited = reconstructEditedTimeline({
+        deviceId: device.deviceId,
+        observed: reconstructed,
+        entries: deviceEntries,
+        hiddenSpans: deviceHidden,
+        fieldOverrides: deviceOverrides,
+      });
+
+      const sortedProjects = sortCatalogItems(projects);
+      const sortedCategories = sortCatalogItems(categories);
+
+      const report = computeActivityReport({
+        basis: query.basis ?? "edited",
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        rangeStart: reconstructed.rangeStart,
+        rangeEnd: reconstructed.rangeEnd,
+        rangeDurationMs: reconstructed.rangeDurationMs,
+        observed: reconstructed,
+        edited,
+        projects: sortedProjects,
+        categories: sortedCategories,
+        filter: {
+          projectId: query.projectId ?? null,
+          categoryId: query.categoryId ?? null,
+        },
+      });
+
+      return parseReportSummaryResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        basis: report.basis,
+        reportingTimeZone: report.reportingTimeZone,
+        device,
+        query: responseQuery,
+        range: report.range,
+        state,
+        truncated: false,
+        incompleteRanges: [],
+        revision,
+        projects: sortedProjects,
+        categories: sortedCategories,
+        filter: report.filter,
+        totals: report.totals,
+        byCategory: report.byCategory,
+        byProject: report.byProject,
+        byAttribution: report.byAttribution,
+        byDay: report.byDay,
+        intervals: report.intervals,
       });
     },
 
