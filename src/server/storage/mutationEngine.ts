@@ -5,11 +5,16 @@ import {
   checkMergeCompatibility,
   parseIsoInstantMs,
   planEntryConflictResolution,
+  planSpanFieldOverrideMutation,
+  resolveUniformOverrideFieldForRange,
   validateSplitEntry,
+  type Category,
   type ConflictResolutionPlan,
   type HiddenTimelineSpan,
+  type Project,
   type SavedTimelineEntry,
   type SourceAnchor,
+  type SpanFieldOverride,
 } from "../../domain/index.ts";
 import {
   StorageConflictError,
@@ -17,15 +22,21 @@ import {
   StorageNothingToUndoError,
   StorageRevisionConflictError,
   type CorrectCapturedSpanCommand,
+  type CreateCategoryCommand,
   type CreateEntryCommand,
+  type CreateProjectCommand,
   type DeleteEntryCommand,
+  type DeleteSpanFieldOverrideCommand,
   type HideSpanCommand,
   type MergeEntriesCommand,
   type RepositoryMutationResult,
   type RestoreCorrectionCommand,
+  type SetSpanFieldOverrideCommand,
   type SplitEntryCommand,
   type UndoRevisionCommand,
+  type UpdateCategoryCommand,
   type UpdateEntryCommand,
+  type UpdateProjectCommand,
 } from "./repository.ts";
 
 export interface RevisionSnapshot {
@@ -33,6 +44,12 @@ export interface RevisionSnapshot {
   readonly afterEntries: readonly SavedTimelineEntry[];
   readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
   readonly afterHiddenSpans: readonly HiddenTimelineSpan[];
+  readonly beforeProjects?: readonly Project[];
+  readonly afterProjects?: readonly Project[];
+  readonly beforeCategories?: readonly Category[];
+  readonly afterCategories?: readonly Category[];
+  readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
+  readonly afterFieldOverrides?: readonly SpanFieldOverride[];
 }
 
 export interface StoredRevisionRecord extends RevisionSummaryV1 {
@@ -49,6 +66,18 @@ export interface MutationBackend {
   deleteEntryById(entryId: string): void;
   upsertHiddenSpan(span: HiddenTimelineSpan): void;
   deleteHiddenSpanById(hiddenSpanId: string): void;
+  getProjectById(projectId: string): Project | undefined;
+  listProjects(): Project[];
+  upsertProject(project: Project): void;
+  deleteProjectById(projectId: string): void;
+  getCategoryById(categoryId: string): Category | undefined;
+  listCategories(): Category[];
+  upsertCategory(category: Category): void;
+  deleteCategoryById(categoryId: string): void;
+  getFieldOverrideById(overrideId: string): SpanFieldOverride | undefined;
+  listFieldOverridesForDevice(deviceId: string): SpanFieldOverride[];
+  upsertFieldOverride(override: SpanFieldOverride): void;
+  deleteFieldOverrideById(overrideId: string): void;
   appendRevision(record: StoredRevisionRecord): void;
   findLatestUndoableRevision(): StoredRevisionRecord | undefined;
   markRevisionUndone(targetRevision: number, undoneByRevision: number): void;
@@ -69,12 +98,52 @@ function normalizeHalfOpenPair(startIso: string, endIso: string): {
   return { start, end };
 }
 
-function normalizeRequiredLabel(rawLabel: string): string {
+function normalizeRequiredLabel(rawLabel: string, entityName = "Entry label"): string {
   const trimmed = rawLabel.trim();
   if (trimmed.length === 0) {
-    throw new RangeError("Entry label must not be empty.");
+    throw new RangeError(`${entityName} must not be empty.`);
   }
   return trimmed;
+}
+
+function assertValidProjectRef(backend: MutationBackend, projectId: string | null | undefined): string | null {
+  if (projectId === undefined || projectId === null) {
+    return null;
+  }
+  const found = backend.getProjectById(projectId);
+  if (found === undefined) {
+    throw new RangeError(`Project "${projectId}" does not exist.`);
+  }
+  return found.id;
+}
+
+function assertValidCategoryRef(
+  backend: MutationBackend,
+  categoryId: string | null | undefined,
+): string | null {
+  if (categoryId === undefined || categoryId === null) {
+    return null;
+  }
+  const found = backend.getCategoryById(categoryId);
+  if (found === undefined) {
+    throw new RangeError(`Category "${categoryId}" does not exist.`);
+  }
+  return found.id;
+}
+
+function assertUniqueCatalogName(
+  existing: readonly { readonly id: string; readonly name: string }[],
+  nextName: string,
+  entityLabel: string,
+  excludeId?: string,
+): void {
+  const normalized = nextName.toLowerCase();
+  const duplicate = existing.find(
+    (item) => item.id !== excludeId && item.name.trim().toLowerCase() === normalized,
+  );
+  if (duplicate !== undefined) {
+    throw new RangeError(`A ${entityLabel} named "${duplicate.name}" already exists.`);
+  }
 }
 
 function normalizeSourceAnchors(anchors: readonly SourceAnchor[] | undefined): SourceAnchor[] {
@@ -161,6 +230,8 @@ function applyConflictPlan(
       note: split.fromEntry.note,
       start: normalizeIsoInstant(split.start),
       end: normalizeIsoInstant(split.end),
+      projectId: split.fromEntry.projectId ?? null,
+      categoryId: split.fromEntry.categoryId ?? null,
       hiddenSpanId: null,
       sourceAnchors: [],
       createdAt: nowIso,
@@ -181,10 +252,19 @@ function commitRevision(
     readonly createdAt: string;
     readonly entry: SavedTimelineEntry | null;
     readonly hiddenSpan: HiddenTimelineSpan | null;
+    readonly project?: Project | null;
+    readonly category?: Category | null;
+    readonly fieldOverride?: SpanFieldOverride | null;
     readonly beforeEntries: readonly SavedTimelineEntry[];
     readonly afterEntries: readonly SavedTimelineEntry[];
     readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
     readonly afterHiddenSpans: readonly HiddenTimelineSpan[];
+    readonly beforeProjects?: readonly Project[];
+    readonly afterProjects?: readonly Project[];
+    readonly beforeCategories?: readonly Category[];
+    readonly afterCategories?: readonly Category[];
+    readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
+    readonly afterFieldOverrides?: readonly SpanFieldOverride[];
     readonly affectedEntryIds: readonly string[];
     readonly affectedHiddenSpanIds: readonly string[];
   },
@@ -202,6 +282,18 @@ function commitRevision(
       afterEntries: params.afterEntries,
       beforeHiddenSpans: params.beforeHiddenSpans,
       afterHiddenSpans: params.afterHiddenSpans,
+      ...(params.beforeProjects !== undefined ? { beforeProjects: params.beforeProjects } : {}),
+      ...(params.afterProjects !== undefined ? { afterProjects: params.afterProjects } : {}),
+      ...(params.beforeCategories !== undefined
+        ? { beforeCategories: params.beforeCategories }
+        : {}),
+      ...(params.afterCategories !== undefined ? { afterCategories: params.afterCategories } : {}),
+      ...(params.beforeFieldOverrides !== undefined
+        ? { beforeFieldOverrides: params.beforeFieldOverrides }
+        : {}),
+      ...(params.afterFieldOverrides !== undefined
+        ? { afterFieldOverrides: params.afterFieldOverrides }
+        : {}),
     },
   });
 
@@ -210,6 +302,9 @@ function commitRevision(
     operation: params.operation,
     entry: params.entry,
     hiddenSpan: params.hiddenSpan,
+    ...(params.project !== undefined ? { project: params.project } : {}),
+    ...(params.category !== undefined ? { category: params.category } : {}),
+    ...(params.fieldOverride !== undefined ? { fieldOverride: params.fieldOverride } : {}),
     affectedEntryIds: [...params.affectedEntryIds],
     affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
     canUndo: backend.hasUndoableRevision(),
@@ -224,6 +319,8 @@ export function executeCreateEntry(
   const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
   const label = normalizeRequiredLabel(command.label);
   const { start: startIso, end: endIso } = normalizeHalfOpenPair(command.start, command.end);
+  const projectId = assertValidProjectRef(backend, command.projectId);
+  const categoryId = assertValidCategoryRef(backend, command.categoryId);
   const strategy = command.conflictResolution ?? "reject";
 
   const existingEntries = backend.listEntriesForDevice(command.deviceId);
@@ -268,6 +365,8 @@ export function executeCreateEntry(
     note: command.note ?? "",
     start: startIso,
     end: endIso,
+    projectId,
+    categoryId,
     hiddenSpanId: null,
     sourceAnchors: [],
     createdAt: nowIso,
@@ -311,6 +410,14 @@ export function executeUpdateEntry(
     command.start ?? existing.start,
     command.end ?? existing.end,
   );
+  const nextProjectId =
+    command.projectId !== undefined
+      ? assertValidProjectRef(backend, command.projectId)
+      : (existing.projectId ?? null);
+  const nextCategoryId =
+    command.categoryId !== undefined
+      ? assertValidCategoryRef(backend, command.categoryId)
+      : (existing.categoryId ?? null);
   const strategy = command.conflictResolution ?? "reject";
 
   const deviceEntries = backend.listEntriesForDevice(existing.deviceId);
@@ -354,6 +461,8 @@ export function executeUpdateEntry(
     note: command.note !== undefined ? command.note : existing.note,
     start: nextStart,
     end: nextEnd,
+    projectId: nextProjectId,
+    categoryId: nextCategoryId,
     updatedAt: nowIso,
   };
   backend.upsertEntry(updated);
@@ -410,6 +519,8 @@ export function executeSplitEntry(
     note: secondNote,
     start: validation.splitAtIso,
     end: existing.end,
+    projectId: existing.projectId ?? null,
+    categoryId: existing.categoryId ?? null,
     hiddenSpanId: null,
     sourceAnchors: existing.sourceAnchors,
     createdAt: nowIso,
@@ -621,6 +732,30 @@ export function executeCorrectCapturedSpan(
   const hiddenId = `hidden-${randomUUID()}`;
   const normalizedAnchors = normalizeSourceAnchors(command.sourceAnchors);
 
+  // Inherit uniform effective field overrides across the full anchored span (including
+  // adjacent or split overrides that agree across the whole interval) when not explicitly specified.
+  const deviceOverrides = backend.listFieldOverridesForDevice(command.deviceId);
+  const resolvedProjectId =
+    command.projectId !== undefined
+      ? assertValidProjectRef(backend, command.projectId)
+      : resolveUniformOverrideFieldForRange(
+          deviceOverrides,
+          command.deviceId,
+          anchorStartIso,
+          anchorEndIso,
+          "project",
+        );
+  const resolvedCategoryId =
+    command.categoryId !== undefined
+      ? assertValidCategoryRef(backend, command.categoryId)
+      : resolveUniformOverrideFieldForRange(
+          deviceOverrides,
+          command.deviceId,
+          anchorStartIso,
+          anchorEndIso,
+          "category",
+        );
+
   const hiddenSpan: HiddenTimelineSpan = {
     id: hiddenId,
     deviceId: command.deviceId,
@@ -639,6 +774,8 @@ export function executeCorrectCapturedSpan(
     note: command.note ?? "",
     start: startIso,
     end: endIso,
+    projectId: resolvedProjectId,
+    categoryId: resolvedCategoryId,
     hiddenSpanId: hiddenId,
     sourceAnchors: normalizedAnchors,
     createdAt: nowIso,
@@ -756,6 +893,304 @@ export function executeRestoreSpan(
   });
 }
 
+export function executeCreateProject(
+  backend: MutationBackend,
+  command: CreateProjectCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const name = normalizeRequiredLabel(command.name, "Project name");
+  assertUniqueCatalogName(backend.listProjects(), name, "project");
+
+  const project: Project = {
+    id: `proj-${randomUUID()}`,
+    name,
+    color: command.color,
+    archivedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  backend.upsertProject(project);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "create-project",
+    deviceId: null,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    project,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeProjects: [],
+    afterProjects: [project],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+export function executeUpdateProject(
+  backend: MutationBackend,
+  projectId: string,
+  command: UpdateProjectCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const existing = backend.getProjectById(projectId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Project "${projectId}" was not found.`);
+  }
+
+  const nextName =
+    command.name !== undefined ? normalizeRequiredLabel(command.name, "Project name") : existing.name;
+  assertUniqueCatalogName(backend.listProjects(), nextName, "project", existing.id);
+
+  let nextArchivedAt = existing.archivedAt;
+  if (command.archived === true) {
+    nextArchivedAt = existing.archivedAt ?? nowIso;
+  } else if (command.archived === false) {
+    nextArchivedAt = null;
+  }
+
+  const updated: Project = {
+    ...existing,
+    name: nextName,
+    color: command.color ?? existing.color,
+    archivedAt: nextArchivedAt,
+    updatedAt: nowIso,
+  };
+  backend.upsertProject(updated);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "update-project",
+    deviceId: null,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    project: updated,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeProjects: [existing],
+    afterProjects: [updated],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+export function executeCreateCategory(
+  backend: MutationBackend,
+  command: CreateCategoryCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const name = normalizeRequiredLabel(command.name, "Category name");
+  assertUniqueCatalogName(backend.listCategories(), name, "category");
+
+  const category: Category = {
+    id: `cat-${randomUUID()}`,
+    name,
+    color: command.color,
+    scope: "global",
+    projectId: null,
+    archivedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  backend.upsertCategory(category);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "create-category",
+    deviceId: null,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    category,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeCategories: [],
+    afterCategories: [category],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+export function executeUpdateCategory(
+  backend: MutationBackend,
+  categoryId: string,
+  command: UpdateCategoryCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const existing = backend.getCategoryById(categoryId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Category "${categoryId}" was not found.`);
+  }
+
+  const nextName =
+    command.name !== undefined
+      ? normalizeRequiredLabel(command.name, "Category name")
+      : existing.name;
+  assertUniqueCatalogName(backend.listCategories(), nextName, "category", existing.id);
+
+  let nextArchivedAt = existing.archivedAt;
+  if (command.archived === true) {
+    nextArchivedAt = existing.archivedAt ?? nowIso;
+  } else if (command.archived === false) {
+    nextArchivedAt = null;
+  }
+
+  const updated: Category = {
+    ...existing,
+    name: nextName,
+    color: command.color ?? existing.color,
+    archivedAt: nextArchivedAt,
+    updatedAt: nowIso,
+  };
+  backend.upsertCategory(updated);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "update-category",
+    deviceId: null,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    category: updated,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeCategories: [existing],
+    afterCategories: [updated],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+/**
+ * Stores or updates a per-field (`project` and/or `category`) override on a captured
+ * source span `[start, end)` without creating a saved manual entry. Overlapping overrides
+ * on the modified field(s) are trimmed/split cleanly so resetting a sub-span to automatic
+ * leaves surrounding overrides intact.
+ */
+export function executeSetSpanFieldOverride(
+  backend: MutationBackend,
+  command: SetSpanFieldOverrideCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const { start: startIso, end: endIso } = normalizeHalfOpenPair(command.start, command.end);
+
+  if (command.project?.mode === "manual") {
+    assertValidProjectRef(backend, command.project.value);
+  }
+  if (command.category?.mode === "manual") {
+    assertValidCategoryRef(backend, command.category.value);
+  }
+
+  const normalizedAnchors = normalizeSourceAnchors(command.sourceAnchors);
+  const plan = planSpanFieldOverrideMutation({
+    deviceId: command.deviceId,
+    startIso,
+    endIso,
+    ...(command.project !== undefined ? { project: command.project } : {}),
+    ...(command.category !== undefined ? { category: command.category } : {}),
+    sourceAnchors: normalizedAnchors,
+    existingDeviceOverrides: backend.listFieldOverridesForDevice(command.deviceId),
+    nowIso,
+    createId: () => `ovr-${randomUUID()}`,
+  });
+
+  const upsertedIds = new Set(plan.upserted.map((item) => item.id));
+  for (const removed of plan.removed) {
+    if (!upsertedIds.has(removed.id)) {
+      backend.deleteFieldOverrideById(removed.id);
+    }
+  }
+  for (const item of plan.upserted) {
+    backend.upsertFieldOverride(item);
+  }
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "set-field-override",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    fieldOverride: plan.resultOverride,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeFieldOverrides: plan.removed,
+    afterFieldOverrides: plan.upserted,
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+export function executeDeleteSpanFieldOverride(
+  backend: MutationBackend,
+  overrideId: string,
+  command: DeleteSpanFieldOverrideCommand | undefined,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command?.expectedRevision);
+  const existing = backend.getFieldOverrideById(overrideId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Span field override "${overrideId}" was not found.`);
+  }
+
+  backend.deleteFieldOverrideById(existing.id);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "delete-field-override",
+    deviceId: existing.deviceId,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    fieldOverride: null,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeFieldOverrides: [existing],
+    afterFieldOverrides: [],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+function reverseCollectionSnapshot<T extends { readonly id: string }>(
+  beforeItems: readonly T[],
+  afterItems: readonly T[],
+  upsert: (item: T) => void,
+  remove: (id: string) => void,
+  affectedIds?: Set<string>,
+): void {
+  const beforeIds = new Set(beforeItems.map((item) => item.id));
+  for (const createdOrModified of afterItems) {
+    affectedIds?.add(createdOrModified.id);
+    if (!beforeIds.has(createdOrModified.id)) {
+      remove(createdOrModified.id);
+    }
+  }
+  for (const restored of beforeItems) {
+    affectedIds?.add(restored.id);
+    upsert(restored);
+  }
+}
+
 export function executeUndoLatest(
   backend: MutationBackend,
   command: UndoRevisionCommand | undefined,
@@ -769,30 +1204,45 @@ export function executeUndoLatest(
 
   const affectedEntryIds = new Set<string>();
   const affectedHiddenIds = new Set<string>();
-  const beforeIds = new Set(target.snapshot.beforeEntries.map((entry) => entry.id));
-  const beforeHiddenIds = new Set(target.snapshot.beforeHiddenSpans.map((span) => span.id));
+  const beforeProjects = target.snapshot.beforeProjects ?? [];
+  const afterProjects = target.snapshot.afterProjects ?? [];
+  const beforeCategories = target.snapshot.beforeCategories ?? [];
+  const afterCategories = target.snapshot.afterCategories ?? [];
+  const beforeOverrides = target.snapshot.beforeFieldOverrides ?? [];
+  const afterOverrides = target.snapshot.afterFieldOverrides ?? [];
 
-  for (const createdOrModified of target.snapshot.afterEntries) {
-    affectedEntryIds.add(createdOrModified.id);
-    if (!beforeIds.has(createdOrModified.id)) {
-      backend.deleteEntryById(createdOrModified.id);
-    }
-  }
-  for (const restoredEntry of target.snapshot.beforeEntries) {
-    affectedEntryIds.add(restoredEntry.id);
-    backend.upsertEntry(restoredEntry);
-  }
-
-  for (const createdOrModified of target.snapshot.afterHiddenSpans) {
-    affectedHiddenIds.add(createdOrModified.id);
-    if (!beforeHiddenIds.has(createdOrModified.id)) {
-      backend.deleteHiddenSpanById(createdOrModified.id);
-    }
-  }
-  for (const restoredHidden of target.snapshot.beforeHiddenSpans) {
-    affectedHiddenIds.add(restoredHidden.id);
-    backend.upsertHiddenSpan(restoredHidden);
-  }
+  reverseCollectionSnapshot(
+    target.snapshot.beforeEntries,
+    target.snapshot.afterEntries,
+    (item) => backend.upsertEntry(item),
+    (id) => backend.deleteEntryById(id),
+    affectedEntryIds,
+  );
+  reverseCollectionSnapshot(
+    target.snapshot.beforeHiddenSpans,
+    target.snapshot.afterHiddenSpans,
+    (item) => backend.upsertHiddenSpan(item),
+    (id) => backend.deleteHiddenSpanById(id),
+    affectedHiddenIds,
+  );
+  reverseCollectionSnapshot(
+    beforeProjects,
+    afterProjects,
+    (item) => backend.upsertProject(item),
+    (id) => backend.deleteProjectById(id),
+  );
+  reverseCollectionSnapshot(
+    beforeCategories,
+    afterCategories,
+    (item) => backend.upsertCategory(item),
+    (id) => backend.deleteCategoryById(id),
+  );
+  reverseCollectionSnapshot(
+    beforeOverrides,
+    afterOverrides,
+    (item) => backend.upsertFieldOverride(item),
+    (id) => backend.deleteFieldOverrideById(id),
+  );
 
   const nextRevision = currentRevision + 1;
   backend.setCurrentRevision(nextRevision);
@@ -808,6 +1258,15 @@ export function executeUndoLatest(
       afterEntries: target.snapshot.beforeEntries,
       beforeHiddenSpans: target.snapshot.afterHiddenSpans,
       afterHiddenSpans: target.snapshot.beforeHiddenSpans,
+      ...(beforeProjects.length > 0 || afterProjects.length > 0
+        ? { beforeProjects: afterProjects, afterProjects: beforeProjects }
+        : {}),
+      ...(beforeCategories.length > 0 || afterCategories.length > 0
+        ? { beforeCategories: afterCategories, afterCategories: beforeCategories }
+        : {}),
+      ...(beforeOverrides.length > 0 || afterOverrides.length > 0
+        ? { beforeFieldOverrides: afterOverrides, afterFieldOverrides: beforeOverrides }
+        : {}),
     },
   });
 
@@ -816,6 +1275,15 @@ export function executeUndoLatest(
     operation: "undo",
     entry: target.snapshot.beforeEntries[0] ?? null,
     hiddenSpan: target.snapshot.beforeHiddenSpans[0] ?? null,
+    ...(beforeProjects.length > 0 || afterProjects.length > 0
+      ? { project: beforeProjects[0] ?? null }
+      : {}),
+    ...(beforeCategories.length > 0 || afterCategories.length > 0
+      ? { category: beforeCategories[0] ?? null }
+      : {}),
+    ...(beforeOverrides.length > 0 || afterOverrides.length > 0
+      ? { fieldOverride: beforeOverrides[0] ?? null }
+      : {}),
     affectedEntryIds: [...affectedEntryIds],
     affectedHiddenSpanIds: [...affectedHiddenIds],
     canUndo: backend.hasUndoableRevision(),

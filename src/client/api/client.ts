@@ -2,15 +2,22 @@ import type { z } from "zod";
 import {
   apiErrorResponseV1Schema,
   correctCapturedSpanRequestV1Schema,
+  createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
+  createProjectRequestV1Schema,
   deleteManualEntryRequestV1Schema,
+  deleteSpanFieldOverrideRequestV1Schema,
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
   EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_ORGANIZATION_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
@@ -24,20 +31,27 @@ import {
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseHealthResponseV1,
+  parseOrganizationResponseV1,
   parseRevisionsResponseV1,
   parseTimelineResponseV1,
   parseUiSessionResponseV1,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
+  setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
   TIMELINE_ENDPOINT_PATH,
   timelineQueryV1Schema,
   undoRevisionRequestV1Schema,
+  updateCategoryRequestV1Schema,
   updateManualEntryRequestV1Schema,
+  updateProjectRequestV1Schema,
   type ApiErrorCodeV1,
   type CorrectCapturedSpanRequestV1,
+  type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
+  type CreateProjectRequestV1,
   type DeleteManualEntryRequestV1,
+  type DeleteSpanFieldOverrideRequestV1,
   type DeviceActivityQueryV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
@@ -47,14 +61,18 @@ import {
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
+  type OrganizationResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
+  type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiSessionResponseV1,
   type UndoRevisionRequestV1,
+  type UpdateCategoryRequestV1,
   type UpdateManualEntryRequestV1,
+  type UpdateProjectRequestV1,
 } from "../../contracts/index.ts";
 import type { ClientTransport, TransportMethod } from "./transport.ts";
 
@@ -96,6 +114,7 @@ export interface DayspliceClient {
     signal?: AbortSignal,
   ): Promise<EditedTimelineResponseV1>;
   getRevisions(signal?: AbortSignal): Promise<RevisionsResponseV1>;
+  getOrganization(signal?: AbortSignal): Promise<OrganizationResponseV1>;
   createEntry(
     request: CreateManualEntryRequestV1,
     csrfToken: string,
@@ -136,6 +155,39 @@ export interface DayspliceClient {
   ): Promise<EditMutationResponseV1>;
   restoreSpan(
     request: RestoreCorrectionRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  createProject(
+    request: CreateProjectRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  updateProject(
+    projectId: string,
+    request: UpdateProjectRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  createCategory(
+    request: CreateCategoryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  updateCategory(
+    categoryId: string,
+    request: UpdateCategoryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  setSpanFieldOverride(
+    request: SetSpanFieldOverrideRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  deleteSpanFieldOverride(
+    overrideId: string,
+    request: DeleteSpanFieldOverrideRequestV1,
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
@@ -361,6 +413,18 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    getOrganization(signal?: AbortSignal): Promise<OrganizationResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: EDIT_ORGANIZATION_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseOrganizationResponseV1,
+        failurePrefix: "Organization catalog read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected projects and categories response.",
+      });
+    },
+
     createEntry(
       request: CreateManualEntryRequestV1,
       csrfToken: string,
@@ -505,6 +569,123 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         schema: restoreCorrectionRequestV1Schema,
         input: request,
         invalidMessage: "Invalid restore payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    createProject(
+      request: CreateProjectRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_PROJECTS_ENDPOINT_PATH,
+        schema: createProjectRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid project payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    updateProject(
+      projectId: string,
+      request: UpdateProjectRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = projectId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid project identifier.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "PATCH",
+        path: `${EDIT_PROJECTS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: updateProjectRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid project update payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    createCategory(
+      request: CreateCategoryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_CATEGORIES_ENDPOINT_PATH,
+        schema: createCategoryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid category payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    updateCategory(
+      categoryId: string,
+      request: UpdateCategoryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = categoryId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid category identifier.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "PATCH",
+        path: `${EDIT_CATEGORIES_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: updateCategoryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid category update payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    setSpanFieldOverride(
+      request: SetSpanFieldOverrideRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_OVERRIDES_ENDPOINT_PATH,
+        schema: setSpanFieldOverrideRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid field override payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    deleteSpanFieldOverride(
+      overrideId: string,
+      request: DeleteSpanFieldOverrideRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = overrideId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid override identifier.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "DELETE",
+        path: `${EDIT_OVERRIDES_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: deleteSpanFieldOverrideRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid field override delete payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
       });

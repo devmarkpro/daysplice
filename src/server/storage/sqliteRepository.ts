@@ -4,29 +4,42 @@ import path from "node:path";
 import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
-import type {
-  HiddenSpanReason,
-  HiddenTimelineSpan,
-  SavedEntryKind,
-  SavedTimelineEntry,
-  SourceAnchor,
+import {
+  sortCatalogItems,
+  type Category,
+  type CategoryScope,
+  type HiddenSpanReason,
+  type HiddenTimelineSpan,
+  type OrganizationColor,
+  type Project,
+  type SavedEntryKind,
+  type SavedTimelineEntry,
+  type SourceAnchor,
+  type SpanFieldOverride,
 } from "../../domain/index.ts";
 import {
   executeCorrectCapturedSpan,
+  executeCreateCategory,
   executeCreateEntry,
+  executeCreateProject,
   executeDeleteEntry,
+  executeDeleteSpanFieldOverride,
   executeHideSpan,
   executeMergeEntries,
   executeRestoreSpan,
+  executeSetSpanFieldOverride,
   executeSplitEntry,
   executeUndoLatest,
+  executeUpdateCategory,
   executeUpdateEntry,
+  executeUpdateProject,
   type MutationBackend,
   type RevisionSnapshot,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
 import type {
   DeviceEditState,
+  OrganizationState,
   RepositoryRevisionsState,
   TimelineStorageRepository,
 } from "./repository.ts";
@@ -110,6 +123,62 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         undone_by_revision INTEGER,
         snapshot_json TEXT NOT NULL
       );
+    `,
+  },
+  {
+    version: 2,
+    name: "002_projects_categories_overrides",
+    sql: `
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        color TEXT NOT NULL,
+        archived_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        color TEXT NOT NULL,
+        scope TEXT NOT NULL DEFAULT 'global' CHECK (scope IN ('global')),
+        project_id TEXT,
+        archived_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS span_field_overrides (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        start_iso TEXT NOT NULL,
+        end_iso TEXT NOT NULL,
+        start_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL CHECK (end_ms > start_ms),
+        project_overridden INTEGER NOT NULL CHECK (project_overridden IN (0, 1)),
+        project_id TEXT,
+        category_overridden INTEGER NOT NULL CHECK (category_overridden IN (0, 1)),
+        category_id TEXT,
+        source_anchors_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_span_field_overrides_device_time
+        ON span_field_overrides (device_id, start_ms, end_ms);
+
+      ALTER TABLE entries ADD COLUMN project_id TEXT;
+      ALTER TABLE entries ADD COLUMN category_id TEXT;
+
+      INSERT OR IGNORE INTO categories (
+        id, name, color, scope, project_id, archived_at, created_at, updated_at
+      ) VALUES
+        ('cat-development', 'Development', 'teal', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('cat-research', 'Research', 'violet', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('cat-review', 'Code review', 'sky', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('cat-meeting', 'Meeting', 'rose', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('cat-study', 'Study', 'gold', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
     `,
   },
 ];
@@ -273,6 +342,8 @@ interface RawEntryRow {
   readonly note: string;
   readonly start_iso: string;
   readonly end_iso: string;
+  readonly project_id: string | null;
+  readonly category_id: string | null;
   readonly hidden_span_id: string | null;
   readonly source_anchors_json: string;
   readonly created_at: string;
@@ -288,6 +359,40 @@ interface RawHiddenRow {
   readonly linked_entry_id: string | null;
   readonly source_anchors_json: string;
   readonly created_at: string;
+}
+
+interface RawProjectRow {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly archived_at: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+interface RawCategoryRow {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly scope: string;
+  readonly project_id: string | null;
+  readonly archived_at: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+interface RawFieldOverrideRow {
+  readonly id: string;
+  readonly device_id: string;
+  readonly start_iso: string;
+  readonly end_iso: string;
+  readonly project_overridden: number;
+  readonly project_id: string | null;
+  readonly category_overridden: number;
+  readonly category_id: string | null;
+  readonly source_anchors_json: string;
+  readonly created_at: string;
+  readonly updated_at: string;
 }
 
 interface RawRevisionRow {
@@ -308,6 +413,8 @@ function mapEntryRow(row: RawEntryRow): SavedTimelineEntry {
     note: row.note,
     start: row.start_iso,
     end: row.end_iso,
+    projectId: row.project_id ?? null,
+    categoryId: row.category_id ?? null,
     hiddenSpanId: row.hidden_span_id,
     sourceAnchors: JSON.parse(row.source_anchors_json) as SourceAnchor[],
     createdAt: row.created_at,
@@ -325,6 +432,46 @@ function mapHiddenRow(row: RawHiddenRow): HiddenTimelineSpan {
     linkedEntryId: row.linked_entry_id,
     sourceAnchors: JSON.parse(row.source_anchors_json) as SourceAnchor[],
     createdAt: row.created_at,
+  };
+}
+
+function mapProjectRow(row: RawProjectRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color as OrganizationColor,
+    archivedAt: row.archived_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapCategoryRow(row: RawCategoryRow): Category {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color as OrganizationColor,
+    scope: row.scope as CategoryScope,
+    projectId: row.project_id,
+    archivedAt: row.archived_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapFieldOverrideRow(row: RawFieldOverrideRow): SpanFieldOverride {
+  return {
+    id: row.id,
+    deviceId: row.device_id,
+    start: row.start_iso,
+    end: row.end_iso,
+    projectOverridden: Number(row.project_overridden) === 1,
+    projectId: row.project_id,
+    categoryOverridden: Number(row.category_overridden) === 1,
+    categoryId: row.category_id,
+    sourceAnchors: JSON.parse(row.source_anchors_json) as SourceAnchor[],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -443,8 +590,8 @@ export async function createSqliteTimelineRepository(
   const upsertEntryStmt = db.prepare(`
     INSERT INTO entries (
       id, device_id, kind, label, note, start_iso, end_iso, start_ms, end_ms,
-      hidden_span_id, source_anchors_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      project_id, category_id, hidden_span_id, source_anchors_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       device_id = excluded.device_id,
       kind = excluded.kind,
@@ -454,6 +601,8 @@ export async function createSqliteTimelineRepository(
       end_iso = excluded.end_iso,
       start_ms = excluded.start_ms,
       end_ms = excluded.end_ms,
+      project_id = excluded.project_id,
+      category_id = excluded.category_id,
       hidden_span_id = excluded.hidden_span_id,
       source_anchors_json = excluded.source_anchors_json,
       created_at = excluded.created_at,
@@ -477,6 +626,62 @@ export async function createSqliteTimelineRepository(
       created_at = excluded.created_at
   `);
   const deleteHiddenStmt = db.prepare("DELETE FROM hidden_spans WHERE id = ?");
+  const getProjectStmt = db.prepare("SELECT * FROM projects WHERE id = ?");
+  const listProjectsStmt = db.prepare("SELECT * FROM projects");
+  const upsertProjectStmt = db.prepare(`
+    INSERT INTO projects (id, name, color, archived_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      color = excluded.color,
+      archived_at = excluded.archived_at,
+      created_at = excluded.created_at,
+      updated_at = excluded.updated_at
+  `);
+  const deleteProjectStmt = db.prepare("DELETE FROM projects WHERE id = ?");
+  const getCategoryStmt = db.prepare("SELECT * FROM categories WHERE id = ?");
+  const listCategoriesStmt = db.prepare("SELECT * FROM categories");
+  const upsertCategoryStmt = db.prepare(`
+    INSERT INTO categories (id, name, color, scope, project_id, archived_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      color = excluded.color,
+      scope = excluded.scope,
+      project_id = excluded.project_id,
+      archived_at = excluded.archived_at,
+      created_at = excluded.created_at,
+      updated_at = excluded.updated_at
+  `);
+  const deleteCategoryStmt = db.prepare("DELETE FROM categories WHERE id = ?");
+  const getOverrideStmt = db.prepare("SELECT * FROM span_field_overrides WHERE id = ?");
+  const listDeviceOverridesStmt = db.prepare(
+    "SELECT * FROM span_field_overrides WHERE device_id = ? ORDER BY start_ms ASC, end_ms ASC, id ASC",
+  );
+  const listDeviceOverridesInRangeStmt = db.prepare(
+    "SELECT * FROM span_field_overrides WHERE device_id = ? AND start_ms < ? AND end_ms > ? ORDER BY start_ms ASC, end_ms ASC, id ASC",
+  );
+  const upsertOverrideStmt = db.prepare(`
+    INSERT INTO span_field_overrides (
+      id, device_id, start_iso, end_iso, start_ms, end_ms,
+      project_overridden, project_id, category_overridden, category_id,
+      source_anchors_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      device_id = excluded.device_id,
+      start_iso = excluded.start_iso,
+      end_iso = excluded.end_iso,
+      start_ms = excluded.start_ms,
+      end_ms = excluded.end_ms,
+      project_overridden = excluded.project_overridden,
+      project_id = excluded.project_id,
+      category_overridden = excluded.category_overridden,
+      category_id = excluded.category_id,
+      source_anchors_json = excluded.source_anchors_json,
+      created_at = excluded.created_at,
+      updated_at = excluded.updated_at
+  `);
+  const deleteOverrideStmt = db.prepare("DELETE FROM span_field_overrides WHERE id = ?");
   const appendRevisionStmt = db.prepare(`
     INSERT INTO revision_log (revision, operation, device_id, created_at, undone_by_revision, snapshot_json)
     VALUES (?, ?, ?, ?, ?, ?)
@@ -525,6 +730,8 @@ export async function createSqliteTimelineRepository(
         entry.end,
         Date.parse(entry.start),
         Date.parse(entry.end),
+        entry.projectId ?? null,
+        entry.categoryId ?? null,
         entry.hiddenSpanId,
         JSON.stringify(entry.sourceAnchors),
         entry.createdAt,
@@ -550,6 +757,78 @@ export async function createSqliteTimelineRepository(
     },
     deleteHiddenSpanById(hiddenSpanId: string): void {
       deleteHiddenStmt.run(hiddenSpanId);
+    },
+    getProjectById(projectId: string): Project | undefined {
+      const row = getProjectStmt.get(projectId) as RawProjectRow | undefined;
+      return row !== undefined ? mapProjectRow(row) : undefined;
+    },
+    listProjects(): Project[] {
+      const rows = listProjectsStmt.all() as unknown as RawProjectRow[];
+      return sortCatalogItems(rows.map(mapProjectRow));
+    },
+    upsertProject(project: Project): void {
+      upsertProjectStmt.run(
+        project.id,
+        project.name,
+        project.color,
+        project.archivedAt,
+        project.createdAt,
+        project.updatedAt,
+      );
+    },
+    deleteProjectById(projectId: string): void {
+      deleteProjectStmt.run(projectId);
+    },
+    getCategoryById(categoryId: string): Category | undefined {
+      const row = getCategoryStmt.get(categoryId) as RawCategoryRow | undefined;
+      return row !== undefined ? mapCategoryRow(row) : undefined;
+    },
+    listCategories(): Category[] {
+      const rows = listCategoriesStmt.all() as unknown as RawCategoryRow[];
+      return sortCatalogItems(rows.map(mapCategoryRow));
+    },
+    upsertCategory(category: Category): void {
+      upsertCategoryStmt.run(
+        category.id,
+        category.name,
+        category.color,
+        category.scope,
+        category.projectId,
+        category.archivedAt,
+        category.createdAt,
+        category.updatedAt,
+      );
+    },
+    deleteCategoryById(categoryId: string): void {
+      deleteCategoryStmt.run(categoryId);
+    },
+    getFieldOverrideById(overrideId: string): SpanFieldOverride | undefined {
+      const row = getOverrideStmt.get(overrideId) as RawFieldOverrideRow | undefined;
+      return row !== undefined ? mapFieldOverrideRow(row) : undefined;
+    },
+    listFieldOverridesForDevice(deviceId: string): SpanFieldOverride[] {
+      const rows = listDeviceOverridesStmt.all(deviceId) as unknown as RawFieldOverrideRow[];
+      return rows.map(mapFieldOverrideRow);
+    },
+    upsertFieldOverride(override: SpanFieldOverride): void {
+      upsertOverrideStmt.run(
+        override.id,
+        override.deviceId,
+        override.start,
+        override.end,
+        Date.parse(override.start),
+        Date.parse(override.end),
+        override.projectOverridden ? 1 : 0,
+        override.projectId,
+        override.categoryOverridden ? 1 : 0,
+        override.categoryId,
+        JSON.stringify(override.sourceAnchors),
+        override.createdAt,
+        override.updatedAt,
+      );
+    },
+    deleteFieldOverrideById(overrideId: string): void {
+      deleteOverrideStmt.run(overrideId);
     },
     appendRevision(record: StoredRevisionRecord): void {
       appendRevisionStmt.run(
@@ -599,6 +878,15 @@ export async function createSqliteTimelineRepository(
       };
     },
 
+    listOrganization(): OrganizationState {
+      return {
+        revision: backend.getCurrentRevision(),
+        canUndo: backend.hasUndoableRevision(),
+        projects: backend.listProjects(),
+        categories: backend.listCategories(),
+      };
+    },
+
     listDeviceState(deviceId, range): DeviceEditState {
       const entryRows =
         range !== undefined
@@ -618,11 +906,23 @@ export async function createSqliteTimelineRepository(
             ) as unknown as RawHiddenRow[])
           : (listDeviceHiddenStmt.all(deviceId) as unknown as RawHiddenRow[]);
 
+      const overrideRows =
+        range !== undefined
+          ? (listDeviceOverridesInRangeStmt.all(
+              deviceId,
+              Date.parse(range.end),
+              Date.parse(range.start),
+            ) as unknown as RawFieldOverrideRow[])
+          : (listDeviceOverridesStmt.all(deviceId) as unknown as RawFieldOverrideRow[]);
+
       return {
         revision: backend.getCurrentRevision(),
         canUndo: backend.hasUndoableRevision(),
         entries: entryRows.map(mapEntryRow),
         hiddenSpans: hiddenRows.map(mapHiddenRow),
+        fieldOverrides: overrideRows.map(mapFieldOverrideRow),
+        projects: backend.listProjects(),
+        categories: backend.listCategories(),
       };
     },
 
@@ -668,6 +968,22 @@ export async function createSqliteTimelineRepository(
       runTransaction(() => executeCorrectCapturedSpan(backend, command, now().toISOString())),
     restoreSpan: (command) =>
       runTransaction(() => executeRestoreSpan(backend, command, now().toISOString())),
+    createProject: (command) =>
+      runTransaction(() => executeCreateProject(backend, command, now().toISOString())),
+    updateProject: (projectId, command) =>
+      runTransaction(() => executeUpdateProject(backend, projectId, command, now().toISOString())),
+    createCategory: (command) =>
+      runTransaction(() => executeCreateCategory(backend, command, now().toISOString())),
+    updateCategory: (categoryId, command) =>
+      runTransaction(() =>
+        executeUpdateCategory(backend, categoryId, command, now().toISOString()),
+      ),
+    setSpanFieldOverride: (command) =>
+      runTransaction(() => executeSetSpanFieldOverride(backend, command, now().toISOString())),
+    deleteSpanFieldOverride: (overrideId, command) =>
+      runTransaction(() =>
+        executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
+      ),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
     close(): void {

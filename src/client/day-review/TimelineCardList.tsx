@@ -9,9 +9,12 @@ import {
 import type {
   ActiveTimelineSpanV1,
   AnchorSourceStatusV1,
+  CategoryV1,
   EditedTimelineSpanV1,
+  FieldOverrideActionV1,
   IdleTimelineSpanV1,
   IntervalSourceReferenceV1,
+  ProjectV1,
   SavedTimelineEntryV1,
   SourceAnchorV1,
   UnknownTimelineSpanV1,
@@ -21,19 +24,29 @@ import {
   canSplitSavedEntry,
   computeGestureDestinationSlotIndex,
   DEFAULT_GESTURE_SNAP_MS,
+  EMPTY_ORGANIZATION_FILTER,
   FINE_GESTURE_SNAP_MS,
   formatDurationMs,
   formatExactDurationMs,
   formatLocalDateInTimeZone,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  getSpanOrganization,
   getTimelineSpanContinuationGroupId,
   getTimelineSpanSelectionKey,
+  hasActiveOrganizationFilter,
+  matchesOrganizationFilter,
   type TimelineGestureKind,
   type TimelineGesturePreview,
+  type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
+import { getOrganizationColorStyle } from "./organizationColors.ts";
+import {
+  OrganizationAssignmentControls,
+  OrganizationTagBadges,
+} from "./OrganizationControls.tsx";
 import {
   useTimelineGesture,
   type ActiveTimelineGesture,
@@ -62,6 +75,8 @@ export interface TimelineCardEditHandlers {
     readonly suggestedLabel: string;
     readonly anchorStart: string;
     readonly anchorEnd: string;
+    readonly projectId?: string | null;
+    readonly categoryId?: string | null;
     readonly sourceAnchors: readonly SourceAnchorV1[];
   }) => void;
   readonly onHideCaptured: (params: {
@@ -69,13 +84,30 @@ export interface TimelineCardEditHandlers {
     readonly endIso: string;
     readonly sourceAnchors: readonly SourceAnchorV1[];
   }) => void;
-  readonly onEditEntry: (entry: SavedTimelineEntryV1) => void;
-  readonly onSplitEntry: (entry: SavedTimelineEntryV1) => void;
+  readonly onEditEntry: (
+    entry: SavedTimelineEntryV1,
+    options?: { readonly hideNoteUntilRevealed?: boolean },
+  ) => void;
+  readonly onSplitEntry: (
+    entry: SavedTimelineEntryV1,
+    options?: { readonly hideNoteUntilRevealed?: boolean },
+  ) => void;
   readonly onMergeEntry: (entry: SavedTimelineEntryV1) => void;
   readonly onDeleteEntry: (entryId: string) => void;
   readonly onRestoreSpan: (params: {
     readonly hiddenSpanId?: string;
     readonly entryId?: string;
+  }) => void;
+  readonly onUpdateEntryOrganization: (
+    entryId: string,
+    fields: { readonly projectId?: string | null; readonly categoryId?: string | null },
+  ) => void;
+  readonly onSetSpanFieldOverride: (params: {
+    readonly startIso: string;
+    readonly endIso: string;
+    readonly project?: FieldOverrideActionV1;
+    readonly category?: FieldOverrideActionV1;
+    readonly sourceAnchors: readonly SourceAnchorV1[];
   }) => void;
   readonly onCommitGesture: (
     target: TimelineGestureTarget,
@@ -89,6 +121,9 @@ export interface TimelineCardListProps {
   readonly reportingTimeZone: string;
   readonly rangeStartIso: string;
   readonly rangeEndIso: string;
+  readonly projects?: readonly ProjectV1[];
+  readonly categories?: readonly CategoryV1[];
+  readonly organizationFilter?: TimelineOrganizationFilter;
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
   readonly savedScrollTopRef?: { readonly current: number | null };
@@ -170,6 +205,12 @@ function formatGestureActionLabel(kind: TimelineGestureKind): string {
   return "Moving";
 }
 
+const MAX_SOURCE_ANCHORS = 64;
+
+/**
+ * Deduplicates and bounds source anchors to at most 64 items (matching the contract cap),
+ * retaining the first 63 anchors plus the final anchor when a dense captured span has >64 events.
+ */
 export function toMinimalSourceAnchors(
   sources: readonly IntervalSourceReferenceV1[],
 ): SourceAnchorV1[] {
@@ -188,7 +229,13 @@ export function toMinimalSourceAnchors(
       originalEnd: source.originalEnd,
     });
   }
-  return anchors;
+  if (anchors.length <= MAX_SOURCE_ANCHORS) {
+    return anchors;
+  }
+  const last = anchors[anchors.length - 1];
+  return last !== undefined
+    ? [...anchors.slice(0, MAX_SOURCE_ANCHORS - 1), last]
+    : anchors.slice(0, MAX_SOURCE_ANCHORS);
 }
 
 function handleCardShortcutKeyDown(
@@ -670,6 +717,12 @@ function ManualEntrySpanRow({
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
+  projects,
+  categories,
+  projectById,
+  categoryById,
+  isFiltered,
+  isFilterMatch,
   isExpanded,
   isSelected,
   onToggle,
@@ -683,6 +736,12 @@ function ManualEntrySpanRow({
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
+  readonly projects: readonly ProjectV1[];
+  readonly categories: readonly CategoryV1[];
+  readonly projectById: ReadonlyMap<string, ProjectV1>;
+  readonly categoryById: ReadonlyMap<string, CategoryV1>;
+  readonly isFiltered: boolean;
+  readonly isFilterMatch: boolean;
   readonly isExpanded: boolean;
   readonly isSelected: boolean;
   readonly onToggle: () => void;
@@ -707,6 +766,11 @@ function ManualEntrySpanRow({
     savedEntry !== undefined &&
     editHandlers !== undefined &&
     canMergeSavedEntry(savedEntry, editHandlers.savedEntries);
+
+  const org = getSpanOrganization(span);
+  const assignedProject = org.projectId !== null ? projectById.get(org.projectId) : undefined;
+  const assignedCategory = org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
+  const colorStyle = getOrganizationColorStyle(assignedCategory?.color ?? null);
 
   const gestureTarget: TimelineGestureTarget | null =
     editHandlers !== undefined && savedEntry !== undefined
@@ -734,7 +798,10 @@ function ManualEntrySpanRow({
     >
       <div
         className={styles.cardShell}
+        style={colorStyle}
         data-kind="manual-entry"
+        data-has-category={assignedCategory !== undefined}
+        data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
         data-draggable={gestureTarget !== null}
@@ -754,10 +821,14 @@ function ManualEntrySpanRow({
           </span>
           <span className={styles.cardMain}>
             <span className={styles.cardHeadingRow}>
-              <strong className={styles.cardTitle}>{span.label}</strong>
+              <strong className={styles.cardTitle}>
+                {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
+                {span.label}
+              </strong>
               <span className={styles.manualPill}>
                 {span.entryKind === "correction" ? "Correction" : "Manual"}
               </span>
+              <OrganizationTagBadges project={assignedProject} category={assignedCategory} />
               {span.note.trim().length > 0 && (
                 <span className={styles.cardMetaText}>Has note</span>
               )}
@@ -775,6 +846,29 @@ function ManualEntrySpanRow({
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
+            {editHandlers !== undefined && savedEntry !== undefined && (
+              <OrganizationAssignmentControls
+                itemLabel={span.label}
+                projectId={org.projectId}
+                categoryId={org.categoryId}
+                projectSource={org.projectSource}
+                categorySource={org.categorySource}
+                isCapturedSpan={false}
+                projects={projects}
+                categories={categories}
+                disabled={editHandlers.isMutating}
+                onChangeProject={(nextProjectId) =>
+                  editHandlers.onUpdateEntryOrganization(savedEntry.id, {
+                    projectId: nextProjectId,
+                  })
+                }
+                onChangeCategory={(nextCategoryId) =>
+                  editHandlers.onUpdateEntryOrganization(savedEntry.id, {
+                    categoryId: nextCategoryId,
+                  })
+                }
+              />
+            )}
             <div className={styles.entryNoteBlock}>
               <strong className={styles.entryDetailHeading}>Notes</strong>
               <p className={styles.entryNoteText}>
@@ -976,6 +1070,12 @@ function ActiveSpanRow({
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
+  projects,
+  categories,
+  projectById,
+  categoryById,
+  isFiltered,
+  isFilterMatch,
   isExpanded,
   isSelected,
   onToggle,
@@ -988,6 +1088,12 @@ function ActiveSpanRow({
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
+  readonly projects: readonly ProjectV1[];
+  readonly categories: readonly CategoryV1[];
+  readonly projectById: ReadonlyMap<string, ProjectV1>;
+  readonly categoryById: ReadonlyMap<string, CategoryV1>;
+  readonly isFiltered: boolean;
+  readonly isFilterMatch: boolean;
   readonly isExpanded: boolean;
   readonly isSelected: boolean;
   readonly onToggle: () => void;
@@ -1006,6 +1112,13 @@ function ActiveSpanRow({
     span.sources.length === 1 ? "1 window" : `${String(span.sources.length)} windows`;
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
 
+  const org = getSpanOrganization(span);
+  const assignedProject = org.projectId !== null ? projectById.get(org.projectId) : undefined;
+  const assignedCategory = org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
+  const hasManualOverride = org.projectSource === "manual" || org.categorySource === "manual";
+  const colorStyle = getOrganizationColorStyle(assignedCategory?.color ?? null);
+  const minimalAnchors = toMinimalSourceAnchors(span.sources);
+
   const gestureTarget: TimelineGestureTarget | null =
     editHandlers !== undefined
       ? {
@@ -1015,7 +1128,9 @@ function ActiveSpanRow({
           label: span.app,
           originalStart: span.start,
           originalEnd: span.end,
-          sourceAnchors: toMinimalSourceAnchors(span.sources),
+          projectId: org.projectId,
+          categoryId: org.categoryId,
+          sourceAnchors: minimalAnchors,
         }
       : null;
 
@@ -1032,7 +1147,10 @@ function ActiveSpanRow({
     >
       <div
         className={styles.cardShell}
+        style={colorStyle}
         data-kind="active"
+        data-has-category={assignedCategory !== undefined}
+        data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
         data-draggable={gestureTarget !== null}
@@ -1051,8 +1169,16 @@ function ActiveSpanRow({
           </span>
           <span className={styles.cardMain}>
             <span className={styles.cardHeadingRow}>
-              <strong className={styles.cardTitle}>{span.app}</strong>
+              <strong className={styles.cardTitle}>
+                {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
+                {span.app}
+              </strong>
               <span className={styles.cardPill}>Active</span>
+              <OrganizationTagBadges
+                project={assignedProject}
+                category={assignedCategory}
+                showOverrideBadge={hasManualOverride}
+              />
               <span className={styles.cardMetaText}>{sourceCountLabel}</span>
             </span>
             {continuation !== null && <span className={styles.cardContinuation}>{continuation}</span>}
@@ -1068,6 +1194,44 @@ function ActiveSpanRow({
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
+            {editHandlers !== undefined && (
+              <OrganizationAssignmentControls
+                itemLabel={`${span.app} ${startTime} – ${endTime}`}
+                projectId={org.projectId}
+                categoryId={org.categoryId}
+                projectSource={org.projectSource}
+                categorySource={org.categorySource}
+                isCapturedSpan={true}
+                projects={projects}
+                categories={categories}
+                disabled={editHandlers.isMutating}
+                onChangeProject={(nextProjectId) =>
+                  editHandlers.onSetSpanFieldOverride({
+                    startIso: span.start,
+                    endIso: span.end,
+                    project: { mode: "manual", value: nextProjectId },
+                    sourceAnchors: minimalAnchors,
+                  })
+                }
+                onChangeCategory={(nextCategoryId) =>
+                  editHandlers.onSetSpanFieldOverride({
+                    startIso: span.start,
+                    endIso: span.end,
+                    category: { mode: "manual", value: nextCategoryId },
+                    sourceAnchors: minimalAnchors,
+                  })
+                }
+                onResetToAutomatic={() =>
+                  editHandlers.onSetSpanFieldOverride({
+                    startIso: span.start,
+                    endIso: span.end,
+                    project: { mode: "automatic" },
+                    category: { mode: "automatic" },
+                    sourceAnchors: minimalAnchors,
+                  })
+                }
+              />
+            )}
             <SourceEvidenceList
               sources={span.sources}
               reportingTimeZone={reportingTimeZone}
@@ -1114,7 +1278,9 @@ function ActiveSpanRow({
                       suggestedLabel: span.app,
                       anchorStart: span.start,
                       anchorEnd: span.end,
-                      sourceAnchors: toMinimalSourceAnchors(span.sources),
+                      projectId: org.projectId,
+                      categoryId: org.categoryId,
+                      sourceAnchors: minimalAnchors,
                     })
                   }
                 >
@@ -1428,6 +1594,9 @@ export function TimelineCardList({
   reportingTimeZone,
   rangeStartIso,
   rangeEndIso,
+  projects = [],
+  categories = [],
+  organizationFilter = EMPTY_ORGANIZATION_FILTER,
   selectedInterval,
   onSelectInterval,
   savedScrollTopRef,
@@ -1437,6 +1606,9 @@ export function TimelineCardList({
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
+  const projectById = new Map(projects.map((item) => [item.id, item]));
+  const categoryById = new Map(categories.map((item) => [item.id, item]));
+  const isFiltered = hasActiveOrganizationFilter(organizationFilter);
 
   useLayoutEffect(() => {
     const container = viewportRef.current;
@@ -1540,12 +1712,13 @@ export function TimelineCardList({
         </span>
       </div>
 
-      <ul className={styles.timelineList}>
+      <ul className={styles.timelineList} data-filtered={isFiltered}>
         {spans.map((span, index) => {
           const spanKey = getSpanKey(span);
           const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
           const destinationMarker = getMarkerForIndex(index);
+          const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
 
           if (span.kind === "manual-entry") {
             return (
@@ -1556,6 +1729,12 @@ export function TimelineCardList({
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
+                projects={projects}
+                categories={categories}
+                projectById={projectById}
+                categoryById={categoryById}
+                isFiltered={isFiltered}
+                isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
                 onToggle={() => toggleSpan(spanKey, span)}
@@ -1592,6 +1771,12 @@ export function TimelineCardList({
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
+                projects={projects}
+                categories={categories}
+                projectById={projectById}
+                categoryById={categoryById}
+                isFiltered={isFiltered}
+                isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
                 onToggle={() => toggleSpan(spanKey, span)}

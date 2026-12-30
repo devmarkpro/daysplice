@@ -38,6 +38,8 @@ export type WeekGestureTarget =
       readonly label: string;
       readonly originalStart: string;
       readonly originalEnd: string;
+      readonly projectId?: string | null;
+      readonly categoryId?: string | null;
       readonly sourceAnchors: readonly SourceAnchorV1[];
     };
 

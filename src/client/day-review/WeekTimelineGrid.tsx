@@ -8,7 +8,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import type {
+  CategoryV1,
   EditedTimelineSpanV1,
+  ProjectV1,
   SavedTimelineEntryV1,
 } from "../../contracts/index.ts";
 import {
@@ -16,16 +18,22 @@ import {
   canMergeSavedEntry,
   canSplitSavedEntry,
   DEFAULT_GESTURE_SNAP_MS,
+  EMPTY_ORGANIZATION_FILTER,
   FINE_GESTURE_SNAP_MS,
   formatDurationMs,
   formatExactDurationMs,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  formatOrganizationLabel,
   formatShortLocalDateLabel,
   getDefaultNewEntryInterval,
+  getSpanOrganization,
   getTimelineSpanContinuationGroupId,
   getZonedDateTimeParts,
+  hasActiveOrganizationFilter,
+  matchesOrganizationFilter,
   type TimelineGestureKind,
+  type TimelineOrganizationFilter,
   type WeeklyDaySlice,
   type WeeklyGesturePreview,
   type WeeklyGridPlacement,
@@ -33,6 +41,11 @@ import {
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
+import { getOrganizationColorStyle } from "./organizationColors.ts";
+import {
+  OrganizationAssignmentControls,
+  OrganizationTagBadges,
+} from "./OrganizationControls.tsx";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import type { TimelineViewBasis } from "./useDayReview.ts";
 import {
@@ -61,6 +74,9 @@ export interface WeekTimelineGridProps {
   readonly reportingTimeZone: string;
   readonly savedEntries: readonly SavedTimelineEntryV1[];
   readonly unclippedEditedSpans: readonly EditedTimelineSpanV1[];
+  readonly projects?: readonly ProjectV1[];
+  readonly categories?: readonly CategoryV1[];
+  readonly organizationFilter?: TimelineOrganizationFilter;
   readonly missingWindowWatcher: boolean;
   readonly savedScrollPositionRef: { readonly current: WeekScrollPosition | null };
   readonly onScrollPositionChange: (position: WeekScrollPosition) => void;
@@ -243,6 +259,8 @@ function buildWeekGestureTarget(
       label: fullSpan.app,
       originalStart: fullSpan.start,
       originalEnd: fullSpan.end,
+      projectId: fullSpan.projectId ?? null,
+      categoryId: fullSpan.categoryId ?? null,
       sourceAnchors: toMinimalSourceAnchors(fullSpan.sources),
     };
   }
@@ -496,6 +514,10 @@ function WeekSelectionInspector({
   dayRangeEndIso,
   reportingTimeZone,
   savedEntries,
+  projects,
+  categories,
+  projectById,
+  categoryById,
   editHandlers,
   gestureTarget,
   gesture,
@@ -505,6 +527,10 @@ function WeekSelectionInspector({
   readonly dayRangeEndIso: string;
   readonly reportingTimeZone: string;
   readonly savedEntries: readonly SavedTimelineEntryV1[];
+  readonly projects: readonly ProjectV1[];
+  readonly categories: readonly CategoryV1[];
+  readonly projectById: ReadonlyMap<string, ProjectV1>;
+  readonly categoryById: ReadonlyMap<string, CategoryV1>;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gestureTarget: WeekGestureTarget | null;
   readonly gesture: WeekGestureController;
@@ -531,6 +557,27 @@ function WeekSelectionInspector({
   const canSplit = savedEntry !== undefined && canSplitSavedEntry(savedEntry);
   const canMerge =
     savedEntry !== undefined && canMergeSavedEntry(savedEntry, savedEntries);
+
+  const org = getSpanOrganization(span);
+  const assignedProject = org.projectId !== null ? projectById.get(org.projectId) : undefined;
+  const assignedCategory = org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
+  const hasManualOverride =
+    span.kind === "active" && (org.projectSource === "manual" || org.categorySource === "manual");
+  const capturedOverrideTarget =
+    span.kind === "active"
+      ? {
+          startIso:
+            gestureTarget?.targetKind === "captured-active"
+              ? gestureTarget.originalStart
+              : span.start,
+          endIso:
+            gestureTarget?.targetKind === "captured-active" ? gestureTarget.originalEnd : span.end,
+          sourceAnchors:
+            gestureTarget?.targetKind === "captured-active"
+              ? gestureTarget.sourceAnchors
+              : toMinimalSourceAnchors(span.sources),
+        }
+      : null;
 
   const hasPrivateSources =
     (span.kind === "active" || span.kind === "unknown") && span.sources.length > 0;
@@ -570,6 +617,11 @@ function WeekSelectionInspector({
           <span className={span.kind === "manual-entry" ? styles.manualPill : styles.cardPill}>
             {badge}
           </span>
+          <OrganizationTagBadges
+            project={assignedProject}
+            category={assignedCategory}
+            showOverrideBadge={hasManualOverride}
+          />
           <span className={styles.cardMetaText}>
             {dateLabel} · {startTime} – {endTime}
           </span>
@@ -581,6 +633,59 @@ function WeekSelectionInspector({
         <p className={styles.cardContinuation} data-testid="week-inspector-continuation">
           {overnightSummary}
         </p>
+      )}
+
+      {editHandlers !== undefined && span.kind === "manual-entry" && savedEntry !== undefined && (
+        <OrganizationAssignmentControls
+          itemLabel={label}
+          projectId={org.projectId}
+          categoryId={org.categoryId}
+          projectSource={org.projectSource}
+          categorySource={org.categorySource}
+          isCapturedSpan={false}
+          projects={projects}
+          categories={categories}
+          disabled={editHandlers.isMutating}
+          onChangeProject={(nextProjectId) =>
+            editHandlers.onUpdateEntryOrganization(savedEntry.id, { projectId: nextProjectId })
+          }
+          onChangeCategory={(nextCategoryId) =>
+            editHandlers.onUpdateEntryOrganization(savedEntry.id, { categoryId: nextCategoryId })
+          }
+        />
+      )}
+
+      {editHandlers !== undefined && span.kind === "active" && capturedOverrideTarget !== null && (
+        <OrganizationAssignmentControls
+          itemLabel={`${label} (${dateLabel} ${startTime} – ${endTime})`}
+          projectId={org.projectId}
+          categoryId={org.categoryId}
+          projectSource={org.projectSource}
+          categorySource={org.categorySource}
+          isCapturedSpan={true}
+          projects={projects}
+          categories={categories}
+          disabled={editHandlers.isMutating}
+          onChangeProject={(nextProjectId) =>
+            editHandlers.onSetSpanFieldOverride({
+              ...capturedOverrideTarget,
+              project: { mode: "manual", value: nextProjectId },
+            })
+          }
+          onChangeCategory={(nextCategoryId) =>
+            editHandlers.onSetSpanFieldOverride({
+              ...capturedOverrideTarget,
+              category: { mode: "manual", value: nextCategoryId },
+            })
+          }
+          onResetToAutomatic={() =>
+            editHandlers.onSetSpanFieldOverride({
+              ...capturedOverrideTarget,
+              project: { mode: "automatic" },
+              category: { mode: "automatic" },
+            })
+          }
+        />
       )}
 
       {gestureTarget !== null && editHandlers !== undefined && (
@@ -667,7 +772,9 @@ function WeekSelectionInspector({
               type="button"
               className={styles.cardActionButton}
               disabled={editHandlers.isMutating}
-              onClick={() => editHandlers.onEditEntry(savedEntry)}
+              onClick={() =>
+                editHandlers.onEditEntry(savedEntry, { hideNoteUntilRevealed: !detailsOpen })
+              }
             >
               <DayReviewIcon name="manual" />
               Edit
@@ -677,7 +784,9 @@ function WeekSelectionInspector({
                 type="button"
                 className={styles.cardActionButton}
                 disabled={editHandlers.isMutating}
-                onClick={() => editHandlers.onSplitEntry(savedEntry)}
+                onClick={() =>
+                  editHandlers.onSplitEntry(savedEntry, { hideNoteUntilRevealed: !detailsOpen })
+                }
               >
                 <DayReviewIcon name="split" />
                 Split
@@ -743,9 +852,12 @@ function WeekSelectionInspector({
                 editHandlers.onCorrectCaptured({
                   originLabel: `Captured ${span.app} (${dateLabel} ${startTime} – ${endTime})`,
                   suggestedLabel: span.app,
-                  anchorStart: span.start,
-                  anchorEnd: span.end,
-                  sourceAnchors: toMinimalSourceAnchors(span.sources),
+                  anchorStart: capturedOverrideTarget?.startIso ?? span.start,
+                  anchorEnd: capturedOverrideTarget?.endIso ?? span.end,
+                  projectId: org.projectId,
+                  categoryId: org.categoryId,
+                  sourceAnchors:
+                    capturedOverrideTarget?.sourceAnchors ?? toMinimalSourceAnchors(span.sources),
                 })
               }
             >
@@ -832,6 +944,9 @@ export function WeekTimelineGrid({
   reportingTimeZone,
   savedEntries,
   unclippedEditedSpans,
+  projects = [],
+  categories = [],
+  organizationFilter = EMPTY_ORGANIZATION_FILTER,
   missingWindowWatcher,
   savedScrollPositionRef,
   onScrollPositionChange,
@@ -843,6 +958,12 @@ export function WeekTimelineGrid({
 }: WeekTimelineGridProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const selectedButtonRef = useRef<HTMLButtonElement>(null);
+  const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
+  const categoryById = useMemo(
+    () => new Map(categories.map((item) => [item.id, item])),
+    [categories],
+  );
+  const isFiltered = hasActiveOrganizationFilter(organizationFilter);
   const restoredForKeyRef = useRef<string>("");
 
   const grid = useMemo(
@@ -1179,10 +1300,24 @@ export function WeekTimelineGrid({
                       : "";
 
               const minutes = Math.max(1, Math.round(span.durationMs / 60_000));
+              const org = getSpanOrganization(span);
+              const assignedProject =
+                org.projectId !== null ? projectById.get(org.projectId) : undefined;
+              const assignedCategory =
+                org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
+              const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
+              const categoryLabel = formatOrganizationLabel(assignedCategory);
+              const projectLabel = formatOrganizationLabel(assignedProject);
+              const filterAria = isFiltered && isFilterMatch ? ", matches filter" : "";
+              const orgAria = [
+                categoryLabel !== null ? `, ${categoryLabel}` : "",
+                projectLabel !== null ? `, ${projectLabel}` : "",
+              ].join("");
               const wrapStyle = {
                 gridColumn: columnIndex + 2,
                 gridRow: `${String(startRow)} / ${String(endRow)}`,
                 "--week-block-minutes": minutes,
+                ...getOrganizationColorStyle(assignedCategory?.color ?? null),
               } as CSSProperties;
 
               return (
@@ -1198,6 +1333,8 @@ export function WeekTimelineGrid({
                     type="button"
                     className={styles.weekBlock}
                     data-kind={span.kind}
+                    data-has-category={assignedCategory !== undefined}
+                    data-muted={isFiltered && !isFilterMatch}
                     data-draggable={gestureTarget !== null}
                     data-dragging={isDraggingThis}
                     data-conflict-target={isConflictTarget}
@@ -1211,7 +1348,7 @@ export function WeekTimelineGrid({
                         ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
                         : undefined
                     }
-                    aria-label={`${shortDate} ${startTime} – ${endTime}, ${label}, ${getBlockKindBadge(span)}, ${durationLabel}${continuationAria}`}
+                    aria-label={`${shortDate} ${startTime} – ${endTime}, ${label}, ${getBlockKindBadge(span)}${orgAria}, ${durationLabel}${continuationAria}${filterAria}`}
                     onPointerDown={
                       gestureTarget !== null
                         ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
@@ -1247,9 +1384,19 @@ export function WeekTimelineGrid({
                         ← Continued
                       </span>
                     )}
-                    <span className={styles.weekBlockTitle}>{label}</span>
+                    <span className={styles.weekBlockTitle}>
+                      {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
+                      {label}
+                    </span>
                     {span.kind === "manual-entry" && (
                       <span className={styles.weekKindPill}>{getBlockKindBadge(span)}</span>
+                    )}
+                    {(assignedCategory !== undefined || assignedProject !== undefined) && (
+                      <OrganizationTagBadges
+                        project={assignedProject}
+                        category={assignedCategory}
+                        compact={true}
+                      />
                     )}
                     <span className={styles.weekBlockFooter}>
                       <span className={styles.weekBlockMeta}>{startTime}</span>
@@ -1315,6 +1462,10 @@ export function WeekTimelineGrid({
           dayRangeEndIso={selectedDayRangeEnd}
           reportingTimeZone={reportingTimeZone}
           savedEntries={savedEntries}
+          projects={projects}
+          categories={categories}
+          projectById={projectById}
+          categoryById={categoryById}
           editHandlers={editHandlers}
           gestureTarget={inspectorGestureTarget}
           gesture={gesture}

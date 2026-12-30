@@ -249,8 +249,8 @@ test("day review satisfies layout widths, contrast, and reduced motion checks fr
     );
     expect(stepOverflow).toBe("visible");
 
-    // Tab into the first card so :focus-visible activates and we can verify focus outline contrast
-    await page.getByRole("combobox", { name: "Device" }).focus();
+    // Tab from the filter bar into the first card so :focus-visible activates and we can verify focus outline contrast
+    await page.getByRole("combobox", { name: "Filter by category" }).focus();
     await page.keyboard.press("Tab");
     const firstCard = page.getByRole("button", { name: /Calendar/ }).first();
     await expect(firstCard).toBeFocused();

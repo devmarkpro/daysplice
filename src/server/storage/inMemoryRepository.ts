@@ -1,23 +1,35 @@
 import {
   compareLexicographically,
+  createDefaultGlobalCategories,
+  sortCatalogItems,
+  type Category,
   type HiddenTimelineSpan,
+  type Project,
   type SavedTimelineEntry,
+  type SpanFieldOverride,
 } from "../../domain/index.ts";
 import {
   executeCorrectCapturedSpan,
+  executeCreateCategory,
   executeCreateEntry,
+  executeCreateProject,
   executeDeleteEntry,
+  executeDeleteSpanFieldOverride,
   executeHideSpan,
   executeMergeEntries,
   executeRestoreSpan,
+  executeSetSpanFieldOverride,
   executeSplitEntry,
   executeUndoLatest,
+  executeUpdateCategory,
   executeUpdateEntry,
+  executeUpdateProject,
   type MutationBackend,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
 import type {
   DeviceEditState,
+  OrganizationState,
   RepositoryRevisionsState,
   TimelineStorageRepository,
 } from "./repository.ts";
@@ -55,6 +67,11 @@ export function createInMemoryTimelineRepository(
   let currentRevision = 0;
   let entries = new Map<string, SavedTimelineEntry>();
   let hiddenSpans = new Map<string, HiddenTimelineSpan>();
+  let projects = new Map<string, Project>();
+  let categories = new Map<string, Category>(
+    createDefaultGlobalCategories().map((cat) => [cat.id, cat]),
+  );
+  let fieldOverrides = new Map<string, SpanFieldOverride>();
   let revisions: StoredRevisionRecord[] = [];
 
   const backend: MutationBackend = {
@@ -77,6 +94,33 @@ export function createInMemoryTimelineRepository(
     },
     deleteHiddenSpanById: (id) => {
       hiddenSpans.delete(id);
+    },
+    getProjectById: (id) => projects.get(id),
+    listProjects: () => sortCatalogItems([...projects.values()]),
+    upsertProject: (project) => {
+      projects.set(project.id, project);
+    },
+    deleteProjectById: (id) => {
+      projects.delete(id);
+    },
+    getCategoryById: (id) => categories.get(id),
+    listCategories: () => sortCatalogItems([...categories.values()]),
+    upsertCategory: (category) => {
+      categories.set(category.id, category);
+    },
+    deleteCategoryById: (id) => {
+      categories.delete(id);
+    },
+    getFieldOverrideById: (id) => fieldOverrides.get(id),
+    listFieldOverridesForDevice: (deviceId) =>
+      [...fieldOverrides.values()]
+        .filter((item) => item.deviceId === deviceId)
+        .sort(compareTimedRecords),
+    upsertFieldOverride: (override) => {
+      fieldOverrides.set(override.id, override);
+    },
+    deleteFieldOverrideById: (id) => {
+      fieldOverrides.delete(id);
     },
     appendRevision: (record) => {
       revisions.push(record);
@@ -106,6 +150,9 @@ export function createInMemoryTimelineRepository(
     const savedRevision = currentRevision;
     const savedEntries = new Map(entries);
     const savedHidden = new Map(hiddenSpans);
+    const savedProjects = new Map(projects);
+    const savedCategories = new Map(categories);
+    const savedOverrides = new Map(fieldOverrides);
     const savedRevisions = [...revisions];
     try {
       return fn();
@@ -113,6 +160,9 @@ export function createInMemoryTimelineRepository(
       currentRevision = savedRevision;
       entries = savedEntries;
       hiddenSpans = savedHidden;
+      projects = savedProjects;
+      categories = savedCategories;
+      fieldOverrides = savedOverrides;
       revisions = savedRevisions;
       throw error;
     }
@@ -123,6 +173,15 @@ export function createInMemoryTimelineRepository(
       return {
         currentRevision,
         canUndo: backend.hasUndoableRevision(),
+      };
+    },
+
+    listOrganization(): OrganizationState {
+      return {
+        revision: currentRevision,
+        canUndo: backend.hasUndoableRevision(),
+        projects: backend.listProjects(),
+        categories: backend.listCategories(),
       };
     },
 
@@ -139,11 +198,21 @@ export function createInMemoryTimelineRepository(
         )
         .sort(compareTimedRecords);
 
+      const deviceOverrides = [...fieldOverrides.values()]
+        .filter(
+          (override) =>
+            override.deviceId === deviceId && overlapsRange(override.start, override.end, range),
+        )
+        .sort(compareTimedRecords);
+
       return {
         revision: currentRevision,
         canUndo: backend.hasUndoableRevision(),
         entries: deviceEntries,
         hiddenSpans: deviceHidden,
+        fieldOverrides: deviceOverrides,
+        projects: backend.listProjects(),
+        categories: backend.listCategories(),
       };
     },
 
@@ -169,7 +238,8 @@ export function createInMemoryTimelineRepository(
       };
     },
 
-    createEntry: (command) => runTransaction(() => executeCreateEntry(backend, command, now().toISOString())),
+    createEntry: (command) =>
+      runTransaction(() => executeCreateEntry(backend, command, now().toISOString())),
     updateEntry: (entryId, command) =>
       runTransaction(() => executeUpdateEntry(backend, entryId, command, now().toISOString())),
     splitEntry: (entryId, command) =>
@@ -178,11 +248,28 @@ export function createInMemoryTimelineRepository(
       runTransaction(() => executeMergeEntries(backend, command, now().toISOString())),
     deleteEntry: (entryId, command) =>
       runTransaction(() => executeDeleteEntry(backend, entryId, command, now().toISOString())),
-    hideSpan: (command) => runTransaction(() => executeHideSpan(backend, command, now().toISOString())),
+    hideSpan: (command) =>
+      runTransaction(() => executeHideSpan(backend, command, now().toISOString())),
     correctCapturedSpan: (command) =>
       runTransaction(() => executeCorrectCapturedSpan(backend, command, now().toISOString())),
     restoreSpan: (command) =>
       runTransaction(() => executeRestoreSpan(backend, command, now().toISOString())),
+    createProject: (command) =>
+      runTransaction(() => executeCreateProject(backend, command, now().toISOString())),
+    updateProject: (projectId, command) =>
+      runTransaction(() => executeUpdateProject(backend, projectId, command, now().toISOString())),
+    createCategory: (command) =>
+      runTransaction(() => executeCreateCategory(backend, command, now().toISOString())),
+    updateCategory: (categoryId, command) =>
+      runTransaction(() =>
+        executeUpdateCategory(backend, categoryId, command, now().toISOString()),
+      ),
+    setSpanFieldOverride: (command) =>
+      runTransaction(() => executeSetSpanFieldOverride(backend, command, now().toISOString())),
+    deleteSpanFieldOverride: (overrideId, command) =>
+      runTransaction(() =>
+        executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
+      ),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
     close() {

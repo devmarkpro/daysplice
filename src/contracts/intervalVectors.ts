@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fieldAssignmentSourceV1Schema } from "./organization.ts";
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
@@ -150,6 +151,11 @@ export const activeTimelineSpanV1Schema = z
     continuesBefore: z.boolean(),
     continuesAfter: z.boolean(),
     sources: z.array(intervalSourceReferenceV1Schema).min(1),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+    projectSource: fieldAssignmentSourceV1Schema.optional(),
+    categorySource: fieldAssignmentSourceV1Schema.optional(),
+    fieldOverrideIds: z.array(z.string().min(1).max(128)).optional(),
   })
   .superRefine((span, ctx) => {
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);

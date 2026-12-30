@@ -1,5 +1,6 @@
 import { assertValidHalfOpenInterval } from "./interval.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
+import type { FieldAssignmentSource } from "./organization.ts";
 import {
   assertValidReportingTimeZone,
   getLocalDayRange,
@@ -76,6 +77,11 @@ export interface ActiveObservedSpan {
   readonly continuesBefore: boolean;
   readonly continuesAfter: boolean;
   readonly sources: readonly ObservedSourceReference[];
+  readonly projectId?: string | null | undefined;
+  readonly categoryId?: string | null | undefined;
+  readonly projectSource?: FieldAssignmentSource | undefined;
+  readonly categorySource?: FieldAssignmentSource | undefined;
+  readonly fieldOverrideIds?: readonly string[] | undefined;
 }
 
 export interface IdleObservedSpan {

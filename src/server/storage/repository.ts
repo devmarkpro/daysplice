@@ -1,14 +1,19 @@
 import type {
   EditOperationV1,
+  FieldOverrideActionV1,
   RevisionSummaryV1,
 } from "../../contracts/index.ts";
 import type {
+  Category,
   ConflictResolutionStrategy,
   EntryConflictSummary,
   HiddenSpanReason,
   HiddenTimelineSpan,
+  OrganizationColor,
+  Project,
   SavedTimelineEntry,
   SourceAnchor,
+  SpanFieldOverride,
 } from "../../domain/index.ts";
 
 export class StorageConflictError extends Error {
@@ -55,6 +60,8 @@ export interface CreateEntryCommand {
   readonly note?: string;
   readonly start: string;
   readonly end: string;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
   readonly conflictResolution?: ConflictResolutionStrategy;
   readonly expectedRevision?: number;
 }
@@ -64,6 +71,8 @@ export interface UpdateEntryCommand {
   readonly note?: string;
   readonly start?: string;
   readonly end?: string;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
   readonly conflictResolution?: ConflictResolutionStrategy;
   readonly expectedRevision?: number;
 }
@@ -89,6 +98,8 @@ export interface CorrectCapturedSpanCommand {
   readonly start: string;
   readonly end: string;
   readonly reason: Exclude<HiddenSpanReason, "deleted">;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
   readonly sourceAnchors?: readonly SourceAnchor[];
   readonly conflictResolution?: ConflictResolutionStrategy;
   readonly expectedRevision?: number;
@@ -115,6 +126,46 @@ export interface MergeEntriesCommand {
   readonly expectedRevision?: number;
 }
 
+export interface CreateProjectCommand {
+  readonly name: string;
+  readonly color: OrganizationColor;
+  readonly expectedRevision?: number;
+}
+
+export interface UpdateProjectCommand {
+  readonly name?: string;
+  readonly color?: OrganizationColor;
+  readonly archived?: boolean;
+  readonly expectedRevision?: number;
+}
+
+export interface CreateCategoryCommand {
+  readonly name: string;
+  readonly color: OrganizationColor;
+  readonly expectedRevision?: number;
+}
+
+export interface UpdateCategoryCommand {
+  readonly name?: string;
+  readonly color?: OrganizationColor;
+  readonly archived?: boolean;
+  readonly expectedRevision?: number;
+}
+
+export interface SetSpanFieldOverrideCommand {
+  readonly deviceId: string;
+  readonly start: string;
+  readonly end: string;
+  readonly project?: FieldOverrideActionV1;
+  readonly category?: FieldOverrideActionV1;
+  readonly sourceAnchors?: readonly SourceAnchor[];
+  readonly expectedRevision?: number;
+}
+
+export interface DeleteSpanFieldOverrideCommand {
+  readonly expectedRevision?: number;
+}
+
 export interface UndoRevisionCommand {
   readonly expectedRevision?: number;
 }
@@ -124,9 +175,19 @@ export interface RepositoryMutationResult {
   readonly operation: EditOperationV1;
   readonly entry: SavedTimelineEntry | null;
   readonly hiddenSpan: HiddenTimelineSpan | null;
+  readonly project?: Project | null;
+  readonly category?: Category | null;
+  readonly fieldOverride?: SpanFieldOverride | null;
   readonly affectedEntryIds: readonly string[];
   readonly affectedHiddenSpanIds: readonly string[];
   readonly canUndo: boolean;
+}
+
+export interface OrganizationState {
+  readonly revision: number;
+  readonly canUndo: boolean;
+  readonly projects: readonly Project[];
+  readonly categories: readonly Category[];
 }
 
 export interface DeviceEditState {
@@ -134,6 +195,9 @@ export interface DeviceEditState {
   readonly canUndo: boolean;
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
+  readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly projects: readonly Project[];
+  readonly categories: readonly Category[];
 }
 
 export interface RepositoryRevisionsState {
@@ -144,6 +208,7 @@ export interface RepositoryRevisionsState {
 
 export interface TimelineStorageRepository {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
+  listOrganization(): OrganizationState;
   listDeviceState(
     deviceId: string,
     range?: { readonly start: string; readonly end: string },
@@ -157,6 +222,15 @@ export interface TimelineStorageRepository {
   hideSpan(command: HideSpanCommand): RepositoryMutationResult;
   correctCapturedSpan(command: CorrectCapturedSpanCommand): RepositoryMutationResult;
   restoreSpan(command: RestoreCorrectionCommand): RepositoryMutationResult;
+  createProject(command: CreateProjectCommand): RepositoryMutationResult;
+  updateProject(projectId: string, command: UpdateProjectCommand): RepositoryMutationResult;
+  createCategory(command: CreateCategoryCommand): RepositoryMutationResult;
+  updateCategory(categoryId: string, command: UpdateCategoryCommand): RepositoryMutationResult;
+  setSpanFieldOverride(command: SetSpanFieldOverrideCommand): RepositoryMutationResult;
+  deleteSpanFieldOverride(
+    overrideId: string,
+    command?: DeleteSpanFieldOverrideCommand,
+  ): RepositoryMutationResult;
   undoLatest(command?: UndoRevisionCommand): RepositoryMutationResult;
   close(): void;
 }
