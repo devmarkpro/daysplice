@@ -94,7 +94,7 @@ function toContractDraft(rule: LocalRuleDraft, index: number): AssignmentRuleDra
 }
 
 function toContractDrafts(rules: readonly LocalRuleDraft[]): AssignmentRuleDraftInputV1[] {
-  return rules.map(toContractDraft);
+  return rules.map((rule, index) => toContractDraft(rule, index));
 }
 
 function reindexLocalDrafts(rules: readonly LocalRuleDraft[]): LocalRuleDraft[] {
@@ -977,7 +977,7 @@ export function RulesPanel({
         if (!active || controller.signal.aborted) {
           return;
         }
-        const loadedLocal = res.rules.map(toLocalDraft);
+        const loadedLocal = res.rules.map((rule, index) => toLocalDraft(rule, index));
         const prevSavedKey = savedKeyRef.current;
         const nextSavedKey = serializeContractDrafts(toContractDrafts(loadedLocal));
         const isFirstLoad = !hasLoadedOnceRef.current;
@@ -1178,7 +1178,7 @@ export function RulesPanel({
       return;
     }
     if (outcome.ok) {
-      const appliedLocal = outcome.response.rules.map(toLocalDraft);
+      const appliedLocal = outcome.response.rules.map((rule, index) => toLocalDraft(rule, index));
       savedKeyRef.current = serializeContractDrafts(toContractDrafts(appliedLocal));
       setSavedRules(appliedLocal);
       setDraftRules(appliedLocal);
