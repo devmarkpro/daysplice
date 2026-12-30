@@ -94,10 +94,8 @@ describe("CategoryTreemapSection UI (#20)", () => {
     expect(within(treemapSection).getByTestId("treemap-meta").textContent).toContain("2h 13m");
 
     // In jsdom (no 2D canvas), Chart + table mode renders the status fallback AND auto-reveals the semantic nested table!
-    await waitFor(() => {
-      expect(within(treemapSection).getByTestId("treemap-chart-fallback")).toBeDefined();
-    });
-    const table = within(treemapSection).getByRole("table", {
+    await within(treemapSection).findByTestId("treemap-chart-fallback");
+    const table = await within(treemapSection).findByRole("table", {
       name: "Accessible nested category and tool treemap table",
     });
     expect(table.textContent).toContain("Development");

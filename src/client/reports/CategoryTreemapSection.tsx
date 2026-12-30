@@ -13,7 +13,7 @@ import {
   type CategoryTreemapOtherGroup,
   type CategoryTreemapTile,
 } from "../../domain/index.ts";
-import { colorVarForCategoryColor } from "./echartsTheme.ts";
+import { colorVarForCategoryColor, isCanvas2dAvailable } from "./echartsTheme.ts";
 import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
@@ -77,7 +77,7 @@ export function CategoryTreemapSection({
   const detailHeadingId = `${baseId}-detail`;
 
   const [showTableInChartMode, setShowTableInChartMode] = useState(false);
-  const [canvasUnavailable, setCanvasUnavailable] = useState(false);
+  const [canvasUnavailable, setCanvasUnavailable] = useState(() => !isCanvas2dAvailable());
   const [expandedOtherCategory, setExpandedOtherCategory] = useState<string | null>(null);
 
   const treemap = useMemo(
