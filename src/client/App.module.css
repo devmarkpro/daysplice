@@ -1,3 +1,8 @@
+.showcase {
+  color: var(--ds-accent-apricot);
+  align-self: flex-start;
+}
+
 .shell {
   min-height: 100vh;
   max-width: var(--ds-shell-max-width);

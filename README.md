@@ -6,7 +6,7 @@
 
 ## Project status
 
-Foundation stage. The portable local web client and Fastify service skeleton is in place, exposing the built shell and `/api/v1/health` over loopback without contacting ActivityWatch. Deterministic synthetic fixtures, versioned JSON interval contract vectors, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are also in place. Timeline features and the design showcase land in upcoming issues.
+Foundation stage. The local service serves the web client and `/api/v1/health` over loopback. Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
 ## Start here
 
@@ -55,18 +55,18 @@ Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. N
 ### Verification commands
 
 ```sh
-npm run check         # OpenSpec strict validation, typecheck, lint, Vitest, build, Playwright smoke test
+npm run check         # OpenSpec strict validation, typecheck, lint, Vitest, build, Playwright
 npm run check:spec    # Validate OpenSpec specs and changes in strict mode
 npm run typecheck     # Strict TypeScript checks across domain, contracts, client, server and tools
 npm run lint          # ESLint + portable layer import/global boundary enforcement
 npm run test          # Vitest unit, contract, boundary, client and service lifecycle tests
-npm run test:e2e      # Playwright smoke test against the built single-process loopback server
+npm run test:e2e      # Playwright shell and showcase tests against the built loopback server
 npm run spec -- list  # Inspect active OpenSpec changes
 ```
 
 ### Continuous integration and visual baseline
 
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`) in a pinned Linux environment so browser smoke checks and upcoming visual reference images stay consistent across machines:
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`). CI sets `DAYSPLICE_VISUAL=1` to compare [six reference images](docs/DESIGN.md#compare-and-update-reference-images). Native runs skip the pixel comparisons because fonts differ across systems.
 
 - Runner: `ubuntu-24.04`
 - Container: `mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199` (multi-arch Linux `amd64`/`arm64` with Chromium and Noble fonts preinstalled)
@@ -86,7 +86,7 @@ npm run check
 To reproduce the pinned Linux Chromium and font baseline locally via Docker without overwriting your host `node_modules` (the Playwright container bundles Node `26.15.1`, which satisfies `package.json` `engines`, while CI overlays Node `26.15.0` from `.node-version`):
 
 ```sh
-docker run --rm --ipc=host --init \
+docker run --rm --platform linux/amd64 --ipc=host --init -e DAYSPLICE_VISUAL=1 \
   -v "$PWD":/work -v /work/node_modules -w /work \
   -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
   mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
@@ -97,7 +97,7 @@ On Linux hosts, mount a user-owned temporary directory for `/work/node_modules` 
 
 ```sh
 tmp_modules=$(mktemp -d)
-docker run --rm --ipc=host --init \
+docker run --rm --platform linux/amd64 --ipc=host --init -e DAYSPLICE_VISUAL=1 \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$PWD":/work -v "$tmp_modules":/work/node_modules -w /work \
   -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
