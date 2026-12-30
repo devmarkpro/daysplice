@@ -1,0 +1,61 @@
+{
+  "contractVersion": "1.0",
+  "revision": 3,
+  "canUndo": true,
+  "rules": [
+    {
+      "id": "rule-atlas-title",
+      "name": "Atlas project from window title",
+      "enabled": true,
+      "priority": 0,
+      "matchMode": "all",
+      "conditions": [
+        {
+          "field": "title",
+          "operator": "contains",
+          "value": "Atlas -"
+        }
+      ],
+      "projectId": "proj-atlas",
+      "categoryId": null,
+      "createdAt": "2026-03-09T12:00:00.000Z",
+      "updatedAt": "2026-03-09T12:00:00.000Z"
+    },
+    {
+      "id": "rule-code-dev",
+      "name": "Code Studio development",
+      "enabled": true,
+      "priority": 1,
+      "matchMode": "all",
+      "conditions": [
+        {
+          "field": "app",
+          "operator": "equals",
+          "value": "Code Studio"
+        }
+      ],
+      "projectId": null,
+      "categoryId": "cat-development",
+      "createdAt": "2026-03-09T12:00:00.000Z",
+      "updatedAt": "2026-03-09T12:00:00.000Z"
+    },
+    {
+      "id": "rule-docs-research",
+      "name": "Documentation domain research",
+      "enabled": true,
+      "priority": 2,
+      "matchMode": "all",
+      "conditions": [
+        {
+          "field": "site",
+          "operator": "domain-matches",
+          "value": "docs.example.test"
+        }
+      ],
+      "projectId": null,
+      "categoryId": "cat-research",
+      "createdAt": "2026-03-09T12:00:00.000Z",
+      "updatedAt": "2026-03-09T12:00:00.000Z"
+    }
+  ]
+}

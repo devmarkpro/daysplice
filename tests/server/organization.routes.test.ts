@@ -21,6 +21,7 @@ import { resolveServerConfig } from "../../src/server/config.ts";
 import {
   createInMemoryTimelineRepository,
   createSqliteTimelineRepository,
+  DEFAULT_SQLITE_MIGRATIONS,
   type TimelineStorageRepository,
 } from "../../src/server/storage/index.ts";
 import { startFakeActivityWatch } from "../helpers/fakeActivityWatch.ts";
@@ -55,7 +56,9 @@ describe("projects, reusable global categories, and captured field overrides sto
     // Open with current DEFAULT_SQLITE_MIGRATIONS -> backs up v1, applies v2!
     const upgraded = await createSqliteTimelineRepository({ dataDir });
     openRepos.push(upgraded);
-    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.schemaVersion).toBe(
+      DEFAULT_SQLITE_MIGRATIONS[DEFAULT_SQLITE_MIGRATIONS.length - 1]?.version,
+    );
     expect(upgraded.lastPreMigrationBackupPath).not.toBeNull();
     expect(fs.existsSync(upgraded.lastPreMigrationBackupPath ?? "")).toBe(true);
 

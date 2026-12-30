@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { sanitizedWebUrlV1Schema } from "./activityWatch.ts";
-import { fieldAssignmentSourceV1Schema } from "./organization.ts";
+import {
+  fieldAssignmentSourceV1Schema,
+  spanAssignmentExplanationV1Schema,
+} from "./organization.ts";
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
@@ -178,6 +181,9 @@ export const activeTimelineSpanV1Schema = z
     categoryId: z.string().min(1).max(128).nullable().optional(),
     projectSource: fieldAssignmentSourceV1Schema.optional(),
     categorySource: fieldAssignmentSourceV1Schema.optional(),
+    projectRuleId: z.string().min(1).max(128).nullable().optional(),
+    categoryRuleId: z.string().min(1).max(128).nullable().optional(),
+    assignmentExplanation: spanAssignmentExplanationV1Schema.optional(),
     fieldOverrideIds: z.array(z.string().min(1).max(128)).optional(),
   })
   .superRefine((span, ctx) => {
@@ -189,6 +195,41 @@ export const activeTimelineSpanV1Schema = z
         message: "Active span cannot include url without site.",
         path: ["url"],
       });
+    }
+    if (span.projectSource === "rule" && (span.projectId === undefined || span.projectId === null)) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'Active span with projectSource "rule" must include a non-null projectId.',
+        path: ["projectId"],
+      });
+    }
+    if (
+      span.categorySource === "rule" &&
+      (span.categoryId === undefined || span.categoryId === null)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'Active span with categorySource "rule" must include a non-null categoryId.',
+        path: ["categoryId"],
+      });
+    }
+    if (span.assignmentExplanation !== undefined) {
+      const spanProjectId = span.projectId ?? null;
+      const spanCategoryId = span.categoryId ?? null;
+      if (span.assignmentExplanation.project.valueId !== spanProjectId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "assignmentExplanation.project.valueId must match span.projectId.",
+          path: ["assignmentExplanation", "project", "valueId"],
+        });
+      }
+      if (span.assignmentExplanation.category.valueId !== spanCategoryId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "assignmentExplanation.category.valueId must match span.categoryId.",
+          path: ["assignmentExplanation", "category", "valueId"],
+        });
+      }
     }
   });
 

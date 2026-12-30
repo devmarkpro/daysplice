@@ -6,6 +6,7 @@ import {
   type TimelineResponseV1,
 } from "../../contracts/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
+import type { TimelineStorageRepository } from "../storage/index.ts";
 import {
   getOptionalWebIncompleteRangesField,
   readObservedTimelineForRequest,
@@ -14,6 +15,7 @@ import {
 export interface TimelineRouteOptions {
   readonly reportingTimeZone: string;
   readonly activityWatchAdapter: ActivityWatchAdapter;
+  readonly getRepositoryForRead?: () => TimelineStorageRepository | null;
 }
 
 export function registerTimelineRoutes(

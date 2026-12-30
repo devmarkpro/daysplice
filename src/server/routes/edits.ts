@@ -18,6 +18,8 @@ import {
   EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_RULES_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
@@ -28,6 +30,10 @@ import {
   parseEntryConflictResponseV1,
   parseOrganizationResponseV1,
   parseRevisionsResponseV1,
+  parseRulesPreviewResponseV1,
+  parseRulesResponseV1,
+  previewRulesRequestV1Schema,
+  replaceRulesRequestV1Schema,
   restoreCorrectionRequestV1Schema,
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
@@ -39,8 +45,14 @@ import {
   type EditMutationResponseV1,
   type OrganizationResponseV1,
   type RevisionsResponseV1,
+  type RulesPreviewResponseV1,
+  type RulesResponseV1,
 } from "../../contracts/index.ts";
-import { createDefaultGlobalCategories, reconstructEditedTimeline } from "../../domain/index.ts";
+import {
+  createDefaultGlobalCategories,
+  previewAssignmentRuleset,
+  reconstructEditedTimeline,
+} from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
 import {
@@ -53,6 +65,7 @@ import {
 } from "../storage/index.ts";
 import {
   getOptionalWebIncompleteRangesField,
+  readObservedEvidenceForQuery,
   readObservedTimelineForRequest,
   sendInvalidRequest,
 } from "./routeHelpers.ts";
@@ -248,6 +261,93 @@ function handleGetRevisions(options: EditRouteOptions): RevisionsResponseV1 {
   });
 }
 
+function handleGetRules(options: EditRouteOptions): RulesResponseV1 {
+  const repo = options.getRepositoryForRead();
+  if (repo === null) {
+    return parseRulesResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      revision: 0,
+      canUndo: false,
+      rules: [],
+    });
+  }
+  const state = repo.listRules();
+  return parseRulesResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    revision: state.revision,
+    canUndo: state.canUndo,
+    rules: state.rules,
+  });
+}
+
+async function handlePreviewRules(
+  options: EditRouteOptions,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<RulesPreviewResponseV1 | FastifyReply> {
+  const parsed = previewRulesRequestV1Schema.safeParse(request.body);
+  if (!parsed.success) {
+    return sendInvalidRequest(reply, "Invalid rules preview payload.");
+  }
+
+  const evidenceRead = await readObservedEvidenceForQuery(parsed.data.query, reply, options);
+  if (!evidenceRead.ok) {
+    return evidenceRead.reply;
+  }
+
+  // Strictly read-only: NEVER calls getRepositoryForWrite() or modifies storage.
+  const repo = options.getRepositoryForRead();
+  const deviceState =
+    repo !== null
+      ? repo.listDeviceState(evidenceRead.deviceId, {
+          start: evidenceRead.resolvedRange.rangeStart,
+          end: evidenceRead.resolvedRange.rangeEnd,
+        })
+      : {
+          revision: 0,
+          canUndo: false,
+          entries: [],
+          hiddenSpans: [],
+          fieldOverrides: [],
+          projects: [],
+          categories: createDefaultGlobalCategories(),
+        };
+  const currentRules = repo !== null ? repo.listRules().rules : [];
+
+  const preview = previewAssignmentRuleset({
+    query: evidenceRead.domainQuery,
+    windowEvents: evidenceRead.evidence.windowEvents,
+    idleEvents: evidenceRead.evidence.idleEvents,
+    ...(evidenceRead.evidence.webEvents !== undefined
+      ? { webEvents: evidenceRead.evidence.webEvents }
+      : {}),
+    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
+    currentRules,
+    candidateRules: parsed.data.rules,
+    entries: deviceState.entries,
+    hiddenSpans: deviceState.hiddenSpans,
+    fieldOverrides: deviceState.fieldOverrides,
+    projects: deviceState.projects,
+    categories: deviceState.categories,
+    ...(parsed.data.maxExamples !== undefined ? { maxExamples: parsed.data.maxExamples } : {}),
+  });
+
+  return parseRulesPreviewResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    reportingTimeZone: options.reportingTimeZone,
+    deviceId: evidenceRead.deviceId,
+    baseRevision: deviceState.revision,
+    range: {
+      start: evidenceRead.resolvedRange.rangeStart,
+      end: evidenceRead.resolvedRange.rangeEnd,
+      durationMs: evidenceRead.resolvedRange.rangeDurationMs,
+    },
+    validation: preview.validation,
+    summary: preview.summary,
+    examples: preview.examples,
+  });
+}
+
 function extractValidEntryId(rawId: string): string | null {
   const trimmed = rawId.trim();
   return trimmed.length > 0 && trimmed.length <= 128 ? trimmed : null;
@@ -261,6 +361,8 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
   app.get(EDIT_REVISIONS_ENDPOINT_PATH, async () => handleGetRevisions(options));
 
   app.get(EDIT_ORGANIZATION_ENDPOINT_PATH, async () => handleGetOrganization(options));
+
+  app.get(EDIT_RULES_ENDPOINT_PATH, async () => handleGetRules(options));
 
   // Encapsulate all mutation endpoints so UI session and MCP rejection run in preParsing
   // before Fastify parses any JSON request body
@@ -620,6 +722,36 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
           request.body ?? {},
         ),
     );
+
+    mutationApp.post(EDIT_RULES_PREVIEW_ENDPOINT_PATH, (request, reply) =>
+      handlePreviewRules(options, request, reply),
+    );
+
+    mutationApp.put(EDIT_RULES_ENDPOINT_PATH, async (request, reply) => {
+      const parsed = replaceRulesRequestV1Schema.safeParse(request.body);
+      if (!parsed.success) {
+        return sendInvalidRequest(reply, "Invalid assignment rules payload.");
+      }
+      try {
+        const repo = await options.getRepositoryForWrite();
+        const result = repo.replaceRules({
+          rules: parsed.data.rules,
+          ...(parsed.data.expectedRevision !== undefined
+            ? { expectedRevision: parsed.data.expectedRevision }
+            : {}),
+        });
+        return reply.code(200).send(
+          parseRulesResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            revision: result.revision,
+            canUndo: result.canUndo,
+            rules: result.rules ?? [],
+          }),
+        );
+      } catch (error: unknown) {
+        return sendStorageError(reply, error);
+      }
+    });
 
     mutationApp.post(EDIT_UNDO_ENDPOINT_PATH, (request, reply) =>
       runValidatedMutation(

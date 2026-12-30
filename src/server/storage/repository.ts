@@ -4,6 +4,8 @@ import type {
   RevisionSummaryV1,
 } from "../../contracts/index.ts";
 import type {
+  AssignmentRule,
+  AssignmentRuleDraftInput,
   Category,
   ConflictResolutionStrategy,
   EntryConflictSummary,
@@ -166,6 +168,11 @@ export interface DeleteSpanFieldOverrideCommand {
   readonly expectedRevision?: number;
 }
 
+export interface ReplaceRulesCommand {
+  readonly rules: readonly AssignmentRuleDraftInput[];
+  readonly expectedRevision?: number;
+}
+
 export interface UndoRevisionCommand {
   readonly expectedRevision?: number;
 }
@@ -178,9 +185,16 @@ export interface RepositoryMutationResult {
   readonly project?: Project | null;
   readonly category?: Category | null;
   readonly fieldOverride?: SpanFieldOverride | null;
+  readonly rules?: readonly AssignmentRule[];
   readonly affectedEntryIds: readonly string[];
   readonly affectedHiddenSpanIds: readonly string[];
   readonly canUndo: boolean;
+}
+
+export interface RulesState {
+  readonly revision: number;
+  readonly canUndo: boolean;
+  readonly rules: readonly AssignmentRule[];
 }
 
 export interface OrganizationState {
@@ -209,6 +223,7 @@ export interface RepositoryRevisionsState {
 export interface TimelineStorageRepository {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
   listOrganization(): OrganizationState;
+  listRules(): RulesState;
   listDeviceState(
     deviceId: string,
     range?: { readonly start: string; readonly end: string },
@@ -231,6 +246,7 @@ export interface TimelineStorageRepository {
     overrideId: string,
     command?: DeleteSpanFieldOverrideCommand,
   ): RepositoryMutationResult;
+  replaceRules(command: ReplaceRulesCommand): RepositoryMutationResult;
   undoLatest(command?: UndoRevisionCommand): RepositoryMutationResult;
   close(): void;
 }

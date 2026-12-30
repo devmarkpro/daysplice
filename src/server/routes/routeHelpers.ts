@@ -18,6 +18,7 @@ import {
   type ActivityWatchAdapter,
   type DeviceActivityEvidence,
 } from "../activitywatch/index.ts";
+import type { TimelineStorageRepository } from "../storage/index.ts";
 
 export function getOptionalWebIncompleteRangesField(
   evidence: DeviceActivityEvidence,
@@ -101,33 +102,31 @@ function toResponseTimelineQuery(query: TimelineQueryV1): TimelineResponseQueryV
   };
 }
 
-export type ObservedTimelineReadResult =
+export type ObservedEvidenceReadResult =
   | { readonly ok: false; readonly reply: FastifyReply }
   | {
       readonly ok: true;
       readonly deviceId: string;
+      readonly domainQuery: ObservedTimelineQuery;
       readonly responseQuery: TimelineResponseQueryV1;
+      readonly resolvedRange: {
+        readonly rangeStart: string;
+        readonly rangeEnd: string;
+        readonly rangeDurationMs: number;
+      };
       readonly evidence: DeviceActivityEvidence;
-      readonly observed: ReconstructedObservedTimeline;
+      readonly uncertainIdleRanges: readonly { readonly start: string; readonly end: string }[];
     };
 
-export async function readObservedTimelineForRequest(
-  request: FastifyRequest,
+export async function readObservedEvidenceForQuery(
+  query: TimelineQueryV1,
   reply: FastifyReply,
   options: {
     readonly reportingTimeZone: string;
     readonly activityWatchAdapter: ActivityWatchAdapter;
   },
-): Promise<ObservedTimelineReadResult> {
-  const parsedQuery = timelineHttpQueryV1Schema.safeParse(request.query);
-  if (!parsedQuery.success) {
-    return {
-      ok: false,
-      reply: sendInvalidRequest(reply, "Invalid timeline query parameters."),
-    };
-  }
-
-  const domainQuery = toDomainTimelineQuery(parsedQuery.data, options.reportingTimeZone);
+): Promise<ObservedEvidenceReadResult> {
+  const domainQuery = toDomainTimelineQuery(query, options.reportingTimeZone);
   let resolvedRange;
   try {
     resolvedRange = resolveObservedTimelineRange(domainQuery);
@@ -142,7 +141,7 @@ export async function readObservedTimelineForRequest(
   try {
     const result = await options.activityWatchAdapter.readDeviceEvidence(
       {
-        deviceId: parsedQuery.data.deviceId,
+        deviceId: query.deviceId,
         start: resolvedRange.rangeStart,
         end: resolvedRange.rangeEnd,
       },
@@ -165,20 +164,18 @@ export async function readObservedTimelineForRequest(
       .filter((entry) => entry.watcher === "afk")
       .map((entry) => ({ start: entry.start, end: entry.end }));
 
-    const observed = reconstructObservedTimeline({
-      query: domainQuery,
-      windowEvents: result.evidence.windowEvents,
-      idleEvents: result.evidence.idleEvents,
-      ...(result.evidence.webEvents !== undefined ? { webEvents: result.evidence.webEvents } : {}),
-      uncertainIdleRanges,
-    });
-
     return {
       ok: true,
-      deviceId: parsedQuery.data.deviceId,
-      responseQuery: toResponseTimelineQuery(parsedQuery.data),
+      deviceId: query.deviceId,
+      domainQuery,
+      responseQuery: toResponseTimelineQuery(query),
+      resolvedRange: {
+        rangeStart: resolvedRange.rangeStart,
+        rangeEnd: resolvedRange.rangeEnd,
+        rangeDurationMs: resolvedRange.rangeDurationMs,
+      },
       evidence: result.evidence,
-      observed,
+      uncertainIdleRanges,
     };
   } catch (error: unknown) {
     if (error instanceof ActivityWatchAdapterError) {
@@ -188,4 +185,57 @@ export async function readObservedTimelineForRequest(
   } finally {
     cleanup();
   }
+}
+
+export type ObservedTimelineReadResult =
+  | { readonly ok: false; readonly reply: FastifyReply }
+  | {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly responseQuery: TimelineResponseQueryV1;
+      readonly evidence: DeviceActivityEvidence;
+      readonly observed: ReconstructedObservedTimeline;
+    };
+
+export async function readObservedTimelineForRequest(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly getRepositoryForRead?: () => TimelineStorageRepository | null;
+  },
+): Promise<ObservedTimelineReadResult> {
+  const parsedQuery = timelineHttpQueryV1Schema.safeParse(request.query);
+  if (!parsedQuery.success) {
+    return {
+      ok: false,
+      reply: sendInvalidRequest(reply, "Invalid timeline query parameters."),
+    };
+  }
+
+  const evidenceRead = await readObservedEvidenceForQuery(parsedQuery.data, reply, options);
+  if (!evidenceRead.ok) {
+    return evidenceRead;
+  }
+
+  const activeRules = options.getRepositoryForRead?.()?.listRules().rules ?? [];
+  const observed = reconstructObservedTimeline({
+    query: evidenceRead.domainQuery,
+    windowEvents: evidenceRead.evidence.windowEvents,
+    idleEvents: evidenceRead.evidence.idleEvents,
+    ...(evidenceRead.evidence.webEvents !== undefined
+      ? { webEvents: evidenceRead.evidence.webEvents }
+      : {}),
+    ...(activeRules.length > 0 ? { rules: activeRules } : {}),
+    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
+  });
+
+  return {
+    ok: true,
+    deviceId: evidenceRead.deviceId,
+    responseQuery: evidenceRead.responseQuery,
+    evidence: evidenceRead.evidence,
+    observed,
+  };
 }

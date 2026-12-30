@@ -5,7 +5,11 @@ import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
 import {
+  sortAssignmentRules,
   sortCatalogItems,
+  type AssignmentRule,
+  type AssignmentRuleCondition,
+  type AssignmentRuleMatchMode,
   type Category,
   type CategoryScope,
   type HiddenSpanReason,
@@ -26,6 +30,7 @@ import {
   executeDeleteSpanFieldOverride,
   executeHideSpan,
   executeMergeEntries,
+  executeReplaceRules,
   executeRestoreSpan,
   executeSetSpanFieldOverride,
   executeSplitEntry,
@@ -41,6 +46,7 @@ import type {
   DeviceEditState,
   OrganizationState,
   RepositoryRevisionsState,
+  RulesState,
   TimelineStorageRepository,
 } from "./repository.ts";
 
@@ -179,6 +185,27 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         ('cat-review', 'Code review', 'sky', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
         ('cat-meeting', 'Meeting', 'rose', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
         ('cat-study', 'Study', 'gold', 'global', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    `,
+  },
+  {
+    version: 3,
+    name: "003_assignment_rules",
+    sql: `
+      CREATE TABLE IF NOT EXISTS assignment_rules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        priority INTEGER NOT NULL CHECK (priority >= 0),
+        match_mode TEXT NOT NULL CHECK (match_mode IN ('all', 'any')),
+        conditions_json TEXT NOT NULL,
+        project_id TEXT,
+        category_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_assignment_rules_priority
+        ON assignment_rules (priority ASC, id ASC);
     `,
   },
 ];
@@ -395,6 +422,19 @@ interface RawFieldOverrideRow {
   readonly updated_at: string;
 }
 
+interface RawRuleRow {
+  readonly id: string;
+  readonly name: string;
+  readonly enabled: number;
+  readonly priority: number;
+  readonly match_mode: string;
+  readonly conditions_json: string;
+  readonly project_id: string | null;
+  readonly category_id: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
 interface RawRevisionRow {
   readonly revision: number;
   readonly operation: string;
@@ -470,6 +510,21 @@ function mapFieldOverrideRow(row: RawFieldOverrideRow): SpanFieldOverride {
     categoryOverridden: Number(row.category_overridden) === 1,
     categoryId: row.category_id,
     sourceAnchors: JSON.parse(row.source_anchors_json) as SourceAnchor[],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapRuleRow(row: RawRuleRow): AssignmentRule {
+  return {
+    id: row.id,
+    name: row.name,
+    enabled: Number(row.enabled) === 1,
+    priority: Number(row.priority),
+    matchMode: row.match_mode as AssignmentRuleMatchMode,
+    conditions: JSON.parse(row.conditions_json) as AssignmentRuleCondition[],
+    projectId: row.project_id,
+    categoryId: row.category_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -682,6 +737,26 @@ export async function createSqliteTimelineRepository(
       updated_at = excluded.updated_at
   `);
   const deleteOverrideStmt = db.prepare("DELETE FROM span_field_overrides WHERE id = ?");
+  const listRulesStmt = db.prepare(
+    "SELECT * FROM assignment_rules ORDER BY priority ASC, id ASC",
+  );
+  const upsertRuleStmt = db.prepare(`
+    INSERT INTO assignment_rules (
+      id, name, enabled, priority, match_mode, conditions_json,
+      project_id, category_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      enabled = excluded.enabled,
+      priority = excluded.priority,
+      match_mode = excluded.match_mode,
+      conditions_json = excluded.conditions_json,
+      project_id = excluded.project_id,
+      category_id = excluded.category_id,
+      created_at = excluded.created_at,
+      updated_at = excluded.updated_at
+  `);
+  const deleteRuleStmt = db.prepare("DELETE FROM assignment_rules WHERE id = ?");
   const appendRevisionStmt = db.prepare(`
     INSERT INTO revision_log (revision, operation, device_id, created_at, undone_by_revision, snapshot_json)
     VALUES (?, ?, ?, ?, ?, ?)
@@ -830,6 +905,27 @@ export async function createSqliteTimelineRepository(
     deleteFieldOverrideById(overrideId: string): void {
       deleteOverrideStmt.run(overrideId);
     },
+    listRules(): AssignmentRule[] {
+      const rows = listRulesStmt.all() as unknown as RawRuleRow[];
+      return sortAssignmentRules(rows.map(mapRuleRow));
+    },
+    upsertRule(rule: AssignmentRule): void {
+      upsertRuleStmt.run(
+        rule.id,
+        rule.name,
+        rule.enabled ? 1 : 0,
+        rule.priority,
+        rule.matchMode,
+        JSON.stringify(rule.conditions),
+        rule.projectId,
+        rule.categoryId,
+        rule.createdAt,
+        rule.updatedAt,
+      );
+    },
+    deleteRuleById(ruleId: string): void {
+      deleteRuleStmt.run(ruleId);
+    },
     appendRevision(record: StoredRevisionRecord): void {
       appendRevisionStmt.run(
         record.revision,
@@ -884,6 +980,14 @@ export async function createSqliteTimelineRepository(
         canUndo: backend.hasUndoableRevision(),
         projects: backend.listProjects(),
         categories: backend.listCategories(),
+      };
+    },
+
+    listRules(): RulesState {
+      return {
+        revision: backend.getCurrentRevision(),
+        canUndo: backend.hasUndoableRevision(),
+        rules: backend.listRules(),
       };
     },
 
@@ -984,6 +1088,8 @@ export async function createSqliteTimelineRepository(
       runTransaction(() =>
         executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
       ),
+    replaceRules: (command) =>
+      runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
     close(): void {

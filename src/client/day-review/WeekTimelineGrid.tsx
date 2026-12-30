@@ -43,6 +43,7 @@ import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationColorStyle } from "./organizationColors.ts";
 import {
+  AssignmentExplanationDetails,
   OrganizationAssignmentControls,
   OrganizationTagBadges,
 } from "./OrganizationControls.tsx";
@@ -689,6 +690,10 @@ function WeekSelectionInspector({
             })
           }
         />
+      )}
+
+      {span.kind === "active" && (
+        <AssignmentExplanationDetails explanation={span.assignmentExplanation} />
       )}
 
       {gestureTarget !== null && editHandlers !== undefined && (

@@ -144,6 +144,8 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/edit-revisions.v1.json`: monotonic edit revision log v1.0 wire contract.
 - `fixtures/contracts/entry-conflict.v1.json`: structured `409 entry-conflict` payload v1.0 wire contract.
 - `fixtures/contracts/organization.v1.json`: `/api/v1/edits/organization` flat projects and global categories v1.0 wire contract.
+- `fixtures/contracts/rules.v1.json`: `/api/v1/edits/rules` ordered deterministic assignment ruleset v1.0 wire contract.
+- `fixtures/contracts/rules-preview.v1.json`: `/api/v1/edits/rules/preview` read-only dry-run diff and match explanation v1.0 wire contract.
 - `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
 - `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.
 

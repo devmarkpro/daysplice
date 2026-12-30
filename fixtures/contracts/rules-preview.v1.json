@@ -1,0 +1,102 @@
+{
+  "contractVersion": "1.0",
+  "reportingTimeZone": "America/New_York",
+  "deviceId": "workstation-alpha",
+  "baseRevision": 2,
+  "range": {
+    "start": "2026-03-09T04:00:00.000Z",
+    "end": "2026-03-10T04:00:00.000Z",
+    "durationMs": 86400000
+  },
+  "validation": {
+    "valid": true,
+    "issues": []
+  },
+  "summary": {
+    "totalActiveSpans": 2,
+    "matchedSpanCount": 2,
+    "changedSpanCount": 1,
+    "changedProjectCount": 1,
+    "changedCategoryCount": 1,
+    "manualOverrideConflictCount": 1,
+    "ruleMatchCounts": [
+      {
+        "ruleId": "rule-atlas-title",
+        "ruleName": "Atlas project from window title",
+        "projectMatches": 1,
+        "categoryMatches": 0,
+        "totalDurationMs": 1800000
+      },
+      {
+        "ruleId": "rule-code-dev",
+        "ruleName": "Code Studio development",
+        "projectMatches": 0,
+        "categoryMatches": 1,
+        "totalDurationMs": 1800000
+      }
+    ]
+  },
+  "examples": [
+    {
+      "start": "2026-03-09T13:00:00.000Z",
+      "end": "2026-03-09T13:30:00.000Z",
+      "durationMs": 1800000,
+      "app": "Code Studio",
+      "before": {
+        "projectId": null,
+        "categoryId": null,
+        "projectSource": "unassigned",
+        "categorySource": "unassigned",
+        "projectRuleId": null,
+        "categoryRuleId": null
+      },
+      "after": {
+        "projectId": "proj-atlas",
+        "categoryId": "cat-development",
+        "projectSource": "rule",
+        "categorySource": "rule",
+        "projectRuleId": "rule-atlas-title",
+        "categoryRuleId": "rule-code-dev",
+        "explanation": {
+          "project": {
+            "field": "project",
+            "source": "rule",
+            "valueId": "proj-atlas",
+            "ruleId": "rule-atlas-title",
+            "ruleName": "Atlas project from window title",
+            "matchedConditions": [
+              {
+                "field": "title",
+                "operator": "contains",
+                "pattern": "Atlas -",
+                "summary": "title contains \"Atlas -\""
+              }
+            ],
+            "reason": "Matched rule \"Atlas project from window title\" (title contains \"Atlas -\")"
+          },
+          "category": {
+            "field": "category",
+            "source": "rule",
+            "valueId": "cat-development",
+            "ruleId": "rule-code-dev",
+            "ruleName": "Code Studio development",
+            "matchedConditions": [
+              {
+                "field": "app",
+                "operator": "equals",
+                "pattern": "Code Studio",
+                "summary": "app equals \"Code Studio\""
+              }
+            ],
+            "reason": "Matched rule \"Code Studio development\" (app equals \"Code Studio\")"
+          }
+        }
+      },
+      "changedFields": ["project", "category"],
+      "blockedByManualOverride": {
+        "project": false,
+        "category": false
+      }
+    }
+  ]
+}

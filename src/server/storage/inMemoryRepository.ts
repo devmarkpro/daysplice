@@ -1,7 +1,9 @@
 import {
   compareLexicographically,
   createDefaultGlobalCategories,
+  sortAssignmentRules,
   sortCatalogItems,
+  type AssignmentRule,
   type Category,
   type HiddenTimelineSpan,
   type Project,
@@ -17,6 +19,7 @@ import {
   executeDeleteSpanFieldOverride,
   executeHideSpan,
   executeMergeEntries,
+  executeReplaceRules,
   executeRestoreSpan,
   executeSetSpanFieldOverride,
   executeSplitEntry,
@@ -31,6 +34,7 @@ import type {
   DeviceEditState,
   OrganizationState,
   RepositoryRevisionsState,
+  RulesState,
   TimelineStorageRepository,
 } from "./repository.ts";
 
@@ -72,6 +76,7 @@ export function createInMemoryTimelineRepository(
     createDefaultGlobalCategories().map((cat) => [cat.id, cat]),
   );
   let fieldOverrides = new Map<string, SpanFieldOverride>();
+  let rules = new Map<string, AssignmentRule>();
   let revisions: StoredRevisionRecord[] = [];
 
   const backend: MutationBackend = {
@@ -122,6 +127,13 @@ export function createInMemoryTimelineRepository(
     deleteFieldOverrideById: (id) => {
       fieldOverrides.delete(id);
     },
+    listRules: () => sortAssignmentRules([...rules.values()]),
+    upsertRule: (rule) => {
+      rules.set(rule.id, rule);
+    },
+    deleteRuleById: (id) => {
+      rules.delete(id);
+    },
     appendRevision: (record) => {
       revisions.push(record);
     },
@@ -153,6 +165,7 @@ export function createInMemoryTimelineRepository(
     const savedProjects = new Map(projects);
     const savedCategories = new Map(categories);
     const savedOverrides = new Map(fieldOverrides);
+    const savedRules = new Map(rules);
     const savedRevisions = [...revisions];
     try {
       return fn();
@@ -163,6 +176,7 @@ export function createInMemoryTimelineRepository(
       projects = savedProjects;
       categories = savedCategories;
       fieldOverrides = savedOverrides;
+      rules = savedRules;
       revisions = savedRevisions;
       throw error;
     }
@@ -182,6 +196,14 @@ export function createInMemoryTimelineRepository(
         canUndo: backend.hasUndoableRevision(),
         projects: backend.listProjects(),
         categories: backend.listCategories(),
+      };
+    },
+
+    listRules(): RulesState {
+      return {
+        revision: currentRevision,
+        canUndo: backend.hasUndoableRevision(),
+        rules: backend.listRules(),
       };
     },
 
@@ -270,6 +292,8 @@ export function createInMemoryTimelineRepository(
       runTransaction(() =>
         executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
       ),
+    replaceRules: (command) =>
+      runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
     close() {
