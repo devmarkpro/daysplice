@@ -16,6 +16,7 @@ import {
 import {
   assertLoopbackActivityWatchUrl,
   assertSafeActivityWatchPath,
+  stripTrailingSlashes,
   type ActivityWatchAdapterConfig,
 } from "../config.ts";
 import { ActivityWatchAdapterError } from "./errors.ts";
@@ -426,7 +427,7 @@ export function createActivityWatchAdapter(
 ): ActivityWatchAdapter {
   const normalizedBaseUrl = assertLoopbackActivityWatchUrl(options.activityWatchUrl);
   const baseUrl = new URL(normalizedBaseUrl);
-  const basePathname = baseUrl.pathname.replace(/\/+$/, "");
+  const basePathname = stripTrailingSlashes(baseUrl.pathname);
 
   const bucketsPath = assertSafeActivityWatchPath(
     options.adapterConfig.bucketsPath,
