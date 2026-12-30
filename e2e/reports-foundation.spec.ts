@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
+import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 test("reports foundation end-to-end: shared filters, Observed vs Edited parity, non-double-counted site attribution, distinct Unknown/Unassigned/Unattributed, ECharts + accessible table, max-range guard, drill-down & filter restore, privacy, and 1440/1024/390px layout (#17)", async ({
@@ -7,26 +7,7 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
 }) => {
   const fakeAw = await startFakeActivityWatch({
     clipEventsToQueryRange: true,
-    buckets: {
-      "aw-watcher-window_work-mac": {
-        id: "aw-watcher-window_work-mac",
-        type: "currentwindow",
-        client: "aw-watcher-window",
-        hostname: "work-mac",
-      },
-      "aw-watcher-afk_work-mac": {
-        id: "aw-watcher-afk_work-mac",
-        type: "afkstatus",
-        client: "aw-watcher-afk",
-        hostname: "work-mac",
-      },
-      "aw-watcher-web-chrome_work-mac": {
-        id: "aw-watcher-web-chrome_work-mac",
-        type: "web.tab.current",
-        client: "aw-watcher-web-chrome",
-        hostname: "work-mac",
-      },
-    },
+    buckets: createStandardWebBuckets("work-mac"),
     eventsByBucket: {
       "aw-watcher-window_work-mac": [
         {

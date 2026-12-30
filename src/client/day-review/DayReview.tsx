@@ -989,33 +989,33 @@ export function DayReview({
       );
     }
 
-    if (review.rangeView === "reports") {
-      if (review.devices.status === "ready" && review.devices.data.devices.length === 0) {
-        return (
-          <div className={styles.statePanel} role="status">
-            <span className={styles.stateIcon} data-tone="neutral">
-              <DayReviewIcon name="monitor" />
-            </span>
-            <h2>No ActivityWatch watchers found</h2>
-            <p className={styles.stateCopy}>
-              ActivityWatch is reachable, but no window or idle watcher buckets were discovered yet.
-            </p>
-            <div className={styles.stateActions}>
-              <button type="button" className={styles.primaryButton} onClick={review.retry}>
-                Retry discovery
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => review.setMode("demo")}
-              >
-                Open Demo mode
-              </button>
-            </div>
+    if (review.devices.status === "ready" && review.devices.data.devices.length === 0) {
+      return (
+        <div className={styles.statePanel} role="status">
+          <span className={styles.stateIcon} data-tone="neutral">
+            <DayReviewIcon name="monitor" />
+          </span>
+          <h2>No ActivityWatch watchers found</h2>
+          <p className={styles.stateCopy}>
+            ActivityWatch is reachable, but no window or idle watcher buckets were discovered yet.
+          </p>
+          <div className={styles.stateActions}>
+            <button type="button" className={styles.primaryButton} onClick={review.retry}>
+              Retry discovery
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => review.setMode("demo")}
+            >
+              Open Demo mode
+            </button>
           </div>
-        );
-      }
+        </div>
+      );
+    }
 
+    if (review.rangeView === "reports") {
       return (
         <ReportsWorkspace
           key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
@@ -1043,32 +1043,6 @@ export function DayReview({
           <p className={styles.stateCopy}>
             Reconstructing observed intervals in {reportingTimeZone ?? "reporting timezone"}.
           </p>
-        </div>
-      );
-    }
-
-    if (review.devices.status === "ready" && review.devices.data.devices.length === 0) {
-      return (
-        <div className={styles.statePanel} role="status">
-          <span className={styles.stateIcon} data-tone="neutral">
-            <DayReviewIcon name="monitor" />
-          </span>
-          <h2>No ActivityWatch watchers found</h2>
-          <p className={styles.stateCopy}>
-            ActivityWatch is reachable, but no window or idle watcher buckets were discovered yet.
-          </p>
-          <div className={styles.stateActions}>
-            <button type="button" className={styles.primaryButton} onClick={review.retry}>
-              Retry discovery
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={() => review.setMode("demo")}
-            >
-              Open Demo mode
-            </button>
-          </div>
         </div>
       );
     }

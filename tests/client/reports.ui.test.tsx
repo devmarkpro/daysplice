@@ -4,12 +4,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDayspliceClient, type ClientTransport } from "../../src/client/api/index.ts";
 import { App } from "../../src/client/App.tsx";
 import {
+  CONTRACT_VERSION,
   DEVICES_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
   REPORTS_SUMMARY_ENDPOINT_PATH,
   SESSION_ENDPOINT_PATH,
 } from "../../src/contracts/index.ts";
+import {
+  computeActivityReport,
+  createDefaultGlobalCategories,
+  reconstructEditedTimeline,
+  reconstructObservedTimeline,
+  type Project,
+  type SavedTimelineEntry,
+} from "../../src/domain/index.ts";
 
 afterEach(() => {
   cleanup();
@@ -28,50 +37,128 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
     webBucketIds: ["aw-watcher-web-chrome_workstation-alpha"],
     watchers: { window: "present" as const, afk: "present" as const, web: "present" as const },
   };
-  const projects = [
+  const projects: Project[] = [
     {
       id: "proj-atlas",
       name: "Atlas",
-      color: "teal" as const,
+      color: "teal",
       archivedAt: null,
       createdAt: "2026-03-09T00:00:00.000Z",
       updatedAt: "2026-03-09T00:00:00.000Z",
     },
   ];
-  const categories = [
-    {
-      id: "cat-development",
-      name: "Development",
-      color: "teal" as const,
-      scope: "global" as const,
-      projectId: null,
-      archivedAt: null,
-      createdAt: "2026-03-09T00:00:00.000Z",
-      updatedAt: "2026-03-09T00:00:00.000Z",
-    },
-    {
-      id: "cat-meeting",
-      name: "Meeting",
-      color: "rose" as const,
-      scope: "global" as const,
-      projectId: null,
-      archivedAt: null,
-      createdAt: "2026-03-09T00:00:00.000Z",
-      updatedAt: "2026-03-09T00:00:00.000Z",
-    },
-  ];
+  const categories = createDefaultGlobalCategories();
 
-  // 8 distinct attribution items (to exercise dense >7 Other grouping + expansion) totaling 8 * 10m = 80m
-  const denseAttributions = [
-    { kind: "site" as const, key: "site:docs.example.test", label: "docs.example.test", viaApps: ["Google Chrome"], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Code Studio", label: "Code Studio", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Terminal", label: "Terminal", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Notebook", label: "Notebook", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Design Canvas", label: "Design Canvas", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Team Chat", label: "Team Chat", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "app" as const, key: "app:Calendar", label: "Calendar", viaApps: [], durationMs: 10 * 60_000 },
-    { kind: "unattributed" as const, key: "unattributed", label: "Unattributed", viaApps: [], durationMs: 10 * 60_000 },
+  // 7 distinct captured tools (10m each = 70m) + 1 manual meeting (10m, category-only -> project unassigned!)
+  // = 8 attribution rows (>7 triggers Other grouping) totaling 80m, plus 15m idle and 25m unconfirmed Unknown!
+  const toolApps = [
+    "Google Chrome",
+    "Code Studio",
+    "Terminal",
+    "Notebook",
+    "Design Canvas",
+    "Team Chat",
+    "Calendar",
   ];
+  const observed = reconstructObservedTimeline({
+    query: {
+      kind: "half-open-range",
+      deviceId: device.deviceId,
+      start: "2026-03-09T00:00:00.000Z",
+      end: "2026-03-16T00:00:00.000Z",
+      reportingTimeZone: "UTC",
+    },
+    windowEvents: [
+      ...toolApps.map((app, idx) => {
+        const startMin = idx * 10;
+        const endMin = startMin + 10;
+        return {
+          bucketId: device.windowBucketId,
+          eventId: `w-${String(idx)}`,
+          deviceId: device.deviceId,
+          app,
+          title: `${app} private`,
+          start: `2026-03-09T${String(9 + Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}:00.000Z`,
+          end: `2026-03-09T${String(9 + Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}:00.000Z`,
+        };
+      }),
+      // 11:00-11:25 unconfirmed window event (no idle confirmation) -> 25m Unknown!
+      {
+        bucketId: device.windowBucketId,
+        eventId: "w-unk",
+        deviceId: device.deviceId,
+        app: "Terminal",
+        title: "unconfirmed",
+        start: "2026-03-09T11:00:00.000Z",
+        end: "2026-03-09T11:25:00.000Z",
+      },
+    ],
+    idleEvents: [
+      {
+        bucketId: device.afkBucketId,
+        eventId: "a-active",
+        deviceId: device.deviceId,
+        status: "not-afk",
+        start: "2026-03-09T09:00:00.000Z",
+        end: "2026-03-09T10:10:00.000Z",
+      },
+      {
+        bucketId: device.afkBucketId,
+        eventId: "a-idle",
+        deviceId: device.deviceId,
+        status: "afk",
+        start: "2026-03-09T10:20:00.000Z",
+        end: "2026-03-09T10:35:00.000Z",
+      },
+    ],
+    webEvents: [
+      {
+        bucketId: "aw-watcher-web-chrome_workstation-alpha",
+        eventId: "web-1",
+        deviceId: device.deviceId,
+        browserFamily: "chrome",
+        url: "https://docs.example.test/api",
+        start: "2026-03-09T09:00:00.000Z",
+        end: "2026-03-09T09:10:00.000Z",
+      },
+    ],
+    rules: [
+      {
+        id: "r-docs",
+        name: "Docs -> Atlas",
+        enabled: true,
+        priority: 0,
+        matchMode: "all",
+        conditions: [{ field: "site", operator: "domain-matches", value: "docs.example.test" }],
+        projectId: "proj-atlas",
+        categoryId: "cat-development",
+      },
+    ],
+  });
+
+  const manualEntry: SavedTimelineEntry = {
+    id: "entry-1",
+    deviceId: device.deviceId,
+    kind: "manual",
+    label: "Offline workshop",
+    note: "Private workshop note",
+    start: "2026-03-09T10:10:00.000Z",
+    end: "2026-03-09T10:20:00.000Z",
+    projectId: null,
+    categoryId: "cat-meeting",
+    hiddenSpanId: null,
+    sourceAnchors: [],
+    createdAt: "2026-03-09T12:00:00.000Z",
+    updatedAt: "2026-03-09T12:00:00.000Z",
+  };
+
+  const edited = reconstructEditedTimeline({
+    deviceId: device.deviceId,
+    observed,
+    entries: [manualEntry],
+    hiddenSpans: [],
+    fieldOverrides: [],
+  });
 
   const transport: ClientTransport = {
     async request(req) {
@@ -79,7 +166,7 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
+            contractVersion: CONTRACT_VERSION,
             service: "daysplice",
             status: "ok",
             appVersion: "0.1.0",
@@ -93,7 +180,7 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
+            contractVersion: CONTRACT_VERSION,
             authenticated: true,
             csrfToken: "csrf-17",
             expiresAt: "2026-03-10T12:00:00.000Z",
@@ -104,7 +191,7 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
+            contractVersion: CONTRACT_VERSION,
             reportingTimeZone: "UTC",
             status: "ready",
             devices: [device],
@@ -118,7 +205,7 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
           return {
             status: 500,
             body: {
-              contractVersion: "1.0",
+              contractVersion: CONTRACT_VERSION,
               code: "internal-error",
               message: "Temporary report failure.",
             },
@@ -126,185 +213,36 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
         }
         const url = new URL(`http://127.0.0.1${req.path}`);
         const basis = url.searchParams.get("basis") === "observed" ? "observed" : "edited";
-        const projectId = url.searchParams.get("projectId");
-        const categoryId = url.searchParams.get("categoryId");
-
-        const activeAttrs =
-          basis === "observed"
-            ? denseAttributions.filter((a) => a.kind !== "unattributed")
-            : denseAttributions;
-        const allIntervals = activeAttrs.map((attr, idx) => {
-          const totalStartMin = idx * 10;
-          const startHour = 9 + Math.floor(totalStartMin / 60);
-          const startMin = totalStartMin % 60;
-          const totalEndMin = totalStartMin + 10;
-          const endHour = 9 + Math.floor(totalEndMin / 60);
-          const endMin = totalEndMin % 60;
-          const startIso = `2026-03-09T${String(startHour).padStart(2, "0")}:${String(startMin).padStart(2, "0")}:00.000Z`;
-          const endIso = `2026-03-09T${String(endHour).padStart(2, "0")}:${String(endMin).padStart(2, "0")}:00.000Z`;
-          const isManual = attr.kind === "unattributed";
-          return {
-            id: `2026-03-09:${attr.key}:${String(idx)}`,
-            selectionKey: isManual ? "entry:entry-1" : `active:${startIso}:${endIso}:${attr.label}`,
-            kind: isManual ? ("manual-entry" as const) : ("active" as const),
-            entryId: isManual ? "entry-1" : null,
-            localDate: "2026-03-09",
-            start: startIso,
-            end: endIso,
-            durationMs: attr.durationMs,
-            label: isManual ? "Offline workshop" : attr.label,
-            attributionKind: attr.kind,
-            attributionKey: attr.key,
-            viaApp: attr.viaApps[0] ?? null,
-            projectId: idx === 0 ? "proj-atlas" : null,
-            categoryId: isManual ? "cat-meeting" : idx === 0 ? "cat-development" : null,
-          };
+        const report = computeActivityReport({
+          basis,
+          reportingTimeZone: "UTC",
+          rangeStart: observed.rangeStart,
+          rangeEnd: observed.rangeEnd,
+          rangeDurationMs: observed.rangeDurationMs,
+          observed,
+          edited,
+          projects,
+          categories,
+          filter: {
+            projectId: url.searchParams.get("projectId"),
+            categoryId: url.searchParams.get("categoryId"),
+          },
         });
-
-        const totalActiveMs = allIntervals.reduce((acc, i) => acc + i.durationMs, 0);
-        const intervals = allIntervals.filter((i) => {
-          if (projectId !== null) {
-            const matchProj = projectId === "__unassigned__" ? i.projectId === null : i.projectId === projectId;
-            if (!matchProj) return false;
-          }
-          if (categoryId !== null) {
-            const matchCat = categoryId === "__unassigned__" ? i.categoryId === null : i.categoryId === categoryId;
-            if (!matchCat) return false;
-          }
-          return true;
-        });
-
-        const filteredActiveMs = intervals.reduce((acc, i) => acc + i.durationMs, 0);
-        const manualMs = intervals
-          .filter((i) => i.kind === "manual-entry")
-          .reduce((acc, i) => acc + i.durationMs, 0);
-        const observedMs = filteredActiveMs - manualMs;
-
-        const unassignedAnyMs = intervals
-          .filter((i) => i.projectId === null || i.categoryId === null)
-          .reduce((acc, i) => acc + i.durationMs, 0);
-        const unassignedCategoryMs = intervals
-          .filter((i) => i.categoryId === null)
-          .reduce((acc, i) => acc + i.durationMs, 0);
-        const unassignedProjectMs = intervals
-          .filter((i) => i.projectId === null)
-          .reduce((acc, i) => acc + i.durationMs, 0);
-
-        const byCategory = [
-          ...(unassignedCategoryMs > 0
-            ? [
-                {
-                  categoryId: null,
-                  filterValue: "__unassigned__",
-                  name: "Unassigned",
-                  color: "slate" as const,
-                  archived: false,
-                  durationMs: unassignedCategoryMs,
-                  shareRatio: filteredActiveMs > 0 ? unassignedCategoryMs / filteredActiveMs : 0,
-                  percent:
-                    filteredActiveMs > 0 ? Math.round((unassignedCategoryMs / filteredActiveMs) * 100) : 0,
-                  spanCount: intervals.filter((i) => i.categoryId === null).length,
-                },
-              ]
-            : []),
-          ...(intervals.some((i) => i.categoryId === "cat-development")
-            ? [
-                {
-                  categoryId: "cat-development",
-                  filterValue: "cat-development",
-                  name: "Development",
-                  color: "teal" as const,
-                  archived: false,
-                  durationMs: 10 * 60_000,
-                  shareRatio: filteredActiveMs > 0 ? (10 * 60_000) / filteredActiveMs : 0,
-                  percent:
-                    filteredActiveMs > 0 ? Math.round(((10 * 60_000) / filteredActiveMs) * 100) : 0,
-                  spanCount: 1,
-                },
-              ]
-            : []),
-          ...(intervals.some((i) => i.categoryId === "cat-meeting")
-            ? [
-                {
-                  categoryId: "cat-meeting",
-                  filterValue: "cat-meeting",
-                  name: "Meeting",
-                  color: "rose" as const,
-                  archived: false,
-                  durationMs: 10 * 60_000,
-                  shareRatio: filteredActiveMs > 0 ? (10 * 60_000) / filteredActiveMs : 0,
-                  percent:
-                    filteredActiveMs > 0 ? Math.round(((10 * 60_000) / filteredActiveMs) * 100) : 0,
-                  spanCount: 1,
-                },
-              ]
-            : []),
-        ];
-
-        const byProject = [
-          ...(unassignedProjectMs > 0
-            ? [
-                {
-                  projectId: null,
-                  filterValue: "__unassigned__",
-                  name: "Unassigned",
-                  color: "slate" as const,
-                  archived: false,
-                  durationMs: unassignedProjectMs,
-                  shareRatio: filteredActiveMs > 0 ? unassignedProjectMs / filteredActiveMs : 0,
-                  percent:
-                    filteredActiveMs > 0 ? Math.round((unassignedProjectMs / filteredActiveMs) * 100) : 0,
-                  spanCount: intervals.filter((i) => i.projectId === null).length,
-                },
-              ]
-            : []),
-          ...(intervals.some((i) => i.projectId === "proj-atlas")
-            ? [
-                {
-                  projectId: "proj-atlas",
-                  filterValue: "proj-atlas",
-                  name: "Atlas",
-                  color: "teal" as const,
-                  archived: false,
-                  durationMs: 10 * 60_000,
-                  shareRatio: filteredActiveMs > 0 ? (10 * 60_000) / filteredActiveMs : 0,
-                  percent:
-                    filteredActiveMs > 0 ? Math.round(((10 * 60_000) / filteredActiveMs) * 100) : 0,
-                  spanCount: 1,
-                },
-              ]
-            : []),
-        ];
-
-        const filteredAttrKeys = new Set(intervals.map((i) => i.attributionKey));
-        const byAttribution = activeAttrs
-          .filter((attr) => filteredAttrKeys.has(attr.key))
-          .map((attr) => ({
-            ...attr,
-            shareRatio: filteredActiveMs > 0 ? attr.durationMs / filteredActiveMs : 0,
-            percent: filteredActiveMs > 0 ? Math.round((attr.durationMs / filteredActiveMs) * 100) : 0,
-            spanCount: 1,
-          }));
-
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
-            basis,
-            reportingTimeZone: "UTC",
+            contractVersion: CONTRACT_VERSION,
+            basis: report.basis,
+            reportingTimeZone: report.reportingTimeZone,
             device,
             query: { kind: "half-open-range" },
-            range: {
-              start: "2026-03-09T00:00:00.000Z",
-              end: "2026-03-16T00:00:00.000Z",
-              durationMs: 7 * 24 * 60 * 60_000,
-            },
+            range: report.range,
             state: "ok",
             truncated: true,
             incompleteRanges: [
               {
                 watcher: "window",
-                bucketId: "aw-watcher-window_workstation-alpha",
+                bucketId: device.windowBucketId,
                 start: "2026-03-10T00:00:00.000Z",
                 end: "2026-03-10T06:00:00.000Z",
                 reason: "request-budget-exceeded",
@@ -313,37 +251,13 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
             revision: 3,
             projects,
             categories,
-            filter: { projectId, categoryId },
-            totals: {
-              rangeDurationMs: 7 * 24 * 60 * 60_000,
-              totalActiveMs,
-              filteredActiveMs,
-              observedActiveMs: observedMs,
-              manualEntryMs: manualMs,
-              unassignedAnyMs,
-              unassignedProjectMs,
-              unassignedCategoryMs,
-              unattributedMs: manualMs,
-              idleMs: 15 * 60_000,
-              unknownMs: 25 * 60_000,
-              hiddenMs: 0,
-            },
-            byCategory,
-            byProject,
-            byAttribution,
-            byDay: [
-              {
-                localDate: "2026-03-09",
-                filteredActiveMs,
-                shareRatio: filteredActiveMs > 0 ? 1 : 0,
-                percent: filteredActiveMs > 0 ? 100 : 0,
-                totalActiveMs,
-                idleMs: 15 * 60_000,
-                unknownMs: 25 * 60_000,
-                hiddenMs: 0,
-              },
-            ],
-            intervals,
+            filter: report.filter,
+            totals: report.totals,
+            byCategory: report.byCategory,
+            byProject: report.byProject,
+            byAttribution: report.byAttribution,
+            byDay: report.byDay,
+            intervals: report.intervals,
           },
         };
       }
@@ -351,7 +265,7 @@ function createReportsMockTransport(options?: { readonly failFirstReportOnce?: b
         return {
           status: 200,
           body: {
-            contractVersion: "1.0",
+            contractVersion: CONTRACT_VERSION,
             reportingTimeZone: "UTC",
             device,
             query: { kind: "local-day", localDate: "2026-03-09" },
@@ -426,13 +340,12 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     // 3) Switch to Apps & sites tab -> 8 items collapse to 6 + Other (2 items), then expand cleanly!
     fireEvent.click(screen.getByRole("tab", { name: "Apps & sites" }));
     const table = screen.getByTestId("report-breakdown-table");
-    expect(table.textContent).toContain("docs.example.test");
-    expect(table.textContent).toContain("via Google Chrome");
+    expect(table.textContent).toContain("Code Studio");
     expect(table.textContent).toContain("Other (2 items)");
-    expect(table.textContent).not.toContain("Calendar");
 
     fireEvent.click(within(table).getByRole("button", { name: "Expand Other" }));
-    expect(table.textContent).toContain("Calendar");
+    expect(table.textContent).toContain("docs.example.test");
+    expect(table.textContent).toContain("via Google Chrome");
     expect(table.textContent).toContain("Unattributed");
 
     // Drill into Unattributed, then switch to Observed -> stale Unattributed drilldown hides automatically!
@@ -461,7 +374,7 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     expect(screen.queryByTestId("report-echarts-prototype")).toBeNull();
     expect(screen.getByTestId("report-breakdown-table")).toBeTruthy();
 
-    // 5) Shared project filter actually updates filteredActiveMs (10m) + drill-down into docs.example.test -> Open in Day view -> change filter -> Back to report restores everything!
+    // 5) Shared project filter updates filteredActiveMs (10m) + drill-down into docs.example.test -> Open in Day view -> change filter -> Back to report restores everything!
     fireEvent.change(screen.getByLabelText("Filter by project"), {
       target: { value: "proj-atlas" },
     });
@@ -474,7 +387,9 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
       .querySelectorAll("tbody tr")[0];
     expect(docsRow).toBeDefined();
     if (docsRow !== undefined) {
-      fireEvent.click(within(docsRow as HTMLElement).getByRole("button", { name: "Inspect intervals" }));
+      fireEvent.click(
+        within(docsRow as HTMLElement).getByRole("button", { name: "Inspect intervals" }),
+      );
     }
     const drilldown = await screen.findByTestId("report-drilldown-panel");
     expect(drilldown.textContent).toContain("Supporting intervals: docs.example.test");
@@ -483,7 +398,6 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     const backBanner = await screen.findByTestId("back-to-report-banner");
     expect(backBanner.textContent).toContain("docs.example.test");
 
-    // Temporarily clear filter in Day view, then click Back to report -> restores proj-atlas + Apps & sites + docs.example.test drilldown!
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     fireEvent.click(within(backBanner).getByRole("button", { name: "← Back to report" }));
     await waitFor(() => {

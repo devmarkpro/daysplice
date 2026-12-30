@@ -152,6 +152,75 @@ function formatReportRangeBanner(report: ReportSummaryResponseV1): string {
   return `${datesLabel} · ${report.device.deviceId} · ${report.reportingTimeZone}`;
 }
 
+function makeGroupedOtherRow(
+  entry: { readonly key: string; readonly label: string; readonly durationMs: number; readonly percent: number },
+  pluralSubject: string,
+): DimensionTableRow {
+  return {
+    key: entry.key,
+    label: entry.label,
+    fullLabel: entry.label,
+    colorVar: "--ds-category-unassigned",
+    kindBadge: "Grouped",
+    detail: `Select to expand remaining ${pluralSubject}`,
+    durationMs: entry.durationMs,
+    percent: entry.percent,
+    spanCount: null,
+    isOther: true,
+    drilldown: null,
+  };
+}
+
+function buildOrgDimensionRows(
+  rows: readonly {
+    readonly id: string | null;
+    readonly filterValue: string;
+    readonly name: string;
+    readonly color: OrganizationColorV1;
+    readonly archived: boolean;
+    readonly durationMs: number;
+    readonly spanCount: number;
+  }[],
+  kind: "category" | "project",
+  totalMs: number,
+  otherExpanded: boolean,
+): DimensionTableRow[] {
+  const prefix = kind === "category" ? "cat" : "proj";
+  const plural = kind === "category" ? "categories" : "projects";
+  const grouped = groupDenseReportItems(
+    rows.map((row) => ({
+      key: `${prefix}:${row.filterValue}`,
+      label: row.archived ? `${row.name} (Archived)` : row.name,
+      durationMs: row.durationMs,
+      raw: row,
+    })),
+    totalMs,
+    { maxVisible: 6, expanded: otherExpanded },
+  );
+  return grouped.map((entry) => {
+    if (entry.isOther || entry.item === null) {
+      return makeGroupedOtherRow(entry, plural);
+    }
+    const row = entry.item.raw;
+    return {
+      key: entry.key,
+      label: entry.label,
+      fullLabel: entry.label,
+      colorVar: row.id === null ? "--ds-category-unassigned" : colorVarForOrgColor(row.color),
+      kindBadge: row.id === null ? "Unassigned" : null,
+      detail: `${String(row.spanCount)} ${row.spanCount === 1 ? "span" : "spans"}`,
+      durationMs: row.durationMs,
+      percent: entry.percent,
+      spanCount: row.spanCount,
+      isOther: false,
+      drilldown:
+        kind === "category"
+          ? { kind: "category", key: entry.key, categoryId: row.id, label: entry.label }
+          : { kind: "project", key: entry.key, projectId: row.id, label: entry.label },
+    };
+  });
+}
+
 export function ReportsWorkspace({
   reportResource,
   rangeError,
@@ -197,103 +266,21 @@ export function ReportsWorkspace({
     const totalMs = report.totals.filteredActiveMs;
 
     if (dimension === "categories") {
-      const grouped = groupDenseReportItems(
-        report.byCategory.map((row) => ({
-          key: `cat:${row.filterValue}`,
-          label: row.archived ? `${row.name} (Archived)` : row.name,
-          durationMs: row.durationMs,
-          raw: row,
-        })),
+      return buildOrgDimensionRows(
+        report.byCategory.map((row) => ({ ...row, id: row.categoryId })),
+        "category",
         totalMs,
-        { maxVisible: 6, expanded: otherExpanded },
+        otherExpanded,
       );
-      return grouped.map((entry) => {
-        if (entry.isOther || entry.item === null) {
-          return {
-            key: entry.key,
-            label: entry.label,
-            fullLabel: entry.label,
-            colorVar: "--ds-category-unassigned",
-            kindBadge: "Grouped",
-            detail: "Select to expand remaining categories",
-            durationMs: entry.durationMs,
-            percent: entry.percent,
-            spanCount: null,
-            isOther: true,
-            drilldown: null,
-          };
-        }
-        const row = entry.item.raw;
-        return {
-          key: entry.key,
-          label: entry.label,
-          fullLabel: entry.label,
-          colorVar:
-            row.categoryId === null ? "--ds-category-unassigned" : colorVarForOrgColor(row.color),
-          kindBadge: row.categoryId === null ? "Unassigned" : null,
-          detail: `${String(row.spanCount)} ${row.spanCount === 1 ? "span" : "spans"}`,
-          durationMs: row.durationMs,
-          percent: row.percent,
-          spanCount: row.spanCount,
-          isOther: false,
-          drilldown: {
-            kind: "category",
-            key: entry.key,
-            categoryId: row.categoryId,
-            label: entry.label,
-          },
-        };
-      });
     }
 
     if (dimension === "projects") {
-      const grouped = groupDenseReportItems(
-        report.byProject.map((row) => ({
-          key: `proj:${row.filterValue}`,
-          label: row.archived ? `${row.name} (Archived)` : row.name,
-          durationMs: row.durationMs,
-          raw: row,
-        })),
+      return buildOrgDimensionRows(
+        report.byProject.map((row) => ({ ...row, id: row.projectId })),
+        "project",
         totalMs,
-        { maxVisible: 6, expanded: otherExpanded },
+        otherExpanded,
       );
-      return grouped.map((entry) => {
-        if (entry.isOther || entry.item === null) {
-          return {
-            key: entry.key,
-            label: entry.label,
-            fullLabel: entry.label,
-            colorVar: "--ds-category-unassigned",
-            kindBadge: "Grouped",
-            detail: "Select to expand remaining projects",
-            durationMs: entry.durationMs,
-            percent: entry.percent,
-            spanCount: null,
-            isOther: true,
-            drilldown: null,
-          };
-        }
-        const row = entry.item.raw;
-        return {
-          key: entry.key,
-          label: entry.label,
-          fullLabel: entry.label,
-          colorVar:
-            row.projectId === null ? "--ds-category-unassigned" : colorVarForOrgColor(row.color),
-          kindBadge: row.projectId === null ? "Unassigned" : null,
-          detail: `${String(row.spanCount)} ${row.spanCount === 1 ? "span" : "spans"}`,
-          durationMs: row.durationMs,
-          percent: row.percent,
-          spanCount: row.spanCount,
-          isOther: false,
-          drilldown: {
-            kind: "project",
-            key: entry.key,
-            projectId: row.projectId,
-            label: entry.label,
-          },
-        };
-      });
     }
 
     if (dimension === "attribution") {
@@ -309,19 +296,7 @@ export function ReportsWorkspace({
       );
       return grouped.map((entry) => {
         if (entry.isOther || entry.item === null) {
-          return {
-            key: entry.key,
-            label: entry.label,
-            fullLabel: entry.label,
-            colorVar: "--ds-category-unassigned",
-            kindBadge: "Grouped",
-            detail: "Select to expand remaining apps and sites",
-            durationMs: entry.durationMs,
-            percent: entry.percent,
-            spanCount: null,
-            isOther: true,
-            drilldown: null,
-          };
+          return makeGroupedOtherRow(entry, "apps and sites");
         }
         const row = entry.item.raw;
         const viaDetail = row.viaApps.length > 0 ? `via ${row.viaApps.join(", ")}` : "";

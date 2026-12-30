@@ -14,7 +14,7 @@ import {
 import { UNASSIGNED_FILTER_VALUE } from "../../src/domain/index.ts";
 import { createUiSessionManager } from "../../src/server/auth/index.ts";
 import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
-import { startFakeActivityWatch } from "../helpers/fakeActivityWatch.ts";
+import { createStandardWebBuckets, startFakeActivityWatch } from "../helpers/fakeActivityWatch.ts";
 
 const trackedServices: DayspliceService[] = [];
 const tempDirs: string[] = [];
@@ -38,26 +38,7 @@ describe("GET /api/v1/reports/summary and demo report parity (#17)", () => {
   it("computes read-only reports without creating SQLite, enforces 14-day max range before AW, avoids browser double counting, and separates Observed vs Edited", async () => {
     const fakeAw = await startFakeActivityWatch({
       clipEventsToQueryRange: true,
-      buckets: {
-        "aw-watcher-window_work-mac": {
-          id: "aw-watcher-window_work-mac",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "work-mac",
-        },
-        "aw-watcher-afk_work-mac": {
-          id: "aw-watcher-afk_work-mac",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "work-mac",
-        },
-        "aw-watcher-web-chrome_work-mac": {
-          id: "aw-watcher-web-chrome_work-mac",
-          type: "web.tab.current",
-          client: "aw-watcher-web-chrome",
-          hostname: "work-mac",
-        },
-      },
+      buckets: createStandardWebBuckets("work-mac"),
       eventsByBucket: {
         "aw-watcher-window_work-mac": [
           {

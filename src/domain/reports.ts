@@ -319,6 +319,73 @@ function buildLocalDayBuckets(
   return buckets;
 }
 
+interface OrgCatalogLike {
+  readonly id: string;
+  readonly name: string;
+  readonly color: OrganizationColor;
+  readonly archivedAt: string | null;
+}
+
+function buildOrgBreakdownEntries(
+  agg: ReadonlyMap<string, { readonly durationMs: number; readonly spanCount: number }>,
+  catalogById: ReadonlyMap<string, OrgCatalogLike>,
+  filteredActiveMs: number,
+  missingLabel: string,
+): {
+  readonly id: string | null;
+  readonly filterValue: string;
+  readonly name: string;
+  readonly color: OrganizationColor;
+  readonly archived: boolean;
+  readonly durationMs: number;
+  readonly shareRatio: number;
+  readonly percent: number;
+  readonly spanCount: number;
+}[] {
+  const rows = [...agg.entries()].map(([key, stats]) => {
+    const shareRatio = filteredActiveMs > 0 ? stats.durationMs / filteredActiveMs : 0;
+    const percent = Math.round(shareRatio * 100);
+    if (key === UNASSIGNED_FILTER_VALUE) {
+      return {
+        id: null,
+        filterValue: UNASSIGNED_FILTER_VALUE,
+        name: "Unassigned",
+        color: "slate" as OrganizationColor,
+        archived: false,
+        durationMs: stats.durationMs,
+        shareRatio,
+        percent,
+        spanCount: stats.spanCount,
+      };
+    }
+    const entity = catalogById.get(key);
+    return {
+      id: key,
+      filterValue: key,
+      name: entity?.name ?? missingLabel,
+      color: entity?.color ?? ("slate" as OrganizationColor),
+      archived: entity !== undefined && entity.archivedAt !== null,
+      durationMs: stats.durationMs,
+      shareRatio,
+      percent,
+      spanCount: stats.spanCount,
+    };
+  });
+  rows.sort((left, right) => {
+    if (right.durationMs !== left.durationMs) {
+      return right.durationMs - left.durationMs;
+    }
+    if (left.id === null && right.id !== null) {
+      return 1;
+    }
+    if (left.id !== null && right.id === null) {
+      return -1;
+    }
+    return compareLexicographically(left.name, right.name);
+  });
+  return rows;
+}
+
 /**
  * Computes deterministic report totals, breakdowns, and privacy-safe supporting intervals
  * directly from reconstructed Observed or Edited timelines.
@@ -529,93 +596,19 @@ export function computeActivityReport(input: {
     }
   }
 
-  const byCategory: ReportCategoryRow[] = [];
-  for (const [key, stats] of categoryAgg.entries()) {
-    const shareRatio = filteredActiveMs > 0 ? stats.durationMs / filteredActiveMs : 0;
-    const percent = Math.round(shareRatio * 100);
-    if (key === UNASSIGNED_FILTER_VALUE) {
-      byCategory.push({
-        categoryId: null,
-        filterValue: UNASSIGNED_FILTER_VALUE,
-        name: "Unassigned",
-        color: "slate",
-        archived: false,
-        durationMs: stats.durationMs,
-        shareRatio,
-        percent,
-        spanCount: stats.spanCount,
-      });
-    } else {
-      const cat = categoryById.get(key);
-      byCategory.push({
-        categoryId: key,
-        filterValue: key,
-        name: cat?.name ?? "Unknown category",
-        color: cat?.color ?? "slate",
-        archived: cat !== undefined && cat.archivedAt !== null,
-        durationMs: stats.durationMs,
-        shareRatio,
-        percent,
-        spanCount: stats.spanCount,
-      });
-    }
-  }
-  byCategory.sort((left, right) => {
-    if (right.durationMs !== left.durationMs) {
-      return right.durationMs - left.durationMs;
-    }
-    if (left.categoryId === null && right.categoryId !== null) {
-      return 1;
-    }
-    if (left.categoryId !== null && right.categoryId === null) {
-      return -1;
-    }
-    return compareLexicographically(left.name, right.name);
-  });
+  const byCategory: ReportCategoryRow[] = buildOrgBreakdownEntries(
+    categoryAgg,
+    categoryById,
+    filteredActiveMs,
+    "Unknown category",
+  ).map(({ id, ...rest }) => ({ categoryId: id, ...rest }));
 
-  const byProject: ReportProjectRow[] = [];
-  for (const [key, stats] of projectAgg.entries()) {
-    const shareRatio = filteredActiveMs > 0 ? stats.durationMs / filteredActiveMs : 0;
-    const percent = Math.round(shareRatio * 100);
-    if (key === UNASSIGNED_FILTER_VALUE) {
-      byProject.push({
-        projectId: null,
-        filterValue: UNASSIGNED_FILTER_VALUE,
-        name: "Unassigned",
-        color: "slate",
-        archived: false,
-        durationMs: stats.durationMs,
-        shareRatio,
-        percent,
-        spanCount: stats.spanCount,
-      });
-    } else {
-      const proj = projectById.get(key);
-      byProject.push({
-        projectId: key,
-        filterValue: key,
-        name: proj?.name ?? "Unknown project",
-        color: proj?.color ?? "slate",
-        archived: proj !== undefined && proj.archivedAt !== null,
-        durationMs: stats.durationMs,
-        shareRatio,
-        percent,
-        spanCount: stats.spanCount,
-      });
-    }
-  }
-  byProject.sort((left, right) => {
-    if (right.durationMs !== left.durationMs) {
-      return right.durationMs - left.durationMs;
-    }
-    if (left.projectId === null && right.projectId !== null) {
-      return 1;
-    }
-    if (left.projectId !== null && right.projectId === null) {
-      return -1;
-    }
-    return compareLexicographically(left.name, right.name);
-  });
+  const byProject: ReportProjectRow[] = buildOrgBreakdownEntries(
+    projectAgg,
+    projectById,
+    filteredActiveMs,
+    "Unknown project",
+  ).map(({ id, ...rest }) => ({ projectId: id, ...rest }));
 
   const byAttribution: ReportAttributionRow[] = [...attributionAgg.values()]
     .map((stats) => {
