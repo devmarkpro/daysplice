@@ -19,6 +19,102 @@ import {
   type ObservedWindowEventInput,
 } from "./reconstruct.ts";
 
+import {
+  getLocalDayRange,
+  isValidIsoDate,
+} from "./timeZone.ts";
+import { getLocalWeekRange } from "./weeklyTimeline.ts";
+
+export const MAX_RULES_PREVIEW_RANGE_DAYS = 14;
+export const MAX_RULES_PREVIEW_RANGE_MS = MAX_RULES_PREVIEW_RANGE_DAYS * 24 * 60 * 60_000;
+
+export type RulesPreviewScope = "day" | "week" | "custom";
+
+export type RulesPreviewRangeQuery =
+  | { readonly kind: "local-day"; readonly deviceId: string; readonly localDate: string }
+  | {
+      readonly kind: "half-open-range";
+      readonly deviceId: string;
+      readonly start: string;
+      readonly end: string;
+    };
+
+export type BuildRulesPreviewRangeResult =
+  | { readonly ok: true; readonly query: RulesPreviewRangeQuery }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Pure helper constructing a bounded read-only dry-run preview query for the chosen sample scope.
+ * Enforces the server's default 14-day (336-hour) maximum range cap including DST transitions.
+ */
+export function buildRulesPreviewRangeQuery(input: {
+  readonly scope: RulesPreviewScope;
+  readonly deviceId: string;
+  readonly selectedDate: string;
+  readonly reportingTimeZone: string;
+  readonly customStartDate?: string;
+  readonly customEndDate?: string;
+}): BuildRulesPreviewRangeResult {
+  if (input.scope === "day") {
+    if (!isValidIsoDate(input.selectedDate)) {
+      return { ok: false, message: "Choose a valid date for the preview range." };
+    }
+    return {
+      ok: true,
+      query: {
+        kind: "local-day",
+        deviceId: input.deviceId,
+        localDate: input.selectedDate,
+      },
+    };
+  }
+
+  if (input.scope === "week") {
+    if (!isValidIsoDate(input.selectedDate)) {
+      return { ok: false, message: "Choose a valid date for the preview week." };
+    }
+    const week = getLocalWeekRange(input.selectedDate, input.reportingTimeZone);
+    return {
+      ok: true,
+      query: {
+        kind: "half-open-range",
+        deviceId: input.deviceId,
+        start: week.start,
+        end: week.end,
+      },
+    };
+  }
+
+  const startDate = input.customStartDate ?? "";
+  const endDate = input.customEndDate ?? "";
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
+    return { ok: false, message: "Choose valid start and end dates for the preview range." };
+  }
+  if (endDate < startDate) {
+    return { ok: false, message: "Preview end date must be on or after start date." };
+  }
+
+  const startRange = getLocalDayRange(startDate, input.reportingTimeZone);
+  const endRange = getLocalDayRange(endDate, input.reportingTimeZone);
+  const spanMs = endRange.endMs - startRange.startMs;
+  if (spanMs > MAX_RULES_PREVIEW_RANGE_MS) {
+    return {
+      ok: false,
+      message: `Preview sample range cannot exceed ${String(MAX_RULES_PREVIEW_RANGE_DAYS)} days (336 hours).`,
+    };
+  }
+
+  return {
+    ok: true,
+    query: {
+      kind: "half-open-range",
+      deviceId: input.deviceId,
+      start: startRange.start,
+      end: endRange.end,
+    },
+  };
+}
+
 /**
  * Pure read-only dry-run preview comparing the current active ruleset against a candidate
  * ruleset over the supplied evidence and existing manual edits/overrides. Writes nothing.

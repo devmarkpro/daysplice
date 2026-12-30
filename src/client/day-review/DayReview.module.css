@@ -136,16 +136,25 @@
 
 .toolbar {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--ds-space-4);
+  flex-direction: column;
+  gap: var(--ds-space-3);
   padding: var(--ds-space-6) 0 var(--ds-space-5);
 }
 
-.dateGroup {
+.toolbarHeaderRow {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.toolbarActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--ds-space-3);
   min-width: 0;
 }
@@ -2278,10 +2287,302 @@
   white-space: nowrap;
 }
 
+.rulesBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+
+.ruleEmptyState {
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-block);
+  border: 1px dashed var(--ds-edge-strong);
+  background: var(--ds-bg-ink);
+}
+
+.ruleCardList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+
+.ruleCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-bg-ink);
+}
+
+.ruleCard[data-disabled="true"] {
+  border-style: dashed;
+  border-color: var(--ds-divider-quiet);
+}
+
+.ruleCard[data-invalid="true"] {
+  border-color: var(--ds-status-error);
+}
+
+.ruleCardHeader {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.ruleOrderBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ds-swatch-button-size);
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruleSectionTitle {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-weight: 600;
+}
+
+.ruleOrderControls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.ruleToggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  cursor: pointer;
+}
+
+.ruleCardHeader > button:last-child {
+  margin-left: auto;
+}
+
+.ruleMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+
+.ruleConditionsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.ruleSubHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.ruleConditionList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.ruleConditionItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+
+.ruleConditionRow {
+  display: grid;
+  grid-template-columns:
+    minmax(var(--ds-rule-cond-field-min), 1fr)
+    minmax(var(--ds-rule-cond-op-min), 1fr)
+    minmax(var(--ds-rule-cond-value-min), 2fr)
+    auto
+    auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.ruleErrorList {
+  list-style: none;
+  margin: 0;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-status-error);
+  background: var(--ds-surface-slate);
+  color: var(--ds-status-error);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+}
+
+.ruleSubPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+}
+
+.ruleSampleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+
+.rulePreviewControls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+}
+
+.ruleCustomDateRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.rulePreviewResults {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+
+.ruleMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ds-space-2);
+}
+
+.ruleMetricCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-half);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-surface-slate);
+  font-variant-numeric: tabular-nums;
+}
+
+.ruleMetricCard strong {
+  font-size: var(--ds-text-section-size);
+  line-height: var(--ds-text-section-line);
+  color: var(--ds-text-primary);
+}
+
+.ruleMatchBreakdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.ruleMatchList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+
+.ruleMatchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-surface-slate);
+  font-size: var(--ds-text-meta-size);
+}
+
+.ruleExamplesWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.ruleExamplesTableScroll {
+  overflow-x: auto;
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+}
+
+.ruleExamplesTable {
+  width: 100%;
+  min-width: var(--ds-rule-table-min-width);
+  border-collapse: collapse;
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  overflow-wrap: break-word;
+}
+
+.ruleExamplesTable th,
+.ruleExamplesTable td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-divider-quiet);
+}
+
+.ruleExamplesTable th {
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ruleExamplesTable td:nth-child(1) {
+  white-space: nowrap;
+}
+
+.ruleExamplesTable td:nth-child(2),
+.ruleExamplesTable td:nth-child(3),
+.ruleExamplesTable td:nth-child(4) {
+  min-width: var(--ds-rule-table-col-min);
+}
+
+.ruleExamplesTable td:nth-child(5) {
+  min-width: var(--ds-rule-table-why-min);
+}
+
+.ruleExamplesTable tr:last-child td {
+  border-bottom: none;
+}
+
 @media (max-width: 780px) {
   .orgPanelGrid,
-  .orgEditorGrid {
+  .orgEditorGrid,
+  .ruleMetaGrid,
+  .ruleSampleGrid,
+  .ruleConditionRow {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ruleMetricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

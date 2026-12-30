@@ -178,7 +178,15 @@ export {
   type WeeklyGestureDstStatus,
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
-export { previewAssignmentRuleset } from "./rulesPreview.ts";
+export {
+  MAX_RULES_PREVIEW_RANGE_DAYS,
+  MAX_RULES_PREVIEW_RANGE_MS,
+  buildRulesPreviewRangeQuery,
+  previewAssignmentRuleset,
+  type BuildRulesPreviewRangeResult,
+  type RulesPreviewRangeQuery,
+  type RulesPreviewScope,
+} from "./rulesPreview.ts";
 export {
   buildWeeklyTimeGrid,
   getDefaultNewEntryInterval,
