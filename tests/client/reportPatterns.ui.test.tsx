@@ -1,23 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDayspliceClient, type ClientTransport } from "../../src/client/api/index.ts";
+import { createDayspliceClient } from "../../src/client/api/index.ts";
 import { App } from "../../src/client/App.tsx";
 import {
-  CONTRACT_VERSION,
-  DEVICES_ENDPOINT_PATH,
-  EDITED_TIMELINE_ENDPOINT_PATH,
-  HEALTH_ENDPOINT_PATH,
-  REPORTS_SUMMARY_ENDPOINT_PATH,
-  SESSION_ENDPOINT_PATH,
-} from "../../src/contracts/index.ts";
-import {
-  computeActivityReport,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
   type Category,
   type OrganizationColor,
 } from "../../src/domain/index.ts";
+import { createMockReportTransport } from "../helpers/mockReportTransport.ts";
 
 afterEach(() => {
   cleanup();
@@ -104,7 +96,9 @@ function createPatternsTransport() {
       enabled: true,
       priority: idx,
       matchMode: "all" as const,
-      conditions: [{ field: "app" as const, operator: "equals" as const, value: `App ${String(idx + 1)}` }],
+      conditions: [
+        { field: "app" as const, operator: "equals" as const, value: `App ${String(idx + 1)}` },
+      ],
       projectId: null,
       categoryId: cat.id,
     })),
@@ -118,136 +112,13 @@ function createPatternsTransport() {
     fieldOverrides: [],
   });
 
-  const transport: ClientTransport = {
-    async request(req) {
-      if (req.path === HEALTH_ENDPOINT_PATH) {
-        return {
-          status: 200,
-          body: {
-            contractVersion: CONTRACT_VERSION,
-            service: "daysplice",
-            status: "ok",
-            appVersion: "0.1.0",
-            reportingTimeZone: "UTC",
-            activityWatchMode: "not-contacted",
-            checkedAt: "2026-03-09T12:00:00.000Z",
-          },
-        };
-      }
-      if (req.path === SESSION_ENDPOINT_PATH) {
-        return {
-          status: 200,
-          body: {
-            contractVersion: CONTRACT_VERSION,
-            authenticated: true,
-            csrfToken: "csrf-18",
-            expiresAt: "2026-03-10T12:00:00.000Z",
-          },
-        };
-      }
-      if (req.path === DEVICES_ENDPOINT_PATH) {
-        return {
-          status: 200,
-          body: {
-            contractVersion: CONTRACT_VERSION,
-            reportingTimeZone: "UTC",
-            status: "ready",
-            devices: [device],
-          },
-        };
-      }
-      if (req.path.startsWith(`${REPORTS_SUMMARY_ENDPOINT_PATH}?`)) {
-        const url = new URL(`http://127.0.0.1${req.path}`);
-        const basis = url.searchParams.get("basis") === "observed" ? "observed" : "edited";
-        const report = computeActivityReport({
-          basis,
-          reportingTimeZone: "UTC",
-          rangeStart: observed.rangeStart,
-          rangeEnd: observed.rangeEnd,
-          rangeDurationMs: observed.rangeDurationMs,
-          observed,
-          edited,
-          projects: [],
-          categories,
-          filter: {
-            projectId: url.searchParams.get("projectId"),
-            categoryId: url.searchParams.get("categoryId"),
-          },
-        });
-        return {
-          status: 200,
-          body: {
-            contractVersion: CONTRACT_VERSION,
-            basis: report.basis,
-            reportingTimeZone: report.reportingTimeZone,
-            device,
-            query: { kind: "half-open-range" },
-            range: report.range,
-            state: "ok",
-            truncated: false,
-            incompleteRanges: [],
-            revision: 1,
-            projects: [],
-            categories,
-            filter: report.filter,
-            totals: report.totals,
-            byCategory: report.byCategory,
-            byProject: report.byProject,
-            byAttribution: report.byAttribution,
-            byDay: report.byDay,
-            intervals: report.intervals,
-            coverageSpans: report.coverageSpans,
-          },
-        };
-      }
-      if (req.path.startsWith(`${EDITED_TIMELINE_ENDPOINT_PATH}?`)) {
-        return {
-          status: 200,
-          body: {
-            contractVersion: CONTRACT_VERSION,
-            reportingTimeZone: "UTC",
-            device,
-            query: { kind: "local-day", localDate: "2026-03-09" },
-            range: {
-              start: "2026-03-09T00:00:00.000Z",
-              end: "2026-03-10T00:00:00.000Z",
-              durationMs: 24 * 60 * 60_000,
-            },
-            state: "empty",
-            truncated: false,
-            incompleteRanges: [],
-            revision: 1,
-            canUndo: false,
-            projects: [],
-            categories,
-            observed: {
-              basis: "observed",
-              spans: [],
-              totals: { activeMs: 0, idleMs: 0, unknownMs: 0 },
-            },
-            edited: {
-              basis: "edited",
-              spans: [],
-              totals: {
-                activeMs: 0,
-                observedActiveMs: 0,
-                manualEntryMs: 0,
-                hiddenMs: 0,
-                idleMs: 0,
-                unknownMs: 0,
-              },
-              entries: [],
-              hiddenSpans: [],
-              fieldOverrides: [],
-            },
-          },
-        };
-      }
-      throw new Error(`Unexpected request: ${req.method} ${req.path}`);
-    },
-  };
-
-  return transport;
+  return createMockReportTransport({
+    device,
+    observed,
+    edited,
+    projects: [],
+    categories,
+  }).transport;
 }
 
 describe("CategoryDistributionRing and WeeklyCategoryHeatmap UI (#18)", () => {
@@ -294,7 +165,9 @@ describe("CategoryDistributionRing and WeeklyCategoryHeatmap UI (#18)", () => {
       .querySelectorAll("tbody tr")[0];
     expect(firstBinRow).toBeDefined();
     if (firstBinRow !== undefined) {
-      fireEvent.click(within(firstBinRow as HTMLElement).getByRole("button", { name: "Inspect bin" }));
+      fireEvent.click(
+        within(firstBinRow as HTMLElement).getByRole("button", { name: "Inspect bin" }),
+      );
     }
     const detail = within(heatSection).getByTestId("heatmap-cell-detail");
     expect(detail.textContent).toContain("09:00 – 09:30 (30m bin)");
