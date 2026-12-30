@@ -9,6 +9,6 @@
 
 ## 2. Cross-date move and resize across columns and midnight (#12)
 
-- [ ] 2.1 Add cross-date column move (preserving exact elapsed duration) and midnight-crossing edge resize on `WeekTimelineGrid` with live two-date destination/conflict previews, auto-scroll, Escape/pointer cancel, and atomic undo.
-- [ ] 2.2 Add equivalent keyboard day/time move controls, exact date/time field integration, and explicit nonexistent/ambiguous DST time explanations.
-- [ ] 2.3 Verify both Week and Day views refresh consistently with zero duplicate or lost entries across reload and undo with Vitest and Playwright E2E tests.
+- [x] 2.1 Add cross-date column move (preserving exact elapsed duration) and midnight-crossing edge resize on `WeekTimelineGrid` with live two-date destination/conflict previews, auto-scroll, Escape/pointer cancel, and atomic undo.
+- [x] 2.2 Add equivalent keyboard day/time move controls, exact date/time field integration, and explicit nonexistent/ambiguous DST time explanations.
+- [x] 2.3 Verify both Week and Day views refresh consistently with zero duplicate or lost entries across reload and undo with Vitest and Playwright E2E tests.

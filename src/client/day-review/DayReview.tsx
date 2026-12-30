@@ -1,17 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DiscoveredDeviceV1 } from "../../contracts/index.ts";
+import type {
+  DiscoveredDeviceV1,
+  SavedTimelineEntryV1,
+  SourceAnchorV1,
+} from "../../contracts/index.ts";
 import {
   formatLocalDateLabel,
+  formatLocalDateTimePreview,
   formatLocalWeekRangeLabel,
   getLocalDateTimeInputParts,
   getLocalWeekDates,
+  getZonedDateTimeParts,
   sliceWeeklyEditedTimeline,
+  type WeeklyGesturePreview,
 } from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
 import { DEMO_DEVICE_DISPLAY_NAMES } from "./demoClient.ts";
-import { EntryEditorPanel, type EntryEditorSession } from "./EntryEditorPanel.tsx";
+import {
+  EntryEditorPanel,
+  type DraftTimeOverride,
+  type EntryEditorSession,
+} from "./EntryEditorPanel.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import {
@@ -25,6 +36,7 @@ import {
   type SelectedIntervalRef,
   type WeekScrollPosition,
 } from "./WeekTimelineGrid.tsx";
+import type { WeekGestureTarget } from "./useWeekTimelineGesture.ts";
 
 export interface DayReviewProps {
   readonly liveClient: DayspliceClient;
@@ -255,6 +267,197 @@ export function DayReview({
     review.setRangeView("day");
   }
 
+  function commitGestureMutation(params: {
+    readonly target:
+      | {
+          readonly targetKind: "saved-entry";
+          readonly entry: SavedTimelineEntryV1;
+          readonly hideNoteUntilRevealed: boolean;
+        }
+      | {
+          readonly targetKind: "captured-active";
+          readonly app: string;
+          readonly originalStart: string;
+          readonly originalEnd: string;
+          readonly sourceAnchors: readonly SourceAnchorV1[];
+        };
+    readonly nextStart: string;
+    readonly nextEnd: string;
+    readonly correctionReason: "moved" | "resized";
+    readonly requiresEditorHandoff: boolean;
+    readonly overrideDraftTimes?: DraftTimeOverride;
+    readonly correctOriginLabel: string;
+    readonly actionLabelPrefix: string;
+    readonly focusSavedEntryOnSuccess?: "undo";
+    readonly onSavedEntrySuccess?: () => void;
+    readonly onCapturedSuccess?: () => void;
+  }): void {
+    if (readyTimeline === null) {
+      return;
+    }
+
+    const timeOverrides =
+      params.overrideDraftTimes !== undefined
+        ? { overrideDraftTimes: params.overrideDraftTimes }
+        : {
+            overrideStartIso: params.nextStart,
+            overrideEndIso: params.nextEnd,
+          };
+
+    const openHandoffEditor = (preserveMutationError: boolean): void => {
+      if (params.target.targetKind === "saved-entry") {
+        openEditor(
+          {
+            mode: "edit",
+            entry: params.target.entry,
+            ...timeOverrides,
+            hideNoteUntilRevealed: params.target.hideNoteUntilRevealed,
+          },
+          { preserveMutationError },
+        );
+      } else {
+        openEditor(
+          {
+            mode: "correct",
+            originLabel: params.correctOriginLabel,
+            initialLabel: params.target.app,
+            anchorStart: params.target.originalStart,
+            anchorEnd: params.target.originalEnd,
+            ...timeOverrides,
+            sourceAnchors: params.target.sourceAnchors,
+          },
+          { preserveMutationError },
+        );
+      }
+    };
+
+    if (params.requiresEditorHandoff) {
+      openHandoffEditor(false);
+      return;
+    }
+
+    if (params.target.targetKind === "saved-entry") {
+      const savedEntryId = params.target.entry.id;
+      void runDirectAction(
+        `${params.actionLabelPrefix} entry`,
+        () =>
+          review.updateEntry(
+            savedEntryId,
+            {
+              start: params.nextStart,
+              end: params.nextEnd,
+            },
+            {
+              onEntryConflict: () => {
+                openHandoffEditor(true);
+              },
+            },
+          ),
+        {
+          ...(params.onSavedEntrySuccess !== undefined
+            ? { onSuccess: params.onSavedEntrySuccess }
+            : {}),
+          ...(params.focusSavedEntryOnSuccess !== undefined
+            ? { focusTargetOnSuccess: params.focusSavedEntryOnSuccess }
+            : {}),
+        },
+      );
+      return;
+    }
+
+    const capturedTarget = params.target;
+    void runDirectAction(
+      `${params.actionLabelPrefix} captured interval`,
+      () =>
+        review.correctCapturedSpan(
+          {
+            deviceId: readyTimeline.device.deviceId,
+            label: capturedTarget.app,
+            anchorStart: capturedTarget.originalStart,
+            anchorEnd: capturedTarget.originalEnd,
+            start: params.nextStart,
+            end: params.nextEnd,
+            reason: params.correctionReason,
+            sourceAnchors: [...capturedTarget.sourceAnchors],
+          },
+          {
+            onEntryConflict: () => {
+              openHandoffEditor(true);
+            },
+          },
+        ),
+      {
+        ...(params.onCapturedSuccess !== undefined ? { onSuccess: params.onCapturedSuccess } : {}),
+        focusTargetOnSuccess: "undo",
+      },
+    );
+  }
+
+  function handleCommitWeekGesture(
+    target: WeekGestureTarget,
+    preview: WeeklyGesturePreview,
+  ): void {
+    if (readyTimeline === null) {
+      return;
+    }
+
+    const originalStartDate = getZonedDateTimeParts(
+      Date.parse(preview.originalStart),
+      readyTimeline.reportingTimeZone,
+    ).isoDate;
+    const movedAcrossDates =
+      preview.kind === "move" &&
+      (preview.dayOffset !== 0 || preview.targetLocalDate !== originalStartDate);
+    const nonexistentDraft =
+      preview.dstStatus.kind === "nonexistent"
+        ? {
+            startDate: preview.dstStatus.localDate,
+            startTime: preview.dstStatus.localTime,
+            endDate: preview.dstStatus.endLocalDate,
+            endTime: preview.dstStatus.endLocalTime,
+          }
+        : undefined;
+
+    commitGestureMutation({
+      target:
+        target.targetKind === "saved-entry"
+          ? {
+              targetKind: "saved-entry",
+              entry: target.entry,
+              hideNoteUntilRevealed: true,
+            }
+          : target,
+      nextStart: preview.nextStart,
+      nextEnd: preview.nextEnd,
+      correctionReason: preview.correctionReason,
+      requiresEditorHandoff: preview.requiresEditorHandoff,
+      ...(nonexistentDraft !== undefined ? { overrideDraftTimes: nonexistentDraft } : {}),
+      correctOriginLabel:
+        target.targetKind === "captured-active"
+          ? `Reschedule captured ${target.app} (${formatLocalDateTimePreview(target.originalStart, readyTimeline.reportingTimeZone, target.originLocalDate)})`
+          : "",
+      actionLabelPrefix: "Move or resize across dates:",
+      focusSavedEntryOnSuccess: "undo",
+      onSavedEntrySuccess: () => {
+        if (movedAcrossDates && preview.targetLocalDate !== review.selectedDate) {
+          handleSelectDate(preview.targetLocalDate);
+        }
+        if (target.targetKind === "saved-entry") {
+          setSelectedInterval({
+            localDate: movedAcrossDates ? preview.targetLocalDate : target.originLocalDate,
+            selectionKey: `entry:${target.entry.id}`,
+            continuationGroupId: `entry:${target.entry.id}`,
+          });
+        }
+      },
+      onCapturedSuccess: () => {
+        if (movedAcrossDates && preview.targetLocalDate !== review.selectedDate) {
+          handleSelectDate(preview.targetLocalDate);
+        }
+      },
+    });
+  }
+
   useEffect(() => {
     const pending = pendingFocusTargetRef.current;
     if (pending === null || activeEditorSession !== null || isEditBusy) {
@@ -325,14 +528,20 @@ export function DayReview({
   async function runDirectAction(
     label: string,
     action: () => Promise<boolean>,
-    options?: { readonly focusTargetOnSuccess?: "undo" },
+    options?: {
+      readonly focusTargetOnSuccess?: "undo";
+      readonly onSuccess?: () => void;
+    },
   ): Promise<void> {
     setFailedDirectAction(null);
     const ok = await action();
     if (!ok) {
       setFailedDirectAction({ label, retry: action });
-    } else if (options?.focusTargetOnSuccess !== undefined) {
-      pendingFocusTargetRef.current = options.focusTargetOnSuccess;
+    } else {
+      options?.onSuccess?.();
+      if (options?.focusTargetOnSuccess !== undefined) {
+        pendingFocusTargetRef.current = options.focusTargetOnSuccess;
+      }
     }
   }
 
@@ -416,85 +625,27 @@ export function DayReview({
             );
           },
           onCommitGesture: (target, preview) => {
-            const openConflictEditor = (preserveMutationError: boolean): void => {
-              if (target.targetKind === "saved-entry") {
-                openEditor(
-                  {
-                    mode: "edit",
-                    entry: target.entry,
-                    overrideStartIso: preview.nextStart,
-                    overrideEndIso: preview.nextEnd,
-                    hideNoteUntilRevealed: !target.isExpanded,
-                  },
-                  { preserveMutationError },
-                );
-              } else {
-                openEditor(
-                  {
-                    mode: "correct",
-                    originLabel: `Resolve conflict for moved ${target.app}`,
-                    initialLabel: target.app,
-                    anchorStart: target.originalStart,
-                    anchorEnd: target.originalEnd,
-                    overrideStartIso: preview.nextStart,
-                    overrideEndIso: preview.nextEnd,
-                    sourceAnchors: target.sourceAnchors,
-                  },
-                  { preserveMutationError },
-                );
-              }
-            };
-
-            if (preview.conflicts.length > 0) {
-              openConflictEditor(false);
-              return;
-            }
-
             const movedOutOfDay = preview.crossesMidnightBefore || preview.crossesMidnightAfter;
-
-            if (target.targetKind === "saved-entry") {
-              void runDirectAction(
-                "Move or resize entry",
-                () =>
-                  review.updateEntry(
-                    target.entry.id,
-                    {
-                      start: preview.nextStart,
-                      end: preview.nextEnd,
-                    },
-                    {
-                      onEntryConflict: () => {
-                        openConflictEditor(true);
-                      },
-                    },
-                  ),
-                movedOutOfDay ? { focusTargetOnSuccess: "undo" } : undefined,
-              );
-              return;
-            }
-
-            void runDirectAction(
-              "Move or resize captured interval",
-              () =>
-                review.correctCapturedSpan(
-                  {
-                    deviceId: readyTimeline.device.deviceId,
-                    label: target.app,
-                    anchorStart: target.originalStart,
-                    anchorEnd: target.originalEnd,
-                    start: preview.nextStart,
-                    end: preview.nextEnd,
-                    reason: preview.correctionReason,
-                    sourceAnchors: [...target.sourceAnchors],
-                  },
-                  {
-                    onEntryConflict: () => {
-                      openConflictEditor(true);
-                    },
-                  },
-                ),
-              { focusTargetOnSuccess: "undo" },
-            );
+            commitGestureMutation({
+              target:
+                target.targetKind === "saved-entry"
+                  ? {
+                      targetKind: "saved-entry",
+                      entry: target.entry,
+                      hideNoteUntilRevealed: !target.isExpanded,
+                    }
+                  : target,
+              nextStart: preview.nextStart,
+              nextEnd: preview.nextEnd,
+              correctionReason: preview.correctionReason,
+              requiresEditorHandoff: preview.conflicts.length > 0,
+              correctOriginLabel:
+                target.targetKind === "captured-active"
+                  ? `Resolve conflict for moved ${target.app}`
+                  : "",
+              actionLabelPrefix: "Move or resize",
+              ...(movedOutOfDay ? { focusSavedEntryOnSuccess: "undo" as const } : {}),
+            });
           },
         }
       : undefined;
@@ -506,9 +657,15 @@ export function DayReview({
       if (activeEditorSession.mode === "create") {
         editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
       } else if (activeEditorSession.mode === "correct") {
-        editorKey = `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}:${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+        const draftKey = activeEditorSession.overrideDraftTimes
+          ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
+          : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+        editorKey = `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}:${draftKey}`;
       } else if (activeEditorSession.mode === "edit") {
-        editorKey = `edit:${activeEditorSession.entry.id}:${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+        const draftKey = activeEditorSession.overrideDraftTimes
+          ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
+          : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+        editorKey = `edit:${activeEditorSession.entry.id}:${draftKey}`;
       } else {
         editorKey = `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
       }
@@ -672,12 +829,14 @@ export function DayReview({
 
         {review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
           <WeekTimelineGrid
+            deviceId={readyTimeline.device.deviceId}
             slicedWeek={slicedWeek}
             viewBasis={review.viewBasis}
             selectedDate={review.selectedDate}
             selectedInterval={selectedInterval}
             reportingTimeZone={readyTimeline.reportingTimeZone}
             savedEntries={readyTimeline.edited.entries}
+            unclippedEditedSpans={readyTimeline.edited.spans}
             missingWindowWatcher={readyTimeline.state === "missing-watcher"}
             savedScrollPositionRef={weekScrollPosRef}
             onScrollPositionChange={(pos) => {
@@ -686,6 +845,7 @@ export function DayReview({
             onSelectDate={handleSelectDate}
             onSelectInterval={handleSelectInterval}
             onOpenInDay={handleOpenInDay}
+            onCommitWeekGesture={handleCommitWeekGesture}
             editHandlers={editHandlers}
           />
         ) : showEmptyState ? (
