@@ -1,21 +1,30 @@
 import type { EditedTimelineResponseV1, HealthResponseV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
+  formatLocalWeekRangeLabel,
   formatShortLocalDateLabel,
   getEditedCoverageTotalMs,
   getObservedCoverageTotalMs,
   summarizeObservedApps,
+  type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
-import type { AsyncResource, ReviewMode, TimelineViewBasis } from "./useDayReview.ts";
+import type {
+  AsyncResource,
+  ReviewMode,
+  TimelineRangeView,
+  TimelineViewBasis,
+} from "./useDayReview.ts";
 
 export interface DaySummarySidebarProps {
   readonly mode: ReviewMode;
+  readonly rangeView: TimelineRangeView;
   readonly viewBasis: TimelineViewBasis;
   readonly selectedDate: string | null;
   readonly reportingTimeZone: string | null;
   readonly health: AsyncResource<HealthResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly slicedWeek?: WeeklyTimelineSliceResult | null;
   readonly onRefresh: () => void;
 }
 
@@ -60,23 +69,45 @@ function ServiceStatusBody({
 
 export function DaySummarySidebar({
   mode,
+  rangeView,
   viewBasis,
   selectedDate,
   reportingTimeZone,
   health,
   timeline,
+  slicedWeek = null,
   onRefresh,
 }: DaySummarySidebarProps) {
   const readyTimeline = timeline?.status === "ready" ? timeline.data : null;
-  const observedTotals = readyTimeline?.observed.totals ?? { activeMs: 0, idleMs: 0, unknownMs: 0 };
-  const editedTotals = readyTimeline?.edited.totals ?? {
-    activeMs: 0,
-    observedActiveMs: 0,
-    manualEntryMs: 0,
-    hiddenMs: 0,
-    idleMs: 0,
-    unknownMs: 0,
-  };
+  const selectedDaySlice =
+    rangeView === "week" && slicedWeek !== null
+      ? (slicedWeek.days.find((day) => day.localDate === selectedDate) ?? slicedWeek.days[0] ?? null)
+      : null;
+
+  const observedTotals =
+    selectedDaySlice?.observedTotals ??
+    readyTimeline?.observed.totals ?? { activeMs: 0, idleMs: 0, unknownMs: 0 };
+  const editedTotals =
+    selectedDaySlice?.editedTotals ??
+    readyTimeline?.edited.totals ?? {
+      activeMs: 0,
+      observedActiveMs: 0,
+      manualEntryMs: 0,
+      hiddenMs: 0,
+      idleMs: 0,
+      unknownMs: 0,
+    };
+  const weeklyObservedTotals = rangeView === "week" ? (slicedWeek?.weeklyObservedTotals ?? null) : null;
+  const weeklyEditedTotals = rangeView === "week" ? (slicedWeek?.weeklyEditedTotals ?? null) : null;
+  const weekRangeLabel =
+    rangeView === "week" && slicedWeek !== null && reportingTimeZone !== null
+      ? formatLocalWeekRangeLabel(
+          slicedWeek.week.weekStartDate,
+          slicedWeek.week.weekEndDate,
+          reportingTimeZone,
+        )
+      : null;
+
   const totalObservedMs = getObservedCoverageTotalMs(observedTotals);
   const totalEditedMs = getEditedCoverageTotalMs(editedTotals);
   const appSummaries =
@@ -196,6 +227,23 @@ export function DaySummarySidebar({
         <p className={styles.zoneFootnote}>
           Manual entries replace covered Observed time in Edited.
         </p>
+
+        {weeklyEditedTotals !== null && weekRangeLabel !== null && (
+          <div className={styles.weekTotalsBlock} data-testid="week-edited-summary">
+            <div className={styles.totalsRow}>
+              <span className={styles.totalsTerm}>Week ({weekRangeLabel})</span>
+              <strong className={styles.totalsMetric} data-testid="week-edited-active-total">
+                {formatDurationMs(weeklyEditedTotals.activeMs)}
+              </strong>
+            </div>
+            <div className={styles.totalsRow}>
+              <span className={styles.totalsTerm}>Week manual entries</span>
+              <span className={styles.totalsMetric} data-testid="week-edited-manual-total">
+                {formatDurationMs(weeklyEditedTotals.manualEntryMs)}
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       <section
@@ -262,6 +310,24 @@ export function DaySummarySidebar({
           </div>
         </dl>
 
+        {weeklyObservedTotals !== null && weekRangeLabel !== null && (
+          <div className={styles.weekTotalsBlock} data-testid="week-observed-summary">
+            <div className={styles.totalsRow}>
+              <span className={styles.totalsTerm}>Week ({weekRangeLabel})</span>
+              <strong className={styles.totalsMetric} data-testid="week-observed-active-total">
+                {formatDurationMs(weeklyObservedTotals.activeMs)}
+              </strong>
+            </div>
+            <div className={styles.totalsRow}>
+              <span className={styles.totalsTerm}>Week idle · unknown</span>
+              <span className={styles.totalsMetric}>
+                {formatDurationMs(weeklyObservedTotals.idleMs)} ·{" "}
+                {formatDurationMs(weeklyObservedTotals.unknownMs)}
+              </span>
+            </div>
+          </div>
+        )}
+
         {reportingTimeZone !== null && (
           <p className={styles.zoneFootnote}>Reporting timezone: {reportingTimeZone}</p>
         )}
@@ -271,7 +337,10 @@ export function DaySummarySidebar({
         <section className={styles.sideCard} aria-labelledby="observed-apps-heading">
           <div className={styles.sideCardHeader}>
             <h2 id="observed-apps-heading">Applications</h2>
-            <span className={styles.metaText}>{String(appSummaries.length)} active</span>
+            <span className={styles.metaText}>
+              {rangeView === "week" ? "Week · " : ""}
+              {String(appSummaries.length)} active
+            </span>
           </div>
           <table className={styles.appsTable} aria-label="Observed active time by application">
             <tbody>

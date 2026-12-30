@@ -69,8 +69,12 @@ test("direct timeline move and resize gestures: body drag, edge resize, zero lay
           .evaluate((el) => getComputedStyle(el).borderTopStyle);
         expect(draggingBorderStyle).toBe("dashed");
 
-        // Scrolling the page during an active drag adds scroll distance (+24px = +10m -> 12:00–12:15)
-        await page.evaluate((px) => window.scrollBy(0, px), GESTURE_PX_PER_5_MIN * 2);
+        // Scrolling the timeline viewport during an active drag adds scroll distance (+24px = +10m -> 12:00–12:15)
+        await page
+          .getByRole("region", { name: "Day timeline" })
+          .evaluate((el, px) => {
+            el.scrollTop += px;
+          }, GESTURE_PX_PER_5_MIN * 2);
         await expect(page.getByTestId("gesture-ghost-times")).toContainText("12:00 – 12:15");
 
         // Verify lifted ghost + destination marker contrast (>= 4.5:1 text, >= 3:1 border)

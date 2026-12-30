@@ -839,30 +839,38 @@ function evictExpiredFromHeap<T extends ClippedSpanBounds>(
   }
 }
 
+/**
+ * Sums exact millisecond totals across canonical observed spans without rounding.
+ * Shared across Day, Week, Reports, and MCP so Observed totals never diverge.
+ */
+export function computeObservedTimelineTotals(
+  spans: readonly ObservedTimelineSpan[],
+): ObservedTimelineTotals {
+  let activeMs = 0;
+  let idleMs = 0;
+  let unknownMs = 0;
+
+  for (const span of spans) {
+    if (span.kind === "active") {
+      activeMs += span.durationMs;
+    } else if (span.kind === "idle") {
+      idleMs += span.durationMs;
+    } else {
+      unknownMs += span.durationMs;
+    }
+  }
+
+  return { activeMs, idleMs, unknownMs };
+}
+
 function summarizeSpans(merged: readonly MutableSpan[]): {
   readonly spans: ObservedTimelineSpan[];
   readonly totals: ObservedTimelineTotals;
 } {
-  let activeMs = 0;
-  let idleMs = 0;
-  let unknownMs = 0;
-  const spans: ObservedTimelineSpan[] = [];
-
-  for (const span of merged) {
-    const finalized = finalizeSpan(span);
-    spans.push(finalized);
-    if (finalized.kind === "active") {
-      activeMs += finalized.durationMs;
-    } else if (finalized.kind === "idle") {
-      idleMs += finalized.durationMs;
-    } else {
-      unknownMs += finalized.durationMs;
-    }
-  }
-
+  const spans = merged.map(finalizeSpan);
   return {
     spans,
-    totals: { activeMs, idleMs, unknownMs },
+    totals: computeObservedTimelineTotals(spans),
   };
 }
 

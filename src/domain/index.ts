@@ -3,6 +3,7 @@ export {
   canSplitSavedEntry,
   checkMergeCompatibility,
   classifyCorrectionReason,
+  computeEditedTimelineTotals,
   computeMidpointInstantIso,
   findConflictingEntries,
   isAmbiguousLocalWallTime,
@@ -42,6 +43,7 @@ export {
   formatLocalDateLabel,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  formatLocalWeekRangeLabel,
   formatShortLocalDateLabel,
   getEditedCoverageTotalMs,
   getObservedCoverageTotalMs,
@@ -55,6 +57,7 @@ export {
   type HalfOpenInterval,
 } from "./interval.ts";
 export {
+  computeObservedTimelineTotals,
   reconstructObservedTimeline,
   resolveObservedTimelineRange,
   type ActiveObservedSpan,
@@ -84,6 +87,23 @@ export {
   type TimelineGestureKind,
   type TimelineGesturePreview,
 } from "./timelineGesture.ts";
+export {
+  buildWeeklyTimeGrid,
+  getDefaultNewEntryInterval,
+  getLocalWeekDates,
+  getLocalWeekRange,
+  getTimelineSpanContinuationGroupId,
+  getTimelineSpanSelectionKey,
+  sliceWeeklyEditedTimeline,
+  type LocalWeekDates,
+  type LocalWeekRange,
+  type WeeklyDaySlice,
+  type WeeklyGridPlacement,
+  type WeeklyGridSlot,
+  type WeeklySlicedSpan,
+  type WeeklyTimeGrid,
+  type WeeklyTimelineSliceResult,
+} from "./weeklyTimeline.ts";
 export {
   addCalendarDays,
   assertValidReportingTimeZone,

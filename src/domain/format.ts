@@ -246,6 +246,35 @@ export function formatShortLocalDateLabel(localDate: string, timeZone: string): 
 }
 
 /**
+ * Formats an inclusive seven-day local week range (e.g. `"Mar 9 – Mar 15, 2026"`
+ * or `"Dec 28, 2026 – Jan 3, 2027"`).
+ */
+export function formatLocalWeekRangeLabel(
+  weekStartDate: string,
+  weekEndDate: string,
+  timeZone: string,
+): string {
+  assertValidReportingTimeZone(timeZone);
+  const startMs = getLocalDayStartMs(weekStartDate, timeZone);
+  const endMs = getLocalDayStartMs(weekEndDate, timeZone);
+  const startParts = getZonedDateTimeParts(startMs, timeZone);
+  const endParts = getZonedDateTimeParts(endMs, timeZone);
+
+  const monthDayFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+  });
+  const startLabel = monthDayFormatter.format(new Date(startMs));
+  const endLabel = monthDayFormatter.format(new Date(endMs));
+
+  if (startParts.year === endParts.year) {
+    return `${startLabel} – ${endLabel}, ${String(endParts.year)}`;
+  }
+  return `${startLabel}, ${String(startParts.year)} – ${endLabel}, ${String(endParts.year)}`;
+}
+
+/**
  * Returns the total observed coverage duration across confirmed active, idle,
  * and unknown spans without merging Observed with Edited.
  */
