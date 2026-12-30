@@ -5,6 +5,7 @@ import type {
   ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
+  DEFAULT_FOCUS_METRIC_SETTINGS,
   filterReportIntervals,
   formatDurationMs,
   formatLocalDateInTimeZone,
@@ -13,6 +14,7 @@ import {
   REPORT_OTHER_GROUP_KEY,
   sumReportIntervalsDurationMs,
   UNASSIGNED_FILTER_VALUE,
+  type FocusMetricSettings,
   type HeatmapBinMinutes,
   type ReportRangePreset,
 } from "../../domain/index.ts";
@@ -20,6 +22,7 @@ import type { AsyncResource } from "../day-review/useDayReview.ts";
 import { CategoryDistributionRing } from "./CategoryDistributionRing.tsx";
 import type { EChartsBarItem } from "./EChartsBarPrototype.tsx";
 import { colorVarForCategoryColor } from "./echartsTheme.ts";
+import { FocusAnalysisSection } from "./FocusAnalysisSection.tsx";
 import { ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
 import styles from "./ReportsWorkspace.module.css";
 import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
@@ -62,6 +65,9 @@ export interface ReportUiSnapshot {
   readonly ringOtherExpanded?: boolean;
   readonly heatmapBinMinutes?: HeatmapBinMinutes;
   readonly heatmapSelectedCellKey?: string | null;
+  readonly focusSettings?: FocusMetricSettings;
+  readonly focusSelectedCellKey?: string | null;
+  readonly focusSelectedDate?: string | null;
 }
 
 export interface ReportsWorkspaceProps {
@@ -240,12 +246,27 @@ export function ReportsWorkspace({
   const [heatmapSelectedCellKey, setHeatmapSelectedCellKey] = useState<string | null>(
     initialSnapshot?.heatmapSelectedCellKey ?? null,
   );
+  const [focusSettings, setFocusSettings] = useState<FocusMetricSettings>(
+    initialSnapshot?.focusSettings ?? DEFAULT_FOCUS_METRIC_SETTINGS,
+  );
+  const [focusSelectedCellKey, setFocusSelectedCellKey] = useState<string | null>(
+    initialSnapshot?.focusSelectedCellKey ?? null,
+  );
+  const [focusSelectedDate, setFocusSelectedDate] = useState<string | null>(
+    initialSnapshot?.focusSelectedDate ?? null,
+  );
   const [drilldown, setDrilldown] = useState<ReportDrilldownSelection | null>(
     initialSnapshot?.drilldown ?? null,
   );
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 
   const report = reportResource?.status === "ready" ? reportResource.data : null;
+
+  function handleChangeSharedBinMinutes(next: HeatmapBinMinutes): void {
+    setHeatmapBinMinutes(next);
+    setHeatmapSelectedCellKey(null);
+    setFocusSelectedCellKey(null);
+  }
 
   const projectMap = useMemo(
     () => new Map((report?.projects ?? []).map((item) => [item.id, item])),
@@ -487,6 +508,20 @@ export function ReportsWorkspace({
   const hasOrgFilter =
     report !== null && (report.filter.projectId !== null || report.filter.categoryId !== null);
 
+  function openIntervalWithSnapshot(interval: ReportSourceIntervalV1): void {
+    onOpenIntervalInDayView(interval, {
+      dimension,
+      drilldown: activeDrilldown,
+      otherExpanded,
+      ringOtherExpanded,
+      heatmapBinMinutes,
+      heatmapSelectedCellKey,
+      focusSettings,
+      focusSelectedCellKey,
+      focusSelectedDate,
+    });
+  }
+
   return (
     <div className={styles.reportsWorkspace} data-testid="reports-workspace">
       <section className={styles.controlsPanel} aria-label="Report range and display controls">
@@ -704,18 +739,25 @@ export function ReportsWorkspace({
             categoryMap={categoryMap}
             binMinutes={heatmapBinMinutes}
             selectedCellKey={heatmapSelectedCellKey}
-            onChangeBinMinutes={setHeatmapBinMinutes}
+            onChangeBinMinutes={handleChangeSharedBinMinutes}
             onChangeSelectedCellKey={setHeatmapSelectedCellKey}
-            onOpenIntervalInDayView={(interval) =>
-              onOpenIntervalInDayView(interval, {
-                dimension,
-                drilldown: activeDrilldown,
-                otherExpanded,
-                ringOtherExpanded,
-                heatmapBinMinutes,
-                heatmapSelectedCellKey,
-              })
-            }
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
+          />
+
+          <FocusAnalysisSection
+            report={report}
+            showChart={displayMode === "chart-and-table"}
+            projectMap={projectMap}
+            categoryMap={categoryMap}
+            binMinutes={heatmapBinMinutes}
+            settings={focusSettings}
+            selectedCellKey={focusSelectedCellKey}
+            selectedDate={focusSelectedDate}
+            onChangeBinMinutes={handleChangeSharedBinMinutes}
+            onChangeSettings={setFocusSettings}
+            onChangeSelectedCellKey={setFocusSelectedCellKey}
+            onChangeSelectedDate={setFocusSelectedDate}
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
           />
 
           <section className={styles.sectionPanel} aria-labelledby={breakdownHeadingId}>
@@ -922,16 +964,7 @@ export function ReportsWorkspace({
                   reportingTimeZone={report.reportingTimeZone}
                   projectMap={projectMap}
                   categoryMap={categoryMap}
-                  onOpenIntervalInDayView={(interval) =>
-                    onOpenIntervalInDayView(interval, {
-                      dimension,
-                      drilldown: activeDrilldown,
-                      otherExpanded,
-                      ringOtherExpanded,
-                      heatmapBinMinutes,
-                      heatmapSelectedCellKey,
-                    })
-                  }
+                  onOpenIntervalInDayView={openIntervalWithSnapshot}
                 />
               )}
             </section>

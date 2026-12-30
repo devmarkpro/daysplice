@@ -1,19 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
-import { startBuiltLoopbackServer } from "./server.ts";
-
-async function assertZeroOverflowAtWidths(page: Page, widths: readonly number[]): Promise<void> {
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        ),
-      )
-      .toBe(0);
-  }
-}
+import { applyAppCategoryRules, assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
 test("category distribution ring and weekly category heatmap end-to-end: donut ring, ranked legend, 60m/30m bins, mixed-cell details, Unknown coverage, accessible table route to Day view, and 1440/1024/390px layout (#18)", async ({
   page,
@@ -46,30 +33,10 @@ test("category distribution ring and weekly category heatmap end-to-end: donut r
       await page.goto(`${server.baseUrl}/?date=2026-03-09&device=work-mac`);
       await expect(page.getByTestId("observed-active-total")).toHaveText("1h");
 
-      // Assign Development (Code Studio) and Meeting (Video Call) via Rules API to produce a mixed 09:00-10:00 cell
-      const sessionRes = await page.request.get(`${server.baseUrl}/api/v1/session`);
-      const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
-      const ruleDefs = [
+      await applyAppCategoryRules(page, server.baseUrl, [
         { id: "r-dev", name: "Code Studio -> Dev", app: "Code Studio", categoryId: "cat-development" },
         { id: "r-meet", name: "Video Call -> Meeting", app: "Video Call", categoryId: "cat-meeting" },
-      ];
-      const applyRes = await page.request.put(`${server.baseUrl}/api/v1/edits/rules`, {
-        headers: { Origin: server.baseUrl, "x-daysplice-csrf": csrfToken },
-        data: {
-          expectedRevision: 0,
-          rules: ruleDefs.map((rule, priority) => ({
-            id: rule.id,
-            name: rule.name,
-            enabled: true,
-            priority,
-            matchMode: "all",
-            conditions: [{ field: "app", operator: "equals", value: rule.app }],
-            projectId: null,
-            categoryId: rule.categoryId,
-          })),
-        },
-      });
-      expect(applyRes.status()).toBe(200);
+      ]);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
       const ws = page.getByTestId("reports-workspace");
@@ -122,7 +89,10 @@ test("category distribution ring and weekly category heatmap end-to-end: donut r
       await expect(page.getByTestId("heatmap-cell-detail")).toContainText("Mixed cell (2 categories)");
 
       // Switch to 30m bins and verify 1440 / 1024 / 390px layouts settle to zero overflow
-      await page.getByRole("button", { name: "30m bins" }).click();
+      await page
+        .getByTestId("weekly-category-heatmap-section")
+        .getByRole("button", { name: "30m bins" })
+        .click();
       await expect(page.getByTestId("heatmap-bin-meta")).toContainText("Bin size: 30 minutes");
       await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
     } finally {
