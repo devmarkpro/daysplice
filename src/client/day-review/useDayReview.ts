@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiErrorCodeV1,
   CorrectCapturedSpanRequestV1,
+  CreateCategoryRequestV1,
   CreateManualEntryRequestV1,
+  CreateProjectRequestV1,
   DevicesResponseV1,
   DiscoveredDeviceV1,
   EditedTimelineResponseV1,
@@ -12,14 +14,19 @@ import type {
   HideCapturedSpanRequestV1,
   MergeEntriesRequestV1,
   RestoreCorrectionRequestV1,
+  SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
+  UpdateCategoryRequestV1,
   UpdateManualEntryRequestV1,
+  UpdateProjectRequestV1,
 } from "../../contracts/index.ts";
 import {
   addCalendarDays,
   formatLocalDateInTimeZone,
   getLocalWeekRange,
   isValidIsoDate,
+  UNASSIGNED_FILTER_VALUE,
+  type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
 import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
@@ -63,6 +70,10 @@ export interface DayReviewController {
   readonly setRangeView: (nextView: TimelineRangeView) => void;
   readonly viewBasis: TimelineViewBasis;
   readonly setViewBasis: (basis: TimelineViewBasis) => void;
+  readonly organizationFilter: TimelineOrganizationFilter;
+  readonly setProjectFilter: (projectId: string | null) => void;
+  readonly setCategoryFilter: (categoryId: string | null) => void;
+  readonly clearOrganizationFilters: () => void;
   readonly health: AsyncResource<HealthResponseV1>;
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
@@ -110,6 +121,24 @@ export interface DayReviewController {
   readonly restoreSpan: (
     request: Omit<RestoreCorrectionRequestV1, "expectedRevision">,
   ) => Promise<boolean>;
+  readonly createProject: (
+    request: Omit<CreateProjectRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly updateProject: (
+    projectId: string,
+    request: Omit<UpdateProjectRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly createCategory: (
+    request: Omit<CreateCategoryRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly updateCategory: (
+    categoryId: string,
+    request: Omit<UpdateCategoryRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly setSpanFieldOverride: (
+    request: Omit<SetSpanFieldOverrideRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly deleteSpanFieldOverride: (overrideId: string) => Promise<boolean>;
   readonly undoLatest: () => Promise<boolean>;
 }
 
@@ -161,6 +190,8 @@ function readInitialUrlSelection(): {
   readonly date?: string;
   readonly device?: string;
   readonly rangeView?: TimelineRangeView;
+  readonly projectFilter?: string;
+  readonly categoryFilter?: string;
 } {
   try {
     const pathname = window.location.pathname;
@@ -169,6 +200,8 @@ function readInitialUrlSelection(): {
     const dateParam = params.get("date");
     const deviceParam = params.get("device");
     const viewParam = params.get("view");
+    const projectParam = params.get("project");
+    const categoryParam = params.get("category");
 
     let mode: ReviewMode | undefined;
     if (pathname === "/demo" || modeParam === "demo") {
@@ -184,15 +217,40 @@ function readInitialUrlSelection(): {
 
     const date = dateParam !== null && isValidIsoDate(dateParam) ? dateParam : undefined;
     const device = deviceParam !== null && deviceParam.trim().length > 0 ? deviceParam : undefined;
+    const projectFilter =
+      projectParam !== null && projectParam.trim().length > 0 ? projectParam.trim() : undefined;
+    const categoryFilter =
+      categoryParam !== null && categoryParam.trim().length > 0 ? categoryParam.trim() : undefined;
 
     return {
       ...(mode !== undefined ? { mode } : {}),
       ...(date !== undefined ? { date } : {}),
       ...(device !== undefined ? { device } : {}),
       ...(rangeView !== undefined ? { rangeView } : {}),
+      ...(projectFilter !== undefined ? { projectFilter } : {}),
+      ...(categoryFilter !== undefined ? { categoryFilter } : {}),
     };
   } catch {
     return {};
+  }
+}
+
+function syncFilterParamsToUrl(next: TimelineOrganizationFilter): void {
+  try {
+    const url = new URL(window.location.href);
+    if (next.projectId !== null) {
+      url.searchParams.set("project", next.projectId);
+    } else {
+      url.searchParams.delete("project");
+    }
+    if (next.categoryId !== null) {
+      url.searchParams.set("category", next.categoryId);
+    } else {
+      url.searchParams.delete("category");
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore restricted history environments
   }
 }
 
@@ -207,6 +265,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     () => options.initialRangeView ?? urlDefaults.rangeView ?? "day",
   );
   const [viewBasis, setViewBasis] = useState<TimelineViewBasis>("edited");
+  const [organizationFilter, setOrganizationFilter] = useState<TimelineOrganizationFilter>(() => ({
+    projectId: urlDefaults.projectFilter ?? null,
+    categoryId: urlDefaults.categoryFilter ?? null,
+  }));
   const [attempt, setAttempt] = useState(0);
   const [mutationRefresh, setMutationRefresh] = useState(0);
   const [isMutating, setIsMutating] = useState(false);
@@ -783,6 +845,185 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, runMutation],
   );
 
+  const createProject = useCallback(
+    (request: Omit<CreateProjectRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.createProject(
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        `Created project "${request.name.trim()}".`,
+        "Could not create this project. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const updateProject = useCallback(
+    (projectId: string, request: Omit<UpdateProjectRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.updateProject(
+            projectId,
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        request.archived === true
+          ? "Archived project."
+          : request.archived === false
+            ? "Restored archived project."
+            : "Updated project.",
+        "Could not update this project. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const createCategory = useCallback(
+    (request: Omit<CreateCategoryRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.createCategory(
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        `Created global category "${request.name.trim()}".`,
+        "Could not create this category. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const updateCategory = useCallback(
+    (categoryId: string, request: Omit<UpdateCategoryRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.updateCategory(
+            categoryId,
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        request.archived === true
+          ? "Archived category."
+          : request.archived === false
+            ? "Restored archived category."
+            : "Updated category.",
+        "Could not update this category. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const setSpanFieldOverride = useCallback(
+    (request: Omit<SetSpanFieldOverrideRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.setSpanFieldOverride(
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        "Updated span assignment in Edited view.",
+        "Could not save this field override. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const deleteSpanFieldOverride = useCallback(
+    (overrideId: string) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.deleteSpanFieldOverride(
+            overrideId,
+            expectedRevision !== undefined ? { expectedRevision } : {},
+            csrf,
+          ),
+        "Reset captured interval to automatic classification.",
+        "Could not reset this field override. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const filterDirtyRef = useRef(false);
+
+  // Synchronize committed filter changes to URL query parameters outside React state updaters
+  useEffect(() => {
+    if (!filterDirtyRef.current) {
+      return;
+    }
+    syncFilterParamsToUrl(organizationFilter);
+  }, [organizationFilter]);
+
+  // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
+  // a newly created project or category), preserving archived IDs and __unassigned__.
+  const latestCatalogData =
+    rangeView === "week"
+      ? weekTimeline?.status === "ready"
+        ? weekTimeline.data
+        : null
+      : timeline?.status === "ready"
+        ? timeline.data
+        : null;
+  const loadedProjects = latestCatalogData?.projects;
+  const loadedCategories = latestCatalogData?.categories;
+
+  useEffect(() => {
+    if (loadedProjects === undefined && loadedCategories === undefined) {
+      return;
+    }
+    setOrganizationFilter((current) => {
+      let nextProjectId = current.projectId;
+      let nextCategoryId = current.categoryId;
+      if (
+        loadedProjects !== undefined &&
+        nextProjectId !== null &&
+        nextProjectId !== UNASSIGNED_FILTER_VALUE &&
+        !loadedProjects.some((item) => item.id === nextProjectId)
+      ) {
+        nextProjectId = null;
+      }
+      if (
+        loadedCategories !== undefined &&
+        nextCategoryId !== null &&
+        nextCategoryId !== UNASSIGNED_FILTER_VALUE &&
+        !loadedCategories.some((item) => item.id === nextCategoryId)
+      ) {
+        nextCategoryId = null;
+      }
+      if (nextProjectId === current.projectId && nextCategoryId === current.categoryId) {
+        return current;
+      }
+      filterDirtyRef.current = true;
+      return { projectId: nextProjectId, categoryId: nextCategoryId };
+    });
+  }, [loadedProjects, loadedCategories]);
+
+  const setProjectFilter = useCallback((projectId: string | null) => {
+    filterDirtyRef.current = true;
+    setOrganizationFilter((current) => ({ ...current, projectId }));
+  }, []);
+
+  const setCategoryFilter = useCallback((categoryId: string | null) => {
+    filterDirtyRef.current = true;
+    setOrganizationFilter((current) => ({ ...current, categoryId }));
+  }, []);
+
+  const clearOrganizationFilters = useCallback(() => {
+    filterDirtyRef.current = true;
+    setOrganizationFilter({ projectId: null, categoryId: null });
+  }, []);
+
   const undoLatest = useCallback(
     () =>
       runMutation(
@@ -809,6 +1050,15 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const setRangeView = useCallback((nextView: TimelineRangeView) => {
     setRangeViewState(nextView);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("view") || nextView === "week") {
+        url.searchParams.set("view", nextView);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // Ignore restricted history environments
+    }
   }, []);
 
   const setDeviceId = useCallback(
@@ -895,6 +1145,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setRangeView,
     viewBasis,
     setViewBasis,
+    organizationFilter,
+    setProjectFilter,
+    setCategoryFilter,
+    clearOrganizationFilters,
     health,
     devices,
     timeline,
@@ -924,6 +1178,12 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     hideSpan,
     correctCapturedSpan,
     restoreSpan,
+    createProject,
+    updateProject,
+    createCategory,
+    updateCategory,
+    setSpanFieldOverride,
+    deleteSpanFieldOverride,
     undoLatest,
   };
 }

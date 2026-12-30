@@ -38,7 +38,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:43110` for live day review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, and canonical observed timeline reconstruction are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, and `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`). Combined Observed/Edited timeline reads, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
+Open `http://127.0.0.1:43110` for live day and week review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, and canonical observed timeline reconstruction are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, and `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`). Combined Observed/Edited timeline reads, organization catalog reads, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/organization`, `/api/v1/edits/projects`, `/api/v1/edits/categories`, `/api/v1/edits/overrides`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
 
 #### Configuration environment variables
 
@@ -142,6 +142,7 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/edited-timeline.v1.json`: combined Observed and Edited timeline v1.0 wire contract.
 - `fixtures/contracts/edit-revisions.v1.json`: monotonic edit revision log v1.0 wire contract.
 - `fixtures/contracts/entry-conflict.v1.json`: structured `409 entry-conflict` payload v1.0 wire contract.
+- `fixtures/contracts/organization.v1.json`: `/api/v1/edits/organization` flat projects and global categories v1.0 wire contract.
 - `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
 - `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.
 

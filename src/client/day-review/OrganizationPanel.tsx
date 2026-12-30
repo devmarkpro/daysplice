@@ -1,0 +1,419 @@
+import { useEffect, useId, useRef, useState } from "react";
+import type { CategoryV1, OrganizationColorV1, ProjectV1 } from "../../contracts/index.ts";
+import { ORGANIZATION_COLOR_LABELS, ORGANIZATION_COLORS } from "../../domain/index.ts";
+import styles from "./DayReview.module.css";
+import { getOrganizationToneVar } from "./organizationColors.ts";
+import type { MutationError } from "./useDayReview.ts";
+
+export interface OrganizationPanelProps {
+  readonly projects: readonly ProjectV1[];
+  readonly categories: readonly CategoryV1[];
+  readonly isMutating: boolean;
+  readonly mutationError: MutationError | null;
+  readonly onClose: () => void;
+  readonly onCreateProject: (request: {
+    readonly name: string;
+    readonly color: OrganizationColorV1;
+  }) => Promise<boolean>;
+  readonly onUpdateProject: (
+    projectId: string,
+    request: {
+      readonly name?: string;
+      readonly color?: OrganizationColorV1;
+      readonly archived?: boolean;
+    },
+  ) => Promise<boolean>;
+  readonly onCreateCategory: (request: {
+    readonly name: string;
+    readonly color: OrganizationColorV1;
+  }) => Promise<boolean>;
+  readonly onUpdateCategory: (
+    categoryId: string,
+    request: {
+      readonly name?: string;
+      readonly color?: OrganizationColorV1;
+      readonly archived?: boolean;
+    },
+  ) => Promise<boolean>;
+}
+
+interface CatalogItem {
+  readonly id: string;
+  readonly name: string;
+  readonly color: OrganizationColorV1;
+  readonly archivedAt: string | null;
+}
+
+function ColorSwatchPicker({
+  groupLabel,
+  value,
+  disabled,
+  onChange,
+}: {
+  readonly groupLabel: string;
+  readonly value: OrganizationColorV1;
+  readonly disabled: boolean;
+  readonly onChange: (color: OrganizationColorV1) => void;
+}) {
+  return (
+    <div className={styles.colorPickerRow} role="group" aria-label={groupLabel}>
+      {ORGANIZATION_COLORS.map((color) => (
+        <button
+          key={color}
+          type="button"
+          className={styles.colorSwatchButton}
+          aria-label={ORGANIZATION_COLOR_LABELS[color]}
+          aria-pressed={value === color}
+          disabled={disabled}
+          onClick={() => onChange(color)}
+        >
+          <span
+            className={styles.colorSwatchDot}
+            aria-hidden="true"
+            style={{ background: getOrganizationToneVar(color) }}
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CatalogSection({
+  title,
+  subtitle,
+  singularLabel,
+  scopeBadge,
+  items,
+  defaultColor,
+  isMutating,
+  testIdPrefix,
+  onCreate,
+  onUpdate,
+}: {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly singularLabel: string;
+  readonly scopeBadge?: string;
+  readonly items: readonly CatalogItem[];
+  readonly defaultColor: OrganizationColorV1;
+  readonly isMutating: boolean;
+  readonly testIdPrefix: "projects" | "categories";
+  readonly onCreate: (request: {
+    readonly name: string;
+    readonly color: OrganizationColorV1;
+  }) => Promise<boolean>;
+  readonly onUpdate: (
+    id: string,
+    request: {
+      readonly name?: string;
+      readonly color?: OrganizationColorV1;
+      readonly archived?: boolean;
+    },
+  ) => Promise<boolean>;
+}) {
+  const inputId = useId();
+  const [newName, setNewName] = useState("");
+  const [newColor, setNewColor] = useState<OrganizationColorV1>(defaultColor);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editColor, setEditColor] = useState<OrganizationColorV1>(defaultColor);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const activeItems = items.filter((item) => item.archivedAt === null);
+  const archivedItems = items.filter((item) => item.archivedAt !== null);
+
+  async function handleCreateSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const trimmed = newName.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    const ok = await onCreate({ name: trimmed, color: newColor });
+    if (ok) {
+      setNewName("");
+    }
+  }
+
+  function startEditing(item: CatalogItem): void {
+    setEditingId(item.id);
+    setEditName(item.name);
+    setEditColor(item.color);
+  }
+
+  async function handleSaveEdit(item: CatalogItem): Promise<void> {
+    const trimmed = editName.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    const ok = await onUpdate(item.id, { name: trimmed, color: editColor });
+    if (ok) {
+      setEditingId(null);
+    }
+  }
+
+  return (
+    <div className={styles.orgSection} data-testid={`org-section-${testIdPrefix}`}>
+      <div className={styles.orgSectionHeader}>
+        <h3>{title}</h3>
+        {scopeBadge !== undefined && <span className={styles.cardPill}>{scopeBadge}</span>}
+      </div>
+      <p className={styles.editorSubtitle}>{subtitle}</p>
+
+      <form
+        className={styles.orgCreateForm}
+        onSubmit={(event) => void handleCreateSubmit(event)}
+        noValidate
+      >
+        <div className={styles.orgCreateInputRow}>
+          <label htmlFor={inputId} className={styles.srOnly}>
+            New {singularLabel} name
+          </label>
+          <input
+            id={inputId}
+            type="text"
+            className={styles.textInput}
+            placeholder={`New ${singularLabel} name`}
+            aria-label={`New ${singularLabel} name`}
+            maxLength={120}
+            value={newName}
+            disabled={isMutating}
+            onChange={(event) => setNewName(event.target.value)}
+          />
+          <button
+            type="submit"
+            className={styles.primaryButton}
+            disabled={isMutating || newName.trim().length === 0}
+          >
+            Add {singularLabel}
+          </button>
+        </div>
+        <ColorSwatchPicker
+          groupLabel={`Color for new ${singularLabel}`}
+          value={newColor}
+          disabled={isMutating}
+          onChange={setNewColor}
+        />
+      </form>
+
+      {activeItems.length === 0 ? (
+        <p className={styles.metaText}>No active {title.toLowerCase()} yet.</p>
+      ) : (
+        <ul className={styles.orgList} aria-label={`Active ${title.toLowerCase()}`}>
+          {activeItems.map((item) => {
+            const isEditing = editingId === item.id;
+            return (
+              <li key={item.id} className={styles.orgListItem}>
+                {isEditing ? (
+                  <div
+                    className={styles.orgEditInline}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setEditingId(null);
+                      }
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className={styles.textInput}
+                      aria-label={`Rename ${item.name}`}
+                      maxLength={120}
+                      value={editName}
+                      disabled={isMutating}
+                      onChange={(event) => setEditName(event.target.value)}
+                    />
+                    <ColorSwatchPicker
+                      groupLabel={`Color for ${item.name}`}
+                      value={editColor}
+                      disabled={isMutating}
+                      onChange={setEditColor}
+                    />
+                    <div className={styles.orgItemActions}>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={isMutating || editName.trim().length === 0}
+                        onClick={() => void handleSaveEdit(item)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        disabled={isMutating}
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <span className={styles.orgItemIdentity}>
+                      <span
+                        className={styles.orgSwatch}
+                        aria-hidden="true"
+                        style={{ background: getOrganizationToneVar(item.color) }}
+                      />
+                      <strong>{item.name}</strong>
+                      <span className={styles.metaText}>
+                        {ORGANIZATION_COLOR_LABELS[item.color]}
+                      </span>
+                    </span>
+                    <div className={styles.orgItemActions}>
+                      <button
+                        type="button"
+                        className={styles.nudgeButton}
+                        aria-label={`Edit ${item.name}`}
+                        disabled={isMutating}
+                        onClick={() => startEditing(item)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.nudgeButton}
+                        aria-label={`Archive ${item.name}`}
+                        disabled={isMutating}
+                        onClick={() => void onUpdate(item.id, { archived: true })}
+                      >
+                        Archive
+                      </button>
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {archivedItems.length > 0 && (
+        <div className={styles.orgArchivedBlock}>
+          <button
+            type="button"
+            className={styles.nudgeButton}
+            aria-expanded={showArchived}
+            onClick={() => setShowArchived((prev) => !prev)}
+          >
+            {showArchived ? "Hide" : "Show"} archived {title.toLowerCase()} (
+            {String(archivedItems.length)})
+          </button>
+          {showArchived && (
+            <ul className={styles.orgList} aria-label={`Archived ${title.toLowerCase()}`}>
+              {archivedItems.map((item) => (
+                <li key={item.id} className={styles.orgListItem} data-archived="true">
+                  <span className={styles.orgItemIdentity}>
+                    <span
+                      className={styles.orgSwatch}
+                      aria-hidden="true"
+                      style={{ background: getOrganizationToneVar(item.color) }}
+                    />
+                    <span>{item.name} (Archived)</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.nudgeButton}
+                    aria-label={`Restore ${item.name}`}
+                    disabled={isMutating}
+                    onClick={() => void onUpdate(item.id, { archived: false })}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function OrganizationPanel({
+  projects,
+  categories,
+  isMutating,
+  mutationError,
+  onClose,
+  onCreateProject,
+  onUpdateProject,
+  onCreateCategory,
+  onUpdateCategory,
+}: OrganizationPanelProps) {
+  const headingId = useId();
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
+
+  return (
+    <section
+      className={styles.editorPanel}
+      aria-labelledby={headingId}
+      data-testid="organization-panel"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <div className={styles.editorHeader}>
+        <div>
+          <h2 id={headingId} className={styles.editorTitle}>
+            Projects &amp; global categories
+          </h2>
+          <p className={styles.editorSubtitle}>
+            Keep projects (&ldquo;which effort?&rdquo;) and reusable global categories (&ldquo;what
+            kind of work?&rdquo;) independent. Renaming, recoloring, or archiving preserves all
+            history.
+          </p>
+        </div>
+        <button
+          ref={closeButtonRef}
+          type="button"
+          className={styles.secondaryButton}
+          onClick={onClose}
+        >
+          Done
+        </button>
+      </div>
+
+      {mutationError !== null && (
+        <div className={styles.failedSaveBanner} role="alert" data-testid="org-error-banner">
+          <p className={styles.failedSaveCopy}>{mutationError.message}</p>
+        </div>
+      )}
+
+      <div className={styles.orgPanelGrid}>
+        <CatalogSection
+          title="Projects"
+          subtitle="Track which effort an interval supports."
+          singularLabel="project"
+          items={projects}
+          defaultColor="teal"
+          isMutating={isMutating}
+          testIdPrefix="projects"
+          onCreate={onCreateProject}
+          onUpdate={onUpdateProject}
+        />
+
+        <CatalogSection
+          title="Categories"
+          subtitle="Global categories reusable across any project or unassigned entry."
+          singularLabel="category"
+          scopeBadge="Global scope"
+          items={categories}
+          defaultColor="violet"
+          isMutating={isMutating}
+          testIdPrefix="categories"
+          onCreate={onCreateCategory}
+          onUpdate={onUpdateCategory}
+        />
+      </div>
+    </section>
+  );
+}

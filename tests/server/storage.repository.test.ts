@@ -430,7 +430,8 @@ describe("SQLite persistence, owner-only permissions, backups, and migration rec
         now: () => new Date("2026-03-09T15:00:00.000Z"),
       }),
     );
-    expect(repo1.schemaVersion).toBe(1);
+    const baseVersion = DEFAULT_SQLITE_MIGRATIONS.length;
+    expect(repo1.schemaVersion).toBe(baseVersion);
     expect(repo1.lastPreMigrationBackupPath).toBeNull();
 
     const created = repo1.createEntry({
@@ -493,17 +494,20 @@ describe("SQLite persistence, owner-only permissions, backups, and migration rec
     });
     repoV1.close();
 
-    // 2. Attempt a multi-step migration where v2 succeeds and v3 fails
+    // 2. Attempt a multi-step migration where next version succeeds and following version fails
+    const baseVersion = DEFAULT_SQLITE_MIGRATIONS.length;
+    const nextVersion = baseVersion + 1;
+    const failingVersion = baseVersion + 2;
     const brokenMigrations: readonly SqliteMigration[] = [
       ...DEFAULT_SQLITE_MIGRATIONS,
       {
-        version: 2,
-        name: "002_add_temp_table",
+        version: nextVersion,
+        name: "003_add_temp_table",
         sql: "CREATE TABLE migration_probe (id TEXT PRIMARY KEY);",
       },
       {
-        version: 3,
-        name: "003_broken_statement",
+        version: failingVersion,
+        name: "004_broken_statement",
         sql: "ALTER TABLE non_existent_table ADD COLUMN broken TEXT;",
       },
     ];
@@ -520,7 +524,9 @@ describe("SQLite persistence, owner-only permissions, backups, and migration rec
     }
 
     expect(migrationError).toBeInstanceOf(Error);
-    expect((migrationError as Error).message).toMatch(/migration v3.*failed/i);
+    expect((migrationError as Error).message).toMatch(
+      new RegExp(`migration v${String(failingVersion)}.*failed`, "i"),
+    );
     expect((migrationError as Error).message).toMatch(/Pre-migration backup preserved/i);
 
     const backupsDir = path.join(dataDir, "backups");
@@ -533,37 +539,37 @@ describe("SQLite persistence, owner-only permissions, backups, and migration rec
       expect(fs.statSync(backupPath).mode & 0o777).toBe(0o600);
     }
 
-    // 3. Recover original v1 database from the verified pre-migration backup
+    // 3. Recover original database from the verified pre-migration backup
     restoreSqliteBackup(backupPath, dbPath);
     if (process.platform !== "win32") {
       expect(fs.statSync(dbPath).mode & 0o777).toBe(0o600);
     }
 
     const recovered = trackRepo(await createSqliteTimelineRepository({ dataDir }));
-    expect(recovered.schemaVersion).toBe(1);
+    expect(recovered.schemaVersion).toBe(baseVersion);
     const recoveredEntries = recovered.listDeviceState("workstation-alpha").entries;
     expect(recoveredEntries).toHaveLength(1);
     expect(recoveredEntries[0]?.id).toBe(seed.entry?.id);
     expect(recoveredEntries[0]?.label).toBe("Before migration");
     recovered.close();
 
-    // 4. Now apply a valid v2 migration -> creates a fresh backup and advances schemaVersion to 2
-    const validV2Migrations: readonly SqliteMigration[] = [
+    // 4. Now apply a valid next migration -> creates a fresh backup and advances schemaVersion
+    const validNextMigrations: readonly SqliteMigration[] = [
       ...DEFAULT_SQLITE_MIGRATIONS,
       {
-        version: 2,
-        name: "002_add_notes_index",
+        version: nextVersion,
+        name: "003_add_notes_index",
         sql: "CREATE INDEX IF NOT EXISTS idx_entries_updated_at ON entries (updated_at);",
       },
     ];
     const upgraded = trackRepo(
       await createSqliteTimelineRepository({
         dataDir,
-        migrations: validV2Migrations,
+        migrations: validNextMigrations,
         now: () => new Date("2026-03-09T17:00:00.000Z"),
       }),
     );
-    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.schemaVersion).toBe(nextVersion);
     expect(upgraded.lastPreMigrationBackupPath).not.toBeNull();
     expect(upgraded.listDeviceState("workstation-alpha").entries[0]?.id).toBe(seed.entry?.id);
     const secondBackupPath = upgraded.lastPreMigrationBackupPath ?? "";

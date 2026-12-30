@@ -5,6 +5,8 @@ import type {
   SourceAnchorV1,
 } from "../../contracts/index.ts";
 import {
+  computeFilteredActiveDurationMs,
+  createDefaultGlobalCategories,
   formatLocalDateLabel,
   formatLocalDateTimePreview,
   formatLocalWeekRangeLabel,
@@ -24,6 +26,8 @@ import {
   type EntryEditorSession,
 } from "./EntryEditorPanel.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
+import { OrganizationFilterBar } from "./OrganizationControls.tsx";
+import { OrganizationPanel } from "./OrganizationPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import {
   useDayReview,
@@ -158,10 +162,12 @@ export function DayReview({
     readonly scope: string;
     readonly session: EntryEditorSession;
   } | null>(null);
+  const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [failedDirectAction, setFailedDirectAction] = useState<{
     readonly label: string;
     readonly retry: () => Promise<boolean>;
   } | null>(null);
+  const organizeButtonRef = useRef<HTMLButtonElement>(null);
 
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
@@ -203,6 +209,12 @@ export function DayReview({
       : review.weekTimeline?.status === "ready"
         ? review.weekTimeline.data
         : null);
+
+  const catalogProjects = fallbackReadyTimeline?.projects ?? [];
+  const catalogCategories = useMemo(
+    () => fallbackReadyTimeline?.categories ?? createDefaultGlobalCategories(),
+    [fallbackReadyTimeline?.categories],
+  );
 
   const slicedWeek = useMemo(() => {
     if (review.rangeView !== "week" || readyTimeline === null || currentWeekStartDate === null) {
@@ -279,6 +291,8 @@ export function DayReview({
           readonly app: string;
           readonly originalStart: string;
           readonly originalEnd: string;
+          readonly projectId?: string | null;
+          readonly categoryId?: string | null;
           readonly sourceAnchors: readonly SourceAnchorV1[];
         };
     readonly nextStart: string;
@@ -323,6 +337,12 @@ export function DayReview({
             initialLabel: params.target.app,
             anchorStart: params.target.originalStart,
             anchorEnd: params.target.originalEnd,
+            ...(params.target.projectId !== undefined
+              ? { initialProjectId: params.target.projectId }
+              : {}),
+            ...(params.target.categoryId !== undefined
+              ? { initialCategoryId: params.target.categoryId }
+              : {}),
             ...timeOverrides,
             sourceAnchors: params.target.sourceAnchors,
           },
@@ -378,6 +398,12 @@ export function DayReview({
             start: params.nextStart,
             end: params.nextEnd,
             reason: params.correctionReason,
+            ...(capturedTarget.projectId !== undefined && capturedTarget.projectId !== null
+              ? { projectId: capturedTarget.projectId }
+              : {}),
+            ...(capturedTarget.categoryId !== undefined && capturedTarget.categoryId !== null
+              ? { categoryId: capturedTarget.categoryId }
+              : {}),
             sourceAnchors: [...capturedTarget.sourceAnchors],
           },
           {
@@ -460,7 +486,12 @@ export function DayReview({
 
   useEffect(() => {
     const pending = pendingFocusTargetRef.current;
-    if (pending === null || activeEditorSession !== null || isEditBusy) {
+    if (
+      pending === null ||
+      activeEditorSession !== null ||
+      organizationPanelOpen ||
+      isEditBusy
+    ) {
       return;
     }
     pendingFocusTargetRef.current = null;
@@ -482,7 +513,7 @@ export function DayReview({
     } else {
       newEntryButtonRef.current?.focus();
     }
-  }, [activeEditorSession, isEditBusy, readyTimeline?.canUndo]);
+  }, [activeEditorSession, organizationPanelOpen, isEditBusy, readyTimeline?.canUndo]);
 
   function openEditor(
     session: EntryEditorSession,
@@ -497,6 +528,7 @@ export function DayReview({
       review.clearMutationError();
     }
     setFailedDirectAction(null);
+    setOrganizationPanelOpen(false);
     review.setViewBasis("edited");
     setEditorState({ scope: editorScope, session });
   }
@@ -576,6 +608,8 @@ export function DayReview({
             suggestedLabel,
             anchorStart,
             anchorEnd,
+            projectId,
+            categoryId,
             sourceAnchors,
           }) => {
             openEditor({
@@ -584,6 +618,8 @@ export function DayReview({
               initialLabel: suggestedLabel,
               anchorStart,
               anchorEnd,
+              ...(projectId !== undefined ? { initialProjectId: projectId } : {}),
+              ...(categoryId !== undefined ? { initialCategoryId: categoryId } : {}),
               sourceAnchors,
             });
           },
@@ -597,11 +633,23 @@ export function DayReview({
               }),
             );
           },
-          onEditEntry: (entry) => {
-            openEditor({ mode: "edit", entry });
+          onEditEntry: (entry, options) => {
+            openEditor({
+              mode: "edit",
+              entry,
+              ...(options?.hideNoteUntilRevealed !== undefined
+                ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
+                : {}),
+            });
           },
-          onSplitEntry: (entry) => {
-            openEditor({ mode: "split", entry });
+          onSplitEntry: (entry, options) => {
+            openEditor({
+              mode: "split",
+              entry,
+              ...(options?.hideNoteUntilRevealed !== undefined
+                ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
+                : {}),
+            });
           },
           onMergeEntry: (entry) => {
             openEditor({ mode: "merge", entry });
@@ -621,6 +669,23 @@ export function DayReview({
                 deviceId: readyTimeline.device.deviceId,
                 ...(params.hiddenSpanId !== undefined ? { hiddenSpanId: params.hiddenSpanId } : {}),
                 ...(params.entryId !== undefined ? { entryId: params.entryId } : {}),
+              }),
+            );
+          },
+          onUpdateEntryOrganization: (entryId, fields) => {
+            void runDirectAction("Update entry project or category", () =>
+              review.updateEntry(entryId, fields),
+            );
+          },
+          onSetSpanFieldOverride: (params) => {
+            void runDirectAction("Update captured span assignment", () =>
+              review.setSpanFieldOverride({
+                deviceId: readyTimeline.device.deviceId,
+                start: params.startIso,
+                end: params.endIso,
+                ...(params.project !== undefined ? { project: params.project } : {}),
+                ...(params.category !== undefined ? { category: params.category } : {}),
+                sourceAnchors: [...params.sourceAnchors],
               }),
             );
           },
@@ -677,6 +742,8 @@ export function DayReview({
           deviceId={fallbackReadyTimeline.device.deviceId}
           reportingTimeZone={fallbackReadyTimeline.reportingTimeZone}
           savedEntries={fallbackReadyTimeline.edited.entries}
+          projects={catalogProjects}
+          categories={catalogCategories}
           isMutating={isEditBusy || isLoading}
           mutationError={review.mutationError}
           onCancel={() => closeEditor()}
@@ -691,6 +758,24 @@ export function DayReview({
           }
           onSplit={(entryId, payload) => review.splitEntry(entryId, payload)}
           onMerge={(payload) => review.mergeEntries(payload)}
+        />
+      );
+    } else if (organizationPanelOpen) {
+      editorOrErrorContent = (
+        <OrganizationPanel
+          projects={catalogProjects}
+          categories={catalogCategories}
+          isMutating={isEditBusy || isLoading}
+          mutationError={review.mutationError}
+          onClose={() => {
+            review.clearMutationError();
+            setOrganizationPanelOpen(false);
+            pendingFocusTargetRef.current = organizeButtonRef.current;
+          }}
+          onCreateProject={(request) => review.createProject(request)}
+          onUpdateProject={(projectId, request) => review.updateProject(projectId, request)}
+          onCreateCategory={(request) => review.createCategory(request)}
+          onUpdateCategory={(categoryId, request) => review.updateCategory(categoryId, request)}
         />
       );
     } else if (review.mutationError !== null) {
@@ -837,6 +922,9 @@ export function DayReview({
             reportingTimeZone={readyTimeline.reportingTimeZone}
             savedEntries={readyTimeline.edited.entries}
             unclippedEditedSpans={readyTimeline.edited.spans}
+            projects={catalogProjects}
+            categories={catalogCategories}
+            organizationFilter={review.organizationFilter}
             missingWindowWatcher={readyTimeline.state === "missing-watcher"}
             savedScrollPositionRef={weekScrollPosRef}
             onScrollPositionChange={(pos) => {
@@ -882,6 +970,9 @@ export function DayReview({
             reportingTimeZone={readyTimeline.reportingTimeZone}
             rangeStartIso={readyTimeline.range.start}
             rangeEndIso={readyTimeline.range.end}
+            projects={catalogProjects}
+            categories={catalogCategories}
+            organizationFilter={review.organizationFilter}
             selectedInterval={selectedInterval}
             onSelectInterval={handleSelectInterval}
             savedScrollTopRef={dayScrollYRef}
@@ -1050,6 +1141,25 @@ export function DayReview({
             </button>
 
             <button
+              ref={organizeButtonRef}
+              type="button"
+              className={styles.secondaryButton}
+              aria-expanded={organizationPanelOpen}
+              disabled={fallbackReadyTimeline === null || isEditBusy}
+              onClick={() => {
+                if (organizationPanelOpen) {
+                  review.clearMutationError();
+                  setOrganizationPanelOpen(false);
+                } else {
+                  closeEditor({ restoreFocus: false });
+                  setOrganizationPanelOpen(true);
+                }
+              }}
+            >
+              Projects &amp; categories
+            </button>
+
+            <button
               ref={undoButtonRef}
               type="button"
               className={styles.secondaryButton}
@@ -1120,6 +1230,23 @@ export function DayReview({
               </span>
             </div>
 
+            {readyTimeline !== null && (
+              <OrganizationFilterBar
+                projects={catalogProjects}
+                categories={catalogCategories}
+                filter={review.organizationFilter}
+                matchingDurationMs={computeFilteredActiveDurationMs(
+                  review.viewBasis === "edited"
+                    ? readyTimeline.edited.spans
+                    : readyTimeline.observed.spans,
+                  review.organizationFilter,
+                )}
+                onChangeProjectFilter={review.setProjectFilter}
+                onChangeCategoryFilter={review.setCategoryFilter}
+                onClearFilters={review.clearOrganizationFilters}
+              />
+            )}
+
             {editorOrErrorContent}
             {renderMainContent()}
           </section>
@@ -1133,6 +1260,9 @@ export function DayReview({
             health={review.health}
             timeline={activeTimelineResource}
             slicedWeek={slicedWeek}
+            categories={catalogCategories}
+            organizationFilter={review.organizationFilter}
+            onSelectCategoryFilter={review.setCategoryFilter}
             onRefresh={review.refreshTimeline}
           />
         </div>

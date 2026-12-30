@@ -11,6 +11,11 @@ import {
   timelineSpanV1Schema,
   unknownTimelineSpanV1Schema,
 } from "./intervalVectors.ts";
+import {
+  categoryV1Schema,
+  projectV1Schema,
+  spanFieldOverrideV1Schema,
+} from "./organization.ts";
 import { timelineRangeV1Schema, timelineResponseQueryV1Schema } from "./timeline.ts";
 import {
   validateHalfOpenPair,
@@ -83,6 +88,8 @@ export const savedTimelineEntryV1Schema = z
     note: z.string().max(4000),
     start: z.iso.datetime(),
     end: z.iso.datetime(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
     hiddenSpanId: z.string().min(1).max(128).nullable(),
     sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
     createdAt: z.iso.datetime(),
@@ -121,6 +128,8 @@ export const manualEntryEditedSpanV1Schema = z
     originalEnd: z.iso.datetime(),
     continuesBefore: z.boolean(),
     continuesAfter: z.boolean(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
     hiddenSpanId: z.string().min(1).max(128).nullable(),
     sourceAnchors: z.array(sourceAnchorV1Schema).max(64),
     sourceStatus: anchorSourceStatusV1Schema,
@@ -203,6 +212,8 @@ export const createManualEntryRequestV1Schema = z
     note: z.string().max(4000).optional(),
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
     conflictResolution: conflictResolutionStrategyV1Schema.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
   })
@@ -216,6 +227,8 @@ export const updateManualEntryRequestV1Schema = z
     note: z.string().max(4000).optional(),
     start: z.iso.datetime({ offset: true }).optional(),
     end: z.iso.datetime({ offset: true }).optional(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
     conflictResolution: conflictResolutionStrategyV1Schema.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
   })
@@ -233,10 +246,17 @@ export const updateManualEntryRequestV1Schema = z
     if (req.start !== undefined && req.end !== undefined) {
       validateHalfOpenPair(req.start, req.end, ctx);
     }
-    if (req.label === undefined && req.note === undefined && !hasStart) {
+    if (
+      req.label === undefined &&
+      req.note === undefined &&
+      !hasStart &&
+      req.projectId === undefined &&
+      req.categoryId === undefined
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: "At least one field (label, note, or start/end) must be provided.",
+        message:
+          "At least one field (label, note, start/end, projectId, or categoryId) must be provided.",
         path: ["label"],
       });
     }
@@ -268,6 +288,8 @@ export const correctCapturedSpanRequestV1Schema = z
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
     reason: z.enum(["moved", "resized"]),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
     sourceAnchors: z.array(sourceAnchorRequestV1Schema).max(64).optional(),
     conflictResolution: conflictResolutionStrategyV1Schema.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
@@ -331,6 +353,12 @@ export const editOperationV1Schema = z.enum([
   "hide-span",
   "correct-span",
   "restore-span",
+  "create-project",
+  "update-project",
+  "create-category",
+  "update-category",
+  "set-field-override",
+  "delete-field-override",
   "undo",
 ]);
 
@@ -340,6 +368,9 @@ export const editMutationResponseV1Schema = z.object({
   operation: editOperationV1Schema,
   entry: savedTimelineEntryV1Schema.nullable(),
   hiddenSpan: hiddenTimelineSpanV1Schema.nullable(),
+  project: projectV1Schema.nullable().optional(),
+  category: categoryV1Schema.nullable().optional(),
+  fieldOverride: spanFieldOverrideV1Schema.nullable().optional(),
   affectedEntryIds: z.array(z.string().min(1)),
   affectedHiddenSpanIds: z.array(z.string().min(1)),
   canUndo: z.boolean(),
@@ -465,6 +496,8 @@ export const editedTimelineResponseV1Schema = z
     incompleteRanges: z.array(incompleteRangeV1Schema),
     revision: z.number().int().nonnegative(),
     canUndo: z.boolean(),
+    projects: z.array(projectV1Schema).optional(),
+    categories: z.array(categoryV1Schema).optional(),
     observed: z.object({
       basis: z.literal("observed"),
       spans: z.array(timelineSpanV1Schema),
@@ -476,9 +509,19 @@ export const editedTimelineResponseV1Schema = z
       totals: editedTimelineTotalsV1Schema,
       entries: z.array(savedTimelineEntryV1Schema),
       hiddenSpans: z.array(hiddenTimelineSpanV1Schema),
+      fieldOverrides: z.array(spanFieldOverrideV1Schema).optional(),
     }),
   })
   .superRefine((response, ctx) => {
+    for (const [index, override] of (response.edited.fieldOverrides ?? []).entries()) {
+      if (override.deviceId !== response.device.deviceId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "edited.fieldOverrides must belong to the response device.",
+          path: ["edited", "fieldOverrides", index, "deviceId"],
+        });
+      }
+    }
     const expectedTruncated = response.incompleteRanges.length > 0;
     if (response.truncated !== expectedTruncated) {
       ctx.addIssue({

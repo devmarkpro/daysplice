@@ -1,14 +1,22 @@
-import type { EditedTimelineResponseV1, HealthResponseV1 } from "../../contracts/index.ts";
+import type {
+  CategoryV1,
+  EditedTimelineResponseV1,
+  HealthResponseV1,
+} from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatLocalWeekRangeLabel,
   formatShortLocalDateLabel,
   getEditedCoverageTotalMs,
   getObservedCoverageTotalMs,
+  summarizeCategoryBreakdown,
   summarizeObservedApps,
+  UNASSIGNED_FILTER_VALUE,
+  type TimelineOrganizationFilter,
   type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
+import { getOrganizationToneVar } from "./organizationColors.ts";
 import type {
   AsyncResource,
   ReviewMode,
@@ -25,6 +33,9 @@ export interface DaySummarySidebarProps {
   readonly health: AsyncResource<HealthResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly slicedWeek?: WeeklyTimelineSliceResult | null;
+  readonly categories?: readonly CategoryV1[];
+  readonly organizationFilter?: TimelineOrganizationFilter;
+  readonly onSelectCategoryFilter?: (categoryId: string | null) => void;
   readonly onRefresh: () => void;
 }
 
@@ -76,6 +87,9 @@ export function DaySummarySidebar({
   health,
   timeline,
   slicedWeek = null,
+  categories = [],
+  organizationFilter,
+  onSelectCategoryFilter,
   onRefresh,
 }: DaySummarySidebarProps) {
   const readyTimeline = timeline?.status === "ready" ? timeline.data : null;
@@ -112,6 +126,14 @@ export function DaySummarySidebar({
   const totalEditedMs = getEditedCoverageTotalMs(editedTotals);
   const appSummaries =
     readyTimeline !== null ? summarizeObservedApps(readyTimeline.observed.spans) : [];
+  const activeBasisSpans =
+    readyTimeline !== null
+      ? viewBasis === "edited"
+        ? readyTimeline.edited.spans
+        : readyTimeline.observed.spans
+      : [];
+  const categoryBreakdown =
+    readyTimeline !== null ? summarizeCategoryBreakdown(activeBasisSpans, categories) : [];
 
   const shortDate =
     selectedDate !== null && reportingTimeZone !== null
@@ -332,6 +354,55 @@ export function DaySummarySidebar({
           <p className={styles.zoneFootnote}>Reporting timezone: {reportingTimeZone}</p>
         )}
       </section>
+
+      {categoryBreakdown.length > 0 && (
+        <section
+          className={styles.sideCard}
+          aria-labelledby="categories-legend-heading"
+          data-testid="sidebar-categories-card"
+        >
+          <div className={styles.sideCardHeader}>
+            <h2 id="categories-legend-heading">Categories</h2>
+            <span className={styles.metaText}>
+              {viewBasis === "edited" ? "Edited" : "Observed"} ·{" "}
+              {rangeView === "week" ? "Week" : "Day"}
+            </span>
+          </div>
+          <ul className={styles.categoryLegendList} aria-label="Category duration breakdown">
+            {categoryBreakdown.map((item) => {
+              const filterVal = item.categoryId ?? UNASSIGNED_FILTER_VALUE;
+              const isSelected = organizationFilter?.categoryId === filterVal;
+              return (
+                <li key={filterVal}>
+                  <button
+                    type="button"
+                    className={styles.categoryLegendButton}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      onSelectCategoryFilter?.(isSelected ? null : filterVal)
+                    }
+                  >
+                    <span className={styles.categoryLegendName}>
+                      <span
+                        className={styles.orgSwatch}
+                        aria-hidden="true"
+                        style={{ background: getOrganizationToneVar(item.color) }}
+                      />
+                      <span>
+                        {item.name}
+                        {item.archived ? " (Archived)" : ""}
+                      </span>
+                    </span>
+                    <span className={styles.categoryLegendMetric}>
+                      {formatDurationMs(item.durationMs)} · {item.percent}%
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {appSummaries.length > 0 && (
         <section className={styles.sideCard} aria-labelledby="observed-apps-heading">

@@ -23,6 +23,26 @@
   --ds-fill-study: #403831;
   --ds-fill-unassigned: #303749;
 
+  /* Reusable organization color palette (paired tone + dark-surface fill, >= 4.5:1 text contrast) */
+  --ds-color-teal: var(--ds-category-development);
+  --ds-fill-teal: var(--ds-fill-development);
+  --ds-color-violet: var(--ds-category-research);
+  --ds-fill-violet: var(--ds-fill-research);
+  --ds-color-sky: var(--ds-category-review);
+  --ds-fill-sky: var(--ds-fill-review);
+  --ds-color-rose: var(--ds-category-meeting);
+  --ds-fill-rose: var(--ds-fill-meeting);
+  --ds-color-gold: var(--ds-category-study);
+  --ds-fill-gold: var(--ds-fill-study);
+  --ds-color-mint: #7ee787;
+  --ds-fill-mint: #1d3a2c;
+  --ds-color-indigo: #a5b4fc;
+  --ds-fill-indigo: #282d4d;
+  --ds-color-amber: #fbbf24;
+  --ds-fill-amber: #3e3322;
+  --ds-color-slate: var(--ds-category-unassigned);
+  --ds-fill-slate: var(--ds-fill-unassigned);
+
   /* Typography */
   --ds-font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
   --ds-font-sans:
@@ -36,6 +56,7 @@
   --ds-text-body-line: 22px;
   --ds-text-meta-size: 13px;
   --ds-text-meta-line: 18px;
+  --ds-text-compact-size: 11px;
   --ds-text-total-size: 32px;
   --ds-text-total-line: 40px;
 
@@ -54,11 +75,14 @@
   --ds-detail-min-width: 180px;
   --ds-workspace-width: 1280px;
   --ds-control-height: 40px;
+  --ds-select-compact-height: 32px;
   --ds-arrow-height: 36px;
   --ds-grip-height: 6px;
   --ds-resize-handle-height: 10px;
   --ds-gesture-ghost-width: 560px;
   --ds-swatch-size: 10px;
+  --ds-swatch-button-size: 28px;
+  --ds-swatch-dot-size: 14px;
   --ds-icon-size: 18px;
   --ds-brand-mark-size: 28px;
   --ds-sidebar-min: 280px;

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type {
+  CategoryV1,
   ConflictResolutionStrategyV1,
+  ProjectV1,
   SavedTimelineEntryV1,
   SourceAnchorV1,
 } from "../../contracts/index.ts";
@@ -11,6 +13,7 @@ import {
   formatDurationMs,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  formatOrganizationLabel,
   getLocalDateTimeInputParts,
   isAmbiguousLocalWallTime,
   pickDefaultMergeTarget,
@@ -45,6 +48,8 @@ export type EntryEditorSession =
       readonly initialEndIso?: string;
       readonly initialStartDst?: DstDisambiguation;
       readonly initialEndDst?: DstDisambiguation;
+      readonly initialProjectId?: string | null;
+      readonly initialCategoryId?: string | null;
     }
   | {
       readonly mode: "edit";
@@ -63,11 +68,14 @@ export type EntryEditorSession =
       readonly overrideStartIso?: string;
       readonly overrideEndIso?: string;
       readonly overrideDraftTimes?: DraftTimeOverride;
+      readonly initialProjectId?: string | null;
+      readonly initialCategoryId?: string | null;
       readonly sourceAnchors: readonly SourceAnchorV1[];
     }
   | {
       readonly mode: "split";
       readonly entry: SavedTimelineEntryV1;
+      readonly hideNoteUntilRevealed?: boolean;
     }
   | {
       readonly mode: "merge";
@@ -79,6 +87,8 @@ export interface EntryEditorPanelProps {
   readonly deviceId: string;
   readonly reportingTimeZone: string;
   readonly savedEntries: readonly SavedTimelineEntryV1[];
+  readonly projects?: readonly ProjectV1[];
+  readonly categories?: readonly CategoryV1[];
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
   readonly onCancel: () => void;
@@ -89,6 +99,8 @@ export interface EntryEditorPanelProps {
     readonly note: string;
     readonly start: string;
     readonly end: string;
+    readonly projectId: string | null;
+    readonly categoryId: string | null;
     readonly conflictResolution: ConflictResolutionStrategyV1;
   }) => Promise<boolean>;
   readonly onUpdate: (
@@ -98,6 +110,8 @@ export interface EntryEditorPanelProps {
       readonly note: string;
       readonly start?: string;
       readonly end?: string;
+      readonly projectId?: string | null;
+      readonly categoryId?: string | null;
       readonly conflictResolution?: ConflictResolutionStrategyV1;
     },
   ) => Promise<boolean>;
@@ -110,6 +124,8 @@ export interface EntryEditorPanelProps {
     readonly start: string;
     readonly end: string;
     readonly reason: "moved" | "resized";
+    readonly projectId?: string | null;
+    readonly categoryId?: string | null;
     readonly sourceAnchors: readonly SourceAnchorV1[];
     readonly conflictResolution: ConflictResolutionStrategyV1;
   }) => Promise<boolean>;
@@ -220,6 +236,8 @@ function CreateOrEditForm({
   deviceId,
   reportingTimeZone,
   savedEntries,
+  projects,
+  categories,
   isMutating,
   mutationError,
   onCancel,
@@ -232,6 +250,8 @@ function CreateOrEditForm({
   readonly deviceId: string;
   readonly reportingTimeZone: string;
   readonly savedEntries: readonly SavedTimelineEntryV1[];
+  readonly projects: readonly ProjectV1[];
+  readonly categories: readonly CategoryV1[];
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
   readonly onCancel: () => void;
@@ -250,6 +270,8 @@ function CreateOrEditForm({
   const endDateId = useId();
   const endTimeId = useId();
   const endDstId = useId();
+  const projectIdField = useId();
+  const categoryIdField = useId();
   const noteId = useId();
   const conflictId = useId();
   const labelInputRef = useRef<HTMLInputElement>(null);
@@ -357,6 +379,18 @@ function CreateOrEditForm({
   const [endDst, setEndDst] = useState<DstDisambiguation>(initialFields.endDst);
   const [startModified, setStartModified] = useState(false);
   const [endModified, setEndModified] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(() => {
+    if (session.mode === "edit") {
+      return session.entry.projectId ?? null;
+    }
+    return session.initialProjectId ?? null;
+  });
+  const [categoryId, setCategoryId] = useState<string | null>(() => {
+    if (session.mode === "edit") {
+      return session.entry.categoryId ?? null;
+    }
+    return session.initialCategoryId ?? null;
+  });
   const [conflictResolution, setConflictResolution] =
     useState<ConflictResolutionStrategyV1>("reject");
   const [submittedOnce, setSubmittedOnce] = useState(false);
@@ -435,13 +469,19 @@ function CreateOrEditForm({
         note,
         start: rangeCheck.startIso,
         end: rangeCheck.endIso,
+        projectId,
+        categoryId,
         conflictResolution: chosenStrategy,
       });
     } else if (session.mode === "edit") {
       const timingChanged = startModified || endModified || initialFields.hasTimingOverride;
+      const projectChanged = projectId !== (session.entry.projectId ?? null);
+      const categoryChanged = categoryId !== (session.entry.categoryId ?? null);
       ok = await onUpdate(session.entry.id, {
         label: trimmedLabel,
         note,
+        ...(projectChanged ? { projectId } : {}),
+        ...(categoryChanged ? { categoryId } : {}),
         ...(timingChanged
           ? {
               start: rangeCheck.startIso,
@@ -457,6 +497,10 @@ function CreateOrEditForm({
         rangeCheck.startIso,
         rangeCheck.endIso,
       );
+      const initialProject = session.initialProjectId ?? null;
+      const initialCategory = session.initialCategoryId ?? null;
+      const projectModified = projectId !== initialProject;
+      const categoryModified = categoryId !== initialCategory;
       ok = await onCorrect({
         deviceId,
         label: trimmedLabel,
@@ -466,6 +510,8 @@ function CreateOrEditForm({
         start: rangeCheck.startIso,
         end: rangeCheck.endIso,
         reason,
+        ...(projectModified || initialProject !== null ? { projectId } : {}),
+        ...(categoryModified || initialCategory !== null ? { categoryId } : {}),
         sourceAnchors: session.sourceAnchors,
         conflictResolution: chosenStrategy,
       });
@@ -743,6 +789,53 @@ function CreateOrEditForm({
           </div>
         )}
 
+        <div className={styles.orgEditorGrid}>
+          <div className={styles.fieldGroup}>
+            <label htmlFor={projectIdField} className={styles.fieldLabel}>
+              Project
+            </label>
+            <select
+              id={projectIdField}
+              className={styles.selectInput}
+              value={projectId ?? ""}
+              onChange={(event) =>
+                setProjectId(event.target.value === "" ? null : event.target.value)
+              }
+            >
+              <option value="">Unassigned</option>
+              {projects
+                .filter((item) => item.archivedAt === null || item.id === projectId)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {formatOrganizationLabel(item)}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className={styles.fieldGroup}>
+            <label htmlFor={categoryIdField} className={styles.fieldLabel}>
+              Category
+            </label>
+            <select
+              id={categoryIdField}
+              className={styles.selectInput}
+              value={categoryId ?? ""}
+              onChange={(event) =>
+                setCategoryId(event.target.value === "" ? null : event.target.value)
+              }
+            >
+              <option value="">Unassigned</option>
+              {categories
+                .filter((item) => item.archivedAt === null || item.id === categoryId)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {formatOrganizationLabel(item)}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+
         <div className={styles.fieldGroup}>
           {noteRevealed ? (
             <>
@@ -802,6 +895,7 @@ function CreateOrEditForm({
 
 function SplitEntryForm({
   entry,
+  hideNoteUntilRevealed = false,
   reportingTimeZone,
   isMutating,
   mutationError,
@@ -810,6 +904,7 @@ function SplitEntryForm({
   onSplit,
 }: {
   readonly entry: SavedTimelineEntryV1;
+  readonly hideNoteUntilRevealed?: boolean;
   readonly reportingTimeZone: string;
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
@@ -836,6 +931,9 @@ function SplitEntryForm({
   const [splitModified, setSplitModified] = useState(false);
   const [secondLabel, setSecondLabel] = useState(entry.label);
   const [secondNote, setSecondNote] = useState(entry.note);
+  const [noteRevealed, setNoteRevealed] = useState(
+    () => !(hideNoteUntilRevealed && entry.note.trim().length > 0),
+  );
 
   useEffect(() => {
     splitTimeInputRef.current?.focus();
@@ -1026,17 +1124,38 @@ function SplitEntryForm({
         </div>
 
         <div className={styles.fieldGroup}>
-          <label htmlFor={secondNoteId} className={styles.fieldLabel}>
-            Second interval notes
-          </label>
-          <textarea
-            id={secondNoteId}
-            className={styles.textArea}
-            rows={2}
-            maxLength={4000}
-            value={secondNote}
-            onChange={(event) => setSecondNote(event.target.value)}
-          />
+          {noteRevealed ? (
+            <>
+              <label htmlFor={secondNoteId} className={styles.fieldLabel}>
+                Second interval notes
+              </label>
+              <textarea
+                id={secondNoteId}
+                className={styles.textArea}
+                rows={2}
+                maxLength={4000}
+                value={secondNote}
+                onChange={(event) => setSecondNote(event.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <span className={styles.fieldLabel}>Second interval notes</span>
+              <div className={styles.editorActions}>
+                <span className={styles.cardMetaText}>
+                  Existing private note stays hidden and will be copied to the second half unless
+                  revealed.
+                </span>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => setNoteRevealed(true)}
+                >
+                  Show saved note
+                </button>
+              </div>
+            </>
+          )}
         </div>
         </fieldset>
 
@@ -1236,6 +1355,9 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
     return (
       <SplitEntryForm
         entry={props.session.entry}
+        {...(props.session.hideNoteUntilRevealed !== undefined
+          ? { hideNoteUntilRevealed: props.session.hideNoteUntilRevealed }
+          : {})}
         reportingTimeZone={props.reportingTimeZone}
         isMutating={props.isMutating}
         mutationError={props.mutationError}
@@ -1268,6 +1390,8 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
       deviceId={props.deviceId}
       reportingTimeZone={props.reportingTimeZone}
       savedEntries={props.savedEntries}
+      projects={props.projects ?? []}
+      categories={props.categories ?? []}
       isMutating={props.isMutating}
       mutationError={props.mutationError}
       onCancel={props.onCancel}

@@ -32,6 +32,9 @@ export interface TimedSpanLike {
   readonly end: string;
   readonly durationMs: number;
   readonly kind: string;
+  readonly projectSource?: string | undefined;
+  readonly categorySource?: string | undefined;
+  readonly fieldOverrideIds?: readonly string[] | undefined;
 }
 
 export function validateOrderedRangeSpans(
@@ -79,8 +82,20 @@ export function validateObservedSpansAndTotals(
   let idleMs = 0;
   let unknownMs = 0;
 
-  for (const span of spans) {
+  for (const [index, span] of spans.entries()) {
     if (span.kind === "active") {
+      if (
+        span.projectSource === "manual" ||
+        span.categorySource === "manual" ||
+        (span.fieldOverrideIds !== undefined && span.fieldOverrideIds.length > 0)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Observed spans must use automatic classification only and never manual overrides.",
+          path: [...pathPrefix, "spans", index],
+        });
+      }
       activeMs += span.durationMs;
     } else if (span.kind === "idle") {
       idleMs += span.durationMs;

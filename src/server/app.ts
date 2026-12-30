@@ -9,10 +9,13 @@ import Fastify, {
 } from "fastify";
 import {
   CONTRACT_VERSION,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
   EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   parseApiErrorResponseV1,
@@ -50,6 +53,9 @@ const POST_ONLY_EDIT_PATHS = new Set<string>([
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
 ]);
 
@@ -174,6 +180,24 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
     }
     if (segments.length === 2 && (segments[0]?.length ?? 0) > 0 && segments[1] === "split") {
       return ["POST"];
+    }
+  }
+  if (
+    pathname.startsWith(`${EDIT_PROJECTS_ENDPOINT_PATH}/`) ||
+    pathname.startsWith(`${EDIT_CATEGORIES_ENDPOINT_PATH}/`)
+  ) {
+    const base = pathname.startsWith(`${EDIT_PROJECTS_ENDPOINT_PATH}/`)
+      ? EDIT_PROJECTS_ENDPOINT_PATH
+      : EDIT_CATEGORIES_ENDPOINT_PATH;
+    const remainder = pathname.slice(base.length + 1);
+    if (remainder.length > 0 && !remainder.includes("/")) {
+      return ["PATCH"];
+    }
+  }
+  if (pathname.startsWith(`${EDIT_OVERRIDES_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(EDIT_OVERRIDES_ENDPOINT_PATH.length + 1);
+    if (remainder.length > 0 && !remainder.includes("/")) {
+      return ["DELETE"];
     }
   }
   return ["GET", "HEAD"];

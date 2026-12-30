@@ -1,5 +1,6 @@
 import { assertValidHalfOpenInterval } from "./interval.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
+import type { FieldAssignmentSource, SpanFieldOverride } from "./organization.ts";
 import type {
   ActiveObservedSpan,
   IdleObservedSpan,
@@ -34,6 +35,8 @@ export interface SavedTimelineEntry {
   readonly note: string;
   readonly start: string;
   readonly end: string;
+  readonly projectId?: string | null | undefined;
+  readonly categoryId?: string | null | undefined;
   readonly hiddenSpanId: string | null;
   readonly sourceAnchors: readonly SourceAnchor[];
   readonly createdAt: string;
@@ -64,6 +67,8 @@ export interface ManualEntryEditedSpan {
   readonly originalEnd: string;
   readonly continuesBefore: boolean;
   readonly continuesAfter: boolean;
+  readonly projectId?: string | null | undefined;
+  readonly categoryId?: string | null | undefined;
   readonly hiddenSpanId: string | null;
   readonly sourceAnchors: readonly SourceAnchor[];
   readonly sourceStatus: AnchorSourceStatus;
@@ -159,6 +164,13 @@ interface ClippedHiddenSpan {
   readonly clippedEndMs: number;
   readonly createdAtMs: number;
   readonly sourceStatus: AnchorSourceStatus;
+}
+
+interface ClippedFieldOverride {
+  readonly override: SpanFieldOverride;
+  readonly clippedStartMs: number;
+  readonly clippedEndMs: number;
+  readonly updatedAtMs: number;
 }
 
 interface IndexedObservedSpan {
@@ -463,10 +475,47 @@ function clipHiddenSpansToRange(
   return clipped;
 }
 
+function clipFieldOverridesToRange(
+  fieldOverrides: readonly SpanFieldOverride[],
+  deviceId: string,
+  rangeStartMs: number,
+  rangeEndMs: number,
+): ClippedFieldOverride[] {
+  const clipped: ClippedFieldOverride[] = [];
+  for (const override of fieldOverrides) {
+    if (override.deviceId !== deviceId) {
+      continue;
+    }
+    if (!override.projectOverridden && !override.categoryOverridden) {
+      continue;
+    }
+    const { startMs, endMs } = assertValidRangePair(override.start, override.end);
+    const updatedAtMs = parseIsoInstantMs(override.updatedAt);
+    const clippedStartMs = Math.max(startMs, rangeStartMs);
+    const clippedEndMs = Math.min(endMs, rangeEndMs);
+    if (clippedEndMs <= clippedStartMs) {
+      continue;
+    }
+    clipped.push({
+      override,
+      clippedStartMs,
+      clippedEndMs,
+      updatedAtMs,
+    });
+  }
+  clipped.sort(
+    (left, right) =>
+      left.clippedStartMs - right.clippedStartMs ||
+      compareLexicographically(left.override.id, right.override.id),
+  );
+  return clipped;
+}
+
 function collectBoundaries(
   observedSpans: readonly IndexedObservedSpan[],
   entries: readonly ClippedEntry[],
   hiddenSpans: readonly ClippedHiddenSpan[],
+  fieldOverrides: readonly ClippedFieldOverride[],
 ): number[] {
   const points = new Set<number>();
   for (const item of observedSpans) {
@@ -481,7 +530,40 @@ function collectBoundaries(
     points.add(item.clippedStartMs);
     points.add(item.clippedEndMs);
   }
+  for (const item of fieldOverrides) {
+    points.add(item.clippedStartMs);
+    points.add(item.clippedEndMs);
+  }
   return [...points].sort((left, right) => left - right);
+}
+
+function pickCoveringFieldOverride(
+  fieldOverrides: readonly ClippedFieldOverride[],
+  sliceStartMs: number,
+  sliceEndMs: number,
+  field: "project" | "category",
+): ClippedFieldOverride | null {
+  let winner: ClippedFieldOverride | null = null;
+  for (const candidate of fieldOverrides) {
+    const applies =
+      field === "project"
+        ? candidate.override.projectOverridden
+        : candidate.override.categoryOverridden;
+    if (!applies) {
+      continue;
+    }
+    if (candidate.clippedStartMs <= sliceStartMs && candidate.clippedEndMs >= sliceEndMs) {
+      if (
+        winner === null ||
+        candidate.updatedAtMs > winner.updatedAtMs ||
+        (candidate.updatedAtMs === winner.updatedAtMs &&
+          compareLexicographically(candidate.override.id, winner.override.id) > 0)
+      ) {
+        winner = candidate;
+      }
+    }
+  }
+  return winner;
 }
 
 function pickCoveringHidden(
@@ -556,12 +638,65 @@ function mergeCoalescedSources(
   return merged;
 }
 
+function applyEditedFieldOverridesToActiveSpan(
+  span: ActiveObservedSpan,
+  fieldOverrides: readonly ClippedFieldOverride[],
+  sliceStartMs: number,
+  sliceEndMs: number,
+): ActiveObservedSpan {
+  const projectWinner = pickCoveringFieldOverride(
+    fieldOverrides,
+    sliceStartMs,
+    sliceEndMs,
+    "project",
+  );
+  const categoryWinner = pickCoveringFieldOverride(
+    fieldOverrides,
+    sliceStartMs,
+    sliceEndMs,
+    "category",
+  );
+
+  const projectId =
+    projectWinner !== null ? projectWinner.override.projectId : (span.projectId ?? null);
+  const categoryId =
+    categoryWinner !== null ? categoryWinner.override.categoryId : (span.categoryId ?? null);
+  const projectSource: FieldAssignmentSource =
+    projectWinner !== null
+      ? "manual"
+      : (span.projectSource ?? (projectId !== null ? "rule" : "unassigned"));
+  const categorySource: FieldAssignmentSource =
+    categoryWinner !== null
+      ? "manual"
+      : (span.categorySource ?? (categoryId !== null ? "rule" : "unassigned"));
+
+  const overrideIds = [
+    ...new Set(
+      [projectWinner?.override.id, categoryWinner?.override.id].filter(
+        (id): id is string => id !== undefined,
+      ),
+    ),
+  ].sort(compareLexicographically);
+
+  return {
+    ...span,
+    ...(projectId !== null || projectSource !== "unassigned"
+      ? { projectId, projectSource }
+      : {}),
+    ...(categoryId !== null || categorySource !== "unassigned"
+      ? { categoryId, categorySource }
+      : {}),
+    ...(overrideIds.length > 0 ? { fieldOverrideIds: overrideIds } : {}),
+  };
+}
+
 function sliceObservedSpan(
   span: ObservedTimelineSpan,
   sliceStartMs: number,
   sliceEndMs: number,
   rangeStartMs: number,
   rangeEndMs: number,
+  fieldOverrides: readonly ClippedFieldOverride[],
 ): ObservedTimelineSpan {
   const start = new Date(sliceStartMs).toISOString();
   const end = new Date(sliceEndMs).toISOString();
@@ -579,7 +714,8 @@ function sliceObservedSpan(
       rangeStartMs,
       rangeEndMs,
     );
-    return {
+    const slicedActive: ActiveObservedSpan = {
+      ...span,
       kind: "active",
       start,
       end,
@@ -589,6 +725,12 @@ function sliceObservedSpan(
       continuesAfter: sources[sources.length - 1]?.continuesAfter ?? continuesAfter,
       sources,
     };
+    return applyEditedFieldOverridesToActiveSpan(
+      slicedActive,
+      fieldOverrides,
+      sliceStartMs,
+      sliceEndMs,
+    );
   }
 
   if (span.kind === "idle") {
@@ -660,13 +802,25 @@ function tryMergeWithPrevious(
     return { ...prev, end: next.end, durationMs, continuesAfter: next.continuesAfter };
   }
 
-  if (prev.kind === "active" && next.kind === "active" && prev.app === next.app) {
+  if (
+    prev.kind === "active" &&
+    next.kind === "active" &&
+    prev.app === next.app &&
+    (prev.projectId ?? null) === (next.projectId ?? null) &&
+    (prev.categoryId ?? null) === (next.categoryId ?? null) &&
+    (prev.projectSource ?? "unassigned") === (next.projectSource ?? "unassigned") &&
+    (prev.categorySource ?? "unassigned") === (next.categorySource ?? "unassigned")
+  ) {
+    const mergedOverrideIds = [
+      ...new Set([...(prev.fieldOverrideIds ?? []), ...(next.fieldOverrideIds ?? [])]),
+    ].sort(compareLexicographically);
     return {
       ...prev,
       end: next.end,
       durationMs,
       continuesAfter: next.continuesAfter,
       sources: mergeCoalescedSources(prev.sources, next.sources),
+      ...(mergedOverrideIds.length > 0 ? { fieldOverrideIds: mergedOverrideIds } : {}),
     };
   }
 
@@ -1052,6 +1206,18 @@ export function checkMergeCompatibility(
     );
   }
 
+  if ((earlier.projectId ?? null) !== (later.projectId ?? null)) {
+    reasons.push(
+      "Entries belong to different projects. Align their project before merging so assignments are not lost.",
+    );
+  }
+
+  if ((earlier.categoryId ?? null) !== (later.categoryId ?? null)) {
+    reasons.push(
+      "Entries have different categories. Align their category before merging so assignments are not lost.",
+    );
+  }
+
   // Ensure no third saved entry on the same device sits between earlier.end and later.start
   for (const candidate of allDeviceEntries) {
     if (
@@ -1090,14 +1256,15 @@ export function checkMergeCompatibility(
 
 /**
  * Computes the canonical Edited timeline from an immutable Observed timeline
- * and device-scoped saved entries and hidden spans.
- * Precedence: saved entry > hidden span > observed activity.
+ * and device-scoped saved entries, hidden spans, and captured field overrides.
+ * Precedence: saved entry > hidden span > observed activity (with Edited-only field overrides).
  */
 export function reconstructEditedTimeline(input: {
   readonly deviceId: string;
   readonly observed: ReconstructedObservedTimeline;
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
+  readonly fieldOverrides?: readonly SpanFieldOverride[];
 }): ReconstructedEditedTimeline {
   const rangeStartMs = parseIsoInstantMs(input.observed.rangeStart);
   const rangeEndMs = parseIsoInstantMs(input.observed.rangeEnd);
@@ -1123,8 +1290,19 @@ export function reconstructEditedTimeline(input: {
     rangeEndMs,
     observedSourceMap,
   );
+  const clippedOverrides = clipFieldOverridesToRange(
+    input.fieldOverrides ?? [],
+    input.deviceId,
+    rangeStartMs,
+    rangeEndMs,
+  );
 
-  const boundaries = collectBoundaries(indexedObserved, clippedEntries, clippedHidden);
+  const boundaries = collectBoundaries(
+    indexedObserved,
+    clippedEntries,
+    clippedHidden,
+    clippedOverrides,
+  );
   const spans: EditedTimelineSpan[] = [];
   let entryCursor = 0;
   let observedCursor = 0;
@@ -1172,6 +1350,8 @@ export function reconstructEditedTimeline(input: {
           sliceStartMs === rangeStartMs && coveringEntry.originalStartMs < rangeStartMs,
         continuesAfter:
           sliceEndMs === rangeEndMs && coveringEntry.originalEndMs > rangeEndMs,
+        projectId: coveringEntry.entry.projectId ?? null,
+        categoryId: coveringEntry.entry.categoryId ?? null,
         hiddenSpanId: coveringEntry.entry.hiddenSpanId,
         sourceAnchors: coveringEntry.entry.sourceAnchors,
         sourceStatus: coveringEntry.sourceStatus,
@@ -1217,6 +1397,7 @@ export function reconstructEditedTimeline(input: {
           sliceEndMs,
           rangeStartMs,
           rangeEndMs,
+          clippedOverrides,
         ),
       );
     }

@@ -1,0 +1,37 @@
+## ADDED Requirements
+
+### Requirement: Manage projects and reusable global categories without losing history
+The service and workspace SHALL allow creating, renaming, recoloring, and archiving projects and reusable global categories using stable IDs, reserving room for future project-specific category scope and rejecting client or billing fields.
+
+#### Scenario: Create, rename, recolor, and archive without losing historical references
+- **WHEN** a person creates a project and a global category, assigns them to entries and captured spans, and later renames, recolors, and archives them
+- **THEN** historical entries and span overrides retain their references and display the updated name, updated color, and archived marker without losing history, archived items can be unarchived, all changes persist across reload and support undo, and requests containing client or billing fields are rejected
+
+### Requirement: Assign project and category independently across Day and Week
+The workspace SHALL allow assigning a project, a category, or both independently on saved entries and captured intervals from both Day and Week views, reusing the same global category across multiple projects and unassigned work.
+
+#### Scenario: Reuse one global category across two projects and an unassigned entry
+- **WHEN** a person assigns the same global `Meeting` category to an entry in project `Atlas`, an entry in project `Orbit`, and an entry with no project across Day and Week views
+- **THEN** all three entries share the same global `Meeting` category ID and category color while keeping independent project assignments (`Atlas`, `Orbit`, and `Unassigned`) across Day, Week, and reload
+
+### Requirement: Store captured field overrides without creating fixed time entries and isolate Observed
+Assigning a project or category to a captured active interval SHALL store a device-scoped per-field override on that span without creating a saved manual entry, applying it only in Edited while keeping Observed on automatic classification.
+
+#### Scenario: Captured span field override applies only in Edited and persists across reload
+- **WHEN** a person assigns a project and/or category to a captured active span in Day or Week view, reloads, switches between Edited and Observed, and resets the override to automatic
+- **THEN** Edited reflects the override with its category color and project label without adding a saved manual entry or increasing `manualEntryMs`, adjacent same-app spans split at project or category boundaries, Observed continues to show automatic classification only without manual overrides, and resetting to automatic removes the override cleanly
+
+### Requirement: Persist project and category filtering with accessible category colors
+The workspace SHALL support filtering Day and Week views by project and/or category with stable high-contrast category colors and text labels, preserving active filters across Day-Week switches and reload.
+
+#### Scenario: Filter by project and category across Day, Week, and reload
+- **WHEN** a person filters by a category or project (including `Unassigned`), switches between Day and Week, and reloads the page
+- **THEN** matching intervals remain clearly highlighted with labels and category colors, non-matching intervals dim without losing readable text contrast, Observed and Edited totals stay accurate, and the active filter state persists across view switches and reload
+
+### Requirement: Protect privacy, recover from failed organization writes, and undo atomically
+Organization and field-override writes SHALL enforce authenticated UI session and CSRF checks, preserve private note/title concealment until explicitly revealed, leave persisted state unchanged while retaining pending drafts on failure, and support atomic Undo.
+
+#### Scenario: Failed organization or override write preserves state and pending edits without exposing private details
+- **WHEN** an unauthenticated, invalid, duplicate, or stale-revision project, category, or field-override write fails, or a person opens Week Edit or Split while a saved note is collapsed
+- **THEN** persisted catalog, entry, and override state remains unchanged, failed UI writes surface an actionable alert while retaining pending drafts for retry without leaking private window titles or notes, collapsed saved notes remain hidden until explicitly revealed, and Undo atomically restores the previous revision while reconciling any deleted filter selection
+

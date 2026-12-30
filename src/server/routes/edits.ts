@@ -3,12 +3,19 @@ import type { z } from "zod";
 import {
   CONTRACT_VERSION,
   correctCapturedSpanRequestV1Schema,
+  createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
+  createProjectRequestV1Schema,
   deleteManualEntryRequestV1Schema,
+  deleteSpanFieldOverrideRequestV1Schema,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
   EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
   EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_ORGANIZATION_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
@@ -19,16 +26,21 @@ import {
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseEntryConflictResponseV1,
+  parseOrganizationResponseV1,
   parseRevisionsResponseV1,
   restoreCorrectionRequestV1Schema,
+  setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
   undoRevisionRequestV1Schema,
+  updateCategoryRequestV1Schema,
   updateManualEntryRequestV1Schema,
+  updateProjectRequestV1Schema,
   type EditedTimelineResponseV1,
   type EditMutationResponseV1,
+  type OrganizationResponseV1,
   type RevisionsResponseV1,
 } from "../../contracts/index.ts";
-import { reconstructEditedTimeline } from "../../domain/index.ts";
+import { createDefaultGlobalCategories, reconstructEditedTimeline } from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
 import {
@@ -56,6 +68,9 @@ function formatMutationPayload(result: RepositoryMutationResult): EditMutationRe
     operation: result.operation,
     entry: result.entry,
     hiddenSpan: result.hiddenSpan,
+    ...(result.project !== undefined ? { project: result.project } : {}),
+    ...(result.category !== undefined ? { category: result.category } : {}),
+    ...(result.fieldOverride !== undefined ? { fieldOverride: result.fieldOverride } : {}),
     affectedEntryIds: [...result.affectedEntryIds],
     affectedHiddenSpanIds: [...result.affectedHiddenSpanIds],
     canUndo: result.canUndo,
@@ -137,13 +152,22 @@ async function handleGetEditedTimeline(
           start: read.observed.rangeStart,
           end: read.observed.rangeEnd,
         })
-      : { revision: 0, canUndo: false, entries: [], hiddenSpans: [] };
+      : {
+          revision: 0,
+          canUndo: false,
+          entries: [],
+          hiddenSpans: [],
+          fieldOverrides: [],
+          projects: [],
+          categories: createDefaultGlobalCategories(),
+        };
 
   const edited = reconstructEditedTimeline({
     deviceId: read.deviceId,
     observed: read.observed,
     entries: deviceState.entries,
     hiddenSpans: deviceState.hiddenSpans,
+    fieldOverrides: deviceState.fieldOverrides,
   });
 
   return parseEditedTimelineResponseV1({
@@ -161,6 +185,8 @@ async function handleGetEditedTimeline(
     incompleteRanges: read.evidence.incompleteRanges,
     revision: deviceState.revision,
     canUndo: deviceState.canUndo,
+    projects: deviceState.projects,
+    categories: deviceState.categories,
     observed: {
       basis: "observed",
       spans: read.observed.spans,
@@ -172,7 +198,29 @@ async function handleGetEditedTimeline(
       totals: edited.totals,
       entries: deviceState.entries,
       hiddenSpans: deviceState.hiddenSpans,
+      fieldOverrides: deviceState.fieldOverrides,
     },
+  });
+}
+
+function handleGetOrganization(options: EditRouteOptions): OrganizationResponseV1 {
+  const repo = options.getRepositoryForRead();
+  if (repo === null) {
+    return parseOrganizationResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      revision: 0,
+      canUndo: false,
+      projects: [],
+      categories: createDefaultGlobalCategories(),
+    });
+  }
+  const state = repo.listOrganization();
+  return parseOrganizationResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    revision: state.revision,
+    canUndo: state.canUndo,
+    projects: state.projects,
+    categories: state.categories,
   });
 }
 
@@ -207,6 +255,8 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
 
   app.get(EDIT_REVISIONS_ENDPOINT_PATH, async () => handleGetRevisions(options));
 
+  app.get(EDIT_ORGANIZATION_ENDPOINT_PATH, async () => handleGetOrganization(options));
+
   // Encapsulate all mutation endpoints so UI session and MCP rejection run in preParsing
   // before Fastify parses any JSON request body
   void app.register(async (mutationApp) => {
@@ -238,6 +288,8 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
             start: data.start,
             end: data.end,
             ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+            ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
             ...(data.conflictResolution !== undefined
               ? { conflictResolution: data.conflictResolution }
               : {}),
@@ -315,6 +367,8 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
               ...(data.note !== undefined ? { note: data.note } : {}),
               ...(data.start !== undefined ? { start: data.start } : {}),
               ...(data.end !== undefined ? { end: data.end } : {}),
+              ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+              ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
               ...(data.conflictResolution !== undefined
                 ? { conflictResolution: data.conflictResolution }
                 : {}),
@@ -389,6 +443,8 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
             end: data.end,
             reason: data.reason,
             ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+            ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
             ...(data.sourceAnchors !== undefined ? { sourceAnchors: data.sourceAnchors } : {}),
             ...(data.conflictResolution !== undefined
               ? { conflictResolution: data.conflictResolution }
@@ -419,6 +475,145 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
           }),
         request.body,
       ),
+    );
+
+    mutationApp.post(EDIT_PROJECTS_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        createProjectRequestV1Schema,
+        "Invalid project payload.",
+        201,
+        (repo, data) =>
+          repo.createProject({
+            name: data.name,
+            color: data.color,
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.patch<{ Params: { readonly projectId: string } }>(
+      `${EDIT_PROJECTS_ENDPOINT_PATH}/:projectId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          updateProjectRequestV1Schema,
+          "Invalid project update payload.",
+          200,
+          (repo, data) => {
+            const projectId = extractValidEntryId(request.params.projectId);
+            if (projectId === null) {
+              throw new RangeError("Invalid project identifier.");
+            }
+            return repo.updateProject(projectId, {
+              ...(data.name !== undefined ? { name: data.name } : {}),
+              ...(data.color !== undefined ? { color: data.color } : {}),
+              ...(data.archived !== undefined ? { archived: data.archived } : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
+    );
+
+    mutationApp.post(EDIT_CATEGORIES_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        createCategoryRequestV1Schema,
+        "Invalid category payload.",
+        201,
+        (repo, data) =>
+          repo.createCategory({
+            name: data.name,
+            color: data.color,
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.patch<{ Params: { readonly categoryId: string } }>(
+      `${EDIT_CATEGORIES_ENDPOINT_PATH}/:categoryId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          updateCategoryRequestV1Schema,
+          "Invalid category update payload.",
+          200,
+          (repo, data) => {
+            const categoryId = extractValidEntryId(request.params.categoryId);
+            if (categoryId === null) {
+              throw new RangeError("Invalid category identifier.");
+            }
+            return repo.updateCategory(categoryId, {
+              ...(data.name !== undefined ? { name: data.name } : {}),
+              ...(data.color !== undefined ? { color: data.color } : {}),
+              ...(data.archived !== undefined ? { archived: data.archived } : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
+    );
+
+    mutationApp.post(EDIT_OVERRIDES_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        setSpanFieldOverrideRequestV1Schema,
+        "Invalid field override payload.",
+        200,
+        (repo, data) =>
+          repo.setSpanFieldOverride({
+            deviceId: data.deviceId,
+            start: data.start,
+            end: data.end,
+            ...(data.project !== undefined ? { project: data.project } : {}),
+            ...(data.category !== undefined ? { category: data.category } : {}),
+            ...(data.sourceAnchors !== undefined ? { sourceAnchors: data.sourceAnchors } : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.delete<{ Params: { readonly overrideId: string } }>(
+      `${EDIT_OVERRIDES_ENDPOINT_PATH}/:overrideId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          deleteSpanFieldOverrideRequestV1Schema,
+          "Invalid field override delete payload.",
+          200,
+          (repo, data) => {
+            const overrideId = extractValidEntryId(request.params.overrideId);
+            if (overrideId === null) {
+              throw new RangeError("Invalid override identifier.");
+            }
+            return repo.deleteSpanFieldOverride(overrideId, {
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body ?? {},
+        ),
     );
 
     mutationApp.post(EDIT_UNDO_ENDPOINT_PATH, (request, reply) =>

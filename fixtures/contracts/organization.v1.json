@@ -1,0 +1,83 @@
+{
+  "contractVersion": "1.0",
+  "revision": 3,
+  "canUndo": true,
+  "projects": [
+    {
+      "id": "proj-atlas",
+      "name": "Atlas",
+      "color": "teal",
+      "archivedAt": null,
+      "createdAt": "2026-03-09T12:00:00.000Z",
+      "updatedAt": "2026-03-09T12:00:00.000Z"
+    },
+    {
+      "id": "proj-orbit",
+      "name": "Orbit",
+      "color": "indigo",
+      "archivedAt": null,
+      "createdAt": "2026-03-09T12:05:00.000Z",
+      "updatedAt": "2026-03-09T12:05:00.000Z"
+    },
+    {
+      "id": "proj-legacy",
+      "name": "Legacy Migration",
+      "color": "amber",
+      "archivedAt": "2026-03-09T16:00:00.000Z",
+      "createdAt": "2026-03-01T10:00:00.000Z",
+      "updatedAt": "2026-03-09T16:00:00.000Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-development",
+      "name": "Development",
+      "color": "teal",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "cat-research",
+      "name": "Research",
+      "color": "violet",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "cat-review",
+      "name": "Code review",
+      "color": "sky",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "cat-meeting",
+      "name": "Meeting",
+      "color": "rose",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "cat-study",
+      "name": "Study",
+      "color": "gold",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ]
+}

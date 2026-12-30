@@ -5,13 +5,16 @@ import {
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseHealthResponseV1,
+  parseOrganizationResponseV1,
   parseRevisionsResponseV1,
   parseSyntheticActivityDatasetV1,
   parseTimelineResponseV1,
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
   type CorrectCapturedSpanRequestV1,
+  type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
+  type CreateProjectRequestV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
   type DiscoveredDeviceV1,
@@ -21,28 +24,39 @@ import {
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
+  type OrganizationResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RevisionSummaryV1,
+  type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiSessionResponseV1,
+  type UpdateCategoryRequestV1,
   type UpdateManualEntryRequestV1,
+  type UpdateProjectRequestV1,
 } from "../../contracts/index.ts";
 import {
   checkMergeCompatibility,
   compareLexicographically,
+  createDefaultGlobalCategories,
   parseIsoInstantMs,
   planEntryConflictResolution,
+  planSpanFieldOverrideMutation,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
+  resolveUniformOverrideFieldForRange,
+  sortCatalogItems,
   validateSplitEntry,
+  type Category,
   type HiddenTimelineSpan,
   type ObservedIdleEventInput,
   type ObservedTimelineQuery,
   type ObservedWindowEventInput,
+  type Project,
   type SavedTimelineEntry,
+  type SpanFieldOverride,
 } from "../../domain/index.ts";
 import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
 
@@ -56,7 +70,8 @@ export const DEMO_DEVICE_DISPLAY_NAMES: Readonly<Record<string, string>> = Objec
   parsedDemoDataset.devices.map((device) => [device.deviceId, device.displayName]),
 );
 
-const DEMO_NOW_ISO = "2026-03-09T18:00:00.000Z";
+const DEMO_NOW_BASE_MS = Date.parse("2026-03-09T18:00:00.000Z");
+const DEMO_NOW_ISO = new Date(DEMO_NOW_BASE_MS).toISOString();
 
 function buildDemoDiscoveredDevices(): DiscoveredDeviceV1[] {
   return [...parsedDemoDataset.devices]
@@ -144,6 +159,9 @@ function toUtcIso(raw: string): string {
 interface DemoSnapshot {
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
+  readonly projects: readonly Project[];
+  readonly categories: readonly Category[];
+  readonly fieldOverrides: readonly SpanFieldOverride[];
 }
 
 /**
@@ -161,14 +179,62 @@ export function createDemoClient(): DayspliceClient {
   let revision = 0;
   let entries: SavedTimelineEntry[] = [];
   let hiddenSpans: HiddenTimelineSpan[] = [];
+  let projects: Project[] = [
+    {
+      id: "proj-atlas",
+      name: "Atlas",
+      color: "teal",
+      archivedAt: null,
+      createdAt: DEMO_NOW_ISO,
+      updatedAt: DEMO_NOW_ISO,
+    },
+    {
+      id: "proj-orbit",
+      name: "Orbit",
+      color: "indigo",
+      archivedAt: null,
+      createdAt: DEMO_NOW_ISO,
+      updatedAt: DEMO_NOW_ISO,
+    },
+  ];
+  let categories: Category[] = createDefaultGlobalCategories(DEMO_NOW_ISO);
+  let fieldOverrides: SpanFieldOverride[] = [];
   const undoStack: DemoSnapshot[] = [];
   const revisionLog: RevisionSummaryV1[] = [];
 
-  const nextId = (prefix: "demo-entry" | "demo-hidden"): string => {
+  const nextId = (
+    prefix: "demo-entry" | "demo-hidden" | "demo-proj" | "demo-cat" | "demo-ovr",
+  ): string => {
     const id = `${prefix}-${String(nextIdCounter)}`;
     nextIdCounter += 1;
     return id;
   };
+
+  const nextDemoNowIso = (): string => new Date(DEMO_NOW_BASE_MS + (revision + 1) * 1000).toISOString();
+
+  function assertValidDemoProjectId(projectId: string | null | undefined): string | null {
+    if (projectId === undefined || projectId === null) {
+      return null;
+    }
+    if (!projects.some((item) => item.id === projectId)) {
+      throw new DayspliceApiError(`Project "${projectId}" does not exist.`, 400, "invalid-request");
+    }
+    return projectId;
+  }
+
+  function assertValidDemoCategoryId(categoryId: string | null | undefined): string | null {
+    if (categoryId === undefined || categoryId === null) {
+      return null;
+    }
+    if (!categories.some((item) => item.id === categoryId)) {
+      throw new DayspliceApiError(
+        `Category "${categoryId}" does not exist.`,
+        400,
+        "invalid-request",
+      );
+    }
+    return categoryId;
+  }
 
   function assertExpectedRevision(expectedRevision: number | undefined): void {
     if (expectedRevision !== undefined && expectedRevision !== revision) {
@@ -181,17 +247,38 @@ export function createDemoClient(): DayspliceClient {
     readonly deviceId: string | null;
     readonly nextEntries: SavedTimelineEntry[];
     readonly nextHidden: HiddenTimelineSpan[];
+    readonly nextProjects?: Project[];
+    readonly nextCategories?: Category[];
+    readonly nextFieldOverrides?: SpanFieldOverride[];
     readonly entry: SavedTimelineEntry | null;
     readonly hiddenSpan: HiddenTimelineSpan | null;
+    readonly project?: Project | null;
+    readonly category?: Category | null;
+    readonly fieldOverride?: SpanFieldOverride | null;
     readonly affectedEntryIds: readonly string[];
     readonly affectedHiddenSpanIds: readonly string[];
     readonly pushUndo: boolean;
   }): EditMutationResponseV1 {
     if (params.pushUndo) {
-      undoStack.push({ entries: [...entries], hiddenSpans: [...hiddenSpans] });
+      undoStack.push({
+        entries: [...entries],
+        hiddenSpans: [...hiddenSpans],
+        projects: [...projects],
+        categories: [...categories],
+        fieldOverrides: [...fieldOverrides],
+      });
     }
     entries = params.nextEntries;
     hiddenSpans = params.nextHidden;
+    if (params.nextProjects !== undefined) {
+      projects = params.nextProjects;
+    }
+    if (params.nextCategories !== undefined) {
+      categories = params.nextCategories;
+    }
+    if (params.nextFieldOverrides !== undefined) {
+      fieldOverrides = params.nextFieldOverrides;
+    }
     revision += 1;
     revisionLog.unshift({
       revision,
@@ -207,6 +294,9 @@ export function createDemoClient(): DayspliceClient {
       operation: params.operation,
       entry: params.entry,
       hiddenSpan: params.hiddenSpan,
+      ...(params.project !== undefined ? { project: params.project } : {}),
+      ...(params.category !== undefined ? { category: params.category } : {}),
+      ...(params.fieldOverride !== undefined ? { fieldOverride: params.fieldOverride } : {}),
       affectedEntryIds: [...params.affectedEntryIds],
       affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
       canUndo: undoStack.length > 0,
@@ -279,6 +369,8 @@ export function createDemoClient(): DayspliceClient {
         note: split.fromEntry.note,
         start: toUtcIso(split.start),
         end: toUtcIso(split.end),
+        projectId: split.fromEntry.projectId ?? null,
+        categoryId: split.fromEntry.categoryId ?? null,
         hiddenSpanId: null,
         sourceAnchors: [],
         createdAt: DEMO_NOW_ISO,
@@ -423,11 +515,21 @@ export function createDemoClient(): DayspliceClient {
         )
         .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
+      const deviceOverrides = fieldOverrides
+        .filter(
+          (override) =>
+            override.deviceId === device.deviceId &&
+            Date.parse(override.start) < rangeEndMs &&
+            Date.parse(override.end) > rangeStartMs,
+        )
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+
       const edited = reconstructEditedTimeline({
         deviceId: device.deviceId,
         observed: reconstructed,
         entries: deviceEntries,
         hiddenSpans: deviceHidden,
+        fieldOverrides: deviceOverrides,
       });
 
       return parseEditedTimelineResponseV1({
@@ -445,6 +547,8 @@ export function createDemoClient(): DayspliceClient {
         incompleteRanges: [],
         revision,
         canUndo: undoStack.length > 0,
+        projects: sortCatalogItems(projects),
+        categories: sortCatalogItems(categories),
         observed: {
           basis: "observed",
           spans: reconstructed.spans,
@@ -456,6 +560,7 @@ export function createDemoClient(): DayspliceClient {
           totals: edited.totals,
           entries: deviceEntries,
           hiddenSpans: deviceHidden,
+          fieldOverrides: deviceOverrides,
         },
       });
     },
@@ -466,6 +571,16 @@ export function createDemoClient(): DayspliceClient {
         currentRevision: revision,
         canUndo: undoStack.length > 0,
         revisions: revisionLog.slice(0, 50),
+      });
+    },
+
+    async getOrganization(): Promise<OrganizationResponseV1> {
+      return parseOrganizationResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        revision,
+        canUndo: undoStack.length > 0,
+        projects: sortCatalogItems(projects),
+        categories: sortCatalogItems(categories),
       });
     },
 
@@ -487,6 +602,8 @@ export function createDemoClient(): DayspliceClient {
         note: request.note ?? "",
         start: startIso,
         end: endIso,
+        projectId: request.projectId ?? null,
+        categoryId: request.categoryId ?? null,
         hiddenSpanId: null,
         sourceAnchors: [],
         createdAt: DEMO_NOW_ISO,
@@ -529,6 +646,9 @@ export function createDemoClient(): DayspliceClient {
         note: request.note !== undefined ? request.note : existing.note,
         start: nextStart,
         end: nextEnd,
+        projectId: request.projectId !== undefined ? request.projectId : (existing.projectId ?? null),
+        categoryId:
+          request.categoryId !== undefined ? request.categoryId : (existing.categoryId ?? null),
         updatedAt: DEMO_NOW_ISO,
       };
       const nextEntries = resolved.nextEntries.map((item) =>
@@ -573,6 +693,8 @@ export function createDemoClient(): DayspliceClient {
         note: request.secondNote !== undefined ? request.secondNote : existing.note,
         start: validation.splitAtIso,
         end: existing.end,
+        projectId: existing.projectId ?? null,
+        categoryId: existing.categoryId ?? null,
         hiddenSpanId: null,
         sourceAnchors: existing.sourceAnchors,
         createdAt: DEMO_NOW_ISO,
@@ -709,15 +831,38 @@ export function createDemoClient(): DayspliceClient {
         originalStart: toUtcIso(a.originalStart),
         originalEnd: toUtcIso(a.originalEnd),
       }));
+      const anchorStartIso = toUtcIso(request.anchorStart);
+      const anchorEndIso = toUtcIso(request.anchorEnd);
+      const resolvedProjectId =
+        request.projectId !== undefined
+          ? assertValidDemoProjectId(request.projectId)
+          : resolveUniformOverrideFieldForRange(
+              fieldOverrides,
+              request.deviceId,
+              anchorStartIso,
+              anchorEndIso,
+              "project",
+            );
+      const resolvedCategoryId =
+        request.categoryId !== undefined
+          ? assertValidDemoCategoryId(request.categoryId)
+          : resolveUniformOverrideFieldForRange(
+              fieldOverrides,
+              request.deviceId,
+              anchorStartIso,
+              anchorEndIso,
+              "category",
+            );
+      const nowIso = nextDemoNowIso();
       const hiddenSpan: HiddenTimelineSpan = {
         id: hiddenId,
         deviceId: request.deviceId,
-        start: toUtcIso(request.anchorStart),
-        end: toUtcIso(request.anchorEnd),
+        start: anchorStartIso,
+        end: anchorEndIso,
         reason: request.reason,
         linkedEntryId: entryId,
         sourceAnchors: anchors,
-        createdAt: DEMO_NOW_ISO,
+        createdAt: nowIso,
       };
       const entry: SavedTimelineEntry = {
         id: entryId,
@@ -727,10 +872,12 @@ export function createDemoClient(): DayspliceClient {
         note: request.note ?? "",
         start: startIso,
         end: endIso,
+        projectId: resolvedProjectId,
+        categoryId: resolvedCategoryId,
         hiddenSpanId: hiddenId,
         sourceAnchors: anchors,
-        createdAt: DEMO_NOW_ISO,
-        updatedAt: DEMO_NOW_ISO,
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
       return recordDemoCommit({
         operation: "correct-span",
@@ -817,6 +964,240 @@ export function createDemoClient(): DayspliceClient {
       });
     },
 
+    async createProject(request: CreateProjectRequestV1): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const name = request.name.trim();
+      if (projects.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+        throw new DayspliceApiError(`A project named "${name}" already exists.`, 400, "invalid-request");
+      }
+      const created: Project = {
+        id: nextId("demo-proj"),
+        name,
+        color: request.color,
+        archivedAt: null,
+        createdAt: DEMO_NOW_ISO,
+        updatedAt: DEMO_NOW_ISO,
+      };
+      return recordDemoCommit({
+        operation: "create-project",
+        deviceId: null,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextProjects: [...projects, created],
+        entry: null,
+        hiddenSpan: null,
+        project: created,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async updateProject(
+      projectId: string,
+      request: UpdateProjectRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const existing = projects.find((item) => item.id === projectId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Project was not found.", 404, "not-found");
+      }
+      const nextName = request.name !== undefined ? request.name.trim() : existing.name;
+      if (
+        projects.some(
+          (item) => item.id !== existing.id && item.name.toLowerCase() === nextName.toLowerCase(),
+        )
+      ) {
+        throw new DayspliceApiError(
+          `A project named "${nextName}" already exists.`,
+          400,
+          "invalid-request",
+        );
+      }
+      const updated: Project = {
+        ...existing,
+        name: nextName,
+        color: request.color ?? existing.color,
+        archivedAt:
+          request.archived === true
+            ? (existing.archivedAt ?? DEMO_NOW_ISO)
+            : request.archived === false
+              ? null
+              : existing.archivedAt,
+        updatedAt: DEMO_NOW_ISO,
+      };
+      return recordDemoCommit({
+        operation: "update-project",
+        deviceId: null,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextProjects: projects.map((item) => (item.id === existing.id ? updated : item)),
+        entry: null,
+        hiddenSpan: null,
+        project: updated,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async createCategory(request: CreateCategoryRequestV1): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const name = request.name.trim();
+      if (categories.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+        throw new DayspliceApiError(
+          `A category named "${name}" already exists.`,
+          400,
+          "invalid-request",
+        );
+      }
+      const created: Category = {
+        id: nextId("demo-cat"),
+        name,
+        color: request.color,
+        scope: "global",
+        projectId: null,
+        archivedAt: null,
+        createdAt: DEMO_NOW_ISO,
+        updatedAt: DEMO_NOW_ISO,
+      };
+      return recordDemoCommit({
+        operation: "create-category",
+        deviceId: null,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextCategories: [...categories, created],
+        entry: null,
+        hiddenSpan: null,
+        category: created,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async updateCategory(
+      categoryId: string,
+      request: UpdateCategoryRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const existing = categories.find((item) => item.id === categoryId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Category was not found.", 404, "not-found");
+      }
+      const nextName = request.name !== undefined ? request.name.trim() : existing.name;
+      if (
+        categories.some(
+          (item) => item.id !== existing.id && item.name.toLowerCase() === nextName.toLowerCase(),
+        )
+      ) {
+        throw new DayspliceApiError(
+          `A category named "${nextName}" already exists.`,
+          400,
+          "invalid-request",
+        );
+      }
+      const updated: Category = {
+        ...existing,
+        name: nextName,
+        color: request.color ?? existing.color,
+        archivedAt:
+          request.archived === true
+            ? (existing.archivedAt ?? DEMO_NOW_ISO)
+            : request.archived === false
+              ? null
+              : existing.archivedAt,
+        updatedAt: DEMO_NOW_ISO,
+      };
+      return recordDemoCommit({
+        operation: "update-category",
+        deviceId: null,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextCategories: categories.map((item) => (item.id === existing.id ? updated : item)),
+        entry: null,
+        hiddenSpan: null,
+        category: updated,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async setSpanFieldOverride(
+      request: SetSpanFieldOverrideRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const startIso = toUtcIso(request.start);
+      const endIso = toUtcIso(request.end);
+      if (request.project?.mode === "manual") {
+        assertValidDemoProjectId(request.project.value);
+      }
+      if (request.category?.mode === "manual") {
+        assertValidDemoCategoryId(request.category.value);
+      }
+
+      const nowIso = nextDemoNowIso();
+      const normalizedAnchors = (request.sourceAnchors ?? []).map((a) => ({
+        bucketId: a.bucketId,
+        eventId: a.eventId,
+        originalStart: toUtcIso(a.originalStart),
+        originalEnd: toUtcIso(a.originalEnd),
+      }));
+      const plan = planSpanFieldOverrideMutation({
+        deviceId: request.deviceId,
+        startIso,
+        endIso,
+        ...(request.project !== undefined ? { project: request.project } : {}),
+        ...(request.category !== undefined ? { category: request.category } : {}),
+        sourceAnchors: normalizedAnchors,
+        existingDeviceOverrides: fieldOverrides.filter((item) => item.deviceId === request.deviceId),
+        nowIso,
+        createId: () => nextId("demo-ovr"),
+      });
+
+      const removedIds = new Set(plan.removed.map((item) => item.id));
+      const nextList = [
+        ...fieldOverrides.filter((item) => !removedIds.has(item.id)),
+        ...plan.upserted,
+      ];
+
+      return recordDemoCommit({
+        operation: "set-field-override",
+        deviceId: request.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextFieldOverrides: nextList,
+        entry: null,
+        hiddenSpan: null,
+        fieldOverride: plan.resultOverride,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async deleteSpanFieldOverride(overrideId: string, request): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const existing = fieldOverrides.find((item) => item.id === overrideId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Field override was not found.", 404, "not-found");
+      }
+      return recordDemoCommit({
+        operation: "delete-field-override",
+        deviceId: existing.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextFieldOverrides: fieldOverrides.filter((item) => item.id !== existing.id),
+        entry: null,
+        hiddenSpan: null,
+        fieldOverride: null,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
     async undoLatest(request): Promise<EditMutationResponseV1> {
       assertExpectedRevision(request.expectedRevision);
       const previous = undoStack.pop();
@@ -828,6 +1209,9 @@ export function createDemoClient(): DayspliceClient {
         deviceId: null,
         nextEntries: [...previous.entries],
         nextHidden: [...previous.hiddenSpans],
+        nextProjects: [...previous.projects],
+        nextCategories: [...previous.categories],
+        nextFieldOverrides: [...previous.fieldOverrides],
         entry: null,
         hiddenSpan: null,
         affectedEntryIds: [],
