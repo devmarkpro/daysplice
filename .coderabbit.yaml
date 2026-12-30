@@ -32,7 +32,7 @@ reviews:
         - Changes Observed when an entry, correction, project or category is edited, or adds Observed and Edited together.
         - Counts captured time in Edited where a manual entry covers it.
         - Adds a second overlap, gap or total calculation for one view. Day, week, reports and MCP share one.
-    - path: "{src/contracts,fixtures/contracts}/**"
+    - path: "{src/contracts,fixtures/contracts,fixtures/synthetic}/**"
       instructions: |
         These files define the versioned JSON contract that another runtime must be able to verify.
         Flag:

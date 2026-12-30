@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { CONTRACT_VERSION } from "./version.ts";
 
-export const CONTRACT_VERSION = "1.0" as const;
+export { CONTRACT_VERSION };
 export const HEALTH_ENDPOINT_PATH = "/api/v1/health" as const;
 
 export const healthResponseV1Schema = z.object({
