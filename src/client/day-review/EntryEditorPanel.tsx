@@ -9,6 +9,7 @@ import {
   classifyCorrectionReason,
   computeMidpointInstantIso,
   formatDurationMs,
+  formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
   getLocalDateTimeInputParts,
   isAmbiguousLocalWallTime,
@@ -22,6 +23,13 @@ import {
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import type { MutationError } from "./useDayReview.ts";
+
+export interface DraftTimeOverride {
+  readonly startDate: string;
+  readonly startTime: string;
+  readonly endDate: string;
+  readonly endTime: string;
+}
 
 export type EntryEditorSession =
   | {
@@ -43,6 +51,7 @@ export type EntryEditorSession =
       readonly entry: SavedTimelineEntryV1;
       readonly overrideStartIso?: string;
       readonly overrideEndIso?: string;
+      readonly overrideDraftTimes?: DraftTimeOverride;
       readonly hideNoteUntilRevealed?: boolean;
     }
   | {
@@ -53,6 +62,7 @@ export type EntryEditorSession =
       readonly anchorEnd: string;
       readonly overrideStartIso?: string;
       readonly overrideEndIso?: string;
+      readonly overrideDraftTimes?: DraftTimeOverride;
       readonly sourceAnchors: readonly SourceAnchorV1[];
     }
   | {
@@ -121,6 +131,7 @@ export interface EntryEditorPanelProps {
 function FailedSaveBanner({
   error,
   reportingTimeZone,
+  baseLocalDate,
   isMutating,
   onRetry,
   onRetryWithStrategy,
@@ -128,6 +139,7 @@ function FailedSaveBanner({
 }: {
   readonly error: MutationError;
   readonly reportingTimeZone: string;
+  readonly baseLocalDate?: string;
   readonly isMutating: boolean;
   readonly onRetry: () => void;
   readonly onRetryWithStrategy?: (strategy: ConflictResolutionStrategyV1) => void;
@@ -147,13 +159,16 @@ function FailedSaveBanner({
       </p>
       {error.conflicts !== undefined && error.conflicts.length > 0 && (
         <ul className={styles.conflictList}>
-          {error.conflicts.map((conflict) => (
-            <li key={conflict.entryId}>
-              <strong>{conflict.label}</strong> (
-              {formatLocalTimeInTimeZone(conflict.start, reportingTimeZone)} –{" "}
-              {formatLocalTimeInTimeZone(conflict.end, reportingTimeZone)})
-            </li>
-          ))}
+          {error.conflicts.map((conflict) => {
+            const refDate = baseLocalDate ?? conflict.start.slice(0, 10);
+            return (
+              <li key={conflict.entryId}>
+                <strong>{conflict.label}</strong> (
+                {formatLocalDateTimePreview(conflict.start, reportingTimeZone, refDate)} –{" "}
+                {formatLocalDateTimePreview(conflict.end, reportingTimeZone, refDate)})
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className={styles.editorActions}>
@@ -256,6 +271,21 @@ function CreateOrEditForm({
       };
     }
     if (session.mode === "edit") {
+      if (session.overrideDraftTimes !== undefined) {
+        return {
+          label: session.entry.label,
+          note: session.entry.note,
+          startDate: session.overrideDraftTimes.startDate,
+          startTime: session.overrideDraftTimes.startTime,
+          endDate: session.overrideDraftTimes.endDate,
+          endTime: session.overrideDraftTimes.endTime,
+          initialStartIso: undefined,
+          initialEndIso: undefined,
+          startDst: "earlier" as DstDisambiguation,
+          endDst: "earlier" as DstDisambiguation,
+          hasTimingOverride: true,
+        };
+      }
       const effectiveStart = session.overrideStartIso ?? session.entry.start;
       const effectiveEnd = session.overrideEndIso ?? session.entry.end;
       const startParts = getLocalDateTimeInputParts(effectiveStart, reportingTimeZone);
@@ -273,6 +303,21 @@ function CreateOrEditForm({
         endDst: endParts.dstOccurrence,
         hasTimingOverride:
           session.overrideStartIso !== undefined || session.overrideEndIso !== undefined,
+      };
+    }
+    if (session.overrideDraftTimes !== undefined) {
+      return {
+        label: session.initialLabel,
+        note: "",
+        startDate: session.overrideDraftTimes.startDate,
+        startTime: session.overrideDraftTimes.startTime,
+        endDate: session.overrideDraftTimes.endDate,
+        endTime: session.overrideDraftTimes.endTime,
+        initialStartIso: undefined,
+        initialEndIso: undefined,
+        startDst: "earlier" as DstDisambiguation,
+        endDst: "earlier" as DstDisambiguation,
+        hasTimingOverride: true,
       };
     }
     const effectiveStart = session.overrideStartIso ?? session.anchorStart;
@@ -473,6 +518,7 @@ function CreateOrEditForm({
         <FailedSaveBanner
           error={mutationError}
           reportingTimeZone={reportingTimeZone}
+          baseLocalDate={startDate}
           isMutating={isMutating}
           onRetry={() => void submitWithStrategy()}
           onRetryWithStrategy={(strategy) => void submitWithStrategy(strategy)}
@@ -595,6 +641,13 @@ function CreateOrEditForm({
         </div>
 
         {(isStartAmbiguous || isEndAmbiguous) && (
+          <p className={styles.weekDstAlert} data-dst-status="ambiguous" role="status" data-testid="editor-dst-notice">
+            Selected time falls inside a repeated daylight-saving fall-back hour in{" "}
+            {reportingTimeZone}. Choose the earlier or later occurrence before saving.
+          </p>
+        )}
+
+        {(isStartAmbiguous || isEndAmbiguous) && (
           <div className={styles.dateTimeGrid}>
             {isStartAmbiguous && (
               <div className={styles.fieldGroup}>
@@ -665,8 +718,8 @@ function CreateOrEditForm({
               {conflictPlan.conflicts.map((conflict) => (
                 <li key={conflict.entryId}>
                   <strong>{conflict.label}</strong> (
-                  {formatLocalTimeInTimeZone(conflict.start, reportingTimeZone)} –{" "}
-                  {formatLocalTimeInTimeZone(conflict.end, reportingTimeZone)})
+                  {formatLocalDateTimePreview(conflict.start, reportingTimeZone, startDate)} –{" "}
+                  {formatLocalDateTimePreview(conflict.end, reportingTimeZone, startDate)})
                 </li>
               ))}
             </ul>

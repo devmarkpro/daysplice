@@ -75,7 +75,7 @@ const MOVE_DRAG_THRESHOLD_PX = 4;
 const AUTO_SCROLL_EDGE_PX = 28;
 const AUTO_SCROLL_STEP_PX = 12;
 
-function safeReleasePointerCapture(element: HTMLElement, pointerId: number): void {
+export function safeReleasePointerCapture(element: HTMLElement, pointerId: number): void {
   try {
     if (
       typeof element.hasPointerCapture === "function" &&
@@ -88,7 +88,7 @@ function safeReleasePointerCapture(element: HTMLElement, pointerId: number): voi
   }
 }
 
-function chooseDockEdge(anchorClientY: number): "top" | "bottom" {
+export function chooseDockEdge(anchorClientY: number): "top" | "bottom" {
   const viewportHeight = window.innerHeight || 900;
   return anchorClientY > viewportHeight / 2 ? "top" : "bottom";
 }

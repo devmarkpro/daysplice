@@ -88,6 +88,13 @@ export {
   type TimelineGesturePreview,
 } from "./timelineGesture.ts";
 export {
+  computeWeeklyGesturePreview,
+  type ComputeWeeklyGestureInput,
+  type WeeklyAffectedDateSummary,
+  type WeeklyGestureDstStatus,
+  type WeeklyGesturePreview,
+} from "./weeklyGesture.ts";
+export {
   buildWeeklyTimeGrid,
   getDefaultNewEntryInterval,
   getLocalWeekDates,

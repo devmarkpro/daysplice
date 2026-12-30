@@ -1195,6 +1195,12 @@
   box-shadow: inset 0 -2px 0 var(--ds-accent-apricot);
 }
 
+.weekColumnHeader[data-drop-target="true"] {
+  background: var(--ds-bg-ink);
+  color: var(--ds-accent-apricot);
+  box-shadow: inset 0 -2px 0 var(--ds-accent-apricot);
+}
+
 .weekColumnHeader:focus-visible {
   outline-offset: -3px;
 }
@@ -1259,25 +1265,88 @@
   text-align: center;
 }
 
-.weekBlock {
+.weekBlockWrap {
   position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--ds-space-half);
   min-width: 0;
   min-height: max(
     var(--ds-control-height),
     calc(var(--week-block-minutes, 15) * var(--ds-week-minute-height))
   );
   margin: var(--ds-space-half) 0;
+}
+
+.weekBlock {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--ds-space-half);
+  min-width: 0;
   padding: var(--ds-space-2);
   border-radius: var(--ds-radius-block);
   color: var(--ds-text-primary);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--ds-transition-fast), border-color var(--ds-transition-fast);
+  transition:
+    background-color var(--ds-transition-fast),
+    border-color var(--ds-transition-fast),
+    opacity var(--ds-transition-fast);
+}
+
+.weekBlock[data-draggable="true"] {
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.weekBlock[data-draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.weekResizeHandleTop,
+.weekResizeHandleBottom {
+  position: absolute;
+  left: var(--ds-space-2);
+  right: var(--ds-space-2);
+  height: var(--ds-resize-handle-height);
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.weekResizeHandleTop {
+  top: calc(-1 * var(--ds-space-1));
+}
+
+.weekResizeHandleBottom {
+  bottom: calc(-1 * var(--ds-space-1));
+}
+
+.weekResizeHandleTop::after,
+.weekResizeHandleBottom::after {
+  content: "";
+  width: var(--ds-space-8);
+  height: var(--ds-grip-height);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-accent-apricot);
+  opacity: 0;
+  transition: opacity var(--ds-transition-fast);
+}
+
+.weekBlockWrap:hover .weekResizeHandleTop::after,
+.weekBlockWrap:hover .weekResizeHandleBottom::after,
+.weekBlockWrap[data-selected="true"] .weekResizeHandleTop::after,
+.weekBlockWrap[data-selected="true"] .weekResizeHandleBottom::after,
+.weekBlockWrap[data-dragging="true"] .weekResizeHandleTop::after,
+.weekBlockWrap[data-dragging="true"] .weekResizeHandleBottom::after,
+.weekBlockWrap:focus-within .weekResizeHandleTop::after,
+.weekBlockWrap:focus-within .weekResizeHandleBottom::after {
+  opacity: 1;
 }
 
 .weekKindPill {
@@ -1349,6 +1418,43 @@
   border-bottom-style: dashed;
 }
 
+.weekBlock[data-dragging="true"] {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.weekBlock[data-conflict-target="true"] {
+  border-color: var(--ds-status-error);
+  box-shadow: 0 0 0 1px var(--ds-status-error);
+}
+
+.weekAffectedDatesList {
+  margin: 0;
+  padding-left: var(--ds-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-half);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+}
+
+.weekAffectedDatesList strong {
+  color: var(--ds-text-primary);
+}
+
+.weekDstAlert {
+  margin: 0;
+  color: var(--ds-status-error);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 500;
+}
+
+.weekDstAlert[data-dst-status="ambiguous"] {
+  color: var(--ds-accent-apricot);
+}
+
 .weekBlockTitle {
   font-size: var(--ds-text-meta-size);
   line-height: var(--ds-text-meta-line);
@@ -1389,25 +1495,6 @@
   line-height: 1.2;
   font-weight: 600;
   color: var(--ds-accent-apricot);
-}
-
-.weekGripTop,
-.weekGripBottom {
-  position: absolute;
-  left: calc(50% - var(--ds-space-4));
-  width: var(--ds-space-8);
-  height: var(--ds-grip-height);
-  border-radius: var(--ds-radius-block);
-  background: var(--ds-accent-apricot);
-  pointer-events: none;
-}
-
-.weekGripTop {
-  top: calc(-1 * var(--ds-space-1));
-}
-
-.weekGripBottom {
-  bottom: calc(-1 * var(--ds-space-1));
 }
 
 .weekInspector {
