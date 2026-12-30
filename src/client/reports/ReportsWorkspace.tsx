@@ -25,6 +25,7 @@ import type { EChartsBarItem } from "./EChartsBarPrototype.tsx";
 import { colorVarForCategoryColor } from "./echartsTheme.ts";
 import { FocusAnalysisSection } from "./FocusAnalysisSection.tsx";
 import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { ReportSankeySection } from "./ReportSankeySection.tsx";
 import styles from "./ReportsWorkspace.module.css";
 import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
 
@@ -71,6 +72,8 @@ export interface ReportUiSnapshot {
   readonly focusSelectedDate?: string | null;
   readonly treemapCategoryFilter?: string | null;
   readonly treemapSelectedTileKey?: string | null;
+  readonly sankeySelectedId?: string | null;
+  readonly sankeyOtherExpanded?: boolean;
 }
 
 export interface ReportsWorkspaceProps {
@@ -253,6 +256,12 @@ export function ReportsWorkspace({
   );
   const [treemapSelectedTileKey, setTreemapSelectedTileKey] = useState<string | null>(
     initialSnapshot?.treemapSelectedTileKey ?? null,
+  );
+  const [sankeySelectedId, setSankeySelectedId] = useState<string | null>(
+    initialSnapshot?.sankeySelectedId ?? null,
+  );
+  const [sankeyOtherExpanded, setSankeyOtherExpanded] = useState(
+    initialSnapshot?.sankeyOtherExpanded ?? false,
   );
   const [drilldown, setDrilldown] = useState<ReportDrilldownSelection | null>(
     initialSnapshot?.drilldown ?? null,
@@ -520,6 +529,8 @@ export function ReportsWorkspace({
       focusSelectedDate,
       treemapCategoryFilter,
       treemapSelectedTileKey,
+      sankeySelectedId,
+      sankeyOtherExpanded,
     });
   }
 
@@ -770,6 +781,19 @@ export function ReportsWorkspace({
             selectedTileKey={treemapSelectedTileKey}
             onChangeFocusedCategory={setTreemapCategoryFilter}
             onChangeSelectedTileKey={setTreemapSelectedTileKey}
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
+          />
+
+          <ReportSankeySection
+            report={report}
+            preset={preset}
+            showChart={displayMode === "chart-and-table"}
+            projectMap={projectMap}
+            categoryMap={categoryMap}
+            selectedId={sankeySelectedId}
+            otherExpanded={sankeyOtherExpanded}
+            onChangeSelectedId={setSankeySelectedId}
+            onChangeOtherExpanded={setSankeyOtherExpanded}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />
 

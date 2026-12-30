@@ -19,6 +19,15 @@ export interface ReportChartThemeTokens {
   readonly treemapLabelLineHeight: number;
   readonly treemapLabelPadY: number;
   readonly treemapLabelPadX: number;
+  readonly sankeyMinHeight: number;
+  readonly sankeyRowHeight: number;
+  readonly sankeyNodeWidth: number;
+  readonly sankeyNodeGap: number;
+  readonly sankeyLabelMaxWidth: number;
+  readonly sankeyLabelMaxWidthNarrow: number;
+  readonly radiusSwatch: number;
+  readonly spaceHalf: number;
+  readonly space1: number;
   readonly reducedMotion: boolean;
 }
 
@@ -98,6 +107,15 @@ export function readReportChartTheme(): ReportChartThemeTokens {
     treemapLabelLineHeight: readCssPxToken("--ds-treemap-label-line-height", 16),
     treemapLabelPadY: readCssPxToken("--ds-treemap-label-pad-y", 4),
     treemapLabelPadX: readCssPxToken("--ds-treemap-label-pad-x", 6),
+    sankeyMinHeight: readCssPxToken("--ds-report-sankey-height", 360),
+    sankeyRowHeight: readCssPxToken("--ds-sankey-row-height", 34),
+    sankeyNodeWidth: readCssPxToken("--ds-sankey-node-width", 14),
+    sankeyNodeGap: readCssPxToken("--ds-sankey-node-gap", 10),
+    sankeyLabelMaxWidth: readCssPxToken("--ds-sankey-label-max-width", 184),
+    sankeyLabelMaxWidthNarrow: readCssPxToken("--ds-sankey-label-max-width-narrow", 104),
+    radiusSwatch: readCssPxToken("--ds-radius-swatch", 3),
+    spaceHalf: readCssPxToken("--ds-space-half", 2),
+    space1: readCssPxToken("--ds-space-1", 4),
     reducedMotion: prefersReducedMotion(),
   };
 }
