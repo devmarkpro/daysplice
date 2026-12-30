@@ -2,8 +2,40 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+const DEFAULT_AW_BUCKETS_PATH = "/api/0/buckets/";
+const DEFAULT_AW_EVENTS_PATH_TEMPLATE = "/api/0/buckets/{bucketId}/events";
+const DEFAULT_AW_CHUNK_DURATION_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_AW_MIN_CHUNK_DURATION_MS = 60 * 1000;
+const DEFAULT_AW_MAX_EVENTS_PER_REQUEST = 1000;
+const DEFAULT_AW_MAX_REQUESTS_PER_BUCKET = 64;
+const DEFAULT_AW_MAX_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
+const DEFAULT_AW_REQUEST_TIMEOUT_MS = 5000;
+
+const MAX_AW_RANGE_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_AW_EVENTS_PER_REQUEST = 50_000;
+const MAX_AW_REQUESTS_PER_BUCKET = 1_000;
+const MAX_AW_REQUEST_TIMEOUT_MS = 60_000;
+
+const localConfigFileSchema = z.strictObject({
+  reportingTimeZone: z.string().min(1).optional(),
+  activityWatchUrl: z.string().min(1).optional(),
+  activityWatchApiKey: z.string().optional(),
+});
+
+export interface ActivityWatchAdapterConfig {
+  readonly bucketsPath: string;
+  readonly bucketEventsPathTemplate: string;
+  readonly chunkDurationMs: number;
+  readonly minChunkDurationMs: number;
+  readonly maxEventsPerRequest: number;
+  readonly maxRequestsPerBucket: number;
+  readonly maxRangeMs: number;
+  readonly requestTimeoutMs: number;
+}
 
 export interface ServerConfig {
   readonly host: string;
@@ -13,12 +45,32 @@ export interface ServerConfig {
   readonly serveClient: boolean;
   readonly reportingTimeZone: string;
   readonly activityWatchUrl: string;
+  readonly activityWatchApiKey?: string;
+  readonly activityWatch: ActivityWatchAdapterConfig;
   readonly appVersion: string;
   readonly logger: boolean;
   readonly now: () => Date;
 }
 
-export type ServerConfigOverrides = Partial<ServerConfig>;
+export type PublicServerConfig = Omit<ServerConfig, "activityWatchApiKey"> & {
+  readonly hasActivityWatchApiKey: boolean;
+};
+
+export interface ServerConfigOverrides {
+  readonly host?: string;
+  readonly port?: number;
+  readonly dataDir?: string;
+  readonly clientDistDir?: string;
+  readonly serveClient?: boolean;
+  readonly reportingTimeZone?: string;
+  readonly activityWatchUrl?: string;
+  readonly activityWatchApiKey?: string;
+  readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
+  readonly localConfigPath?: string;
+  readonly appVersion?: string;
+  readonly logger?: boolean;
+  readonly now?: () => Date;
+}
 
 function findPackageRoot(): string {
   let current = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +171,350 @@ export function getDefaultReportingTimeZone(): string {
   return resolved && resolved.length > 0 ? resolved : "UTC";
 }
 
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function assertLoopbackActivityWatchUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || hasControlCharacters(trimmed)) {
+    throw new Error("Invalid ActivityWatch URL: expected a loopback http:// or https:// URL.");
+  }
+
+  if (/%2f|%5c|%2e/i.test(trimmed) || trimmed.includes("\\")) {
+    throw new Error("ActivityWatch URL pathname must not contain encoded slashes or traversal segments.");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      `Invalid ActivityWatch URL "${trimmed}": expected a valid loopback http:// or https:// URL.`,
+    );
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      `Invalid ActivityWatch URL protocol "${parsed.protocol}": only http: and https: are allowed.`,
+    );
+  }
+
+  if (!isLoopbackHost(parsed.hostname)) {
+    throw new Error(
+      `ActivityWatch URL must target a loopback host (127.0.0.1, localhost, ::1). Received hostname: "${parsed.hostname}".`,
+    );
+  }
+
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("ActivityWatch URL must not include embedded credentials.");
+  }
+
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new Error("ActivityWatch URL must not include a query string or fragment.");
+  }
+
+  if (/%2f|%5c|%2e/i.test(parsed.pathname) || parsed.pathname.includes("\\")) {
+    throw new Error("ActivityWatch URL pathname must not contain encoded slashes or traversal segments.");
+  }
+
+  const rawPathStart = trimmed.indexOf("/", trimmed.indexOf("://") + 3);
+  if (rawPathStart !== -1 && trimmed.slice(rawPathStart).split("/").includes("..")) {
+    throw new Error("ActivityWatch URL pathname must not contain traversal segments.");
+  }
+
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    throw new Error("ActivityWatch URL pathname contains malformed percent-encoding.");
+  }
+
+  if (decodedPathname.split("/").includes("..") || decodedPathname.includes("\\")) {
+    throw new Error("ActivityWatch URL pathname must not contain traversal segments.");
+  }
+
+  const normalizedPathname = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${normalizedPathname}`;
+}
+
+export function assertSafeActivityWatchPath(
+  rawPath: string,
+  kind: "buckets" | "events-template",
+): string {
+  const trimmed = rawPath.trim();
+  if (trimmed.length === 0 || !trimmed.startsWith("/")) {
+    throw new Error(`Invalid ActivityWatch ${kind} path: must start with "/".`);
+  }
+
+  if (
+    hasControlCharacters(trimmed) ||
+    trimmed.includes("\\") ||
+    trimmed.includes("?") ||
+    trimmed.includes("#") ||
+    trimmed.includes("//") ||
+    trimmed.includes("://") ||
+    trimmed.includes("..") ||
+    /%2f|%5c|%2e/i.test(trimmed)
+  ) {
+    throw new Error(`Invalid ActivityWatch ${kind} path: disallowed characters or traversal.`);
+  }
+
+  if (kind === "buckets") {
+    if (trimmed.includes("{") || trimmed.includes("}")) {
+      throw new Error("ActivityWatch buckets path must not contain template placeholders.");
+    }
+    return trimmed;
+  }
+
+  const placeholderMatches = trimmed.match(/\{bucketId\}/g) ?? [];
+  const otherBraces = trimmed.replace("{bucketId}", "");
+  const isCompleteSegment =
+    trimmed.includes("/{bucketId}/") || trimmed.endsWith("/{bucketId}");
+  if (
+    placeholderMatches.length !== 1 ||
+    otherBraces.includes("{") ||
+    otherBraces.includes("}") ||
+    !isCompleteSegment
+  ) {
+    throw new Error(
+      'ActivityWatch events path template must contain "{bucketId}" exactly once as a complete path segment.',
+    );
+  }
+
+  return trimmed;
+}
+
+function normalizeOptionalApiKey(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (/\r|\n/.test(raw)) {
+    throw new Error("ActivityWatch API key must not contain CR or LF characters.");
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  name: string,
+  min: number,
+  max: number,
+): number {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  return assertIntInRange(parsed, name, min, max);
+}
+
+function assertIntInRange(value: number, name: string, min: number, max: number): number {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(
+      `Invalid ${name} "${String(value)}": expected an integer from ${String(min)} to ${String(max)}.`,
+    );
+  }
+  return value;
+}
+
+interface LocalConfigFileData {
+  readonly reportingTimeZone?: string;
+  readonly activityWatchUrl?: string;
+  readonly activityWatchApiKey?: string;
+}
+
+function loadLocalConfigFile(
+  explicitPath: string | undefined,
+  dataDir: string,
+  cwd: string,
+): LocalConfigFileData {
+  const isExplicit = explicitPath !== undefined && explicitPath.trim() !== "";
+  const filePath = isExplicit
+    ? path.resolve(cwd, explicitPath.trim())
+    : path.join(dataDir, "config.json");
+
+  if (!fs.existsSync(filePath)) {
+    if (isExplicit) {
+      throw new Error(`Configured local config file was not found: "${filePath}".`);
+    }
+    return {};
+  }
+
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) {
+    throw new Error(`Local config path must be a regular file: "${filePath}".`);
+  }
+
+  if (process.platform !== "win32" && (stat.mode & 0o077) !== 0) {
+    throw new Error(
+      `Local config file "${filePath}" has overly broad permissions. Restrict it to owner-only access with "chmod 600".`,
+    );
+  }
+
+  let rawJson: unknown;
+  try {
+    rawJson = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    throw new Error(`Local config file "${filePath}" does not contain valid JSON.`);
+  }
+
+  const parsed = localConfigFileSchema.safeParse(rawJson);
+  if (!parsed.success) {
+    throw new Error(
+      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey).`,
+    );
+  }
+
+  const result: {
+    reportingTimeZone?: string;
+    activityWatchUrl?: string;
+    activityWatchApiKey?: string;
+  } = {};
+  if (parsed.data.reportingTimeZone !== undefined) {
+    result.reportingTimeZone = parsed.data.reportingTimeZone;
+  }
+  if (parsed.data.activityWatchUrl !== undefined) {
+    result.activityWatchUrl = parsed.data.activityWatchUrl;
+  }
+  if (parsed.data.activityWatchApiKey !== undefined) {
+    result.activityWatchApiKey = parsed.data.activityWatchApiKey;
+  }
+  return result;
+}
+
+function resolveActivityWatchAdapterConfig(
+  overrides: Partial<ActivityWatchAdapterConfig> | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): ActivityWatchAdapterConfig {
+  const bucketsPath = assertSafeActivityWatchPath(
+    overrides?.bucketsPath ?? env["DAYSPLICE_AW_BUCKETS_PATH"] ?? DEFAULT_AW_BUCKETS_PATH,
+    "buckets",
+  );
+  const bucketEventsPathTemplate = assertSafeActivityWatchPath(
+    overrides?.bucketEventsPathTemplate ??
+      env["DAYSPLICE_AW_EVENTS_PATH_TEMPLATE"] ??
+      DEFAULT_AW_EVENTS_PATH_TEMPLATE,
+    "events-template",
+  );
+  const maxRangeMs = assertIntInRange(
+    overrides?.maxRangeMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_MAX_RANGE_MS"],
+        DEFAULT_AW_MAX_RANGE_MS,
+        "DAYSPLICE_AW_MAX_RANGE_MS",
+        1000,
+        MAX_AW_RANGE_MS,
+      ),
+    "activityWatch.maxRangeMs",
+    1000,
+    MAX_AW_RANGE_MS,
+  );
+  const chunkDurationMs = assertIntInRange(
+    overrides?.chunkDurationMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_CHUNK_MS"],
+        DEFAULT_AW_CHUNK_DURATION_MS,
+        "DAYSPLICE_AW_CHUNK_MS",
+        1000,
+        MAX_AW_RANGE_MS,
+      ),
+    "activityWatch.chunkDurationMs",
+    1000,
+    MAX_AW_RANGE_MS,
+  );
+  const minChunkDurationMs = assertIntInRange(
+    overrides?.minChunkDurationMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_MIN_CHUNK_MS"],
+        DEFAULT_AW_MIN_CHUNK_DURATION_MS,
+        "DAYSPLICE_AW_MIN_CHUNK_MS",
+        1000,
+        MAX_AW_RANGE_MS,
+      ),
+    "activityWatch.minChunkDurationMs",
+    1000,
+    MAX_AW_RANGE_MS,
+  );
+  const maxEventsPerRequest = assertIntInRange(
+    overrides?.maxEventsPerRequest ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_MAX_EVENTS"],
+        DEFAULT_AW_MAX_EVENTS_PER_REQUEST,
+        "DAYSPLICE_AW_MAX_EVENTS",
+        1,
+        MAX_AW_EVENTS_PER_REQUEST,
+      ),
+    "activityWatch.maxEventsPerRequest",
+    1,
+    MAX_AW_EVENTS_PER_REQUEST,
+  );
+  const maxRequestsPerBucket = assertIntInRange(
+    overrides?.maxRequestsPerBucket ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_MAX_REQUESTS"],
+        DEFAULT_AW_MAX_REQUESTS_PER_BUCKET,
+        "DAYSPLICE_AW_MAX_REQUESTS",
+        1,
+        MAX_AW_REQUESTS_PER_BUCKET,
+      ),
+    "activityWatch.maxRequestsPerBucket",
+    1,
+    MAX_AW_REQUESTS_PER_BUCKET,
+  );
+  const requestTimeoutMs = assertIntInRange(
+    overrides?.requestTimeoutMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_AW_TIMEOUT_MS"],
+        DEFAULT_AW_REQUEST_TIMEOUT_MS,
+        "DAYSPLICE_AW_TIMEOUT_MS",
+        50,
+        MAX_AW_REQUEST_TIMEOUT_MS,
+      ),
+    "activityWatch.requestTimeoutMs",
+    50,
+    MAX_AW_REQUEST_TIMEOUT_MS,
+  );
+
+  if (minChunkDurationMs > chunkDurationMs) {
+    throw new RangeError(
+      `Invalid ActivityWatch chunk bounds: minChunkDurationMs (${String(minChunkDurationMs)}) must be <= chunkDurationMs (${String(chunkDurationMs)}).`,
+    );
+  }
+
+  if (chunkDurationMs > maxRangeMs) {
+    throw new RangeError(
+      `Invalid ActivityWatch chunk bounds: chunkDurationMs (${String(chunkDurationMs)}) must be <= maxRangeMs (${String(maxRangeMs)}).`,
+    );
+  }
+
+  return {
+    bucketsPath,
+    bucketEventsPathTemplate,
+    chunkDurationMs,
+    minChunkDurationMs,
+    maxEventsPerRequest,
+    maxRequestsPerBucket,
+    maxRangeMs,
+    requestTimeoutMs,
+  };
+}
+
+export function toPublicServerConfig(config: ServerConfig): PublicServerConfig {
+  const { activityWatchApiKey, ...rest } = config;
+  return {
+    ...rest,
+    hasActivityWatchApiKey: activityWatchApiKey !== undefined,
+  };
+}
+
 export function resolveServerConfig(
   overrides: ServerConfigOverrides = {},
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -128,6 +524,12 @@ export function resolveServerConfig(
   const port = assertValidPort(overrides.port ?? parsePort(env["DAYSPLICE_PORT"], 43110));
   const dataDir = path.resolve(cwd, overrides.dataDir ?? env["DAYSPLICE_DATA_DIR"] ?? "data");
 
+  const localConfig = loadLocalConfigFile(
+    overrides.localConfigPath ?? env["DAYSPLICE_CONFIG_PATH"],
+    dataDir,
+    cwd,
+  );
+
   const configuredClientDir = overrides.clientDistDir ?? env["DAYSPLICE_CLIENT_DIST_DIR"];
   const clientDistDir =
     configuredClientDir !== undefined
@@ -136,10 +538,23 @@ export function resolveServerConfig(
 
   const serveClient = overrides.serveClient ?? parseBoolean(env["DAYSPLICE_SERVE_CLIENT"], true);
   const reportingTimeZone = assertValidTimeZone(
-    overrides.reportingTimeZone ?? env["DAYSPLICE_TIMEZONE"] ?? getDefaultReportingTimeZone(),
+    overrides.reportingTimeZone ??
+      env["DAYSPLICE_TIMEZONE"] ??
+      localConfig.reportingTimeZone ??
+      getDefaultReportingTimeZone(),
   );
-  const activityWatchUrl =
-    overrides.activityWatchUrl ?? env["DAYSPLICE_AW_URL"] ?? "http://127.0.0.1:5600";
+  const activityWatchUrl = assertLoopbackActivityWatchUrl(
+    overrides.activityWatchUrl ??
+      env["DAYSPLICE_AW_URL"] ??
+      localConfig.activityWatchUrl ??
+      "http://127.0.0.1:5600",
+  );
+  const activityWatchApiKey = normalizeOptionalApiKey(
+    overrides.activityWatchApiKey ??
+      env["DAYSPLICE_AW_API_KEY"] ??
+      localConfig.activityWatchApiKey,
+  );
+  const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
   const logger = overrides.logger ?? parseBoolean(env["DAYSPLICE_LOG"], false);
   const now = overrides.now ?? (() => new Date());
@@ -152,6 +567,8 @@ export function resolveServerConfig(
     serveClient,
     reportingTimeZone,
     activityWatchUrl,
+    ...(activityWatchApiKey !== undefined ? { activityWatchApiKey } : {}),
+    activityWatch,
     appVersion,
     logger,
     now,

@@ -6,7 +6,7 @@
 
 ## Project status
 
-Foundation stage. The portable local web client and Fastify service skeleton is in place, exposing the built shell and `/api/v1/health` over loopback without contacting ActivityWatch. Deterministic synthetic fixtures, versioned JSON interval contract vectors, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are also in place. Timeline features and the design showcase land in upcoming issues.
+Foundation and read-only ActivityWatch adapter stage. The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, and `/api/v1/activity` over loopback. Health checks and the stub shell do not contact ActivityWatch; device discovery and bounded activity reads go exclusively through the single read-only adapter in `src/server/activitywatch/adapter.ts`. Deterministic synthetic fixtures, versioned JSON contract fixtures, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are in place. Day review UI, pure interval reconstruction, and the design showcase land in upcoming issues.
 
 ## Start here
 
@@ -36,7 +36,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. Neither contacts ActivityWatch.
+Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. Neither contacts ActivityWatch. Read-only device discovery and bounded activity reads are available at `/api/v1/devices` and `/api/v1/activity?deviceId=...&start=...&end=...`.
 
 #### Configuration environment variables
 
@@ -45,12 +45,22 @@ Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. N
 | `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1` only). |
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
-| `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path. |
+| `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path (also checked for optional owner-only `config.json`). |
+| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, and `activityWatchApiKey`. |
 | `DAYSPLICE_CLIENT_DIST_DIR` | `./dist/client` | Injectable built client directory served in single-process mode. |
 | `DAYSPLICE_TIMEZONE` | Machine IANA timezone | Reporting timezone returned in service contracts. |
-| `DAYSPLICE_AW_URL` | `http://127.0.0.1:5600` | Injectable ActivityWatch address (not contacted by the skeleton). |
+| `DAYSPLICE_AW_URL` | `http://127.0.0.1:5600` | Injectable loopback ActivityWatch base URL (`http:` or `https:`, no credentials/query/fragment). |
+| `DAYSPLICE_AW_API_KEY` | None | Optional server-side bearer key for ActivityWatch (never logged or returned to clients). |
+| `DAYSPLICE_AW_BUCKETS_PATH` | `/api/0/buckets/` | Fixed ActivityWatch bucket discovery path. |
+| `DAYSPLICE_AW_EVENTS_PATH_TEMPLATE` | `/api/0/buckets/{bucketId}/events` | Fixed ActivityWatch events path template (`{bucketId}` required as one path segment). |
+| `DAYSPLICE_AW_CHUNK_MS` | `21600000` (6h) | Maximum duration per ActivityWatch event read chunk. |
+| `DAYSPLICE_AW_MIN_CHUNK_MS` | `60000` (1m) | Smallest chunk width used when bisecting saturated responses. |
+| `DAYSPLICE_AW_MAX_EVENTS` | `1000` | Per-request event `limit` sent to ActivityWatch. |
+| `DAYSPLICE_AW_MAX_REQUESTS` | `64` | Maximum upstream HTTP requests per bucket per read. |
+| `DAYSPLICE_AW_MAX_RANGE_MS` | `1209600000` (14d) | Maximum query range accepted by `/api/v1/activity`. |
+| `DAYSPLICE_AW_TIMEOUT_MS` | `5000` (5s) | Upstream request timeout for ActivityWatch reads. |
 | `DAYSPLICE_SERVE_CLIENT` | `true` | Set to `false` when running the API without static client serving. |
-| `DAYSPLICE_LOG` | `false` | Enable Fastify request logging with sensitive headers redacted. |
+| `DAYSPLICE_LOG` | `false` | Enable Fastify request logging with headers, keys, queries, and payloads redacted. |
 
 ### Verification commands
 
@@ -118,6 +128,9 @@ Playwright retains traces and failure screenshots in `test-results/` and writes 
 Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](fixtures/README.md)) and are validated by pure Zod schemas in `src/contracts/`:
 
 - `fixtures/contracts/health.v1.json`: `/api/v1/health` v1.0 wire contract.
+- `fixtures/contracts/devices.v1.json`: `/api/v1/devices` v1.0 wire contract.
+- `fixtures/contracts/device-activity.v1.json`: `/api/v1/activity` v1.0 wire contract.
+- `fixtures/contracts/api-error.v1.json`: sanitized API error envelope v1.0 wire contract.
 - `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
 - `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.
 

@@ -1,0 +1,44 @@
+{
+  "contractVersion": "1.0",
+  "reportingTimeZone": "America/New_York",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "watchers": {
+      "window": "present",
+      "afk": "present"
+    }
+  },
+  "range": {
+    "start": "2026-03-09T04:00:00.000Z",
+    "end": "2026-03-10T04:00:00.000Z"
+  },
+  "state": "ok",
+  "truncated": false,
+  "incompleteRanges": [],
+  "windowEvents": [
+    {
+      "eventId": "aw-watcher-window_workstation-alpha:1003",
+      "upstreamEventId": "1003",
+      "bucketId": "aw-watcher-window_workstation-alpha",
+      "deviceId": "workstation-alpha",
+      "app": "Code Studio",
+      "title": "Atlas - interval-partitioner.ts (synthetic)",
+      "start": "2026-03-09T13:00:00.000Z",
+      "end": "2026-03-09T13:30:00.000Z"
+    }
+  ],
+  "idleEvents": [
+    {
+      "eventId": "aw-watcher-afk_workstation-alpha:5001",
+      "upstreamEventId": "5001",
+      "bucketId": "aw-watcher-afk_workstation-alpha",
+      "deviceId": "workstation-alpha",
+      "status": "not-afk",
+      "start": "2026-03-09T12:30:00.000Z",
+      "end": "2026-03-09T15:00:00.000Z"
+    }
+  ]
+}

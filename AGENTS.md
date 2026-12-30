@@ -8,7 +8,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 - `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
 - `npm run build` builds the Vite client (`dist/client`) and TypeScript server (`dist/server`).
-- `npm start` starts the single-process loopback server serving the built client and `/api/v1/health`.
+- `npm start` starts the single-process loopback server serving the built client and read-only `/api/v1/*` routes (`health`, `devices`, `activity`).
 - `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright smoke test against the built server).
 
 ## OpenSpec workflow
@@ -38,8 +38,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 - `src/domain/` and `src/contracts/` are pure TypeScript checked with no Node or DOM types (`tsconfig.domain.json`, `tsconfig.contracts.json`) and enforced by ESLint (`eslint.config.mjs`). They cannot import Node built-ins, DOM globals, React, Fastify or SQLite.
 - `src/client/` talks to the service only through `DayspliceClient` and its configurable `ClientTransport` (`src/client/api/`). Direct `fetch` is restricted by ESLint to `src/client/api/httpTransport.ts`.
-- `src/server/` separates route registration (`src/server/routes/`), Fastify app creation (`src/server/app.ts`), injectable configuration (`src/server/config.ts`), lifecycle management (`src/server/service.ts` with `start`/`stop`/`restart`), and the CLI entrypoint (`src/server/main.ts`).
-- Contract fixtures and interval test vectors live under `fixtures/contracts/` (`health.v1.json`, `interval-vectors.v1.json`) and synthetic datasets under `fixtures/synthetic/` (`dense-week.v1.json`) in plain versioned JSON so alternative runtimes can verify the same contracts.
+- `src/server/` separates route registration (`src/server/routes/`), Fastify app creation (`src/server/app.ts`), injectable configuration (`src/server/config.ts`), the single read-only ActivityWatch adapter (`src/server/activitywatch/adapter.ts`), lifecycle management (`src/server/service.ts` with `start`/`stop`/`restart`), and the CLI entrypoint (`src/server/main.ts`). Direct `fetch` and `http`/`https` imports in `src/server/` are restricted by ESLint to `src/server/activitywatch/adapter.ts`.
+- Contract fixtures and interval test vectors live under `fixtures/contracts/` (`health.v1.json`, `devices.v1.json`, `device-activity.v1.json`, `api-error.v1.json`, `interval-vectors.v1.json`) and synthetic datasets under `fixtures/synthetic/` (`dense-week.v1.json`) in plain versioned JSON so alternative runtimes can verify the same contracts.
 - Continuous checks live in `.github/workflows/ci.yml` and run inside the pinned Linux Playwright container image (`mcr.microsoft.com/playwright:v1.66.1-noble@sha256:...`) matching the exact `@playwright/test` version in `package.json`. Keep those pins aligned when upgrading Playwright.
 
 ## Product consistency

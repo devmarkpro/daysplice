@@ -7,6 +7,9 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | File | Schema (`src/contracts/`) | Purpose |
 | --- | --- | --- |
 | `fixtures/contracts/health.v1.json` | `healthResponseV1Schema` | Health wire contract (`GET /api/v1/health`, v1.0). |
+| `fixtures/contracts/devices.v1.json` | `devicesResponseV1Schema` | Discovered ActivityWatch devices wire contract (`GET /api/v1/devices`, v1.0). |
+| `fixtures/contracts/device-activity.v1.json` | `deviceActivityResponseV1Schema` | Bounded device window and idle evidence wire contract (`GET /api/v1/activity`, v1.0). |
+| `fixtures/contracts/api-error.v1.json` | `apiErrorResponseV1Schema` | Sanitized API error envelope contract (v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 

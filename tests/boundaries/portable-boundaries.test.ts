@@ -99,4 +99,36 @@ describe("portable architecture ESLint boundaries", () => {
     expect(nestedRuleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(1);
     expect(nestedRuleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(1);
   });
+
+  it("blocks fetch, globalThis.fetch, and node:http imports in src/server outside the ActivityWatch adapter", async () => {
+    const routeMessages = await lintSnippet(
+      "src/server/routes/violation.ts",
+      [
+        'import http from "node:http";',
+        'export const bad = () => [http, fetch("http://127.0.0.1:5600"), globalThis.fetch("http://127.0.0.1:5600")];',
+      ].join("\n"),
+    );
+
+    const routeRuleIds = routeMessages.map((message) => message.ruleId);
+    expect(routeRuleIds).toContain("no-restricted-imports");
+    expect(routeRuleIds).toContain("no-restricted-globals");
+    expect(routeRuleIds).toContain("no-restricted-syntax");
+
+    const adapterMessages = await lintSnippet(
+      "src/server/activitywatch/adapter.ts",
+      [
+        'export const ok = () => fetch("http://127.0.0.1:5600/api/0/buckets/");',
+      ].join("\n"),
+    );
+    expect(adapterMessages.filter((m) => m.ruleId === "no-restricted-globals")).toHaveLength(0);
+
+    const adapterHttpMessages = await lintSnippet(
+      "src/server/activitywatch/adapter.ts",
+      [
+        'import https from "node:https";',
+        "export const bad = https;",
+      ].join("\n"),
+    );
+    expect(adapterHttpMessages.map((m) => m.ruleId)).toContain("no-restricted-imports");
+  });
 });
