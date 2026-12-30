@@ -82,6 +82,7 @@ export interface DayReviewController {
   readonly updateEntry: (
     entryId: string,
     request: Omit<UpdateManualEntryRequestV1, "expectedRevision">,
+    options?: { readonly onEntryConflict?: () => void },
   ) => Promise<boolean>;
   readonly splitEntry: (
     entryId: string,
@@ -96,6 +97,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly correctCapturedSpan: (
     request: Omit<CorrectCapturedSpanRequestV1, "expectedRevision">,
+    options?: { readonly onEntryConflict?: () => void },
   ) => Promise<boolean>;
   readonly restoreSpan: (
     request: Omit<RestoreCorrectionRequestV1, "expectedRevision">,
@@ -468,6 +470,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       ) => Promise<EditMutationResponseV1>,
       successMessage: string,
       failureFallback: string,
+      options?: { readonly onEntryConflict?: () => void },
     ): Promise<boolean> => {
       setIsMutating(true);
       setMutationError(null);
@@ -494,9 +497,12 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
         const mapped = toMutationError(error, failureFallback);
         setMutationError(mapped);
         // Automatically refresh latest revision in the background on 409 revision-conflict
-        // without closing the editor so the user's draft stays intact and Retry immediately succeeds.
-        if (mapped.code === "revision-conflict") {
+        // or 409 entry-conflict so the editor reflects current colliding entries.
+        if (mapped.code === "revision-conflict" || mapped.code === "entry-conflict") {
           setMutationRefresh((current) => current + 1);
+        }
+        if (mapped.code === "entry-conflict") {
+          options?.onEntryConflict?.();
         }
         return false;
       } finally {
@@ -524,7 +530,11 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const updateEntry = useCallback(
-    (entryId: string, request: Omit<UpdateManualEntryRequestV1, "expectedRevision">) =>
+    (
+      entryId: string,
+      request: Omit<UpdateManualEntryRequestV1, "expectedRevision">,
+      options?: { readonly onEntryConflict?: () => void },
+    ) =>
       runMutation(
         (csrf, expectedRevision) =>
           activeClient.updateEntry(
@@ -537,6 +547,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           ),
         "Updated entry.",
         "Could not save changes to this entry. Your edits were kept so you can retry.",
+        options,
       ),
     [activeClient, runMutation],
   );
@@ -609,7 +620,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const correctCapturedSpan = useCallback(
-    (request: Omit<CorrectCapturedSpanRequestV1, "expectedRevision">) =>
+    (
+      request: Omit<CorrectCapturedSpanRequestV1, "expectedRevision">,
+      options?: { readonly onEntryConflict?: () => void },
+    ) =>
       runMutation(
         (csrf, expectedRevision) =>
           activeClient.correctCapturedSpan(
@@ -621,6 +635,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           ),
         `Moved captured interval to "${request.label.trim()}".`,
         "Could not save this captured-interval correction. Your draft was kept so you can retry.",
+        options,
       ),
     [activeClient, runMutation],
   );

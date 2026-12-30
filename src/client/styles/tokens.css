@@ -55,6 +55,8 @@
   --ds-control-height: 40px;
   --ds-arrow-height: 36px;
   --ds-grip-height: 6px;
+  --ds-resize-handle-height: 10px;
+  --ds-gesture-ghost-width: 560px;
   --ds-swatch-size: 10px;
   --ds-icon-size: 18px;
   --ds-brand-mark-size: 28px;
@@ -64,10 +66,12 @@
   --ds-ruler-width-compact: 44px;
   --ds-duration-min-width: 52px;
 
-  /* Radii */
+  /* Radii and lifted shadows */
   --ds-radius-panel: 8px;
   --ds-radius-block: 4px;
   --ds-radius-swatch: 3px;
+  --ds-shadow-lifted: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --ds-shadow-tag: 0 4px 12px rgba(0, 0, 0, 0.4);
 
   /* Focus and motion */
   --ds-selection: 2px solid var(--ds-accent-apricot);

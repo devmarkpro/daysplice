@@ -75,8 +75,11 @@ test("day view CRUD: create from gap and captured interval, split, merge, persis
       await expect(page.getByRole("button", { name: /Design sync.*5m/ })).toBeVisible();
       await expect(page.getByRole("button", { name: /Sync wrap-up.*10m/ })).toBeVisible();
 
-      // Incompatible labels explained before merge
-      await page.getByRole("button", { name: /Design sync.*5m/ }).click();
+      // Incompatible labels explained before merge (first part stays expanded via stable entryId key)
+      await expect(page.getByRole("button", { name: /Design sync.*5m/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
       await page.getByRole("button", { name: "Merge Design sync" }).click();
       await expect(page.getByTestId("merge-incompatible-alert")).toContainText(
         "Labels do not match",

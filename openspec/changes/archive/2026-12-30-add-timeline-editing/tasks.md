@@ -15,5 +15,5 @@
 
 ## 3. Direct timeline move and resize gestures (#10)
 
-- [ ] 3.1 Add pointer-capture move and edge-resize gestures on daily timeline blocks with ghost destination preview, snapped times, exact duration, conflict preview, Escape cancel, and equivalent keyboard controls.
-- [ ] 3.2 Verify very short blocks, scrolling, midnight crossings, overlapping edits, pointer cancellation, and undo with Vitest and Playwright E2E tests.
+- [x] 3.1 Add pointer-capture move and edge-resize gestures on daily timeline blocks with ghost destination preview, snapped times, exact duration, conflict preview, Escape cancel, and equivalent keyboard controls.
+- [x] 3.2 Verify very short blocks, scrolling, midnight crossings, overlapping edits, pointer cancellation, and undo with Vitest and Playwright E2E tests.

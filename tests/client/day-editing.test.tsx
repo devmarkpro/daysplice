@@ -307,8 +307,11 @@ describe("Day View CRUD editing (#9)", () => {
       expect(screen.getByRole("button", { name: /Follow-up review.*35m/ })).toBeInTheDocument();
     });
 
-    // 4. Open Merge on the first entry -> incompatible label & note reasons explained BEFORE saving
-    fireEvent.click(screen.getByRole("button", { name: /Architecture workshop.*25m/ }));
+    // 4. Open Merge on the first entry (stays expanded via stable entryId key) -> incompatible label & note reasons explained BEFORE saving
+    expect(screen.getByRole("button", { name: /Architecture workshop.*25m/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Merge Architecture workshop" }));
     expect(screen.getByTestId("merge-incompatible-alert")).toHaveTextContent(/Labels do not match/i);
     expect(screen.getByTestId("merge-incompatible-alert")).toHaveTextContent(/different notes/i);

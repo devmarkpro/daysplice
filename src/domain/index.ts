@@ -37,7 +37,10 @@ export {
 } from "./isoInstant.ts";
 export {
   formatDurationMs,
+  formatExactDurationMs,
+  formatExactLocalTimeInTimeZone,
   formatLocalDateLabel,
+  formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
   formatShortLocalDateLabel,
   getEditedCoverageTotalMs,
@@ -67,6 +70,20 @@ export {
   type ResolvedTimelineRange,
   type UnknownObservedSpan,
 } from "./reconstruct.ts";
+export {
+  computeGestureDestinationSlotIndex,
+  computeTimelineGesturePreview,
+  DEFAULT_GESTURE_MIN_DURATION_MS,
+  DEFAULT_GESTURE_SNAP_MS,
+  FINE_GESTURE_SNAP_MS,
+  GESTURE_PX_PER_5_MIN,
+  MIN_SHORT_BLOCK_DURATION_MS,
+  pointerDeltaPxToRawMs,
+  snapDeltaMs,
+  type ComputeTimelineGestureInput,
+  type TimelineGestureKind,
+  type TimelineGesturePreview,
+} from "./timelineGesture.ts";
 export {
   addCalendarDays,
   assertValidReportingTimeZone,

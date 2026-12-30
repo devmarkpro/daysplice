@@ -41,6 +41,9 @@ export type EntryEditorSession =
   | {
       readonly mode: "edit";
       readonly entry: SavedTimelineEntryV1;
+      readonly overrideStartIso?: string;
+      readonly overrideEndIso?: string;
+      readonly hideNoteUntilRevealed?: boolean;
     }
   | {
       readonly mode: "correct";
@@ -48,6 +51,8 @@ export type EntryEditorSession =
       readonly initialLabel: string;
       readonly anchorStart: string;
       readonly anchorEnd: string;
+      readonly overrideStartIso?: string;
+      readonly overrideEndIso?: string;
       readonly sourceAnchors: readonly SourceAnchorV1[];
     }
   | {
@@ -247,11 +252,14 @@ function CreateOrEditForm({
         initialEndIso: session.initialEndIso,
         startDst: session.initialStartDst ?? ("earlier" as DstDisambiguation),
         endDst: session.initialEndDst ?? ("earlier" as DstDisambiguation),
+        hasTimingOverride: false,
       };
     }
     if (session.mode === "edit") {
-      const startParts = getLocalDateTimeInputParts(session.entry.start, reportingTimeZone);
-      const endParts = getLocalDateTimeInputParts(session.entry.end, reportingTimeZone);
+      const effectiveStart = session.overrideStartIso ?? session.entry.start;
+      const effectiveEnd = session.overrideEndIso ?? session.entry.end;
+      const startParts = getLocalDateTimeInputParts(effectiveStart, reportingTimeZone);
+      const endParts = getLocalDateTimeInputParts(effectiveEnd, reportingTimeZone);
       return {
         label: session.entry.label,
         note: session.entry.note,
@@ -259,14 +267,18 @@ function CreateOrEditForm({
         startTime: startParts.localTime,
         endDate: endParts.localDate,
         endTime: endParts.localTime,
-        initialStartIso: session.entry.start,
-        initialEndIso: session.entry.end,
+        initialStartIso: effectiveStart,
+        initialEndIso: effectiveEnd,
         startDst: startParts.dstOccurrence,
         endDst: endParts.dstOccurrence,
+        hasTimingOverride:
+          session.overrideStartIso !== undefined || session.overrideEndIso !== undefined,
       };
     }
-    const startParts = getLocalDateTimeInputParts(session.anchorStart, reportingTimeZone);
-    const endParts = getLocalDateTimeInputParts(session.anchorEnd, reportingTimeZone);
+    const effectiveStart = session.overrideStartIso ?? session.anchorStart;
+    const effectiveEnd = session.overrideEndIso ?? session.anchorEnd;
+    const startParts = getLocalDateTimeInputParts(effectiveStart, reportingTimeZone);
+    const endParts = getLocalDateTimeInputParts(effectiveEnd, reportingTimeZone);
     return {
       label: session.initialLabel,
       note: "",
@@ -274,15 +286,24 @@ function CreateOrEditForm({
       startTime: startParts.localTime,
       endDate: endParts.localDate,
       endTime: endParts.localTime,
-      initialStartIso: session.anchorStart,
-      initialEndIso: session.anchorEnd,
+      initialStartIso: effectiveStart,
+      initialEndIso: effectiveEnd,
       startDst: startParts.dstOccurrence,
       endDst: endParts.dstOccurrence,
+      hasTimingOverride:
+        session.overrideStartIso !== undefined || session.overrideEndIso !== undefined,
     };
   })();
 
   const [label, setLabel] = useState(initialFields.label);
   const [note, setNote] = useState(initialFields.note);
+  const [noteRevealed, setNoteRevealed] = useState(
+    !(
+      session.mode === "edit" &&
+      session.hideNoteUntilRevealed === true &&
+      session.entry.note.trim().length > 0
+    ),
+  );
   const [startDate, setStartDate] = useState(initialFields.startDate);
   const [startTime, setStartTime] = useState(initialFields.startTime);
   const [startDst, setStartDst] = useState<DstDisambiguation>(initialFields.startDst);
@@ -372,7 +393,7 @@ function CreateOrEditForm({
         conflictResolution: chosenStrategy,
       });
     } else if (session.mode === "edit") {
-      const timingChanged = startModified || endModified;
+      const timingChanged = startModified || endModified || initialFields.hasTimingOverride;
       ok = await onUpdate(session.entry.id, {
         label: trimmedLabel,
         note,
@@ -670,18 +691,41 @@ function CreateOrEditForm({
         )}
 
         <div className={styles.fieldGroup}>
-          <label htmlFor={noteId} className={styles.fieldLabel}>
-            Notes (kept hidden until card is expanded)
-          </label>
-          <textarea
-            id={noteId}
-            className={styles.textArea}
-            rows={2}
-            maxLength={4000}
-            placeholder="Optional context or meeting summary"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
+          {noteRevealed ? (
+            <>
+              <label htmlFor={noteId} className={styles.fieldLabel}>
+                Notes (kept hidden until card is expanded)
+              </label>
+              <textarea
+                id={noteId}
+                className={styles.textArea}
+                rows={2}
+                maxLength={4000}
+                placeholder="Optional context or meeting summary"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <span className={styles.fieldLabel}>
+                Notes (kept hidden until card is expanded)
+              </span>
+              <div className={styles.editorActions}>
+                <span className={styles.cardMetaText}>
+                  Existing private note stays hidden and will be preserved unchanged unless
+                  revealed.
+                </span>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => setNoteRevealed(true)}
+                >
+                  Show saved note
+                </button>
+              </div>
+            </>
+          )}
         </div>
         </fieldset>
 
