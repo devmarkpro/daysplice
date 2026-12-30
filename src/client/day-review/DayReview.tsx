@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   DiscoveredDeviceV1,
+  ReportSourceIntervalV1,
   SavedTimelineEntryV1,
   SourceAnchorV1,
 } from "../../contracts/index.ts";
@@ -13,9 +14,15 @@ import {
   getLocalWeekDates,
   getZonedDateTimeParts,
   sliceWeeklyEditedTimeline,
+  type ReportRangePreset,
   type WeeklyGesturePreview,
 } from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
+import {
+  ReportsWorkspace,
+  type ReportUiSnapshot,
+} from "../reports/ReportsWorkspace.tsx";
+import reportStyles from "../reports/ReportsWorkspace.module.css";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
 import { DEMO_DEVICE_DISPLAY_NAMES } from "./demoClient.ts";
@@ -108,6 +115,9 @@ function ErrorStatePanel({
 }
 
 function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): string | null {
+  if (review.rangeView === "reports" && review.reportSummary?.status === "ready") {
+    return review.reportSummary.data.reportingTimeZone;
+  }
   const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   if (activeTimeline?.status === "ready") {
     return activeTimeline.data.reportingTimeZone;
@@ -127,6 +137,9 @@ function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError 
   }
   if (review.devices.status === "error") {
     return review.devices.error;
+  }
+  if (review.rangeView === "reports") {
+    return null;
   }
   const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   if (activeTimeline?.status === "error") {
@@ -164,6 +177,22 @@ export function DayReview({
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
+  const [reportReturnContext, setReportReturnContext] = useState<{
+    readonly returnDate: string | null;
+    readonly preset: ReportRangePreset;
+    readonly customStartDate: string;
+    readonly customEndDate: string;
+    readonly projectId: string | null;
+    readonly categoryId: string | null;
+    readonly basis: "edited" | "observed";
+    readonly deviceId: string | null;
+    readonly snapshot: ReportUiSnapshot;
+  } | null>(null);
+  const [restoredReportSnapshot, setRestoredReportSnapshot] = useState<{
+    readonly id: number;
+    readonly snapshot: ReportUiSnapshot;
+  } | null>(null);
+  const restoredReportIdRef = useRef(0);
   const [failedDirectAction, setFailedDirectAction] = useState<{
     readonly label: string;
     readonly retry: () => Promise<boolean>;
@@ -173,8 +202,25 @@ export function DayReview({
 
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
+  const readyReport =
+    review.rangeView === "reports" && review.reportSummary?.status === "ready"
+      ? review.reportSummary.data
+      : null;
 
   const headingLabel = (() => {
+    if (review.rangeView === "reports") {
+      if (review.selectedDate === null || reportingTimeZone === null) {
+        return "Reports";
+      }
+      if (review.reportPreset === "week") {
+        const weekDates = getLocalWeekDates(review.selectedDate);
+        return `Reports · ${formatLocalWeekRangeLabel(weekDates[0], weekDates[6], reportingTimeZone)}`;
+      }
+      if (review.reportPreset === "day") {
+        return `Reports · ${formatLocalDateLabel(review.selectedDate, reportingTimeZone)}`;
+      }
+      return "Reports · Custom range";
+    }
     if (review.selectedDate === null || reportingTimeZone === null) {
       return review.rangeView === "week" ? "Week review" : "Day review";
     }
@@ -189,20 +235,26 @@ export function DayReview({
   const activeDevice =
     deviceList.find((device) => device.deviceId === review.selectedDeviceId) ?? null;
 
-  const isDateNavigationReady = review.selectedDate !== null;
+  const isDateNavigationReady =
+    review.selectedDate !== null &&
+    !(review.rangeView === "reports" && review.reportPreset === "custom");
   const activeError = resolveActiveError(review);
 
   const isLoading =
     activeError === null &&
     (review.health.status === "loading" ||
       review.devices.status === "loading" ||
-      activeTimelineResource?.status === "loading");
+      (review.rangeView === "reports"
+        ? review.reportSummary?.status === "loading"
+        : activeTimelineResource?.status === "loading"));
 
   const currentWeekStartDate =
     review.selectedDate !== null ? getLocalWeekDates(review.selectedDate)[0] : null;
 
   const readyTimeline =
-    activeTimelineResource?.status === "ready" ? activeTimelineResource.data : null;
+    review.rangeView !== "reports" && activeTimelineResource?.status === "ready"
+      ? activeTimelineResource.data
+      : null;
 
   const fallbackReadyTimeline =
     readyTimeline ??
@@ -212,9 +264,11 @@ export function DayReview({
         ? review.weekTimeline.data
         : null);
 
+  const hasLoadedCatalogContext = fallbackReadyTimeline !== null || readyReport !== null;
   const catalogProjects = review.catalogProjects;
   const catalogCategories = review.catalogCategories;
-  const rulesPanelDeviceId = review.selectedDeviceId ?? fallbackReadyTimeline?.device.deviceId ?? null;
+  const rulesPanelDeviceId =
+    review.selectedDeviceId ?? fallbackReadyTimeline?.device.deviceId ?? readyReport?.device.deviceId ?? null;
 
   const slicedWeek = useMemo(() => {
     if (review.rangeView !== "week" || readyTimeline === null || currentWeekStartDate === null) {
@@ -233,9 +287,66 @@ export function DayReview({
   const activeEditorSession =
     editorState !== null && editorState.scope === editorScope ? editorState.session : null;
 
+  function handleOpenIntervalFromReport(
+    interval: ReportSourceIntervalV1,
+    snapshot: ReportUiSnapshot,
+  ): void {
+    setReportReturnContext({
+      returnDate: review.selectedDate,
+      preset: review.reportPreset,
+      customStartDate: review.reportCustomStartDate,
+      customEndDate: review.reportCustomEndDate,
+      projectId: review.organizationFilter.projectId,
+      categoryId: review.organizationFilter.categoryId,
+      basis: review.viewBasis,
+      deviceId: review.selectedDeviceId,
+      snapshot,
+    });
+    setSelectedInterval({
+      localDate: interval.localDate,
+      selectionKey: interval.selectionKey,
+      continuationGroupId: interval.selectionKey,
+    });
+    dayScrollYRef.current = null;
+    review.setDate(interval.localDate);
+    review.setRangeView("day");
+  }
+
+  function handleReturnToReport(): void {
+    if (reportReturnContext === null) {
+      review.setRangeView("reports");
+      return;
+    }
+    const ctx = reportReturnContext;
+    if (ctx.deviceId !== null) {
+      review.setDeviceId(ctx.deviceId);
+    }
+    review.setViewBasis(ctx.basis);
+    review.setProjectFilter(ctx.projectId);
+    review.setCategoryFilter(ctx.categoryId);
+    if (ctx.returnDate !== null) {
+      review.setDate(ctx.returnDate);
+    }
+    if (ctx.preset === "custom") {
+      review.setReportCustomDates(ctx.customStartDate, ctx.customEndDate);
+    } else {
+      review.setReportPreset(ctx.preset);
+    }
+    restoredReportIdRef.current += 1;
+    setRestoredReportSnapshot({
+      id: restoredReportIdRef.current,
+      snapshot: ctx.snapshot,
+    });
+    setReportReturnContext(null);
+    review.setRangeView("reports");
+  }
+
   function switchRangeView(nextView: TimelineRangeView): void {
     if (nextView === review.rangeView) {
       return;
+    }
+    if (nextView === "reports") {
+      setReportReturnContext(null);
     }
     review.setRangeView(nextView);
   }
@@ -736,7 +847,7 @@ export function DayReview({
         reportingTimeZone={reportingTimeZone}
         projects={catalogProjects}
         categories={catalogCategories}
-        isMutating={isEditBusy || isLoading || fallbackReadyTimeline === null}
+        isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext}
         rulesRefreshVersion={review.rulesRefreshVersion}
         onClose={() => {
           review.clearMutationError();
@@ -746,6 +857,24 @@ export function DayReview({
         onLoadRules={review.loadRules}
         onPreviewRules={review.previewRules}
         onApplyRules={review.replaceRules}
+      />
+    );
+  } else if (activeError === null && organizationPanelOpen && hasLoadedCatalogContext) {
+    editorOrErrorContent = (
+      <OrganizationPanel
+        projects={catalogProjects}
+        categories={catalogCategories}
+        isMutating={isEditBusy || isLoading}
+        mutationError={review.mutationError}
+        onClose={() => {
+          review.clearMutationError();
+          setOrganizationPanelOpen(false);
+          pendingFocusTargetRef.current = organizeButtonRef.current;
+        }}
+        onCreateProject={(request) => review.createProject(request)}
+        onUpdateProject={(projectId, request) => review.updateProject(projectId, request)}
+        onCreateCategory={(request) => review.createCategory(request)}
+        onUpdateCategory={(categoryId, request) => review.updateCategory(categoryId, request)}
       />
     );
   } else if (activeError === null && fallbackReadyTimeline !== null) {
@@ -856,6 +985,50 @@ export function DayReview({
           error={activeError}
           onRetry={review.retry}
           onOpenDemo={() => review.setMode("demo")}
+        />
+      );
+    }
+
+    if (review.rangeView === "reports") {
+      if (review.devices.status === "ready" && review.devices.data.devices.length === 0) {
+        return (
+          <div className={styles.statePanel} role="status">
+            <span className={styles.stateIcon} data-tone="neutral">
+              <DayReviewIcon name="monitor" />
+            </span>
+            <h2>No ActivityWatch watchers found</h2>
+            <p className={styles.stateCopy}>
+              ActivityWatch is reachable, but no window or idle watcher buckets were discovered yet.
+            </p>
+            <div className={styles.stateActions}>
+              <button type="button" className={styles.primaryButton} onClick={review.retry}>
+                Retry discovery
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => review.setMode("demo")}
+              >
+                Open Demo mode
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <ReportsWorkspace
+          key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
+          reportResource={review.reportSummary}
+          rangeError={review.reportRangeError}
+          preset={review.reportPreset}
+          customStartDate={review.reportCustomStartDate}
+          customEndDate={review.reportCustomEndDate}
+          initialSnapshot={restoredReportSnapshot?.snapshot ?? null}
+          onChangePreset={review.setReportPreset}
+          onChangeCustomDates={review.setReportCustomDates}
+          onRetry={review.refreshTimeline}
+          onOpenIntervalInDayView={handleOpenIntervalFromReport}
         />
       );
     }
@@ -1047,7 +1220,11 @@ export function DayReview({
               Daysplice
             </a>
             <span className={styles.mastheadLabel}>
-              {review.rangeView === "week" ? "Week review" : "Day review"}
+              {review.rangeView === "reports"
+                ? "Reports"
+                : review.rangeView === "week"
+                  ? "Week review"
+                  : "Day review"}
             </span>
           </div>
 
@@ -1061,14 +1238,20 @@ export function DayReview({
               <button
                 type="button"
                 aria-pressed={review.mode === "live"}
-                onClick={() => review.setMode("live")}
+                onClick={() => {
+                  setReportReturnContext(null);
+                  review.setMode("live");
+                }}
               >
                 Live
               </button>
               <button
                 type="button"
                 aria-pressed={review.mode === "demo"}
-                onClick={() => review.setMode("demo")}
+                onClick={() => {
+                  setReportReturnContext(null);
+                  review.setMode("demo");
+                }}
               >
                 Demo
               </button>
@@ -1117,12 +1300,20 @@ export function DayReview({
               <div className={styles.stepButtons}>
                 <button
                   type="button"
-                  aria-label={review.rangeView === "week" ? "Previous week" : "Previous day"}
+                  aria-label={
+                    review.rangeView === "week" ||
+                    (review.rangeView === "reports" && review.reportPreset === "week")
+                      ? "Previous week"
+                      : "Previous day"
+                  }
                   disabled={!isDateNavigationReady}
                   onClick={() => {
                     dayScrollYRef.current = null;
                     weekScrollPosRef.current = null;
-                    if (review.rangeView === "week") {
+                    if (
+                      review.rangeView === "week" ||
+                      (review.rangeView === "reports" && review.reportPreset === "week")
+                    ) {
                       review.goToPreviousWeek();
                     } else {
                       review.goToPreviousDay();
@@ -1145,12 +1336,20 @@ export function DayReview({
                 </button>
                 <button
                   type="button"
-                  aria-label={review.rangeView === "week" ? "Next week" : "Next day"}
+                  aria-label={
+                    review.rangeView === "week" ||
+                    (review.rangeView === "reports" && review.reportPreset === "week")
+                      ? "Next week"
+                      : "Next day"
+                  }
                   disabled={!isDateNavigationReady}
                   onClick={() => {
                     dayScrollYRef.current = null;
                     weekScrollPosRef.current = null;
-                    if (review.rangeView === "week") {
+                    if (
+                      review.rangeView === "week" ||
+                      (review.rangeView === "reports" && review.reportPreset === "week")
+                    ) {
                       review.goToNextWeek();
                     } else {
                       review.goToNextDay();
@@ -1182,6 +1381,13 @@ export function DayReview({
                   onClick={() => switchRangeView("week")}
                 >
                   Week
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={review.rangeView === "reports"}
+                  onClick={() => switchRangeView("reports")}
+                >
+                  Reports
                 </button>
               </div>
             </div>
@@ -1222,7 +1428,7 @@ export function DayReview({
                 type="button"
                 className={styles.secondaryButton}
                 aria-expanded={organizationPanelOpen}
-                disabled={fallbackReadyTimeline === null || isEditBusy}
+                disabled={!hasLoadedCatalogContext || isEditBusy}
                 onClick={() => {
                   if (organizationPanelOpen) {
                     review.clearMutationError();
@@ -1245,7 +1451,7 @@ export function DayReview({
                 disabled={
                   isEditBusy ||
                   (!rulesPanelOpen &&
-                    (fallbackReadyTimeline === null ||
+                    (!hasLoadedCatalogContext ||
                       rulesPanelDeviceId === null ||
                       review.selectedDate === null ||
                       reportingTimeZone === null))
@@ -1288,13 +1494,17 @@ export function DayReview({
           <section
             className={styles.timelinePanel}
             aria-label={
-              review.rangeView === "week"
+              review.rangeView === "reports"
                 ? review.viewBasis === "edited"
-                  ? "Edited week activity"
-                  : "Observed week activity"
-                : review.viewBasis === "edited"
-                  ? "Edited day activity"
-                  : "Observed day activity"
+                  ? "Edited activity reports"
+                  : "Observed activity reports"
+                : review.rangeView === "week"
+                  ? review.viewBasis === "edited"
+                    ? "Edited week activity"
+                    : "Observed week activity"
+                  : review.viewBasis === "edited"
+                    ? "Edited day activity"
+                    : "Observed day activity"
             }
           >
             <div className={styles.panelHeader}>
@@ -1309,17 +1519,58 @@ export function DayReview({
               </span>
             </div>
 
-            {readyTimeline !== null && (
+            {review.rangeView !== "reports" && reportReturnContext !== null && (
+              <div
+                className={reportStyles.backToReportBanner}
+                role="region"
+                aria-label="Return to report"
+                data-testid="back-to-report-banner"
+              >
+                <div>
+                  <strong>Inspecting interval from report</strong>
+                  {reportReturnContext.snapshot.drilldown !== null && (
+                    <p className={reportStyles.metaText}>
+                      Slice: {reportReturnContext.snapshot.drilldown.label} · Filters and report
+                      range will be restored on return.
+                    </p>
+                  )}
+                </div>
+                <div className={reportStyles.controlsGroup}>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={handleReturnToReport}
+                  >
+                    ← Back to report
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() => setReportReturnContext(null)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(readyTimeline !== null || readyReport !== null) && (
               <OrganizationFilterBar
                 projects={catalogProjects}
                 categories={catalogCategories}
                 filter={review.organizationFilter}
-                matchingDurationMs={computeFilteredActiveDurationMs(
-                  review.viewBasis === "edited"
-                    ? readyTimeline.edited.spans
-                    : readyTimeline.observed.spans,
-                  review.organizationFilter,
-                )}
+                matchingDurationMs={
+                  readyReport !== null
+                    ? readyReport.totals.filteredActiveMs
+                    : readyTimeline !== null
+                      ? computeFilteredActiveDurationMs(
+                          review.viewBasis === "edited"
+                            ? readyTimeline.edited.spans
+                            : readyTimeline.observed.spans,
+                          review.organizationFilter,
+                        )
+                      : 0
+                }
                 onChangeProjectFilter={review.setProjectFilter}
                 onChangeCategoryFilter={review.setCategoryFilter}
                 onClearFilters={review.clearOrganizationFilters}
@@ -1330,20 +1581,22 @@ export function DayReview({
             {renderMainContent()}
           </section>
 
-          <DaySummarySidebar
-            mode={review.mode}
-            rangeView={review.rangeView}
-            viewBasis={review.viewBasis}
-            selectedDate={review.selectedDate}
-            reportingTimeZone={reportingTimeZone}
-            health={review.health}
-            timeline={activeTimelineResource}
-            slicedWeek={slicedWeek}
-            categories={catalogCategories}
-            organizationFilter={review.organizationFilter}
-            onSelectCategoryFilter={review.setCategoryFilter}
-            onRefresh={review.refreshTimeline}
-          />
+          {review.rangeView !== "reports" && (
+            <DaySummarySidebar
+              mode={review.mode}
+              rangeView={review.rangeView}
+              viewBasis={review.viewBasis}
+              selectedDate={review.selectedDate}
+              reportingTimeZone={reportingTimeZone}
+              health={review.health}
+              timeline={activeTimelineResource}
+              slicedWeek={slicedWeek}
+              categories={catalogCategories}
+              organizationFilter={review.organizationFilter}
+              onSelectCategoryFilter={review.setCategoryFilter}
+              onRefresh={review.refreshTimeline}
+            />
+          )}
         </div>
       </main>
     </div>

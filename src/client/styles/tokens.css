@@ -102,6 +102,10 @@
   --ds-rule-table-min-width: 660px;
   --ds-rule-table-col-min: 112px;
   --ds-rule-table-why-min: 220px;
+  --ds-report-chart-height: 260px;
+  --ds-report-metric-min: 164px;
+  --ds-report-table-min-width: 580px;
+  --ds-report-drilldown-table-min-width: 660px;
 
   /* Radii and lifted shadows */
   --ds-radius-panel: 8px;
