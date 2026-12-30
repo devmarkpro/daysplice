@@ -248,21 +248,7 @@ export function getTimelineSpanContinuationGroupId(span: EditedTimelineSpan): st
  * Saved entries identify by `entryId`; hidden spans by `hiddenSpanId`; observed spans by kind/instants/app.
  */
 export function getTimelineSpanSelectionKey(span: EditedTimelineSpan): string {
-  if (span.kind === "manual-entry") {
-    return `entry:${span.entryId}`;
-  }
-  if (span.kind === "hidden") {
-    return `hidden:${span.hiddenSpanId}`;
-  }
-  if (span.kind === "active") {
-    return span.site !== undefined
-      ? `active:${span.start}:${span.end}:${span.app}:${span.site}`
-      : `active:${span.start}:${span.end}:${span.app}`;
-  }
-  if (span.kind === "unknown") {
-    return `unknown:${span.reason}:${span.start}:${span.end}`;
-  }
-  return `idle:${span.start}:${span.end}`;
+  return getTimelineSpanContinuationGroupId(span);
 }
 
 function clipObservedSpanToDay(

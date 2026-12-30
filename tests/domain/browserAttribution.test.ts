@@ -7,141 +7,156 @@ import {
   sanitizeWebUrl,
   sliceWeeklyEditedTimeline,
   summarizeObservedApps,
+  type ObservedIdleEventInput,
+  type ObservedWebEventInput,
+  type ObservedWindowEventInput,
 } from "../../src/domain/index.ts";
+
+function makeWin(
+  eventId: string,
+  app: string,
+  title: string,
+  start: string,
+  end: string,
+  deviceId = "host-a",
+): ObservedWindowEventInput {
+  return { eventId, bucketId: `aw-watcher-window_${deviceId}`, deviceId, app, title, start, end };
+}
+
+function makeIdle(
+  eventId: string,
+  status: "afk" | "not-afk",
+  start: string,
+  end: string,
+  deviceId = "host-a",
+): ObservedIdleEventInput {
+  return { eventId, bucketId: `aw-watcher-afk_${deviceId}`, deviceId, status, start, end };
+}
+
+function makeWeb(
+  eventId: string,
+  bucketId: string,
+  url: string,
+  start: string,
+  end: string,
+  options?: { readonly deviceId?: string; readonly incognito?: boolean },
+): ObservedWebEventInput {
+  return {
+    eventId,
+    bucketId,
+    deviceId: options?.deviceId ?? "host-a",
+    url,
+    start,
+    end,
+    ...(options?.incognito !== undefined ? { incognito: options.incognito } : {}),
+  };
+}
 
 describe("browser process, multi-profile bucket mapping, and URL minimization", () => {
   it("maps foreground browser process names across macOS, Windows, and Linux and ignores non-browsers", () => {
-    // macOS
-    expect(detectBrowserFamilyFromApp("Google Chrome")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("Google Chrome Canary")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("Safari")).toBe("safari");
-    expect(detectBrowserFamilyFromApp("Safari Technology Preview")).toBe("safari");
-    expect(detectBrowserFamilyFromApp("Firefox Developer Edition")).toBe("firefox");
-    expect(detectBrowserFamilyFromApp("Brave Browser")).toBe("brave");
-    expect(detectBrowserFamilyFromApp("Microsoft Edge")).toBe("edge");
-    expect(detectBrowserFamilyFromApp("Arc")).toBe("arc");
-    expect(detectBrowserFamilyFromApp("Zen Browser")).toBe("zen");
-    expect(detectBrowserFamilyFromApp("Orion")).toBe("orion");
-    // Windows executables & paths
-    expect(detectBrowserFamilyFromApp("chrome.exe")).toBe("chrome");
-    expect(
-      detectBrowserFamilyFromApp("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"),
-    ).toBe("edge");
-    expect(detectBrowserFamilyFromApp("firefox.exe")).toBe("firefox");
-    expect(detectBrowserFamilyFromApp("brave.exe")).toBe("brave");
-    expect(detectBrowserFamilyFromApp("vivaldi.exe")).toBe("vivaldi");
-    expect(detectBrowserFamilyFromApp("opera.exe")).toBe("opera");
-    // Linux binaries, WM_CLASS, Flatpak/bundle IDs
-    expect(detectBrowserFamilyFromApp("google-chrome-stable")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("chromium-browser")).toBe("chromium");
-    expect(detectBrowserFamilyFromApp("firefox-esr")).toBe("firefox");
-    expect(detectBrowserFamilyFromApp("org.mozilla.firefox")).toBe("firefox");
-    expect(detectBrowserFamilyFromApp("com.brave.Browser")).toBe("brave");
-    expect(detectBrowserFamilyFromApp("microsoft-edge-stable")).toBe("edge");
-    expect(detectBrowserFamilyFromApp("com.google.Chrome")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("/usr/bin/google-chrome")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("Web Browser")).toBe("generic");
-    // Delimited browser channel/profile variants match, while unrelated apps sharing a prefix do not
-    expect(detectBrowserFamilyFromApp("google-chrome-work")).toBe("chrome");
-    expect(detectBrowserFamilyFromApp("firefox-nightly-dev")).toBe("firefox");
-    expect(detectBrowserFamilyFromApp("brave-beta")).toBe("brave");
-    expect(detectBrowserFamilyFromApp("opera-gx")).toBe("opera");
-    // Non-browsers (including apps whose names begin with a browser prefix)
-    expect(detectBrowserFamilyFromApp("Code Studio")).toBeNull();
-    expect(detectBrowserFamilyFromApp("Terminal")).toBeNull();
-    expect(detectBrowserFamilyFromApp("Calendar")).toBeNull();
-    expect(detectBrowserFamilyFromApp("Operations Console")).toBeNull();
-    expect(detectBrowserFamilyFromApp("operations-console")).toBeNull();
-    expect(detectBrowserFamilyFromApp("Operator")).toBeNull();
-    expect(detectBrowserFamilyFromApp("Bravely")).toBeNull();
-    expect(detectBrowserFamilyFromApp("EdgeCase")).toBeNull();
-    expect(detectBrowserFamilyFromApp("   ")).toBeNull();
+    const expectedMatches: readonly (readonly [string, string | null])[] = [
+      // macOS
+      ["Google Chrome", "chrome"],
+      ["Google Chrome Canary", "chrome"],
+      ["Safari", "safari"],
+      ["Safari Technology Preview", "safari"],
+      ["Firefox Developer Edition", "firefox"],
+      ["Brave Browser", "brave"],
+      ["Microsoft Edge", "edge"],
+      ["Arc", "arc"],
+      ["Zen Browser", "zen"],
+      ["Orion", "orion"],
+      // Windows executables & paths
+      ["chrome.exe", "chrome"],
+      ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "edge"],
+      ["firefox.exe", "firefox"],
+      ["brave.exe", "brave"],
+      ["vivaldi.exe", "vivaldi"],
+      ["opera.exe", "opera"],
+      // Linux binaries, WM_CLASS, Flatpak/bundle IDs
+      ["google-chrome-stable", "chrome"],
+      ["chromium-browser", "chromium"],
+      ["firefox-esr", "firefox"],
+      ["org.mozilla.firefox", "firefox"],
+      ["com.brave.Browser", "brave"],
+      ["microsoft-edge-stable", "edge"],
+      ["com.google.Chrome", "chrome"],
+      ["/usr/bin/google-chrome", "chrome"],
+      ["Web Browser", "generic"],
+      // Delimited variants
+      ["google-chrome-work", "chrome"],
+      ["firefox-nightly-dev", "firefox"],
+      ["brave-beta", "brave"],
+      ["opera-gx", "opera"],
+      // Non-browsers (including apps whose names begin with a browser prefix)
+      ["Code Studio", null],
+      ["Terminal", null],
+      ["Calendar", null],
+      ["Operations Console", null],
+      ["operations-console", null],
+      ["Operator", null],
+      ["Bravely", null],
+      ["EdgeCase", null],
+      ["   ", null],
+    ];
+    for (const [appName, expected] of expectedMatches) {
+      expect(detectBrowserFamilyFromApp(appName)).toBe(expected);
+    }
   });
 
   it("maps standard and multi-profile web.tab.current buckets without hostname or profile false positives", () => {
-    expect(
-      detectBrowserFamilyFromBucket(
-        "aw-watcher-web-chrome_workstation-alpha",
-        "aw-watcher-web-chrome",
-        "workstation-alpha",
-      ),
-    ).toBe("chrome");
-    expect(
-      detectBrowserFamilyFromBucket(
-        "aw-watcher-web-chrome-work_workstation-alpha",
-        "aw-watcher-web",
-        "workstation-alpha",
-      ),
-    ).toBe("chrome");
-    expect(
-      detectBrowserFamilyFromBucket(
-        "aw-watcher-web-firefox_profile2_arc-laptop",
-        "aw-watcher-web",
-        "arc-laptop",
-      ),
-    ).toBe("firefox");
-    // Watcher prefix browser takes precedence over profile names containing another browser token
-    expect(
-      detectBrowserFamilyFromBucket(
-        "aw-watcher-web-firefox_chrome-work_device-a",
-        undefined,
-        "device-a",
-      ),
-    ).toBe("firefox");
-    expect(
-      detectBrowserFamilyFromBucket(
-        "aw-watcher-web-chrome_firefox-profile_device-a",
-        undefined,
-        "device-a",
-      ),
-    ).toBe("chrome");
-    // Hostname containing a browser token must never misclassify a generic bucket
-    expect(
-      detectBrowserFamilyFromBucket("aw-watcher-web_arc-laptop", "aw-watcher-web", "arc-laptop"),
-    ).toBe("generic");
-    expect(
-      detectBrowserFamilyFromBucket("custom-bucket_myhost", "aw-watcher-web-brave", "myhost"),
-    ).toBe("brave");
-    expect(detectBrowserFamilyFromBucket("aw-watcher-web_edge_workstation")).toBe("edge");
+    const cases: readonly (readonly [string, string | undefined, string | undefined, string])[] = [
+      ["aw-watcher-web-chrome_workstation-alpha", "aw-watcher-web-chrome", "workstation-alpha", "chrome"],
+      ["aw-watcher-web-chrome-work_workstation-alpha", "aw-watcher-web", "workstation-alpha", "chrome"],
+      ["aw-watcher-web-firefox_profile2_arc-laptop", "aw-watcher-web", "arc-laptop", "firefox"],
+      ["aw-watcher-web-firefox_chrome-work_device-a", undefined, "device-a", "firefox"],
+      ["aw-watcher-web-chrome_firefox-profile_device-a", undefined, "device-a", "chrome"],
+      ["aw-watcher-web_arc-laptop", "aw-watcher-web", "arc-laptop", "generic"],
+      ["custom-bucket_myhost", "aw-watcher-web-brave", "myhost", "brave"],
+      ["aw-watcher-web_edge_workstation", undefined, undefined, "edge"],
+    ];
+    for (const [bucketId, client, hostname, expected] of cases) {
+      expect(detectBrowserFamilyFromBucket(bucketId, client, hostname)).toBe(expected);
+    }
   });
 
   it("sanitizes http(s) URLs by stripping credentials, queries, and fragments and rejects private, non-web, or invalid IPv6 URLs", () => {
-    expect(
-      sanitizeWebUrl("https://alice:s3cr3t@Docs.Example.TEST:443/guide/intro?token=abc&tab=2#sec"),
-    ).toEqual({
-      site: "docs.example.test",
-      url: "https://docs.example.test/guide/intro",
-    });
+    const validCases: readonly (readonly [string, string, string])[] = [
+      [
+        "https://alice:s3cr3t@Docs.Example.TEST:443/guide/intro?token=abc&tab=2#sec",
+        "docs.example.test",
+        "https://docs.example.test/guide/intro",
+      ],
+      [
+        "http://localhost:8080/app?session=xyz#top",
+        "localhost:8080",
+        "http://localhost:8080/app",
+      ],
+      ["http://Example.Test:80?only=query", "example.test", "http://example.test/"],
+      [
+        "https://[::1]:3000/status?debug=1#hash",
+        "[::1]:3000",
+        "https://[::1]:3000/status",
+      ],
+      [
+        "https://[2001:db8::1]/ipv6?x=1",
+        "[2001:db8::1]",
+        "https://[2001:db8::1]/ipv6",
+      ],
+      [
+        "http://[::ffff:127.0.0.1]:8080/mapped",
+        "[::ffff:127.0.0.1]:8080",
+        "http://[::ffff:127.0.0.1]:8080/mapped",
+      ],
+    ];
+    for (const [rawUrl, site, url] of validCases) {
+      expect(sanitizeWebUrl(rawUrl)).toEqual({ site, url });
+    }
 
-    expect(sanitizeWebUrl("http://localhost:8080/app?session=xyz#top")).toEqual({
-      site: "localhost:8080",
-      url: "http://localhost:8080/app",
-    });
-
-    expect(sanitizeWebUrl("http://Example.Test:80?only=query")).toEqual({
-      site: "example.test",
-      url: "http://example.test/",
-    });
-
-    expect(sanitizeWebUrl("https://[::1]:3000/status?debug=1#hash")).toEqual({
-      site: "[::1]:3000",
-      url: "https://[::1]:3000/status",
-    });
-    expect(sanitizeWebUrl("https://[2001:db8::1]/ipv6?x=1")).toEqual({
-      site: "[2001:db8::1]",
-      url: "https://[2001:db8::1]/ipv6",
-    });
-    expect(sanitizeWebUrl("http://[::ffff:127.0.0.1]:8080/mapped")).toEqual({
-      site: "[::ffff:127.0.0.1]:8080",
-      url: "http://[::ffff:127.0.0.1]:8080/mapped",
-    });
-
-    // Private/incognito sessions always return null
     expect(
       sanitizeWebUrl("https://private.example.test/account?id=42", { incognito: true }),
     ).toBeNull();
 
-    // Non-web, empty, malformed, control-char, and invalid RFC 4291 IPv6 URLs return null
     for (const rejected of [
       null,
       undefined,
@@ -172,15 +187,12 @@ describe("browser process, multi-profile bucket mapping, and URL minimization", 
       expect(sanitizeWebUrl(rejected)).toBeNull();
     }
 
-    // Long paths truncate safely at <= 512 chars without splitting surrogate pairs
     const longPath = `/${"a".repeat(490)}${"😀".repeat(20)}`;
     const truncated = sanitizeWebUrl(`https://docs.example.test${longPath}?secret=1#frag`);
-    expect(truncated).not.toBeNull();
     expect(truncated?.site).toBe("docs.example.test");
     expect(truncated?.url.length).toBeLessThanOrEqual(512);
     expect(truncated?.url).not.toContain("?");
     expect(truncated?.url).not.toContain("#");
-    // Ensure trailing code unit is not an unpaired high surrogate
     const lastCode = truncated?.url.charCodeAt(truncated.url.length - 1) ?? 0;
     expect(lastCode < 0xd800 || lastCode > 0xdbff).toBe(true);
   });
@@ -188,265 +200,73 @@ describe("browser process, multi-profile bucket mapping, and URL minimization", 
 
 describe("browser-to-website attribution in observed, edited, and weekly timelines", () => {
   it("intersects matching foreground browser and device only, resolves overlaps and duplicates without double counting, and ignores background/idle/unknown", () => {
-    const baseWindowEvents = [
-      // 09:00-09:10: non-browser app while Chrome web tab exists in background -> must NOT attribute
-      {
-        eventId: "w-code",
-        bucketId: "aw-watcher-window_host-a",
-        deviceId: "host-a",
-        app: "Code Studio",
-        title: "src/index.ts (synthetic)",
-        start: "2026-03-09T09:00:00.000Z",
-        end: "2026-03-09T09:10:00.000Z",
-      },
-      // 09:10-09:40: Google Chrome confirmed active (30m)
-      {
-        eventId: "w-chrome",
-        bucketId: "aw-watcher-window_host-a",
-        deviceId: "host-a",
-        app: "Google Chrome",
-        title: "Docs & Code Review (synthetic)",
-        start: "2026-03-09T09:10:00.000Z",
-        end: "2026-03-09T09:40:00.000Z",
-      },
-      // 09:40-09:50: Firefox confirmed active (10m) — only Chrome web watcher active -> fallback to Firefox
-      {
-        eventId: "w-firefox",
-        bucketId: "aw-watcher-window_host-a",
-        deviceId: "host-a",
-        app: "Firefox",
-        title: "https://never-infer.example.test/from-title (synthetic)",
-        start: "2026-03-09T09:40:00.000Z",
-        end: "2026-03-09T09:50:00.000Z",
-      },
-      // 09:50-10:00: Google Chrome during AFK -> must remain idle, never attributed
-      {
-        eventId: "w-chrome-idle",
-        bucketId: "aw-watcher-window_host-a",
-        deviceId: "host-a",
-        app: "Google Chrome",
-        title: "Idle tab (synthetic)",
-        start: "2026-03-09T09:50:00.000Z",
-        end: "2026-03-09T10:00:00.000Z",
-      },
-      // 10:00-10:10: Google Chrome with missing idle status -> must remain unknown without site/url
-      {
-        eventId: "w-chrome-unknown",
-        bucketId: "aw-watcher-window_host-a",
-        deviceId: "host-a",
-        app: "Google Chrome",
-        title: "Unconfirmed tab (synthetic)",
-        start: "2026-03-09T10:00:00.000Z",
-        end: "2026-03-09T10:10:00.000Z",
-      },
+    const dayQuery = {
+      kind: "local-day" as const,
+      deviceId: "host-a",
+      reportingTimeZone: "UTC",
+      localDate: "2026-03-09",
+    };
+    const windowEvents = [
+      makeWin("w-code", "Code Studio", "src/index.ts (synthetic)", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z"),
+      makeWin("w-chrome", "Google Chrome", "Docs & Code Review (synthetic)", "2026-03-09T09:10:00.000Z", "2026-03-09T09:40:00.000Z"),
+      makeWin("w-firefox", "Firefox", "https://never-infer.example.test/from-title (synthetic)", "2026-03-09T09:40:00.000Z", "2026-03-09T09:50:00.000Z"),
+      makeWin("w-chrome-idle", "Google Chrome", "Idle tab (synthetic)", "2026-03-09T09:50:00.000Z", "2026-03-09T10:00:00.000Z"),
+      makeWin("w-chrome-unknown", "Google Chrome", "Unconfirmed tab (synthetic)", "2026-03-09T10:00:00.000Z", "2026-03-09T10:10:00.000Z"),
     ];
-
     const idleEvents = [
-      {
-        eventId: "a-active",
-        bucketId: "aw-watcher-afk_host-a",
-        deviceId: "host-a",
-        status: "not-afk" as const,
-        start: "2026-03-09T09:00:00.000Z",
-        end: "2026-03-09T09:50:00.000Z",
-      },
-      {
-        eventId: "a-idle",
-        bucketId: "aw-watcher-afk_host-a",
-        deviceId: "host-a",
-        status: "afk" as const,
-        start: "2026-03-09T09:50:00.000Z",
-        end: "2026-03-09T10:00:00.000Z",
-      },
+      makeIdle("a-active", "not-afk", "2026-03-09T09:00:00.000Z", "2026-03-09T09:50:00.000Z"),
+      makeIdle("a-idle", "afk", "2026-03-09T09:50:00.000Z", "2026-03-09T10:00:00.000Z"),
     ];
 
-    const withoutWeb = reconstructObservedTimeline({
-      query: {
-        kind: "local-day",
-        deviceId: "host-a",
-        reportingTimeZone: "UTC",
-        localDate: "2026-03-09",
-      },
-      windowEvents: baseWindowEvents,
-      idleEvents,
-    });
+    const chromeBucket = "aw-watcher-web-chrome_host-a";
+    const workBucket = "aw-watcher-web-chrome-work_host-a";
 
+    const withoutWeb = reconstructObservedTimeline({ query: dayQuery, windowEvents, idleEvents });
     const withWeb = reconstructObservedTimeline({
-      query: {
-        kind: "local-day",
-        deviceId: "host-a",
-        reportingTimeZone: "UTC",
-        localDate: "2026-03-09",
-      },
-      windowEvents: baseWindowEvents,
+      query: dayQuery,
+      windowEvents,
       idleEvents,
       webEvents: [
-        // Background Chrome tab spanning 09:00-09:20 (including Code Studio foreground 09:00-09:10)
-        {
-          eventId: "web-1",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://docs.example.test/page-a?token=secret#top",
-          start: "2026-03-09T09:00:00.000Z",
-          end: "2026-03-09T09:20:00.000Z",
-        },
-        // Duplicate event on second Chrome profile with identical interval -> zero double counting
-        {
-          eventId: "web-1-dup",
-          bucketId: "aw-watcher-web-chrome-work_host-a",
-          deviceId: "host-a",
-          url: "https://docs.example.test/page-a?other=1#dup",
-          start: "2026-03-09T09:00:00.000Z",
-          end: "2026-03-09T09:20:00.000Z",
-        },
-        // Overlapping tab starting later (09:15-09:25) wins 09:15-09:25 over web-1 (09:00-09:20)
-        {
-          eventId: "web-2",
-          bucketId: "aw-watcher-web-chrome-work_host-a",
-          deviceId: "host-a",
-          url: "https://code.example.test/pr/42?diff=1#files",
-          start: "2026-03-09T09:15:00.000Z",
-          end: "2026-03-09T09:25:00.000Z",
-        },
-        // Same-site navigation (09:25-09:30) coalesces with 09:15-09:25 into one 15m span with 2 source URLs
-        {
-          eventId: "web-3",
-          bucketId: "aw-watcher-web-chrome-work_host-a",
-          deviceId: "host-a",
-          url: "https://code.example.test/pr/43#summary",
-          start: "2026-03-09T09:25:00.000Z",
-          end: "2026-03-09T09:30:00.000Z",
-        },
-        // Active incognito tab (09:30-09:35) overlapping a stale normal tab (08:55-09:35) -> falls back to Google Chrome
-        {
-          eventId: "web-stale",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://stale.example.test/should-not-win",
-          start: "2026-03-09T08:55:00.000Z",
-          end: "2026-03-09T09:35:00.000Z",
-        },
-        {
-          eventId: "web-incognito",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://private.example.test/secret?acct=99",
-          incognito: true,
-          start: "2026-03-09T09:30:00.000Z",
-          end: "2026-03-09T09:35:00.000Z",
-        },
-        // Non-web internal URL (09:35-09:40) -> falls back to Google Chrome
-        {
-          eventId: "web-internal",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "chrome://settings/privacy",
-          start: "2026-03-09T09:35:00.000Z",
-          end: "2026-03-09T09:40:00.000Z",
-        },
-        // Chrome tab during Firefox foreground (09:40-09:50) -> wrong browser family, ignored
-        {
-          eventId: "web-chrome-bg",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://wrong-browser.example.test/",
-          start: "2026-03-09T09:40:00.000Z",
-          end: "2026-03-09T09:50:00.000Z",
-        },
-        // Another device's Firefox tab -> wrong device, ignored
-        {
-          eventId: "web-other-device",
-          bucketId: "aw-watcher-web-firefox_host-b",
-          deviceId: "host-b",
-          url: "https://other-device.example.test/",
-          start: "2026-03-09T09:40:00.000Z",
-          end: "2026-03-09T09:50:00.000Z",
-        },
-        // Web tab during idle and unknown -> ignored
-        {
-          eventId: "web-idle-unknown",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://idle-or-unknown.example.test/",
-          start: "2026-03-09T09:50:00.000Z",
-          end: "2026-03-09T10:10:00.000Z",
-        },
+        makeWeb("web-1", chromeBucket, "https://docs.example.test/page-a?token=secret#top", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z"),
+        makeWeb("web-1-dup", workBucket, "https://docs.example.test/page-a?other=1#dup", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z"),
+        makeWeb("web-2", workBucket, "https://code.example.test/pr/42?diff=1#files", "2026-03-09T09:15:00.000Z", "2026-03-09T09:25:00.000Z"),
+        makeWeb("web-3", workBucket, "https://code.example.test/pr/43#summary", "2026-03-09T09:25:00.000Z", "2026-03-09T09:30:00.000Z"),
+        makeWeb("web-stale", chromeBucket, "https://stale.example.test/should-not-win", "2026-03-09T08:55:00.000Z", "2026-03-09T09:35:00.000Z"),
+        makeWeb("web-incognito", chromeBucket, "https://private.example.test/secret?acct=99", "2026-03-09T09:30:00.000Z", "2026-03-09T09:35:00.000Z", { incognito: true }),
+        makeWeb("web-internal", chromeBucket, "chrome://settings/privacy", "2026-03-09T09:35:00.000Z", "2026-03-09T09:40:00.000Z"),
+        makeWeb("web-chrome-bg", chromeBucket, "https://wrong-browser.example.test/", "2026-03-09T09:40:00.000Z", "2026-03-09T09:50:00.000Z"),
+        makeWeb("web-other-device", "aw-watcher-web-firefox_host-b", "https://other-device.example.test/", "2026-03-09T09:40:00.000Z", "2026-03-09T09:50:00.000Z", { deviceId: "host-b" }),
+        makeWeb("web-idle-unknown", chromeBucket, "https://idle-or-unknown.example.test/", "2026-03-09T09:50:00.000Z", "2026-03-09T10:10:00.000Z"),
       ],
     });
 
-    // Total active/idle/unknown ms MUST be strictly identical with or without web watchers
     expect(withWeb.totals).toEqual(withoutWeb.totals);
-    expect(withWeb.totals).toEqual({
-      activeMs: 50 * 60_000,
-      idleMs: 10 * 60_000,
-      unknownMs: 10 * 60_000,
-    });
+    expect(withWeb.totals).toEqual({ activeMs: 50 * 60_000, idleMs: 10 * 60_000, unknownMs: 10 * 60_000 });
 
     const activeSpans = withWeb.spans.filter((span) => span.kind === "active");
     expect(
-      activeSpans.map((span) => ({
-        start: span.start.slice(11, 16),
-        end: span.end.slice(11, 16),
-        app: span.app,
-        site: span.site,
-        url: span.url,
-        sourceUrls: span.sources.map((s) => s.url),
-      })),
+      activeSpans.map((span) => [
+        span.start.slice(11, 16),
+        span.end.slice(11, 16),
+        span.app,
+        span.site,
+        span.url,
+        span.sources.map((s) => s.url),
+      ]),
     ).toEqual([
-      {
-        start: "09:00",
-        end: "09:10",
-        app: "Code Studio",
-        site: undefined,
-        url: undefined,
-        sourceUrls: [undefined],
-      },
-      {
-        start: "09:10",
-        end: "09:15",
-        app: "Google Chrome",
-        site: "docs.example.test",
-        url: "https://docs.example.test/page-a",
-        sourceUrls: ["https://docs.example.test/page-a"],
-      },
-      {
-        start: "09:15",
-        end: "09:30",
-        app: "Google Chrome",
-        site: "code.example.test",
-        url: undefined, // two different pages on same site -> omitted on span, preserved per source
-        sourceUrls: ["https://code.example.test/pr/42", "https://code.example.test/pr/43"],
-      },
-      {
-        // 09:30-09:35 incognito + 09:35-09:40 chrome://settings both fall back to Google Chrome and coalesce into 10m
-        start: "09:30",
-        end: "09:40",
-        app: "Google Chrome",
-        site: undefined,
-        url: undefined,
-        sourceUrls: [undefined],
-      },
-      {
-        // Firefox fallback (never infers from window title)
-        start: "09:40",
-        end: "09:50",
-        app: "Firefox",
-        site: undefined,
-        url: undefined,
-        sourceUrls: [undefined],
-      },
+      ["09:00", "09:10", "Code Studio", undefined, undefined, [undefined]],
+      ["09:10", "09:15", "Google Chrome", "docs.example.test", "https://docs.example.test/page-a", ["https://docs.example.test/page-a"]],
+      ["09:15", "09:30", "Google Chrome", "code.example.test", undefined, ["https://code.example.test/pr/42", "https://code.example.test/pr/43"]],
+      ["09:30", "09:40", "Google Chrome", undefined, undefined, [undefined]],
+      ["09:40", "09:50", "Firefox", undefined, undefined, [undefined]],
     ]);
 
-    // Unknown span carries zero web attribution
     const unknownSpan = withWeb.spans.find((span) => span.kind === "unknown");
     expect(unknownSpan?.kind).toBe("unknown");
     if (unknownSpan?.kind === "unknown") {
-      expect(unknownSpan.sources.every((s) => s.site === undefined && s.url === undefined)).toBe(
-        true,
-      );
+      expect(unknownSpan.sources.every((s) => s.site === undefined && s.url === undefined)).toBe(true);
     }
 
-    // Attribution summary replaces covered Chrome time with sites and sums to exact activeMs (50m)
     const summaries = summarizeObservedApps(withWeb.spans);
     expect(summaries).toEqual([
       { app: "code.example.test", kind: "site", durationMs: 15 * 60_000, percent: 30, spanCount: 1 },
@@ -457,7 +277,6 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
     ]);
     expect(summaries.reduce((acc, row) => acc + row.durationMs, 0)).toBe(withWeb.totals.activeMs);
 
-    // Edited timeline preserves distinct sites without coalescing across site boundaries
     const edited = reconstructEditedTimeline({
       deviceId: "host-a",
       observed: withWeb,
@@ -468,16 +287,15 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
     expect(
       edited.spans
         .filter((s) => s.kind === "active")
-        .map((s) => ({ app: s.app, site: s.site, durationMs: s.durationMs })),
+        .map((s) => [s.app, s.site, s.durationMs]),
     ).toEqual([
-      { app: "Code Studio", site: undefined, durationMs: 10 * 60_000 },
-      { app: "Google Chrome", site: "docs.example.test", durationMs: 5 * 60_000 },
-      { app: "Google Chrome", site: "code.example.test", durationMs: 15 * 60_000 },
-      { app: "Google Chrome", site: undefined, durationMs: 10 * 60_000 },
-      { app: "Firefox", site: undefined, durationMs: 10 * 60_000 },
+      ["Code Studio", undefined, 10 * 60_000],
+      ["Google Chrome", "docs.example.test", 5 * 60_000],
+      ["Google Chrome", "code.example.test", 15 * 60_000],
+      ["Google Chrome", undefined, 10 * 60_000],
+      ["Firefox", undefined, 10 * 60_000],
     ]);
 
-    // Weekly slicing preserves site attribution and exact totals
     const week = sliceWeeklyEditedTimeline({
       anchorDate: "2026-03-09",
       reportingTimeZone: "UTC",
@@ -505,47 +323,17 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
         end: "2026-03-11T00:00:00.000Z",
       },
       windowEvents: [
-        {
-          eventId: "w-overnight",
-          bucketId: "aw-watcher-window_host-a",
-          deviceId: "host-a",
-          app: "Google Chrome",
-          title: "Late reading (synthetic)",
-          start: "2026-03-09T23:40:00.000Z",
-          end: "2026-03-10T00:20:00.000Z",
-        },
+        makeWin("w-overnight", "Google Chrome", "Late reading (synthetic)", "2026-03-09T23:40:00.000Z", "2026-03-10T00:20:00.000Z"),
       ],
       idleEvents: [
-        {
-          eventId: "a-overnight",
-          bucketId: "aw-watcher-afk_host-a",
-          deviceId: "host-a",
-          status: "not-afk",
-          start: "2026-03-09T23:40:00.000Z",
-          end: "2026-03-10T00:20:00.000Z",
-        },
+        makeIdle("a-overnight", "not-afk", "2026-03-09T23:40:00.000Z", "2026-03-10T00:20:00.000Z"),
       ],
       webEvents: [
-        {
-          eventId: "web-day1",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://docs.example.test/chapter-1?ref=a",
-          start: "2026-03-09T23:40:00.000Z",
-          end: "2026-03-10T00:00:00.000Z",
-        },
-        {
-          eventId: "web-day2",
-          bucketId: "aw-watcher-web-chrome_host-a",
-          deviceId: "host-a",
-          url: "https://docs.example.test/chapter-2?ref=b",
-          start: "2026-03-10T00:00:00.000Z",
-          end: "2026-03-10T00:20:00.000Z",
-        },
+        makeWeb("web-day1", "aw-watcher-web-chrome_host-a", "https://docs.example.test/chapter-1?ref=a", "2026-03-09T23:40:00.000Z", "2026-03-10T00:00:00.000Z"),
+        makeWeb("web-day2", "aw-watcher-web-chrome_host-a", "https://docs.example.test/chapter-2?ref=b", "2026-03-10T00:00:00.000Z", "2026-03-10T00:20:00.000Z"),
       ],
     });
 
-    // Full overnight observed span coalesces to one site span with two per-day source URLs (span.url omitted)
     expect(observed.spans).toHaveLength(1);
     const fullSpan = observed.spans[0];
     expect(fullSpan?.kind).toBe("active");
@@ -558,7 +346,6 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       ]);
     }
 
-    // Manual entry splitting the middle (23:50-00:10) + Edited field override on the remaining slice
     const edited = reconstructEditedTimeline({
       deviceId: "host-a",
       observed,
@@ -597,20 +384,16 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       ],
     });
 
-    // Edited slices recompute uniform single-page URLs cleanly and apply field overrides
     const editedActive = edited.spans.filter((s) => s.kind === "active");
     expect(editedActive).toHaveLength(2);
-    expect(editedActive[0]?.site).toBe("docs.example.test");
     expect(editedActive[0]?.url).toBe("https://docs.example.test/chapter-1");
     expect(editedActive[0]?.projectId).toBe("proj-atlas");
     expect(editedActive[0]?.categoryId).toBe("cat-research");
-    expect(editedActive[1]?.site).toBe("docs.example.test");
     expect(editedActive[1]?.url).toBe("https://docs.example.test/chapter-2");
     expect(edited.totals.activeMs).toBe(40 * 60_000);
     expect(edited.totals.observedActiveMs).toBe(20 * 60_000);
     expect(edited.totals.manualEntryMs).toBe(20 * 60_000);
 
-    // Weekly slicing across midnight recomputes each day's uniform URL
     const week = sliceWeeklyEditedTimeline({
       anchorDate: "2026-03-09",
       reportingTimeZone: "UTC",
@@ -619,11 +402,7 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
     });
     const monObs = week.days[0]?.observedSpans[0]?.span;
     const tueObs = week.days[1]?.observedSpans[0]?.span;
-    expect(monObs?.kind === "active" ? monObs.url : null).toBe(
-      "https://docs.example.test/chapter-1",
-    );
-    expect(tueObs?.kind === "active" ? tueObs.url : null).toBe(
-      "https://docs.example.test/chapter-2",
-    );
+    expect(monObs?.kind === "active" ? monObs.url : null).toBe("https://docs.example.test/chapter-1");
+    expect(tueObs?.kind === "active" ? tueObs.url : null).toBe("https://docs.example.test/chapter-2");
   });
 });

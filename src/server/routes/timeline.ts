@@ -6,7 +6,10 @@ import {
   type TimelineResponseV1,
 } from "../../contracts/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
-import { readObservedTimelineForRequest } from "./routeHelpers.ts";
+import {
+  getOptionalWebIncompleteRangesField,
+  readObservedTimelineForRequest,
+} from "./routeHelpers.ts";
 
 export interface TimelineRouteOptions {
   readonly reportingTimeZone: string;
@@ -39,10 +42,7 @@ export function registerTimelineRoutes(
         state: read.evidence.state,
         truncated: read.evidence.truncated,
         incompleteRanges: read.evidence.incompleteRanges,
-        ...(read.evidence.webIncompleteRanges !== undefined &&
-        read.evidence.webIncompleteRanges.length > 0
-          ? { webIncompleteRanges: read.evidence.webIncompleteRanges }
-          : {}),
+        ...getOptionalWebIncompleteRangesField(read.evidence),
         spans: read.observed.spans,
         totals: read.observed.totals,
       });

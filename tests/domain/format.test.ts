@@ -108,45 +108,17 @@ describe("domain display formatting and observed app summary", () => {
 
   it("replaces browser app duration with attributed site duration without double counting", () => {
     const timeline = reconstructObservedTimeline({
-      query: {
-        kind: "local-day",
-        deviceId: "workstation-alpha",
-        reportingTimeZone: "UTC",
-        localDate: "2026-03-10",
-      },
+      query: { kind: "local-day", deviceId: "dev-a", reportingTimeZone: "UTC", localDate: "2026-03-10" },
       windowEvents: [
-        {
-          eventId: "w1",
-          bucketId: "b1",
-          deviceId: "workstation-alpha",
-          app: "Google Chrome",
-          title: "Browser session (synthetic)",
-          start: "2026-03-10T09:00:00.000Z",
-          end: "2026-03-10T10:00:00.000Z",
-        },
+        { eventId: "w1", bucketId: "b1", deviceId: "dev-a", app: "Google Chrome", title: "Docs (synthetic)", start: "2026-03-10T09:00:00.000Z", end: "2026-03-10T10:00:00.000Z" },
       ],
       idleEvents: [
-        {
-          eventId: "a1",
-          bucketId: "b2",
-          deviceId: "workstation-alpha",
-          status: "not-afk",
-          start: "2026-03-10T09:00:00.000Z",
-          end: "2026-03-10T10:00:00.000Z",
-        },
+        { eventId: "a1", bucketId: "b2", deviceId: "dev-a", status: "not-afk", start: "2026-03-10T09:00:00.000Z", end: "2026-03-10T10:00:00.000Z" },
       ],
       webEvents: [
-        {
-          eventId: "web1",
-          bucketId: "aw-watcher-web-chrome_workstation-alpha",
-          deviceId: "workstation-alpha",
-          url: "https://docs.example.test/api?token=1#top",
-          start: "2026-03-10T09:00:00.000Z",
-          end: "2026-03-10T09:45:00.000Z",
-        },
+        { eventId: "web1", bucketId: "aw-watcher-web-chrome_dev-a", deviceId: "dev-a", url: "https://docs.example.test/api?token=1#top", start: "2026-03-10T09:00:00.000Z", end: "2026-03-10T09:45:00.000Z" },
       ],
     });
-
     const summary = summarizeObservedApps(timeline.spans);
     expect(summary).toEqual([
       { app: "docs.example.test", kind: "site", durationMs: 45 * 60_000, percent: 75, spanCount: 1 },
