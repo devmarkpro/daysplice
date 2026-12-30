@@ -1,19 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
-import { startBuiltLoopbackServer } from "./server.ts";
-
-async function assertZeroOverflowAtWidths(page: Page, widths: readonly number[]): Promise<void> {
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        ),
-      )
-      .toBe(0);
-  }
-}
+import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
 test("category distribution ring and weekly category heatmap end-to-end: donut ring, ranked legend, 60m/30m bins, mixed-cell details, Unknown coverage, accessible table route to Day view, and 1440/1024/390px layout (#18)", async ({
   page,
@@ -122,7 +109,10 @@ test("category distribution ring and weekly category heatmap end-to-end: donut r
       await expect(page.getByTestId("heatmap-cell-detail")).toContainText("Mixed cell (2 categories)");
 
       // Switch to 30m bins and verify 1440 / 1024 / 390px layouts settle to zero overflow
-      await page.getByRole("button", { name: "30m bins" }).click();
+      await page
+        .getByTestId("weekly-category-heatmap-section")
+        .getByRole("button", { name: "30m bins" })
+        .click();
       await expect(page.getByTestId("heatmap-bin-meta")).toContainText("Bin size: 30 minutes");
       await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
     } finally {

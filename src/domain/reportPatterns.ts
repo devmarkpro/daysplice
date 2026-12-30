@@ -165,55 +165,81 @@ export function buildCategoryDistribution(
   });
 }
 
-interface MutableCellAccum {
-  dayFullDurationMs: number;
-  binDurationMs: number;
-  activeMs: number;
-  idleMs: number;
-  unknownMs: number;
-  readonly categoryMs: Map<string | null, number>;
-  readonly intervalIds: Set<string>;
-}
-
 // 15-minute sub-chunks divide both 30m and 60m bins AND every IANA timezone DST offset
 // (including 30-minute shifts like Australia/Lord_Howe and 15/45-minute zones), so no sub-chunk
 // ever crosses a local wall-clock bin boundary.
 const SUB_CHUNK_MS = 15 * 60_000;
 
+export interface PartitionableInterval {
+  readonly id: string;
+  readonly localDate: string;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+export interface PartitionedTimeBin<TInterval extends PartitionableInterval> {
+  readonly cellKey: string;
+  readonly localDate: string;
+  readonly dayIndex: number;
+  readonly slotIndex: number;
+  readonly rangeLabel: string;
+  readonly binDurationMs: number;
+  readonly dstSkipped: boolean;
+  readonly dstRepeated: boolean;
+  readonly activeMs: number;
+  readonly idleMs: number;
+  readonly unknownMs: number;
+  readonly status: HeatmapCellStatus;
+  readonly intervalIds: readonly string[];
+  readonly intervalOverlaps: readonly { readonly item: TInterval; readonly overlapMs: number }[];
+}
+
+export interface PartitionedTimeGrid<TInterval extends PartitionableInterval> {
+  readonly days: readonly string[];
+  readonly slots: readonly HeatmapTimeSlot[];
+  readonly bins: readonly PartitionedTimeBin<TInterval>[];
+  readonly totalActiveMs: number;
+  readonly totalIdleMs: number;
+  readonly totalUnknownMs: number;
+}
+
+interface MutableBinAccum<TInterval extends PartitionableInterval> {
+  dayFullDurationMs: number;
+  binDurationMs: number;
+  activeMs: number;
+  idleMs: number;
+  unknownMs: number;
+  readonly intervalOverlapMap: Map<string, { readonly item: TInterval; overlapMs: number }>;
+}
+
 /**
- * Partitions filtered active intervals and optional Idle/Unknown coverage spans into an
- * aligned local-date × time-of-day category heatmap in `reportingTimeZone`.
- * Preserves exact millisecond conservation across standard, 23h spring-forward, and 25h fall-back DST days.
+ * Single shared pure time-bin partitioner used by both the Weekly Category Heatmap and the Focus
+ * Heatmap. Steps each local day in 15-minute elapsed sub-chunks so standard, partial-range,
+ * 23h spring-forward, 25h fall-back, and 30m DST transitions conserve every millisecond.
  */
-export function computeCategoryHeatmap(input: {
+export function partitionReportRangeIntoTimeBins<TInterval extends PartitionableInterval>(input: {
   readonly reportingTimeZone: string;
-  readonly rangeStart: string;
-  readonly rangeEnd: string;
-  readonly byDay: readonly ReportDailyRow[];
-  readonly intervals: readonly ReportSourceInterval[];
+  readonly rangeStartMs: number;
+  readonly rangeEndMs: number;
+  readonly days: readonly string[];
+  readonly intervals: readonly TInterval[];
   readonly coverageSpans?: readonly ReportCoverageSpan[];
-  readonly categories: readonly Category[];
   readonly binMinutes: HeatmapBinMinutes;
-}): CategoryHeatmapModel {
-  const rangeStartMs = parseIsoInstantMs(input.rangeStart);
-  const rangeEndMs = parseIsoInstantMs(input.rangeEnd);
+}): PartitionedTimeGrid<TInterval> {
   const binMs = input.binMinutes * 60_000;
   const slots = buildHeatmapTimeSlots(input.binMinutes);
-  const days = input.byDay.map((row) => row.localDate);
-  const categoryById = new Map<string, Category>(input.categories.map((cat) => [cat.id, cat]));
 
-  const intervalsByDate = new Map<
-    string,
-    { readonly interval: ReportSourceInterval; readonly startMs: number; readonly endMs: number }[]
-  >();
-  for (const interval of input.intervals) {
-    const list = intervalsByDate.get(interval.localDate) ?? [];
-    list.push({
-      interval,
-      startMs: parseIsoInstantMs(interval.start),
-      endMs: parseIsoInstantMs(interval.end),
-    });
-    intervalsByDate.set(interval.localDate, list);
+  const intervalsByDate = new Map<string, TInterval[]>();
+  for (const item of input.intervals) {
+    if (item.endMs <= item.startMs) {
+      continue;
+    }
+    const list = intervalsByDate.get(item.localDate);
+    if (list !== undefined) {
+      list.push(item);
+    } else {
+      intervalsByDate.set(item.localDate, [item]);
+    }
   }
 
   const coverageByDate = new Map<
@@ -221,24 +247,26 @@ export function computeCategoryHeatmap(input: {
     { readonly span: ReportCoverageSpan; readonly startMs: number; readonly endMs: number }[]
   >();
   for (const span of input.coverageSpans ?? []) {
-    const list = coverageByDate.get(span.localDate) ?? [];
-    list.push({
-      span,
-      startMs: parseIsoInstantMs(span.start),
-      endMs: parseIsoInstantMs(span.end),
-    });
-    coverageByDate.set(span.localDate, list);
+    const startMs = parseIsoInstantMs(span.start);
+    const endMs = parseIsoInstantMs(span.end);
+    if (endMs <= startMs) {
+      continue;
+    }
+    const list = coverageByDate.get(span.localDate);
+    if (list !== undefined) {
+      list.push({ span, startMs, endMs });
+    } else {
+      coverageByDate.set(span.localDate, [{ span, startMs, endMs }]);
+    }
   }
 
-  const cells: HeatmapCell[] = [];
-  const populatedCells: HeatmapCell[] = [];
+  const bins: PartitionedTimeBin<TInterval>[] = [];
   let totalActiveMs = 0;
   let totalIdleMs = 0;
   let totalUnknownMs = 0;
-  let mixedCellCount = 0;
 
-  for (let dayIndex = 0; dayIndex < days.length; dayIndex += 1) {
-    const localDate = days[dayIndex];
+  for (let dayIndex = 0; dayIndex < input.days.length; dayIndex += 1) {
+    const localDate = input.days[dayIndex];
     if (localDate === undefined) {
       continue;
     }
@@ -246,19 +274,15 @@ export function computeCategoryHeatmap(input: {
     const dayIntervals = intervalsByDate.get(localDate) ?? [];
     const dayCoverage = coverageByDate.get(localDate) ?? [];
 
-    const accumulators: MutableCellAccum[] = slots.map(() => ({
+    const accumulators: MutableBinAccum<TInterval>[] = slots.map(() => ({
       dayFullDurationMs: 0,
       binDurationMs: 0,
       activeMs: 0,
       idleMs: 0,
       unknownMs: 0,
-      categoryMs: new Map<string | null, number>(),
-      intervalIds: new Set<string>(),
+      intervalOverlapMap: new Map(),
     }));
 
-    // Step across the exact local day in 15-minute elapsed sub-chunks so 23h/25h and 30m-DST
-    // transitions (e.g. Australia/Lord_Howe) align every sub-chunk to its true local wall-clock bin
-    // while conserving every millisecond across the entire range.
     let firstInRangeSlot = slots.length;
     let lastInRangeSlot = -1;
 
@@ -276,8 +300,8 @@ export function computeCategoryHeatmap(input: {
 
       acc.dayFullDurationMs += stepEndMs - cursorMs;
 
-      const clippedStartMs = Math.max(cursorMs, rangeStartMs);
-      const clippedEndMs = Math.min(stepEndMs, rangeEndMs);
+      const clippedStartMs = Math.max(cursorMs, input.rangeStartMs);
+      const clippedEndMs = Math.min(stepEndMs, input.rangeEndMs);
       if (clippedEndMs <= clippedStartMs) {
         continue;
       }
@@ -295,11 +319,12 @@ export function computeCategoryHeatmap(input: {
         const overlap = Math.min(item.endMs, clippedEndMs) - Math.max(item.startMs, clippedStartMs);
         if (overlap > 0) {
           acc.activeMs += overlap;
-          acc.categoryMs.set(
-            item.interval.categoryId,
-            (acc.categoryMs.get(item.interval.categoryId) ?? 0) + overlap,
-          );
-          acc.intervalIds.add(item.interval.id);
+          const prev = acc.intervalOverlapMap.get(item.id);
+          if (prev !== undefined) {
+            prev.overlapMs += overlap;
+          } else {
+            acc.intervalOverlapMap.set(item.id, { item, overlapMs: overlap });
+          }
         }
       }
 
@@ -322,46 +347,6 @@ export function computeCategoryHeatmap(input: {
         continue;
       }
 
-      const cellCategories: HeatmapCellCategoryShare[] = [...acc.categoryMs.entries()]
-        .map(([catId, durationMs]) => {
-          const shareRatio = acc.activeMs > 0 ? durationMs / acc.activeMs : 0;
-          if (catId === null) {
-            return {
-              categoryId: null,
-              name: "Unassigned",
-              color: "slate" as OrganizationColor,
-              archived: false,
-              durationMs,
-              cellShareRatio: shareRatio,
-              cellPercent: Math.round(shareRatio * 100),
-            };
-          }
-          const cat = categoryById.get(catId);
-          return {
-            categoryId: catId,
-            name: cat?.name ?? "Unknown category",
-            color: cat?.color ?? ("slate" as OrganizationColor),
-            archived: cat !== undefined && cat.archivedAt !== null,
-            durationMs,
-            cellShareRatio: shareRatio,
-            cellPercent: Math.round(shareRatio * 100),
-          };
-        })
-        .sort((left, right) => {
-          if (right.durationMs !== left.durationMs) {
-            return right.durationMs - left.durationMs;
-          }
-          if (left.categoryId === null && right.categoryId !== null) {
-            return 1;
-          }
-          if (left.categoryId !== null && right.categoryId === null) {
-            return -1;
-          }
-          return compareLexicographically(left.name, right.name);
-        });
-
-      const isMixed = cellCategories.length > 1;
-      const dominantCategory = cellCategories[0] ?? null;
       const status: HeatmapCellStatus =
         acc.activeMs > 0
           ? "active"
@@ -371,17 +356,13 @@ export function computeCategoryHeatmap(input: {
               ? "idle"
               : "empty";
 
-      const fillRatio =
-        acc.binDurationMs > 0
-          ? Math.min(1, (acc.activeMs > 0 ? acc.activeMs : acc.unknownMs) / acc.binDurationMs)
-          : 0;
-
       const slotInsideQueriedSpan =
         slotIndex >= firstInRangeSlot && slotIndex <= lastInRangeSlot;
       const dstSkipped = acc.dayFullDurationMs === 0 && slotInsideQueriedSpan;
       const dstRepeated = acc.dayFullDurationMs > binMs && acc.binDurationMs > binMs;
+      const intervalOverlaps = [...acc.intervalOverlapMap.values()];
 
-      const cell: HeatmapCell = {
+      bins.push({
         cellKey: `${localDate}:${String(slotIndex)}`,
         localDate,
         dayIndex,
@@ -393,37 +374,155 @@ export function computeCategoryHeatmap(input: {
         activeMs: acc.activeMs,
         idleMs: acc.idleMs,
         unknownMs: acc.unknownMs,
-        fillRatio,
         status,
-        isMixed,
-        dominantCategory,
-        categories: cellCategories,
-        intervalIds: [...acc.intervalIds],
-      };
+        intervalIds: intervalOverlaps.map((entry) => entry.item.id),
+        intervalOverlaps,
+      });
 
-      cells.push(cell);
-      totalActiveMs += cell.activeMs;
-      totalIdleMs += cell.idleMs;
-      totalUnknownMs += cell.unknownMs;
-      if (isMixed) {
-        mixedCellCount += 1;
-      }
-      if (cell.status !== "empty") {
-        populatedCells.push(cell);
-      }
+      totalActiveMs += acc.activeMs;
+      totalIdleMs += acc.idleMs;
+      totalUnknownMs += acc.unknownMs;
+    }
+  }
+
+  return {
+    days: input.days,
+    slots,
+    bins,
+    totalActiveMs,
+    totalIdleMs,
+    totalUnknownMs,
+  };
+}
+
+/**
+ * Partitions filtered active intervals and optional Idle/Unknown coverage spans into an
+ * aligned local-date × time-of-day category heatmap in `reportingTimeZone`.
+ * Preserves exact millisecond conservation across standard, 23h spring-forward, and 25h fall-back DST days.
+ */
+export function computeCategoryHeatmap(input: {
+  readonly reportingTimeZone: string;
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly byDay: readonly ReportDailyRow[];
+  readonly intervals: readonly ReportSourceInterval[];
+  readonly coverageSpans?: readonly ReportCoverageSpan[];
+  readonly categories: readonly Category[];
+  readonly binMinutes: HeatmapBinMinutes;
+}): CategoryHeatmapModel {
+  const days = input.byDay.map((row) => row.localDate);
+  const categoryById = new Map<string, Category>(input.categories.map((cat) => [cat.id, cat]));
+
+  const partitioned = partitionReportRangeIntoTimeBins({
+    reportingTimeZone: input.reportingTimeZone,
+    rangeStartMs: parseIsoInstantMs(input.rangeStart),
+    rangeEndMs: parseIsoInstantMs(input.rangeEnd),
+    days,
+    intervals: input.intervals.map((interval) => ({
+      id: interval.id,
+      localDate: interval.localDate,
+      startMs: parseIsoInstantMs(interval.start),
+      endMs: parseIsoInstantMs(interval.end),
+      categoryId: interval.categoryId,
+    })),
+    ...(input.coverageSpans !== undefined ? { coverageSpans: input.coverageSpans } : {}),
+    binMinutes: input.binMinutes,
+  });
+
+  const cells: HeatmapCell[] = [];
+  const populatedCells: HeatmapCell[] = [];
+  let mixedCellCount = 0;
+
+  for (const bin of partitioned.bins) {
+    const categoryMs = new Map<string | null, number>();
+    for (const { item, overlapMs } of bin.intervalOverlaps) {
+      categoryMs.set(item.categoryId, (categoryMs.get(item.categoryId) ?? 0) + overlapMs);
+    }
+
+    const cellCategories: HeatmapCellCategoryShare[] = [...categoryMs.entries()]
+      .map(([catId, durationMs]) => {
+        const shareRatio = bin.activeMs > 0 ? durationMs / bin.activeMs : 0;
+        if (catId === null) {
+          return {
+            categoryId: null,
+            name: "Unassigned",
+            color: "slate" as OrganizationColor,
+            archived: false,
+            durationMs,
+            cellShareRatio: shareRatio,
+            cellPercent: Math.round(shareRatio * 100),
+          };
+        }
+        const cat = categoryById.get(catId);
+        return {
+          categoryId: catId,
+          name: cat?.name ?? "Unknown category",
+          color: cat?.color ?? ("slate" as OrganizationColor),
+          archived: cat !== undefined && cat.archivedAt !== null,
+          durationMs,
+          cellShareRatio: shareRatio,
+          cellPercent: Math.round(shareRatio * 100),
+        };
+      })
+      .sort((left, right) => {
+        if (right.durationMs !== left.durationMs) {
+          return right.durationMs - left.durationMs;
+        }
+        if (left.categoryId === null && right.categoryId !== null) {
+          return 1;
+        }
+        if (left.categoryId !== null && right.categoryId === null) {
+          return -1;
+        }
+        return compareLexicographically(left.name, right.name);
+      });
+
+    const isMixed = cellCategories.length > 1;
+    const dominantCategory = cellCategories[0] ?? null;
+    const fillRatio =
+      bin.binDurationMs > 0
+        ? Math.min(1, (bin.activeMs > 0 ? bin.activeMs : bin.unknownMs) / bin.binDurationMs)
+        : 0;
+
+    const cell: HeatmapCell = {
+      cellKey: bin.cellKey,
+      localDate: bin.localDate,
+      dayIndex: bin.dayIndex,
+      slotIndex: bin.slotIndex,
+      rangeLabel: bin.rangeLabel,
+      binDurationMs: bin.binDurationMs,
+      dstSkipped: bin.dstSkipped,
+      dstRepeated: bin.dstRepeated,
+      activeMs: bin.activeMs,
+      idleMs: bin.idleMs,
+      unknownMs: bin.unknownMs,
+      fillRatio,
+      status: bin.status,
+      isMixed,
+      dominantCategory,
+      categories: cellCategories,
+      intervalIds: bin.intervalIds,
+    };
+
+    cells.push(cell);
+    if (isMixed) {
+      mixedCellCount += 1;
+    }
+    if (cell.status !== "empty") {
+      populatedCells.push(cell);
     }
   }
 
   return {
     binMinutes: input.binMinutes,
     reportingTimeZone: input.reportingTimeZone,
-    days,
-    slots,
+    days: partitioned.days,
+    slots: partitioned.slots,
     cells,
     populatedCells,
-    totalActiveMs,
-    totalIdleMs,
-    totalUnknownMs,
+    totalActiveMs: partitioned.totalActiveMs,
+    totalIdleMs: partitioned.totalIdleMs,
+    totalUnknownMs: partitioned.totalUnknownMs,
     mixedCellCount,
   };
 }

@@ -43,6 +43,16 @@
   --ds-color-slate: var(--ds-category-unassigned);
   --ds-fill-slate: var(--ds-fill-unassigned);
 
+  /* Focus score scale: separate blue-to-orange ramp with labeled midpoint 50 (docs/DESIGN.md) */
+  --ds-focus-scale-0: #1e4ed8;
+  --ds-focus-scale-25: #5a9cf6;
+  --ds-focus-scale-50: #8fa1bc;
+  --ds-focus-scale-75: #f59e42;
+  --ds-focus-scale-100: #ea580c;
+  /* Daily comparison lines use distinct non-ramp hues so orange stays reserved for steady focus */
+  --ds-focus-line-context: #95cdff;
+  --ds-focus-line-distraction: #f472b6;
+
   /* Typography */
   --ds-font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
   --ds-font-sans:
@@ -57,6 +67,7 @@
   --ds-text-meta-size: 13px;
   --ds-text-meta-line: 18px;
   --ds-text-compact-size: 11px;
+  --ds-text-micro-size: 9px;
   --ds-text-total-size: 32px;
   --ds-text-total-line: 40px;
 
@@ -106,6 +117,10 @@
   --ds-report-ring-height: 260px;
   --ds-report-ring-min-width: 240px;
   --ds-report-heatmap-height: 280px;
+  --ds-report-line-height: 240px;
+  --ds-focus-scale-max-width: 440px;
+  --ds-chart-symbol-size: 8px;
+  --ds-chart-symbol-size-lg: 9px;
   --ds-report-metric-min: 164px;
   --ds-report-table-min-width: 580px;
   --ds-report-drilldown-table-min-width: 660px;

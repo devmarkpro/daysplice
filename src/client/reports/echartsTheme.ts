@@ -11,7 +11,10 @@ export interface ReportChartThemeTokens {
   readonly fontSans: string;
   readonly metaFontSize: number;
   readonly compactFontSize: number;
+  readonly microFontSize: number;
   readonly sectionFontSize: number;
+  readonly chartSymbolSize: number;
+  readonly chartSymbolSizeLg: number;
   readonly reducedMotion: boolean;
 }
 
@@ -76,7 +79,10 @@ export function readReportChartTheme(): ReportChartThemeTokens {
     fontSans: readCssToken("--ds-font-sans", "sans-serif"),
     metaFontSize: readCssPxToken("--ds-text-meta-size", 13),
     compactFontSize: readCssPxToken("--ds-text-compact-size", 11),
+    microFontSize: readCssPxToken("--ds-text-micro-size", 9),
     sectionFontSize: readCssPxToken("--ds-text-section-size", 20),
+    chartSymbolSize: readCssPxToken("--ds-chart-symbol-size", 8),
+    chartSymbolSizeLg: readCssPxToken("--ds-chart-symbol-size-lg", 9),
     reducedMotion: prefersReducedMotion(),
   };
 }
@@ -95,4 +101,54 @@ export function hexColorWithAlpha(hexOrCss: string, alpha: number): string {
   const g = (value >> 8) & 255;
   const b = value & 255;
   return `rgba(${String(r)}, ${String(g)}, ${String(b)}, ${clamped.toFixed(2)})`;
+}
+
+export interface FocusChartScaleTokens {
+  readonly scale0: string;
+  readonly scale25: string;
+  readonly scale50: string;
+  readonly scale75: string;
+  readonly scale100: string;
+  readonly lineContext: string;
+  readonly lineDistraction: string;
+}
+
+export function readFocusChartScaleTokens(): FocusChartScaleTokens {
+  return {
+    scale0: readCssToken("--ds-focus-scale-0"),
+    scale25: readCssToken("--ds-focus-scale-25"),
+    scale50: readCssToken("--ds-focus-scale-50"),
+    scale75: readCssToken("--ds-focus-scale-75"),
+    scale100: readCssToken("--ds-focus-scale-100"),
+    lineContext: readCssToken("--ds-focus-line-context"),
+    lineDistraction: readCssToken("--ds-focus-line-distraction"),
+  };
+}
+
+function parseHexRgb(hex: string): readonly [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (match?.[1] === undefined) {
+    return null;
+  }
+  const value = Number.parseInt(match[1], 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+export function focusColorForScore(score: number, scale: FocusChartScaleTokens): string {
+  const clamped = Math.max(0, Math.min(100, score));
+  const stops = [scale.scale0, scale.scale25, scale.scale50, scale.scale75, scale.scale100];
+  const segmentPos = (clamped / 100) * (stops.length - 1);
+  const lowIndex = Math.min(stops.length - 2, Math.floor(segmentPos));
+  const t = segmentPos - lowIndex;
+  const fromHex = stops[lowIndex] ?? scale.scale50;
+  const toHex = stops[lowIndex + 1] ?? scale.scale50;
+  const fromRgb = parseHexRgb(fromHex);
+  const toRgb = parseHexRgb(toHex);
+  if (fromRgb === null || toRgb === null) {
+    return fromHex;
+  }
+  const r = Math.round(fromRgb[0] + (toRgb[0] - fromRgb[0]) * t);
+  const g = Math.round(fromRgb[1] + (toRgb[1] - fromRgb[1]) * t);
+  const b = Math.round(fromRgb[2] + (toRgb[2] - fromRgb[2]) * t);
+  return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
