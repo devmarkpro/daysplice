@@ -179,6 +179,16 @@ export {
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
 export {
+  REPORT_CSV_COLUMNS,
+  REPORT_CSV_MIME_TYPE,
+  REPORT_CSV_UTF8_BOM,
+  buildReportCsvFilename,
+  escapeCsvTextCell,
+  serializeReportCsv,
+  type SerializeReportCsvInput,
+  type SerializedReportCsv,
+} from "./reportCsv.ts";
+export {
   DEFAULT_SANKEY_MAX_VISIBLE_TOOLS,
   DEFAULT_TREEMAP_MAX_VISIBLE_CHILDREN,
   DEFAULT_TREEMAP_MIN_TILE_SHARE_RATIO,
