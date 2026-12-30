@@ -143,28 +143,38 @@ export async function assertZeroOverflowAtWidths(
   }
 }
 
+export async function putRulesetWithSession(
+  page: Page,
+  baseUrl: string,
+  rules: readonly Record<string, unknown>[],
+): Promise<string> {
+  const sessionRes = await page.request.get(`${baseUrl}/api/v1/session`);
+  const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
+  const res = await page.request.put(`${baseUrl}/api/v1/edits/rules`, {
+    headers: { Origin: baseUrl, "x-daysplice-csrf": csrfToken },
+    data: { expectedRevision: 0, rules },
+  });
+  expect(res.status()).toBe(200);
+  return csrfToken;
+}
+
 export async function applyAppCategoryRules(
   page: Page,
   baseUrl: string,
   rules: readonly { readonly id: string; readonly name: string; readonly app: string; readonly categoryId: string }[],
 ): Promise<void> {
-  const sessionRes = await page.request.get(`${baseUrl}/api/v1/session`);
-  const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
-  const res = await page.request.put(`${baseUrl}/api/v1/edits/rules`, {
-    headers: { Origin: baseUrl, "x-daysplice-csrf": csrfToken },
-    data: {
-      expectedRevision: 0,
-      rules: rules.map((r, priority) => ({
-        id: r.id,
-        name: r.name,
-        enabled: true,
-        priority,
-        matchMode: "all",
-        conditions: [{ field: "app", operator: "equals", value: r.app }],
-        projectId: null,
-        categoryId: r.categoryId,
-      })),
-    },
-  });
-  expect(res.status()).toBe(200);
+  await putRulesetWithSession(
+    page,
+    baseUrl,
+    rules.map((r, priority) => ({
+      id: r.id,
+      name: r.name,
+      enabled: true,
+      priority,
+      matchMode: "all",
+      conditions: [{ field: "app", operator: "equals", value: r.app }],
+      projectId: null,
+      categoryId: r.categoryId,
+    })),
+  );
 }

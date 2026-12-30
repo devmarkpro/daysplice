@@ -11,6 +11,7 @@ import {
 } from "../../src/domain/index.ts";
 import {
   afkEvt,
+  buildEditedActivityReport,
   loadDenseWeekWorkstationAlpha,
   STANDARD_TEST_CATEGORY_RULES,
   winEvt,
@@ -244,24 +245,12 @@ describe("domain category app and site treemap hierarchy (#20)", () => {
     // 3) Reference week reconciliation + focused category zoom
     const { dataset, device, windowEvents, idleEvents } = loadDenseWeekWorkstationAlpha();
     const week = getLocalWeekRange("2026-03-09", dataset.reportingTimeZone);
-    const observed = reconstructObservedTimeline({
+    const rep = buildEditedActivityReport({
       query: { kind: "half-open-range", deviceId: device.deviceId, start: week.start, end: week.end, reportingTimeZone: dataset.reportingTimeZone },
       windowEvents,
       idleEvents,
       rules: STANDARD_TEST_CATEGORY_RULES,
-    });
-    const edited = reconstructEditedTimeline({ deviceId: device.deviceId, observed, entries: [], hiddenSpans: [], fieldOverrides: [] });
-    const rep = computeActivityReport({
-      basis: "edited",
-      reportingTimeZone: dataset.reportingTimeZone,
-      rangeStart: observed.rangeStart,
-      rangeEnd: observed.rangeEnd,
-      rangeDurationMs: observed.rangeDurationMs,
-      observed,
-      edited,
-      projects: [],
       categories,
-      filter: { projectId: null, categoryId: null },
     });
     const refMap = buildCategoryTreemap({
       intervals: rep.intervals,

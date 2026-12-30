@@ -9,7 +9,10 @@ import {
   reconstructObservedTimeline,
   type SavedTimelineEntry,
 } from "../../src/domain/index.ts";
-import { createMockReportTransport } from "../helpers/mockReportTransport.ts";
+import {
+  createMockReportTransport,
+  DEFAULT_MOCK_REPORT_DEVICE,
+} from "../helpers/mockReportTransport.ts";
 import { afkEvt, winEvt } from "../helpers/reportFixtures.ts";
 
 afterEach(() => {
@@ -17,22 +20,12 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function createTreemapTransport() {
-  const device = {
-    deviceId: "workstation-alpha",
-    hostname: "workstation-alpha",
-    windowBucketId: "aw-watcher-window_workstation-alpha",
-    afkBucketId: "aw-watcher-afk_workstation-alpha",
-    webBucketIds: [],
-    watchers: { window: "present" as const, afk: "present" as const, web: "missing" as const },
-  };
+function createTreemapTransport(options?: { readonly empty?: boolean }) {
+  const device = DEFAULT_MOCK_REPORT_DEVICE;
   const categories = createDefaultGlobalCategories();
-  const wOpt = { deviceId: device.deviceId, bucketId: device.windowBucketId };
-  const aOpt = { deviceId: device.deviceId, bucketId: device.afkBucketId };
+  const wOpt = { deviceId: device.deviceId, bucketId: device.windowBucketId ?? "" };
+  const aOpt = { deviceId: device.deviceId, bucketId: device.afkBucketId ?? "" };
 
-  // Development: Code Studio (90m) + 3 tiny long-named apps (1m each -> grouped into Other (3 tools)!)
-  // Research: Code Studio (20m) -> SAME APP in a second category!
-  // Meeting: Manual entry "Sync call" (20m, no app -> Unattributed!)
   const observed = reconstructObservedTimeline({
     query: {
       kind: "half-open-range",
@@ -41,17 +34,23 @@ function createTreemapTransport() {
       end: "2026-03-16T00:00:00.000Z",
       reportingTimeZone: "UTC",
     },
-    windowEvents: [
-      winEvt("t0", "2026-03-09T09:00:00.000Z", "2026-03-09T10:30:00.000Z", "Code Studio", { ...wOpt, title: "Atlas secret" }),
-      winEvt("t1", "2026-03-09T10:30:00.000Z", "2026-03-09T10:31:00.000Z", "super-long-micro-utility-alpha.internal.example", { ...wOpt, title: "Atlas" }),
-      winEvt("t2", "2026-03-09T10:31:00.000Z", "2026-03-09T10:32:00.000Z", "super-long-micro-utility-beta.internal.example", { ...wOpt, title: "Atlas" }),
-      winEvt("t3", "2026-03-09T10:32:00.000Z", "2026-03-09T10:33:00.000Z", "super-long-micro-utility-gamma.internal.example", { ...wOpt, title: "Atlas" }),
-      winEvt("t4", "2026-03-09T11:00:00.000Z", "2026-03-09T11:20:00.000Z", "Code Studio", { ...wOpt, title: "Spike secret" }),
-    ],
-    idleEvents: [
-      afkEvt("a1", "2026-03-09T09:00:00.000Z", "2026-03-09T10:33:00.000Z", "not-afk", aOpt),
-      afkEvt("a2", "2026-03-09T11:00:00.000Z", "2026-03-09T11:20:00.000Z", "not-afk", aOpt),
-    ],
+    windowEvents:
+      options?.empty === true
+        ? []
+        : [
+            winEvt("t0", "2026-03-09T09:00:00.000Z", "2026-03-09T10:30:00.000Z", "Code Studio", { ...wOpt, title: "Atlas secret" }),
+            winEvt("t1", "2026-03-09T10:30:00.000Z", "2026-03-09T10:31:00.000Z", "super-long-micro-utility-alpha.internal.example", { ...wOpt, title: "Atlas" }),
+            winEvt("t2", "2026-03-09T10:31:00.000Z", "2026-03-09T10:32:00.000Z", "super-long-micro-utility-beta.internal.example", { ...wOpt, title: "Atlas" }),
+            winEvt("t3", "2026-03-09T10:32:00.000Z", "2026-03-09T10:33:00.000Z", "super-long-micro-utility-gamma.internal.example", { ...wOpt, title: "Atlas" }),
+            winEvt("t4", "2026-03-09T11:00:00.000Z", "2026-03-09T11:20:00.000Z", "Code Studio", { ...wOpt, title: "Spike secret" }),
+          ],
+    idleEvents:
+      options?.empty === true
+        ? []
+        : [
+            afkEvt("a1", "2026-03-09T09:00:00.000Z", "2026-03-09T10:33:00.000Z", "not-afk", aOpt),
+            afkEvt("a2", "2026-03-09T11:00:00.000Z", "2026-03-09T11:20:00.000Z", "not-afk", aOpt),
+          ],
     rules: [
       { id: "r1", name: "Atlas Dev", enabled: true, priority: 0, matchMode: "all", conditions: [{ field: "title", operator: "contains", value: "Atlas" }], projectId: null, categoryId: "cat-development" },
       { id: "r2", name: "Spike Res", enabled: true, priority: 1, matchMode: "all", conditions: [{ field: "title", operator: "contains", value: "Spike" }], projectId: null, categoryId: "cat-research" },
@@ -77,7 +76,7 @@ function createTreemapTransport() {
   const edited = reconstructEditedTimeline({
     deviceId: device.deviceId,
     observed,
-    entries: [manualEntry],
+    entries: options?.empty === true ? [] : [manualEntry],
     hiddenSpans: [],
     fieldOverrides: [],
   });
@@ -152,36 +151,8 @@ describe("CategoryTreemapSection UI (#20)", () => {
   });
 
   it("renders an explicit empty state when the filtered report has zero active intervals", async () => {
-    const device = {
-      deviceId: "workstation-alpha",
-      hostname: "workstation-alpha",
-      windowBucketId: "aw-watcher-window_workstation-alpha",
-      afkBucketId: "aw-watcher-afk_workstation-alpha",
-      webBucketIds: [],
-      watchers: { window: "present" as const, afk: "present" as const, web: "missing" as const },
-    };
-    const observed = reconstructObservedTimeline({
-      query: { kind: "local-day", deviceId: device.deviceId, localDate: "2026-03-09", reportingTimeZone: "UTC" },
-      windowEvents: [],
-      idleEvents: [],
-    });
-    const edited = reconstructEditedTimeline({
-      deviceId: device.deviceId,
-      observed,
-      entries: [],
-      hiddenSpans: [],
-      fieldOverrides: [],
-    });
-    const transport = createMockReportTransport({
-      device,
-      observed,
-      edited,
-      projects: [],
-      categories: createDefaultGlobalCategories(),
-    }).transport;
-
     window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
-    render(<App client={createDayspliceClient(transport)} />);
+    render(<App client={createDayspliceClient(createTreemapTransport({ empty: true }))} />);
 
     const treemapSection = await screen.findByTestId("category-treemap-section");
     expect(within(treemapSection).getByTestId("treemap-empty-state").textContent).toContain(

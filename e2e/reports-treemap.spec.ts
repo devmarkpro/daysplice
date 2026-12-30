@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import {
   assertZeroOverflowAtWidths,
+  putRulesetWithSession,
   startBuiltLoopbackServer,
 } from "./server.ts";
 
@@ -43,40 +44,10 @@ test("category app and site treemap end-to-end: nested tiles, repeated app acros
       await expect(page.getByTestId("observed-active-total")).toHaveText("2h 23m");
 
       // Configure title/site rules so Code Studio spans BOTH Development and Research, plus a manual Unattributed entry
-      const sessionRes = await page.request.get(`${server.baseUrl}/api/v1/session`);
-      const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
-      const rulesRes = await page.request.put(`${server.baseUrl}/api/v1/edits/rules`, {
-        headers: { Origin: server.baseUrl, "x-daysplice-csrf": csrfToken },
-        data: {
-          expectedRevision: 0,
-          rules: [
-            {
-              id: "tm-dev",
-              name: "Atlas Dev",
-              enabled: true,
-              priority: 0,
-              matchMode: "all",
-              conditions: [{ field: "title", operator: "contains", value: "Atlas" }],
-              projectId: null,
-              categoryId: "cat-development",
-            },
-            {
-              id: "tm-res",
-              name: "Research",
-              enabled: true,
-              priority: 1,
-              matchMode: "any",
-              conditions: [
-                { field: "title", operator: "contains", value: "Spike" },
-                { field: "site", operator: "equals", value: "docs.example.test" },
-              ],
-              projectId: null,
-              categoryId: "cat-research",
-            },
-          ],
-        },
-      });
-      expect(rulesRes.status()).toBe(200);
+      const csrfToken = await putRulesetWithSession(page, server.baseUrl, [
+        { id: "tm-dev", name: "Atlas Dev", enabled: true, priority: 0, matchMode: "all", conditions: [{ field: "title", operator: "contains", value: "Atlas" }], projectId: null, categoryId: "cat-development" },
+        { id: "tm-res", name: "Research", enabled: true, priority: 1, matchMode: "any", conditions: [{ field: "title", operator: "contains", value: "Spike" }, { field: "site", operator: "equals", value: "docs.example.test" }], projectId: null, categoryId: "cat-research" },
+      ]);
 
       // Add a 20m manual Meeting entry (Unattributed)
       const entryRes = await page.request.post(`${server.baseUrl}/api/v1/edits/entries`, {
