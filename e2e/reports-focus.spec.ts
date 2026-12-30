@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
-import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
+import { applyAppCategoryRules, assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
 test("focus heatmap, daily comparison lines, user-defined labels/thresholds, counted transitions inspector, Unknown visibility, and 1440/1024/390px layout (#19)", async ({
   page,
@@ -40,30 +40,11 @@ test("focus heatmap, daily comparison lines, user-defined labels/thresholds, cou
       await page.goto(`${server.baseUrl}/?date=2026-03-09&device=work-mac`);
       await expect(page.getByTestId("observed-active-total")).toHaveText("1h 35m");
 
-      const sessionRes = await page.request.get(`${server.baseUrl}/api/v1/session`);
-      const { csrfToken } = (await sessionRes.json()) as { readonly csrfToken: string };
-      const ruleDefs = [
+      await applyAppCategoryRules(page, server.baseUrl, [
         { id: "rf-dev", name: "Dev", app: "Code Studio", categoryId: "cat-development" },
         { id: "rf-meet", name: "Meet", app: "Video Call", categoryId: "cat-meeting" },
         { id: "rf-res", name: "Res", app: "Docs Reader", categoryId: "cat-research" },
-      ];
-      const rulesRes = await page.request.put(`${server.baseUrl}/api/v1/edits/rules`, {
-        headers: { Origin: server.baseUrl, "x-daysplice-csrf": csrfToken },
-        data: {
-          expectedRevision: 0,
-          rules: ruleDefs.map((r, priority) => ({
-            id: r.id,
-            name: r.name,
-            enabled: true,
-            priority,
-            matchMode: "all",
-            conditions: [{ field: "app", operator: "equals", value: r.app }],
-            projectId: null,
-            categoryId: r.categoryId,
-          })),
-        },
-      });
-      expect(rulesRes.status()).toBe(200);
+      ]);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
       const focusSection = page.getByTestId("focus-analysis-section");

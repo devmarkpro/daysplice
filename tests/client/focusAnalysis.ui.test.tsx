@@ -9,6 +9,7 @@ import {
   reconstructObservedTimeline,
 } from "../../src/domain/index.ts";
 import { createMockReportTransport } from "../helpers/mockReportTransport.ts";
+import { afkEvt, STANDARD_TEST_CATEGORY_RULES, winEvt } from "../helpers/reportFixtures.ts";
 
 afterEach(() => {
   cleanup();
@@ -33,6 +34,8 @@ function createFocusTransport() {
   //   10:15-10:25 Idle (10m) -> 10:25-10:45 Video Call (Meeting): 0 transitions
   // Tue 10 Mar: Empty day (0 active, 0 unknown) -> 0 counts
   // Wed 11 Mar: 30m Unknown only (11:00-11:30 window without AFK) -> Missing observation
+  const wOpt = { deviceId: device.deviceId, bucketId: device.windowBucketId };
+  const aOpt = { deviceId: device.deviceId, bucketId: device.afkBucketId };
   const observed = reconstructObservedTimeline({
     query: {
       kind: "half-open-range",
@@ -42,54 +45,20 @@ function createFocusTransport() {
       reportingTimeZone: "UTC",
     },
     windowEvents: [
-      { bucketId: device.windowBucketId, eventId: "f1", deviceId: device.deviceId, app: "Code Studio", title: "Secret repo", start: "2026-03-09T09:00:00.000Z", end: "2026-03-09T09:20:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f2", deviceId: device.deviceId, app: "Terminal", title: "Secret cli", start: "2026-03-09T09:20:00.000Z", end: "2026-03-09T09:30:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f3", deviceId: device.deviceId, app: "Video Call", title: "Quick ping", start: "2026-03-09T09:30:00.000Z", end: "2026-03-09T09:32:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f4", deviceId: device.deviceId, app: "Code Studio", title: "Secret repo", start: "2026-03-09T09:32:00.000Z", end: "2026-03-09T09:50:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f5", deviceId: device.deviceId, app: "Docs Reader", title: "Secret spec", start: "2026-03-09T09:50:00.000Z", end: "2026-03-09T10:15:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f6", deviceId: device.deviceId, app: "Video Call", title: "Standup", start: "2026-03-09T10:25:00.000Z", end: "2026-03-09T10:45:00.000Z" },
-      { bucketId: device.windowBucketId, eventId: "f7", deviceId: device.deviceId, app: "Notebook", title: "Private notes", start: "2026-03-11T11:00:00.000Z", end: "2026-03-11T11:30:00.000Z" },
+      winEvt("f1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z", "Code Studio", { ...wOpt, title: "Secret repo" }),
+      winEvt("f2", "2026-03-09T09:20:00.000Z", "2026-03-09T09:30:00.000Z", "Terminal", { ...wOpt, title: "Secret cli" }),
+      winEvt("f3", "2026-03-09T09:30:00.000Z", "2026-03-09T09:32:00.000Z", "Video Call", { ...wOpt, title: "Quick ping" }),
+      winEvt("f4", "2026-03-09T09:32:00.000Z", "2026-03-09T09:50:00.000Z", "Code Studio", { ...wOpt, title: "Secret repo" }),
+      winEvt("f5", "2026-03-09T09:50:00.000Z", "2026-03-09T10:15:00.000Z", "Docs Reader", { ...wOpt, title: "Secret spec" }),
+      winEvt("f6", "2026-03-09T10:25:00.000Z", "2026-03-09T10:45:00.000Z", "Video Call", { ...wOpt, title: "Standup" }),
+      winEvt("f7", "2026-03-11T11:00:00.000Z", "2026-03-11T11:30:00.000Z", "Notebook", { ...wOpt, title: "Private notes" }),
     ],
     idleEvents: [
-      { bucketId: device.afkBucketId, eventId: "a1", deviceId: device.deviceId, status: "not-afk", start: "2026-03-09T09:00:00.000Z", end: "2026-03-09T10:15:00.000Z" },
-      { bucketId: device.afkBucketId, eventId: "a2", deviceId: device.deviceId, status: "afk", start: "2026-03-09T10:15:00.000Z", end: "2026-03-09T10:25:00.000Z" },
-      { bucketId: device.afkBucketId, eventId: "a3", deviceId: device.deviceId, status: "not-afk", start: "2026-03-09T10:25:00.000Z", end: "2026-03-09T10:45:00.000Z" },
+      afkEvt("a1", "2026-03-09T09:00:00.000Z", "2026-03-09T10:15:00.000Z", "not-afk", aOpt),
+      afkEvt("a2", "2026-03-09T10:15:00.000Z", "2026-03-09T10:25:00.000Z", "afk", aOpt),
+      afkEvt("a3", "2026-03-09T10:25:00.000Z", "2026-03-09T10:45:00.000Z", "not-afk", aOpt),
     ],
-    rules: [
-      {
-        id: "r1",
-        name: "Dev",
-        enabled: true,
-        priority: 0,
-        matchMode: "any",
-        conditions: [
-          { field: "app", operator: "equals", value: "Code Studio" },
-          { field: "app", operator: "equals", value: "Terminal" },
-        ],
-        projectId: null,
-        categoryId: "cat-development",
-      },
-      {
-        id: "r2",
-        name: "Meeting",
-        enabled: true,
-        priority: 1,
-        matchMode: "all",
-        conditions: [{ field: "app", operator: "equals", value: "Video Call" }],
-        projectId: null,
-        categoryId: "cat-meeting",
-      },
-      {
-        id: "r3",
-        name: "Research",
-        enabled: true,
-        priority: 2,
-        matchMode: "all",
-        conditions: [{ field: "app", operator: "equals", value: "Docs Reader" }],
-        projectId: null,
-        categoryId: "cat-research",
-      },
-    ],
+    rules: STANDARD_TEST_CATEGORY_RULES,
   });
 
   const edited = reconstructEditedTimeline({

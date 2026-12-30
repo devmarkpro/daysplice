@@ -57,6 +57,77 @@ export function loadDenseWeekWorkstationAlpha() {
   return { dataset, device, windowEvents, idleEvents };
 }
 
+export const STANDARD_TEST_CATEGORY_RULES: readonly AssignmentRuleDraftInput[] = [
+  {
+    id: "r-dev",
+    name: "Dev",
+    enabled: true,
+    priority: 0,
+    matchMode: "any",
+    conditions: [
+      { field: "app", operator: "equals", value: "Code Studio" },
+      { field: "app", operator: "equals", value: "Terminal" },
+    ],
+    projectId: null,
+    categoryId: "cat-development",
+  },
+  {
+    id: "r-meet",
+    name: "Meeting",
+    enabled: true,
+    priority: 1,
+    matchMode: "all",
+    conditions: [{ field: "app", operator: "equals", value: "Video Call" }],
+    projectId: null,
+    categoryId: "cat-meeting",
+  },
+  {
+    id: "r-research",
+    name: "Research",
+    enabled: true,
+    priority: 2,
+    matchMode: "all",
+    conditions: [{ field: "app", operator: "equals", value: "Docs Reader" }],
+    projectId: null,
+    categoryId: "cat-research",
+  },
+];
+
+export function winEvt(
+  id: string,
+  start: string,
+  end: string,
+  app: string,
+  options?: { readonly deviceId?: string; readonly bucketId?: string; readonly title?: string },
+): ObservedWindowEventInput {
+  return {
+    bucketId: options?.bucketId ?? "w",
+    eventId: id,
+    deviceId: options?.deviceId ?? "work-mac",
+    start,
+    end,
+    app,
+    title: options?.title ?? "p",
+  };
+}
+
+export function afkEvt(
+  id: string,
+  start: string,
+  end: string,
+  status: "afk" | "not-afk" = "not-afk",
+  options?: { readonly deviceId?: string; readonly bucketId?: string },
+): ObservedIdleEventInput {
+  return {
+    bucketId: options?.bucketId ?? "a",
+    eventId: id,
+    deviceId: options?.deviceId ?? "work-mac",
+    start,
+    end,
+    status,
+  };
+}
+
 export function buildEditedReportAndHeatmap(input: {
   readonly query: ObservedTimelineQuery;
   readonly windowEvents: readonly ObservedWindowEventInput[];
