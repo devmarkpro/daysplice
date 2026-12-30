@@ -5,7 +5,6 @@ import {
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
   parseApiErrorResponseV1,
-  type ApiErrorResponseV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
 } from "../../contracts/index.ts";
@@ -13,40 +12,10 @@ import {
   ActivityWatchAdapterError,
   type ActivityWatchAdapter,
 } from "../activitywatch/index.ts";
+import { createResponseAbortSignal, sendAdapterError } from "./routeHelpers.ts";
 
 export interface ActivityWatchRouteOptions {
   readonly activityWatchAdapter: ActivityWatchAdapter;
-}
-
-function createResponseAbortSignal(reply: FastifyReply): {
-  readonly signal: AbortSignal;
-  readonly cleanup: () => void;
-} {
-  const controller = new AbortController();
-  const onClose = (): void => {
-    if (!reply.raw.writableEnded) {
-      controller.abort();
-    }
-  };
-  reply.raw.once("close", onClose);
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      reply.raw.off("close", onClose);
-    },
-  };
-}
-
-function sendAdapterError(
-  reply: FastifyReply,
-  error: ActivityWatchAdapterError,
-): FastifyReply {
-  const payload: ApiErrorResponseV1 = parseApiErrorResponseV1({
-    contractVersion: CONTRACT_VERSION,
-    code: error.code,
-    message: error.message,
-  });
-  return reply.code(error.httpStatus).send(payload);
 }
 
 export function registerActivityWatchRoutes(

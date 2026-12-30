@@ -8,7 +8,7 @@ Daysplice runs locally for one person. Keep one npm package with a browser clien
 | UI | React, Vite, CSS Modules and CSS custom properties | Direct control of dense timeline interactions, layout and shared design tokens. No server rendering required. |
 | Server state | TanStack Query | Key reads by range, zone, device and filters. Invalidate affected ranges after edits. Keep gesture previews local. |
 | Local API | Fastify and Zod | Serve the built UI and narrow API from one loopback origin. Validate inputs and watcher responses at the boundary. |
-| Time | Temporal with a polyfill where needed | Distinguish local calendar arithmetic from elapsed durations. Test DST before adding drag controls. |
+| Time | Pure ES2024 `Intl` IANA boundary helpers matching `Temporal` semantics | Distinguish local calendar arithmetic from elapsed durations while keeping `src/domain/` zero-dependency across runtimes; verified directly against native Node 26 `Temporal` across DST and midnight-DST transitions before adding drag controls. |
 | Persistence | SQLite and Drizzle ORM | Local transactions and typed migrations for user-owned edits, projects, categories and rules. Test better-sqlite3 first against the pinned Node version. Use owner-only permissions and back up before migrations. |
 | Reports | Apache ECharts, imported by chart type | Cover distribution, lines, heatmaps, treemaps and Sankey. Use React for accessible tables, labels and drill-down controls. Prototype dense labels and keyboard access before committing to a renderer. |
 | Agents | MCP TypeScript SDK over local stdio | Reuse the dashboard service contract. Avoid a second database writer and a public listener. |

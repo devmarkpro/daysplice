@@ -185,6 +185,8 @@ export async function createApp(
             "*.url",
             "*.windowEvents",
             "*.idleEvents",
+            "*.spans",
+            "*.sources",
           ],
           censor: "[redacted]",
         },

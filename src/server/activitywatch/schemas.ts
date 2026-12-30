@@ -12,6 +12,8 @@ export function isSafeBucketId(bucketId: string): boolean {
   return SAFE_BUCKET_ID_REGEX.test(bucketId);
 }
 
+export const MAX_AW_EVENT_DURATION_SECONDS = 366 * 24 * 60 * 60;
+
 const awEventIdRawSchema = z.union([z.number().int(), z.string()]).nullable().optional();
 
 export const awBucketRawSchema = z.object({
@@ -39,7 +41,7 @@ export const awBucketsMapRawSchema = z
 export const awWindowEventRawSchema = z.object({
   id: awEventIdRawSchema,
   timestamp: z.iso.datetime({ offset: true }),
-  duration: z.number().finite().nonnegative(),
+  duration: z.number().finite().nonnegative().max(MAX_AW_EVENT_DURATION_SECONDS),
   data: z.object({
     app: z.string().min(1),
     title: z.string(),
@@ -49,7 +51,7 @@ export const awWindowEventRawSchema = z.object({
 export const awAfkEventRawSchema = z.object({
   id: awEventIdRawSchema,
   timestamp: z.iso.datetime({ offset: true }),
-  duration: z.number().finite().nonnegative(),
+  duration: z.number().finite().nonnegative().max(MAX_AW_EVENT_DURATION_SECONDS),
   data: z.object({
     status: z.enum(["afk", "not-afk"]),
   }),

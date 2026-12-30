@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
 export const DEVICES_ENDPOINT_PATH = "/api/v1/devices" as const;
@@ -6,18 +7,6 @@ export const DEVICE_ACTIVITY_ENDPOINT_PATH = "/api/v1/activity" as const;
 
 function parseInstantMs(isoTimestamp: string): number {
   return Date.parse(isoTimestamp);
-}
-
-function validateHalfOpenPair(start: string, end: string, ctx: z.RefinementCtx): void {
-  const startMs = parseInstantMs(start);
-  const endMs = parseInstantMs(end);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    ctx.addIssue({
-      code: "custom",
-      message: `Invalid half-open interval [${start}, ${end}): end must be strictly after start.`,
-      path: ["end"],
-    });
-  }
 }
 
 export const apiErrorCodeV1Schema = z.enum([

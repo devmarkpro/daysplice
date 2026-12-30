@@ -6,7 +6,7 @@
 
 ## Project status
 
-Foundation and read-only ActivityWatch adapter stage. The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, and `/api/v1/activity` over loopback. Health checks and the stub shell do not contact ActivityWatch. Device discovery and bounded activity reads go exclusively through the single read-only adapter in `src/server/activitywatch/adapter.ts`. Deterministic synthetic fixtures, versioned JSON contract fixtures, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are in place. Day review and interval reconstruction are still in progress.
+Foundation, read-only ActivityWatch adapter, and pure observed interval reconstruction stage. The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, and `/api/v1/timeline` over loopback. Health checks and the stub shell do not contact ActivityWatch. Device discovery, bounded activity reads, and observed timeline reconstruction go exclusively through the single read-only adapter in `src/server/activitywatch/adapter.ts` and the pure interval engine in `src/domain/`. Deterministic synthetic fixtures, versioned JSON contract fixtures, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are in place. Day review UI is next.
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
@@ -38,7 +38,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. Neither contacts ActivityWatch. Read-only device discovery and bounded activity reads are available at `/api/v1/devices` and `/api/v1/activity?deviceId=...&start=...&end=...`.
+Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. Neither contacts ActivityWatch. Read-only device discovery, bounded activity reads, and canonical observed timeline reconstruction are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, and `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`).
 
 #### Configuration environment variables
 
@@ -59,7 +59,7 @@ Open `http://127.0.0.1:43110` or query `http://127.0.0.1:43110/api/v1/health`. N
 | `DAYSPLICE_AW_MIN_CHUNK_MS` | `60000` (1m) | Smallest chunk width used when bisecting saturated responses. |
 | `DAYSPLICE_AW_MAX_EVENTS` | `1000` | Per-request event `limit` sent to ActivityWatch. |
 | `DAYSPLICE_AW_MAX_REQUESTS` | `64` | Maximum upstream HTTP requests per bucket per read. |
-| `DAYSPLICE_AW_MAX_RANGE_MS` | `1209600000` (14d) | Maximum query range accepted by `/api/v1/activity`. |
+| `DAYSPLICE_AW_MAX_RANGE_MS` | `1209600000` (14d) | Maximum query range accepted by `/api/v1/activity` and `/api/v1/timeline`. |
 | `DAYSPLICE_AW_TIMEOUT_MS` | `5000` (5s) | Upstream request timeout for ActivityWatch reads. |
 | `DAYSPLICE_SERVE_CLIENT` | `true` | Set to `false` when running the API without static client serving. |
 | `DAYSPLICE_LOG` | `false` | Enable Fastify request logging with headers, keys, queries, and payloads redacted. |
@@ -132,6 +132,7 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/health.v1.json`: `/api/v1/health` v1.0 wire contract.
 - `fixtures/contracts/devices.v1.json`: `/api/v1/devices` v1.0 wire contract.
 - `fixtures/contracts/device-activity.v1.json`: `/api/v1/activity` v1.0 wire contract.
+- `fixtures/contracts/timeline.v1.json`: `/api/v1/timeline` v1.0 observed timeline wire contract.
 - `fixtures/contracts/api-error.v1.json`: sanitized API error envelope v1.0 wire contract.
 - `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
 - `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.

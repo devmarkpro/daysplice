@@ -1,11 +1,16 @@
 import { Buffer } from "node:buffer";
 import type { z } from "zod";
+import type {
+  ObservedIdleEventInput,
+  ObservedWindowEventInput,
+} from "../../domain/index.ts";
 import {
   CONTRACT_VERSION,
   deviceActivityQueryV1Schema,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
   type ActivityIdleEventV1,
+  type ActivityReadStateV1,
   type ActivityWindowEventV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
@@ -33,6 +38,9 @@ import {
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const STANDARD_WINDOW_CLIENT = "aw-watcher-window";
 const STANDARD_AFK_CLIENT = "aw-watcher-afk";
+const MAX_EVIDENCE_LOOKAROUND_MS = 48 * 60 * 60 * 1000;
+const MIN_ISO_INSTANT_MS = Date.parse("0000-01-01T00:00:00.000Z");
+const MAX_ISO_INSTANT_MS = Date.parse("9999-12-31T23:59:59.999Z");
 
 export interface ActivityWatchAdapterOptions {
   readonly activityWatchUrl: string;
@@ -45,12 +53,34 @@ export type ReadDeviceActivityResult =
   | { readonly found: false }
   | { readonly found: true; readonly response: DeviceActivityResponseV1 };
 
+export interface DeviceActivityEvidence {
+  readonly reportingTimeZone: string;
+  readonly device: DiscoveredDeviceV1;
+  readonly range: {
+    readonly start: string;
+    readonly end: string;
+  };
+  readonly state: ActivityReadStateV1;
+  readonly truncated: boolean;
+  readonly incompleteRanges: readonly IncompleteRangeV1[];
+  readonly windowEvents: readonly ObservedWindowEventInput[];
+  readonly idleEvents: readonly ObservedIdleEventInput[];
+}
+
+export type ReadDeviceEvidenceResult =
+  | { readonly found: false }
+  | { readonly found: true; readonly evidence: DeviceActivityEvidence };
+
 export interface ActivityWatchAdapter {
   discoverDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
   readDeviceActivity(
     query: { readonly deviceId: string; readonly start: string; readonly end: string },
     signal?: AbortSignal,
   ): Promise<ReadDeviceActivityResult>;
+  readDeviceEvidence(
+    query: { readonly deviceId: string; readonly start: string; readonly end: string },
+    signal?: AbortSignal,
+  ): Promise<ReadDeviceEvidenceResult>;
 }
 
 interface TimeChunk {
@@ -64,11 +94,6 @@ interface NumericIncompleteRange {
   readonly startMs: number;
   readonly endMs: number;
   readonly reason: IncompleteRangeReasonV1;
-}
-
-interface ChunkReadResult<TRaw> {
-  readonly fragments: readonly { readonly chunkIndex: number; readonly raw: TRaw }[];
-  readonly incompleteRanges: readonly IncompleteRangeV1[];
 }
 
 function compareLexicographically(left: string, right: string): number {
@@ -172,11 +197,23 @@ interface NormalizedFragment<TPayload> {
   readonly chunkIndex: number;
   readonly startMs: number;
   readonly endMs: number;
+  readonly originalStartMs: number;
+  readonly originalEndMs: number;
   readonly payloadKey: string;
   readonly payload: TPayload;
 }
 
-function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eventId: string }>(
+interface StitchedEvent<TPayload> {
+  readonly eventId: string;
+  readonly upstreamEventId: string | null;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly originalStartMs: number;
+  readonly originalEndMs: number;
+  readonly payload: TPayload;
+}
+
+function normalizeAndStitchEvents<TRaw, TPayload>(
   fragments: readonly { readonly chunkIndex: number; readonly raw: TRaw }[],
   rangeStartMs: number,
   rangeEndMs: number,
@@ -189,20 +226,15 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
     readonly payloadKey: string;
     readonly payload: TPayload;
   },
-  buildOutput: (params: {
-    readonly eventId: string;
-    readonly upstreamEventId: string | null;
-    readonly startMs: number;
-    readonly endMs: number;
-    readonly payload: TPayload;
-  }) => TOutput,
-): TOutput[] {
+): StitchedEvent<TPayload>[] {
   const keyed = new Map<
     string,
     {
       readonly upstreamEventId: string;
       startMs: number;
       endMs: number;
+      originalStartMs: number;
+      originalEndMs: number;
       readonly payload: TPayload;
     }
   >();
@@ -212,7 +244,12 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
     const extracted = extract(fragment.raw);
     const rawStartMs = Date.parse(extracted.timestamp);
     const rawEndMs = Math.round(rawStartMs + extracted.durationSeconds * 1000);
-    if (!Number.isFinite(rawStartMs) || !Number.isFinite(rawEndMs)) {
+    if (
+      !Number.isFinite(rawStartMs) ||
+      !Number.isFinite(rawEndMs) ||
+      rawStartMs < MIN_ISO_INSTANT_MS ||
+      rawEndMs > MAX_ISO_INSTANT_MS
+    ) {
       continue;
     }
 
@@ -229,11 +266,15 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
       if (existing !== undefined) {
         existing.startMs = Math.min(existing.startMs, startMs);
         existing.endMs = Math.max(existing.endMs, endMs);
+        existing.originalStartMs = Math.min(existing.originalStartMs, rawStartMs);
+        existing.originalEndMs = Math.max(existing.originalEndMs, rawEndMs);
       } else {
         keyed.set(eventId, {
           upstreamEventId,
           startMs,
           endMs,
+          originalStartMs: rawStartMs,
+          originalEndMs: rawEndMs,
           payload: extracted.payload,
         });
       }
@@ -245,6 +286,8 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
       chunkIndex: fragment.chunkIndex,
       startMs,
       endMs,
+      originalStartMs: rawStartMs,
+      originalEndMs: rawEndMs,
       payloadKey: extracted.payloadKey,
       payload: extracted.payload,
     });
@@ -261,6 +304,8 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
   const stitchedAnonymous: {
     startMs: number;
     endMs: number;
+    originalStartMs: number;
+    originalEndMs: number;
     lastChunkIndex: number;
     readonly payloadKey: string;
     readonly payload: TPayload;
@@ -283,11 +328,15 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
 
     if (matched !== undefined) {
       matched.endMs = Math.max(matched.endMs, item.endMs);
+      matched.originalStartMs = Math.min(matched.originalStartMs, item.originalStartMs);
+      matched.originalEndMs = Math.max(matched.originalEndMs, item.originalEndMs);
       matched.lastChunkIndex = item.chunkIndex;
     } else {
       stitchedAnonymous.push({
         startMs: item.startMs,
         endMs: item.endMs,
+        originalStartMs: item.originalStartMs,
+        originalEndMs: item.originalEndMs,
         lastChunkIndex: item.chunkIndex,
         payloadKey: item.payloadKey,
         payload: item.payload,
@@ -295,37 +344,29 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
     }
   }
 
-  const combined: {
-    readonly startMs: number;
-    readonly endMs: number;
-    readonly output: TOutput;
-  }[] = [];
+  const combined: StitchedEvent<TPayload>[] = [];
 
   for (const [eventId, entry] of keyed.entries()) {
     combined.push({
+      eventId,
+      upstreamEventId: entry.upstreamEventId,
       startMs: entry.startMs,
       endMs: entry.endMs,
-      output: buildOutput({
-        eventId,
-        upstreamEventId: entry.upstreamEventId,
-        startMs: entry.startMs,
-        endMs: entry.endMs,
-        payload: entry.payload,
-      }),
+      originalStartMs: entry.originalStartMs,
+      originalEndMs: entry.originalEndMs,
+      payload: entry.payload,
     });
   }
 
   for (const [index, entry] of stitchedAnonymous.entries()) {
     combined.push({
+      eventId: `${bucketId}:anon:${String(index)}`,
+      upstreamEventId: null,
       startMs: entry.startMs,
       endMs: entry.endMs,
-      output: buildOutput({
-        eventId: `${bucketId}:anon:${String(index)}`,
-        upstreamEventId: null,
-        startMs: entry.startMs,
-        endMs: entry.endMs,
-        payload: entry.payload,
-      }),
+      originalStartMs: entry.originalStartMs,
+      originalEndMs: entry.originalEndMs,
+      payload: entry.payload,
     });
   }
 
@@ -333,10 +374,10 @@ function normalizeAndStitchEvents<TRaw, TPayload, TOutput extends { readonly eve
     (a, b) =>
       a.startMs - b.startMs ||
       a.endMs - b.endMs ||
-      compareLexicographically(a.output.eventId, b.output.eventId),
+      compareLexicographically(a.eventId, b.eventId),
   );
 
-  return combined.map((entry) => entry.output);
+  return combined;
 }
 
 async function cancelResponseBody(response: Response): Promise<void> {
@@ -420,6 +461,17 @@ function buildInitialChunks(
     cursor = next;
   }
   return chunks;
+}
+
+interface BucketReadSession<TRaw> {
+  readonly watcher: "window" | "afk";
+  readonly bucketId: string;
+  readonly schema: z.ZodType<TRaw[]>;
+  readonly fragments: { readonly chunkIndex: number; readonly raw: TRaw }[];
+  readonly incompleteRanges: NumericIncompleteRange[];
+  readonly internalBoundaries: Set<number>;
+  requestsUsed: number;
+  nextChunkIndex: number;
 }
 
 export function createActivityWatchAdapter(
@@ -569,25 +621,13 @@ export function createActivityWatchAdapter(
     }
   }
 
-  async function readBucketEventsInRange<TRaw>(params: {
-    readonly watcher: "window" | "afk";
-    readonly bucketId: string;
-    readonly rangeStartMs: number;
-    readonly rangeEndMs: number;
-    readonly schema: z.ZodType<TRaw[]>;
-    readonly signal?: AbortSignal;
-  }): Promise<ChunkReadResult<TRaw> & { readonly internalBoundaries: ReadonlySet<number> }> {
-    const queue = buildInitialChunks(
-      params.rangeStartMs,
-      params.rangeEndMs,
-      adapterConfig.chunkDurationMs,
-    );
-    const fragments: { readonly chunkIndex: number; readonly raw: TRaw }[] = [];
-    const incompleteRanges: NumericIncompleteRange[] = [];
-    const internalBoundaries = new Set<number>();
-
-    let requestsUsed = 0;
-    let nextChunkIndex = 0;
+  async function executeChunkQueue<TRaw>(
+    session: BucketReadSession<TRaw>,
+    initialChunks: readonly TimeChunk[],
+    signal?: AbortSignal,
+  ): Promise<NumericIncompleteRange[]> {
+    const queue = [...initialChunks];
+    const newlyIncomplete: NumericIncompleteRange[] = [];
 
     while (queue.length > 0) {
       const chunk = queue.shift();
@@ -595,33 +635,30 @@ export function createActivityWatchAdapter(
         break;
       }
 
-      if (chunk.startMs > params.rangeStartMs) {
-        internalBoundaries.add(chunk.startMs);
-      }
-
-      if (requestsUsed >= adapterConfig.maxRequestsPerBucket) {
-        incompleteRanges.push({
-          watcher: params.watcher,
-          bucketId: params.bucketId,
+      if (session.requestsUsed >= adapterConfig.maxRequestsPerBucket) {
+        const entry: NumericIncompleteRange = {
+          watcher: session.watcher,
+          bucketId: session.bucketId,
           startMs: chunk.startMs,
           endMs: chunk.endMs,
           reason: "request-budget-exceeded",
-        });
+        };
+        newlyIncomplete.push(entry);
         continue;
       }
 
-      requestsUsed += 1;
-      const chunkIndex = nextChunkIndex;
-      nextChunkIndex += 1;
+      session.requestsUsed += 1;
+      const chunkIndex = session.nextChunkIndex;
+      session.nextChunkIndex += 1;
 
       const url = buildBucketEventsUrl(
-        params.bucketId,
+        session.bucketId,
         new Date(chunk.startMs).toISOString(),
         new Date(chunk.endMs).toISOString(),
         adapterConfig.maxEventsPerRequest,
       );
-      const rawJson = await fetchJson(url, params.signal);
-      const parsed = params.schema.safeParse(rawJson);
+      const rawJson = await fetchJson(url, signal);
+      const parsed = session.schema.safeParse(rawJson);
       if (!parsed.success) {
         throw new ActivityWatchAdapterError(
           "activitywatch-invalid-response",
@@ -637,8 +674,8 @@ export function createActivityWatchAdapter(
         const canBisect =
           chunkWidth > adapterConfig.minChunkDurationMs && mid > chunk.startMs && mid < chunk.endMs;
 
-        if (canBisect && requestsUsed < adapterConfig.maxRequestsPerBucket) {
-          internalBoundaries.add(mid);
+        if (canBisect && session.requestsUsed < adapterConfig.maxRequestsPerBucket) {
+          session.internalBoundaries.add(mid);
           queue.unshift(
             { startMs: chunk.startMs, endMs: mid },
             { startMs: mid, endMs: chunk.endMs },
@@ -646,9 +683,9 @@ export function createActivityWatchAdapter(
           continue;
         }
 
-        incompleteRanges.push({
-          watcher: params.watcher,
-          bucketId: params.bucketId,
+        newlyIncomplete.push({
+          watcher: session.watcher,
+          bucketId: session.bucketId,
           startMs: chunk.startMs,
           endMs: chunk.endMs,
           reason: canBisect ? "request-budget-exceeded" : "limit-saturated",
@@ -656,15 +693,253 @@ export function createActivityWatchAdapter(
       }
 
       for (const raw of rawEvents) {
-        fragments.push({ chunkIndex, raw });
+        session.fragments.push({ chunkIndex, raw });
       }
     }
 
-    return {
-      fragments,
-      incompleteRanges: coalesceIncompleteRanges(incompleteRanges),
-      internalBoundaries,
+    return newlyIncomplete;
+  }
+
+  async function readAndStitchBucket<TRaw, TPayload>(params: {
+    readonly watcher: "window" | "afk";
+    readonly bucketId: string;
+    readonly rangeStartMs: number;
+    readonly rangeEndMs: number;
+    readonly resolveClippedBoundaries: boolean;
+    readonly schema: z.ZodType<TRaw[]>;
+    readonly extract: (raw: TRaw) => {
+      readonly rawId: number | string | null | undefined;
+      readonly timestamp: string;
+      readonly durationSeconds: number;
+      readonly payloadKey: string;
+      readonly payload: TPayload;
     };
+    readonly signal?: AbortSignal;
+  }): Promise<{
+    readonly events: StitchedEvent<TPayload>[];
+    readonly incompleteRanges: IncompleteRangeV1[];
+  }> {
+    const coreChunks = buildInitialChunks(
+      params.rangeStartMs,
+      params.rangeEndMs,
+      adapterConfig.chunkDurationMs,
+    );
+    const session: BucketReadSession<TRaw> = {
+      watcher: params.watcher,
+      bucketId: params.bucketId,
+      schema: params.schema,
+      fragments: [],
+      incompleteRanges: [],
+      internalBoundaries: new Set(
+        coreChunks.slice(1).map((chunk) => chunk.startMs),
+      ),
+      requestsUsed: 0,
+      nextChunkIndex: 0,
+    };
+
+    const coreIncomplete = await executeChunkQueue(session, coreChunks, params.signal);
+    session.incompleteRanges.push(...coreIncomplete);
+
+    let leftBoundMs = params.rangeStartMs;
+    let rightBoundMs = params.rangeEndMs;
+
+    const stitchCurrent = (): StitchedEvent<TPayload>[] =>
+      normalizeAndStitchEvents(
+        session.fragments,
+        leftBoundMs,
+        rightBoundMs,
+        session.internalBoundaries,
+        params.bucketId,
+        params.extract,
+      );
+
+    let stitched = stitchCurrent();
+
+    if (params.resolveClippedBoundaries) {
+      const maxLookaroundMs = Math.min(adapterConfig.maxRangeMs, MAX_EVIDENCE_LOOKAROUND_MS);
+      const minAllowedStartMs = Math.max(MIN_ISO_INSTANT_MS, params.rangeStartMs - maxLookaroundMs);
+      const maxAllowedEndMs = Math.min(MAX_ISO_INSTANT_MS, params.rangeEndMs + maxLookaroundMs);
+
+      stitched = await expandLeftBoundary(
+        session,
+        stitched,
+        {
+          rangeStartMs: params.rangeStartMs,
+          rangeEndMs: params.rangeEndMs,
+          minAllowedStartMs,
+          getLeftBoundMs: () => leftBoundMs,
+          setLeftBoundMs: (next) => {
+            leftBoundMs = next;
+          },
+          stitchCurrent,
+        },
+        params.signal,
+      );
+
+      stitched = await expandRightBoundary(
+        session,
+        stitched,
+        {
+          rangeStartMs: params.rangeStartMs,
+          rangeEndMs: params.rangeEndMs,
+          maxAllowedEndMs,
+          getRightBoundMs: () => rightBoundMs,
+          setRightBoundMs: (next) => {
+            rightBoundMs = next;
+          },
+          stitchCurrent,
+        },
+        params.signal,
+      );
+    }
+
+    const inRangeEvents = stitched.filter(
+      (event) =>
+        event.originalStartMs < params.rangeEndMs && event.originalEndMs > params.rangeStartMs,
+    );
+
+    return {
+      events: inRangeEvents,
+      incompleteRanges: coalesceIncompleteRanges(session.incompleteRanges),
+    };
+  }
+
+  async function expandLeftBoundary<TRaw, TPayload>(
+    session: BucketReadSession<TRaw>,
+    initialStitched: StitchedEvent<TPayload>[],
+    state: {
+      readonly rangeStartMs: number;
+      readonly rangeEndMs: number;
+      readonly minAllowedStartMs: number;
+      readonly getLeftBoundMs: () => number;
+      readonly setLeftBoundMs: (next: number) => void;
+      readonly stitchCurrent: () => StitchedEvent<TPayload>[];
+    },
+    signal?: AbortSignal,
+  ): Promise<StitchedEvent<TPayload>[]> {
+    let stitched = initialStitched;
+
+    while (true) {
+      const leftBoundMs = state.getLeftBoundMs();
+      const touchingLeft = stitched.filter(
+        (event) =>
+          event.originalStartMs === leftBoundMs &&
+          event.originalEndMs > state.rangeStartMs &&
+          event.originalStartMs < state.rangeEndMs,
+      );
+      if (touchingLeft.length === 0) {
+        return stitched;
+      }
+
+      const affectedEndMs = Math.min(
+        state.rangeEndMs,
+        Math.max(...touchingLeft.map((event) => event.originalEndMs)),
+      );
+      if (leftBoundMs <= state.minAllowedStartMs) {
+        session.incompleteRanges.push({
+          watcher: session.watcher,
+          bucketId: session.bucketId,
+          startMs: state.rangeStartMs,
+          endMs: affectedEndMs,
+          reason: "request-budget-exceeded",
+        });
+        return stitched;
+      }
+
+      const nextLeftMs = Math.max(
+        state.minAllowedStartMs,
+        leftBoundMs - adapterConfig.chunkDurationMs,
+      );
+      session.internalBoundaries.add(leftBoundMs);
+      const expansionIncomplete = await executeChunkQueue(
+        session,
+        [{ startMs: nextLeftMs, endMs: leftBoundMs }],
+        signal,
+      );
+      state.setLeftBoundMs(nextLeftMs);
+      stitched = state.stitchCurrent();
+
+      if (expansionIncomplete.length > 0) {
+        const reason = expansionIncomplete[0]?.reason ?? "request-budget-exceeded";
+        session.incompleteRanges.push({
+          watcher: session.watcher,
+          bucketId: session.bucketId,
+          startMs: state.rangeStartMs,
+          endMs: affectedEndMs,
+          reason,
+        });
+        return stitched;
+      }
+    }
+  }
+
+  async function expandRightBoundary<TRaw, TPayload>(
+    session: BucketReadSession<TRaw>,
+    initialStitched: StitchedEvent<TPayload>[],
+    state: {
+      readonly rangeStartMs: number;
+      readonly rangeEndMs: number;
+      readonly maxAllowedEndMs: number;
+      readonly getRightBoundMs: () => number;
+      readonly setRightBoundMs: (next: number) => void;
+      readonly stitchCurrent: () => StitchedEvent<TPayload>[];
+    },
+    signal?: AbortSignal,
+  ): Promise<StitchedEvent<TPayload>[]> {
+    let stitched = initialStitched;
+
+    while (true) {
+      const rightBoundMs = state.getRightBoundMs();
+      const touchingRight = stitched.filter(
+        (event) =>
+          event.originalEndMs === rightBoundMs &&
+          event.originalStartMs < state.rangeEndMs &&
+          event.originalEndMs > state.rangeStartMs,
+      );
+      if (touchingRight.length === 0) {
+        return stitched;
+      }
+
+      const affectedStartMs = Math.max(
+        state.rangeStartMs,
+        Math.min(...touchingRight.map((event) => event.originalStartMs)),
+      );
+      if (rightBoundMs >= state.maxAllowedEndMs) {
+        session.incompleteRanges.push({
+          watcher: session.watcher,
+          bucketId: session.bucketId,
+          startMs: affectedStartMs,
+          endMs: state.rangeEndMs,
+          reason: "request-budget-exceeded",
+        });
+        return stitched;
+      }
+
+      const nextRightMs = Math.min(
+        state.maxAllowedEndMs,
+        rightBoundMs + adapterConfig.chunkDurationMs,
+      );
+      session.internalBoundaries.add(rightBoundMs);
+      const expansionIncomplete = await executeChunkQueue(
+        session,
+        [{ startMs: rightBoundMs, endMs: nextRightMs }],
+        signal,
+      );
+      state.setRightBoundMs(nextRightMs);
+      stitched = state.stitchCurrent();
+
+      if (expansionIncomplete.length > 0) {
+        const reason = expansionIncomplete[0]?.reason ?? "request-budget-exceeded";
+        session.incompleteRanges.push({
+          watcher: session.watcher,
+          bucketId: session.bucketId,
+          startMs: affectedStartMs,
+          endMs: state.rangeEndMs,
+          reason,
+        });
+        return stitched;
+      }
+    }
   }
 
   async function discoverDevices(signal?: AbortSignal): Promise<DevicesResponseV1> {
@@ -734,10 +1009,25 @@ export function createActivityWatchAdapter(
     });
   }
 
-  async function readDeviceActivity(
+  async function readStitchedDeviceBuckets(
     query: { readonly deviceId: string; readonly start: string; readonly end: string },
+    resolveClippedBoundaries: boolean,
     signal?: AbortSignal,
-  ): Promise<ReadDeviceActivityResult> {
+  ): Promise<
+    | { readonly found: false }
+    | {
+        readonly found: true;
+        readonly device: DiscoveredDeviceV1;
+        readonly rangeStartIso: string;
+        readonly rangeEndIso: string;
+        readonly state: ActivityReadStateV1;
+        readonly incompleteRanges: readonly IncompleteRangeV1[];
+        readonly windowBucketId: string | null;
+        readonly afkBucketId: string | null;
+        readonly windowEvents: readonly StitchedEvent<AwWindowEventRaw["data"]>[];
+        readonly idleEvents: readonly StitchedEvent<AwAfkEventRaw["data"]>[];
+      }
+  > {
     const parsedQuery = deviceActivityQueryV1Schema.safeParse(query);
     if (!parsedQuery.success) {
       throw new ActivityWatchAdapterError(
@@ -765,103 +1055,119 @@ export function createActivityWatchAdapter(
       return { found: false };
     }
 
-    let windowEvents: ActivityWindowEventV1[] = [];
-    let idleEvents: ActivityIdleEventV1[] = [];
+    let windowEvents: StitchedEvent<AwWindowEventRaw["data"]>[] = [];
+    let idleEvents: StitchedEvent<AwAfkEventRaw["data"]>[] = [];
     const incompleteRanges: IncompleteRangeV1[] = [];
 
     if (device.windowBucketId !== null) {
-      const windowBucketId = device.windowBucketId;
-      const result = await readBucketEventsInRange<AwWindowEventRaw>({
+      const result = await readAndStitchBucket<AwWindowEventRaw, AwWindowEventRaw["data"]>({
         watcher: "window",
-        bucketId: windowBucketId,
+        bucketId: device.windowBucketId,
         rangeStartMs,
         rangeEndMs,
+        resolveClippedBoundaries,
         schema: awWindowEventsArrayRawSchema,
-        ...(signal !== undefined ? { signal } : {}),
-      });
-      incompleteRanges.push(...result.incompleteRanges);
-      windowEvents = normalizeAndStitchEvents(
-        result.fragments,
-        rangeStartMs,
-        rangeEndMs,
-        result.internalBoundaries,
-        windowBucketId,
-        (raw) => ({
+        extract: (raw) => ({
           rawId: raw.id,
           timestamp: raw.timestamp,
           durationSeconds: raw.duration,
           payloadKey: JSON.stringify([raw.data.app, raw.data.title]),
           payload: raw.data,
         }),
-        ({ eventId, upstreamEventId, startMs, endMs, payload }) => ({
-          eventId,
-          upstreamEventId,
-          bucketId: windowBucketId,
-          deviceId: device.deviceId,
-          app: payload.app,
-          title: payload.title,
-          start: new Date(startMs).toISOString(),
-          end: new Date(endMs).toISOString(),
-        }),
-      );
-    }
-
-    if (device.afkBucketId !== null) {
-      const afkBucketId = device.afkBucketId;
-      const result = await readBucketEventsInRange<AwAfkEventRaw>({
-        watcher: "afk",
-        bucketId: afkBucketId,
-        rangeStartMs,
-        rangeEndMs,
-        schema: awAfkEventsArrayRawSchema,
         ...(signal !== undefined ? { signal } : {}),
       });
       incompleteRanges.push(...result.incompleteRanges);
-      idleEvents = normalizeAndStitchEvents(
-        result.fragments,
+      windowEvents = result.events;
+    }
+
+    if (device.afkBucketId !== null) {
+      const result = await readAndStitchBucket<AwAfkEventRaw, AwAfkEventRaw["data"]>({
+        watcher: "afk",
+        bucketId: device.afkBucketId,
         rangeStartMs,
         rangeEndMs,
-        result.internalBoundaries,
-        afkBucketId,
-        (raw) => ({
+        resolveClippedBoundaries,
+        schema: awAfkEventsArrayRawSchema,
+        extract: (raw) => ({
           rawId: raw.id,
           timestamp: raw.timestamp,
           durationSeconds: raw.duration,
           payloadKey: raw.data.status,
           payload: raw.data,
         }),
-        ({ eventId, upstreamEventId, startMs, endMs, payload }) => ({
-          eventId,
-          upstreamEventId,
-          bucketId: afkBucketId,
-          deviceId: device.deviceId,
-          status: payload.status,
-          start: new Date(startMs).toISOString(),
-          end: new Date(endMs).toISOString(),
-        }),
-      );
+        ...(signal !== undefined ? { signal } : {}),
+      });
+      incompleteRanges.push(...result.incompleteRanges);
+      idleEvents = result.events;
     }
 
-    const state =
-      device.watchers.window === "missing"
-        ? "missing-watcher"
-        : windowEvents.length === 0 &&
-            idleEvents.length === 0 &&
-            incompleteRanges.length === 0
-          ? "empty"
-          : "ok";
+    let state: ActivityReadStateV1 = "ok";
+    if (device.watchers.window === "missing") {
+      state = "missing-watcher";
+    } else if (
+      windowEvents.length === 0 &&
+      idleEvents.length === 0 &&
+      incompleteRanges.length === 0
+    ) {
+      state = "empty";
+    }
+
+    return {
+      found: true,
+      device,
+      rangeStartIso: new Date(rangeStartMs).toISOString(),
+      rangeEndIso: new Date(rangeEndMs).toISOString(),
+      state,
+      incompleteRanges,
+      windowBucketId: device.windowBucketId,
+      afkBucketId: device.afkBucketId,
+      windowEvents,
+      idleEvents,
+    };
+  }
+
+  async function readDeviceActivity(
+    query: { readonly deviceId: string; readonly start: string; readonly end: string },
+    signal?: AbortSignal,
+  ): Promise<ReadDeviceActivityResult> {
+    const read = await readStitchedDeviceBuckets(query, false, signal);
+    if (!read.found) {
+      return { found: false };
+    }
+
+    const windowBucketId = read.windowBucketId ?? "";
+    const afkBucketId = read.afkBucketId ?? "";
+    const windowEvents: ActivityWindowEventV1[] = read.windowEvents.map((event) => ({
+      eventId: event.eventId,
+      upstreamEventId: event.upstreamEventId,
+      bucketId: windowBucketId,
+      deviceId: read.device.deviceId,
+      app: event.payload.app,
+      title: event.payload.title,
+      start: new Date(event.startMs).toISOString(),
+      end: new Date(event.endMs).toISOString(),
+    }));
+    const idleEvents: ActivityIdleEventV1[] = read.idleEvents.map((event) => ({
+      eventId: event.eventId,
+      upstreamEventId: event.upstreamEventId,
+      bucketId: afkBucketId,
+      deviceId: read.device.deviceId,
+      status: event.payload.status,
+      start: new Date(event.startMs).toISOString(),
+      end: new Date(event.endMs).toISOString(),
+    }));
 
     const response = parseDeviceActivityResponseV1({
       contractVersion: CONTRACT_VERSION,
       reportingTimeZone: options.reportingTimeZone,
-      device,
+      device: read.device,
       range: {
-        start: new Date(rangeStartMs).toISOString(),
-        end: new Date(rangeEndMs).toISOString(),
+        start: read.rangeStartIso,
+        end: read.rangeEndIso,
       },
-      state,
-      truncated: incompleteRanges.length > 0,
-      incompleteRanges,
+      state: read.state,
+      truncated: read.incompleteRanges.length > 0,
+      incompleteRanges: read.incompleteRanges,
       windowEvents,
       idleEvents,
     });
@@ -869,8 +1175,56 @@ export function createActivityWatchAdapter(
     return { found: true, response };
   }
 
+  async function readDeviceEvidence(
+    query: { readonly deviceId: string; readonly start: string; readonly end: string },
+    signal?: AbortSignal,
+  ): Promise<ReadDeviceEvidenceResult> {
+    const read = await readStitchedDeviceBuckets(query, true, signal);
+    if (!read.found) {
+      return { found: false };
+    }
+
+    const windowBucketId = read.windowBucketId ?? "";
+    const afkBucketId = read.afkBucketId ?? "";
+    const windowEvents: ObservedWindowEventInput[] = read.windowEvents.map((event) => ({
+      eventId: event.eventId,
+      bucketId: windowBucketId,
+      deviceId: read.device.deviceId,
+      app: event.payload.app,
+      title: event.payload.title,
+      start: new Date(event.originalStartMs).toISOString(),
+      end: new Date(event.originalEndMs).toISOString(),
+    }));
+    const idleEvents: ObservedIdleEventInput[] = read.idleEvents.map((event) => ({
+      eventId: event.eventId,
+      bucketId: afkBucketId,
+      deviceId: read.device.deviceId,
+      status: event.payload.status,
+      start: new Date(event.originalStartMs).toISOString(),
+      end: new Date(event.originalEndMs).toISOString(),
+    }));
+
+    return {
+      found: true,
+      evidence: {
+        reportingTimeZone: options.reportingTimeZone,
+        device: read.device,
+        range: {
+          start: read.rangeStartIso,
+          end: read.rangeEndIso,
+        },
+        state: read.state,
+        truncated: read.incompleteRanges.length > 0,
+        incompleteRanges: read.incompleteRanges,
+        windowEvents,
+        idleEvents,
+      },
+    };
+  }
+
   return {
     discoverDevices,
     readDeviceActivity,
+    readDeviceEvidence,
   };
 }
