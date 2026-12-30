@@ -1,0 +1,27 @@
+{
+  "contractVersion": "1.0",
+  "reportingTimeZone": "America/New_York",
+  "status": "ready",
+  "devices": [
+    {
+      "deviceId": "studio-mini",
+      "hostname": "studio-mini",
+      "windowBucketId": "aw-watcher-window_studio-mini",
+      "afkBucketId": null,
+      "watchers": {
+        "window": "present",
+        "afk": "missing"
+      }
+    },
+    {
+      "deviceId": "workstation-alpha",
+      "hostname": "workstation-alpha",
+      "windowBucketId": "aw-watcher-window_workstation-alpha",
+      "afkBucketId": "aw-watcher-afk_workstation-alpha",
+      "watchers": {
+        "window": "present",
+        "afk": "present"
+      }
+    }
+  ]
+}

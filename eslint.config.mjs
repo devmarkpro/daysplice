@@ -60,6 +60,22 @@ const SERVER_RESTRICTED_IMPORTS = {
   paths: [
     { name: "react", message: "Server modules cannot import React." },
     { name: "react-dom", message: "Server modules cannot import React DOM." },
+    {
+      name: "http",
+      message: "Direct HTTP client imports are forbidden in server modules; use the ActivityWatch adapter.",
+    },
+    {
+      name: "https",
+      message: "Direct HTTPS client imports are forbidden in server modules; use the ActivityWatch adapter.",
+    },
+    {
+      name: "node:http",
+      message: "Direct node:http imports are forbidden in server modules; use the ActivityWatch adapter.",
+    },
+    {
+      name: "node:https",
+      message: "Direct node:https imports are forbidden in server modules; use the ActivityWatch adapter.",
+    },
   ],
   patterns: [
     {
@@ -249,7 +265,7 @@ export default tseslint.config(
       "no-restricted-syntax": "off",
     },
   },
-  // Local Fastify service boundary: Node only, no React/DOM/client imports
+  // Local Fastify service boundary: Node only, no React/DOM/client imports, no direct fetch/http outside adapter
   {
     files: ["src/server/**/*.{ts,tsx}"],
     languageOptions: {
@@ -264,8 +280,35 @@ export default tseslint.config(
         { name: "window", message: "DOM globals are forbidden in server modules." },
         { name: "document", message: "DOM globals are forbidden in server modules." },
         { name: "localStorage", message: "Browser storage is forbidden in server modules." },
+        {
+          name: "fetch",
+          message:
+            "Keep outbound HTTP reads inside src/server/activitywatch/adapter.ts.",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|self)$/]",
+          message:
+            "Keep outbound HTTP reads inside src/server/activitywatch/adapter.ts.",
+        },
       ],
       "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
+    },
+  },
+  // Allow fetch strictly inside the single ActivityWatch adapter
+  {
+    files: ["src/server/activitywatch/adapter.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "window", message: "DOM globals are forbidden in server modules." },
+        { name: "document", message: "DOM globals are forbidden in server modules." },
+        { name: "localStorage", message: "Browser storage is forbidden in server modules." },
+      ],
+      "no-restricted-syntax": "off",
     },
   },
   // Route registration modules keep all server restrictions AND stay decoupled from service startup/lifecycle
@@ -288,6 +331,12 @@ export default tseslint.config(
       ],
       "no-restricted-syntax": [
         "error",
+        {
+          selector:
+            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|self)$/]",
+          message:
+            "Keep outbound HTTP reads inside src/server/activitywatch/adapter.ts.",
+        },
         {
           selector:
             "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",

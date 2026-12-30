@@ -1,7 +1,12 @@
 import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
 import { createApp } from "./app.ts";
-import { resolveServerConfig, type ServerConfig, type ServerConfigOverrides } from "./config.ts";
+import {
+  resolveServerConfig,
+  toPublicServerConfig,
+  type PublicServerConfig,
+  type ServerConfigOverrides,
+} from "./config.ts";
 
 export interface ServiceAddress {
   readonly host: string;
@@ -15,7 +20,7 @@ export interface DayspliceService {
   restart(): Promise<ServiceAddress>;
   isRunning(): boolean;
   getAddress(): ServiceAddress | null;
-  getConfig(): Readonly<ServerConfig>;
+  getConfig(): Readonly<PublicServerConfig>;
 }
 
 function formatBaseUrl(host: string, port: number): string {
@@ -95,6 +100,6 @@ export function createDayspliceService(
       }),
     isRunning: () => activeApp !== null,
     getAddress: () => activeAddress,
-    getConfig: () => config,
+    getConfig: () => toPublicServerConfig(config),
   };
 }

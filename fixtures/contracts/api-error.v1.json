@@ -1,0 +1,5 @@
+{
+  "contractVersion": "1.0",
+  "code": "activitywatch-auth-required",
+  "message": "ActivityWatch rejected the request because authentication is required."
+}
