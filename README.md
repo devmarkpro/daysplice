@@ -6,7 +6,7 @@
 
 ## Project status
 
-Foundation stage. The portable local web client and Fastify service skeleton is in place, exposing the built shell and `/api/v1/health` over loopback without contacting ActivityWatch. Timeline features, synthetic datasets and the full design showcase land in upcoming issues.
+Foundation stage. The portable local web client and Fastify service skeleton is in place, exposing the built shell and `/api/v1/health` over loopback without contacting ActivityWatch. Deterministic synthetic fixtures, versioned JSON interval contract vectors, and GitHub Actions continuous checks with a pinned Linux Playwright visual baseline environment are also in place. Timeline features and the design showcase land in upcoming issues.
 
 ## Start here
 
@@ -63,6 +63,63 @@ npm run test          # Vitest unit, contract, boundary, client and service life
 npm run test:e2e      # Playwright smoke test against the built single-process loopback server
 npm run spec -- list  # Inspect active OpenSpec changes
 ```
+
+### Continuous integration and visual baseline
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`) in a pinned Linux environment so browser smoke checks and upcoming visual reference images stay consistent across machines:
+
+- Runner: `ubuntu-24.04`
+- Container: `mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199` (multi-arch Linux `amd64`/`arm64` with Chromium and Noble fonts preinstalled)
+- Toolchain: Node `26.15.0` (from `.node-version`), `@playwright/test` `1.66.1`
+- Browser defaults ([playwright.config.ts](playwright.config.ts)): headless Chromium, `en-US`, `UTC`, `dark` color scheme, `1440x900`, `deviceScaleFactor: 1`, animations disabled for screenshot assertions
+
+#### Local reproduction
+
+Run the full pipeline locally with the pinned Node version:
+
+```sh
+npm ci
+npx playwright install chromium
+npm run check
+```
+
+To reproduce the pinned Linux Chromium and font baseline locally via Docker without overwriting your host `node_modules` (the Playwright container bundles Node `26.15.1`, which satisfies `package.json` `engines`, while CI overlays Node `26.15.0` from `.node-version`):
+
+```sh
+docker run --rm --ipc=host --init \
+  -v "$PWD":/work -v /work/node_modules -w /work \
+  -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
+  mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
+  bash -lc "npm ci --ignore-scripts && npm run check"
+```
+
+On Linux hosts, mount a user-owned temporary directory for `/work/node_modules` and pass `--user` so `npm ci` can write dependencies and generated `dist/`, `playwright-report/`, and `test-results/` files keep your user ownership instead of `root`:
+
+```sh
+tmp_modules=$(mktemp -d)
+docker run --rm --ipc=host --init \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD":/work -v "$tmp_modules":/work/node_modules -w /work \
+  -e TZ=UTC -e DAYSPLICE_AW_URL=http://127.0.0.1:1 -e DAYSPLICE_TIMEZONE=UTC \
+  mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 \
+  bash -lc "npm ci --ignore-scripts && npm run check"
+rm -rf "$tmp_modules"
+```
+
+#### Failure artifacts
+
+Playwright retains traces and failure screenshots in `test-results/` and writes an HTML report to `playwright-report/` (both gitignored):
+
+- **Local runs:** open the report with `npx playwright show-report`, or open a single trace with `npx playwright show-trace test-results/<test-dir>/trace.zip`.
+- **GitHub Actions:** when a CI run fails, the workflow uploads `playwright-report/` and `test-results/` as `playwright-failure-artifacts-<run_id>-<run_attempt>` (retained for 14 days). Download and unzip the artifact from the run summary, then run `npx playwright show-report <unzipped-dir>/playwright-report` or `npx playwright show-trace <unzipped-dir>/test-results/<test-dir>/trace.zip`.
+
+### Synthetic fixtures and contract vectors
+
+Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](fixtures/README.md)) and are validated by pure Zod schemas in `src/contracts/`:
+
+- `fixtures/contracts/health.v1.json`: `/api/v1/health` v1.0 wire contract.
+- `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
+- `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.
 
 Read [AGENTS.md](AGENTS.md) for the development workflow and [day review](openspec/changes/add-day-review/proposal.md) for the first proposed behavior.
 

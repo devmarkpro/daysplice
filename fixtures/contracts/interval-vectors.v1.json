@@ -1,0 +1,1463 @@
+{
+  "contractVersion": "1.0",
+  "suiteId": "daysplice-interval-vectors-v1",
+  "description": "Runtime-independent synthetic test vectors covering half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions, rounding, and multi-device isolation.",
+  "synthetic": true,
+  "rules": {
+    "intervalSemantics": "half-open [start, end)",
+    "idleConflictRule": "afk-wins",
+    "missingIdleRule": "unknown-retains-window-sources",
+    "windowOverlapRule": "most-recently-started-wins",
+    "windowOverlapTieBreaker": "later-original-end-then-lexicographically-greater-eventId",
+    "activeMergeRule": "contiguous-same-app",
+    "idleMergeRule": "contiguous-idle",
+    "unknownMergeRule": "contiguous-same-reason",
+    "sourceCoalesceRule": "contiguous-same-event-coalesced",
+    "sourceEventIdOrdering": "unique-lexicographical-ascending",
+    "continuationRule": "clipped-by-query-range-boundary",
+    "roundingRule": "sum-elapsed-ms-before-display-rounding"
+  },
+  "cases": [
+    {
+      "id": "adjacent-same-app-and-device-isolation",
+      "title": "Merge adjacent same-app active windows and exclude other devices",
+      "description": "Two touching 5-minute active windows for the same app on workstation-alpha merge into one 10-minute card exposing both source documents while ignoring simultaneous activity on laptop-bravo.",
+      "tags": ["adjacent", "device-isolation", "merging", "non-utc-zone"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "Europe/Berlin",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-adj-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - timeline.ts (synthetic)",
+            "start": "2026-03-10T08:00:00.000Z",
+            "end": "2026-03-10T08:05:00.000Z"
+          },
+          {
+            "eventId": "win-adj-2",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - intervals.test.ts (synthetic)",
+            "start": "2026-03-10T08:05:00.000Z",
+            "end": "2026-03-10T08:10:00.000Z"
+          },
+          {
+            "eventId": "win-other-device",
+            "bucketId": "aw-watcher-window_laptop-bravo",
+            "deviceId": "laptop-bravo",
+            "app": "Web Browser",
+            "title": "Orbit - Design Notes (synthetic)",
+            "start": "2026-03-10T08:02:00.000Z",
+            "end": "2026-03-10T08:08:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-adj-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T08:00:00.000Z",
+            "end": "2026-03-10T08:10:00.000Z"
+          },
+          {
+            "eventId": "afk-other-device",
+            "bucketId": "aw-watcher-afk_laptop-bravo",
+            "deviceId": "laptop-bravo",
+            "status": "not-afk",
+            "start": "2026-03-10T08:00:00.000Z",
+            "end": "2026-03-10T08:10:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-09T23:00:00.000Z",
+        "rangeEnd": "2026-03-10T23:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T08:00:00.000Z",
+            "end": "2026-03-10T08:10:00.000Z",
+            "durationMs": 600000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-adj-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - timeline.ts (synthetic)",
+                "start": "2026-03-10T08:00:00.000Z",
+                "end": "2026-03-10T08:05:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-10T08:00:00.000Z",
+                "originalEnd": "2026-03-10T08:05:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              },
+              {
+                "eventId": "win-adj-2",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - intervals.test.ts (synthetic)",
+                "start": "2026-03-10T08:05:00.000Z",
+                "end": "2026-03-10T08:10:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-10T08:05:00.000Z",
+                "originalEnd": "2026-03-10T08:10:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 600000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "overlapping-windows-most-recent-starts-wins",
+      "title": "Partition overlapping windows with most recently started owner",
+      "description": "A nested Web Browser event started inside a Code Studio event owns the overlapped middle slice without double-counting elapsed time.",
+      "tags": ["overlap", "partitioning"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-ov-outer",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - parser.ts (synthetic)",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:30:00.000Z"
+          },
+          {
+            "eventId": "win-ov-inner",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Web Browser",
+            "title": "Beacon - API Reference (synthetic)",
+            "start": "2026-03-10T09:10:00.000Z",
+            "end": "2026-03-10T09:20:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-ov-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:30:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:10:00.000Z",
+            "durationMs": 600000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-ov-outer",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - parser.ts (synthetic)",
+                "start": "2026-03-10T09:00:00.000Z",
+                "end": "2026-03-10T09:10:00.000Z",
+                "durationMs": 600000,
+                "originalStart": "2026-03-10T09:00:00.000Z",
+                "originalEnd": "2026-03-10T09:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T09:10:00.000Z",
+            "end": "2026-03-10T09:20:00.000Z",
+            "durationMs": 600000,
+            "app": "Web Browser",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-ov-inner",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Web Browser",
+                "title": "Beacon - API Reference (synthetic)",
+                "start": "2026-03-10T09:10:00.000Z",
+                "end": "2026-03-10T09:20:00.000Z",
+                "durationMs": 600000,
+                "originalStart": "2026-03-10T09:10:00.000Z",
+                "originalEnd": "2026-03-10T09:20:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T09:20:00.000Z",
+            "end": "2026-03-10T09:30:00.000Z",
+            "durationMs": 600000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-ov-outer",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - parser.ts (synthetic)",
+                "start": "2026-03-10T09:20:00.000Z",
+                "end": "2026-03-10T09:30:00.000Z",
+                "durationMs": 600000,
+                "originalStart": "2026-03-10T09:00:00.000Z",
+                "originalEnd": "2026-03-10T09:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 1800000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-and-simultaneous-window-evidence",
+      "title": "Resolve duplicate and simultaneous window starts deterministically",
+      "description": "Three events share the same start timestamp: two identical duplicates and one longer event. Deterministic tie-breaking chooses the later originalEnd first, then lexicographically greater eventId, with zero double counting.",
+      "tags": ["overlap", "duplicate-evidence", "tie-breaker"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-dup-a",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Foundry - build check (synthetic)",
+            "start": "2026-03-10T10:00:00.000Z",
+            "end": "2026-03-10T10:15:00.000Z"
+          },
+          {
+            "eventId": "win-dup-b",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Foundry - build check (synthetic)",
+            "start": "2026-03-10T10:00:00.000Z",
+            "end": "2026-03-10T10:15:00.000Z"
+          },
+          {
+            "eventId": "win-dup-longer",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Foundry - schema.ts (synthetic)",
+            "start": "2026-03-10T10:00:00.000Z",
+            "end": "2026-03-10T10:20:00.000Z"
+          },
+          {
+            "eventId": "win-tie-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Notebook",
+            "title": "Meridian - Outline A (synthetic)",
+            "start": "2026-03-10T10:30:00.000Z",
+            "end": "2026-03-10T10:40:00.000Z"
+          },
+          {
+            "eventId": "win-tie-2",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Notebook",
+            "title": "Meridian - Outline B (synthetic)",
+            "start": "2026-03-10T10:30:00.000Z",
+            "end": "2026-03-10T10:40:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-dup-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T10:00:00.000Z",
+            "end": "2026-03-10T10:40:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T10:00:00.000Z",
+            "end": "2026-03-10T10:20:00.000Z",
+            "durationMs": 1200000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-dup-longer",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Foundry - schema.ts (synthetic)",
+                "start": "2026-03-10T10:00:00.000Z",
+                "end": "2026-03-10T10:20:00.000Z",
+                "durationMs": 1200000,
+                "originalStart": "2026-03-10T10:00:00.000Z",
+                "originalEnd": "2026-03-10T10:20:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "unknown",
+            "reason": "missing-window-data",
+            "start": "2026-03-10T10:20:00.000Z",
+            "end": "2026-03-10T10:30:00.000Z",
+            "durationMs": 600000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [],
+            "sourceEventIds": ["afk-dup-1"]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T10:30:00.000Z",
+            "end": "2026-03-10T10:40:00.000Z",
+            "durationMs": 600000,
+            "app": "Notebook",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-tie-2",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Notebook",
+                "title": "Meridian - Outline B (synthetic)",
+                "start": "2026-03-10T10:30:00.000Z",
+                "end": "2026-03-10T10:40:00.000Z",
+                "durationMs": 600000,
+                "originalStart": "2026-03-10T10:30:00.000Z",
+                "originalEnd": "2026-03-10T10:40:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 1800000,
+          "idleMs": 0,
+          "unknownMs": 600000
+        }
+      }
+    },
+    {
+      "id": "incomplete-coverage-active-idle-unknown",
+      "title": "Distinguish 15m active, 10m idle, and 5m unknown within one 30m window",
+      "description": "Matches the OpenSpec Incomplete coverage scenario: a 30-minute window has 15 minutes confirmed active, 10 minutes idle, and 5 minutes without idle status.",
+      "tags": ["incomplete-coverage", "idle-gap", "missing-idle"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-inc-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - coverage-check.ts (synthetic)",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:30:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-inc-active",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:15:00.000Z"
+          },
+          {
+            "eventId": "afk-inc-idle",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "afk",
+            "start": "2026-03-10T09:15:00.000Z",
+            "end": "2026-03-10T09:25:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T09:15:00.000Z",
+            "durationMs": 900000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-inc-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - coverage-check.ts (synthetic)",
+                "start": "2026-03-10T09:00:00.000Z",
+                "end": "2026-03-10T09:15:00.000Z",
+                "durationMs": 900000,
+                "originalStart": "2026-03-10T09:00:00.000Z",
+                "originalEnd": "2026-03-10T09:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "idle",
+            "start": "2026-03-10T09:15:00.000Z",
+            "end": "2026-03-10T09:25:00.000Z",
+            "durationMs": 600000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sourceEventIds": ["afk-inc-idle"]
+          },
+          {
+            "kind": "unknown",
+            "reason": "missing-idle-status",
+            "start": "2026-03-10T09:25:00.000Z",
+            "end": "2026-03-10T09:30:00.000Z",
+            "durationMs": 300000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-inc-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - coverage-check.ts (synthetic)",
+                "start": "2026-03-10T09:25:00.000Z",
+                "end": "2026-03-10T09:30:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-10T09:00:00.000Z",
+                "originalEnd": "2026-03-10T09:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ],
+            "sourceEventIds": ["win-inc-1"]
+          }
+        ],
+        "totals": {
+          "activeMs": 900000,
+          "idleMs": 600000,
+          "unknownMs": 300000
+        }
+      }
+    },
+    {
+      "id": "idle-wins-over-conflicting-not-afk-and-window",
+      "title": "Idle status wins conflicting not-afk overlap and splits active cards",
+      "description": "An overlapping afk interval inside a continuous window and not-afk span wins the conflict and keeps the surrounding same-app active intervals separate.",
+      "tags": ["idle-conflict", "idle-gap", "overlap"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-conf-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Design Canvas",
+            "title": "Orbit - Timeline Spacing (synthetic)",
+            "start": "2026-03-10T11:00:00.000Z",
+            "end": "2026-03-10T11:20:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-conf-active",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T11:00:00.000Z",
+            "end": "2026-03-10T11:20:00.000Z"
+          },
+          {
+            "eventId": "afk-conf-idle",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "afk",
+            "start": "2026-03-10T11:05:00.000Z",
+            "end": "2026-03-10T11:12:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T11:00:00.000Z",
+            "end": "2026-03-10T11:05:00.000Z",
+            "durationMs": 300000,
+            "app": "Design Canvas",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-conf-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Design Canvas",
+                "title": "Orbit - Timeline Spacing (synthetic)",
+                "start": "2026-03-10T11:00:00.000Z",
+                "end": "2026-03-10T11:05:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-10T11:00:00.000Z",
+                "originalEnd": "2026-03-10T11:20:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "idle",
+            "start": "2026-03-10T11:05:00.000Z",
+            "end": "2026-03-10T11:12:00.000Z",
+            "durationMs": 420000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sourceEventIds": ["afk-conf-idle"]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T11:12:00.000Z",
+            "end": "2026-03-10T11:20:00.000Z",
+            "durationMs": 480000,
+            "app": "Design Canvas",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-conf-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Design Canvas",
+                "title": "Orbit - Timeline Spacing (synthetic)",
+                "start": "2026-03-10T11:12:00.000Z",
+                "end": "2026-03-10T11:20:00.000Z",
+                "durationMs": 480000,
+                "originalStart": "2026-03-10T11:00:00.000Z",
+                "originalEnd": "2026-03-10T11:20:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 780000,
+          "idleMs": 420000,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "missing-idle-watcher-all-unknown",
+      "title": "Missing idle watcher yields zero confirmed active time with inspectable unknown spans",
+      "description": "When a device has window events and no idle watcher data, active time stays zero while window evidence remains inspectable inside unknown spans.",
+      "tags": ["missing-idle-watcher", "incomplete-coverage"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "studio-mini",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-mini-1",
+            "bucketId": "aw-watcher-window_studio-mini",
+            "deviceId": "studio-mini",
+            "app": "Docs Reader",
+            "title": "Loom - Architecture Notes (synthetic)",
+            "start": "2026-03-10T13:00:00.000Z",
+            "end": "2026-03-10T13:20:00.000Z"
+          },
+          {
+            "eventId": "win-mini-2",
+            "bucketId": "aw-watcher-window_studio-mini",
+            "deviceId": "studio-mini",
+            "app": "Notebook",
+            "title": "Loom - Review Checklist (synthetic)",
+            "start": "2026-03-10T13:20:00.000Z",
+            "end": "2026-03-10T13:35:00.000Z"
+          }
+        ],
+        "idleEvents": []
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "unknown",
+            "reason": "missing-idle-status",
+            "start": "2026-03-10T13:00:00.000Z",
+            "end": "2026-03-10T13:35:00.000Z",
+            "durationMs": 2100000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-mini-1",
+                "bucketId": "aw-watcher-window_studio-mini",
+                "app": "Docs Reader",
+                "title": "Loom - Architecture Notes (synthetic)",
+                "start": "2026-03-10T13:00:00.000Z",
+                "end": "2026-03-10T13:20:00.000Z",
+                "durationMs": 1200000,
+                "originalStart": "2026-03-10T13:00:00.000Z",
+                "originalEnd": "2026-03-10T13:20:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              },
+              {
+                "eventId": "win-mini-2",
+                "bucketId": "aw-watcher-window_studio-mini",
+                "app": "Notebook",
+                "title": "Loom - Review Checklist (synthetic)",
+                "start": "2026-03-10T13:20:00.000Z",
+                "end": "2026-03-10T13:35:00.000Z",
+                "durationMs": 900000,
+                "originalStart": "2026-03-10T13:20:00.000Z",
+                "originalEnd": "2026-03-10T13:35:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ],
+            "sourceEventIds": ["win-mini-1", "win-mini-2"]
+          }
+        ],
+        "totals": {
+          "activeMs": 0,
+          "idleMs": 0,
+          "unknownMs": 2100000
+        }
+      }
+    },
+    {
+      "id": "missing-window-data-during-not-afk",
+      "title": "Label not-afk periods without window coverage as unknown",
+      "description": "When the idle watcher reports not-afk but the window watcher has no event, the uncovered portion is labeled unknown with reason missing-window-data.",
+      "tags": ["missing-window-data", "incomplete-coverage"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-mw-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Atlas - test suite (synthetic)",
+            "start": "2026-03-10T14:00:00.000Z",
+            "end": "2026-03-10T14:05:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-mw-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T14:00:00.000Z",
+            "end": "2026-03-10T14:10:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T14:00:00.000Z",
+            "end": "2026-03-10T14:05:00.000Z",
+            "durationMs": 300000,
+            "app": "Terminal",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-mw-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Terminal",
+                "title": "Atlas - test suite (synthetic)",
+                "start": "2026-03-10T14:00:00.000Z",
+                "end": "2026-03-10T14:05:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-10T14:00:00.000Z",
+                "originalEnd": "2026-03-10T14:05:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "unknown",
+            "reason": "missing-window-data",
+            "start": "2026-03-10T14:05:00.000Z",
+            "end": "2026-03-10T14:10:00.000Z",
+            "durationMs": 300000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [],
+            "sourceEventIds": ["afk-mw-1"]
+          }
+        ],
+        "totals": {
+          "activeMs": 300000,
+          "idleMs": 0,
+          "unknownMs": 300000
+        }
+      }
+    },
+    {
+      "id": "midnight-crossing-first-day",
+      "title": "Clip overnight session at local midnight on the first date",
+      "description": "An active editor session runs from 23:55 on 2026-03-10 to 00:10 on 2026-03-11 in America/New_York. Day 1 receives 5 minutes with continuesAfter set and original instants preserved.",
+      "tags": ["midnight", "clipping", "non-utc-zone"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "America/New_York",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-mid-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - midnight-boundary.ts (synthetic)",
+            "start": "2026-03-11T03:55:00.000Z",
+            "end": "2026-03-11T04:10:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-mid-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-11T03:55:00.000Z",
+            "end": "2026-03-11T04:10:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T04:00:00.000Z",
+        "rangeEnd": "2026-03-11T04:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-11T03:55:00.000Z",
+            "end": "2026-03-11T04:00:00.000Z",
+            "durationMs": 300000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": true,
+            "sources": [
+              {
+                "eventId": "win-mid-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - midnight-boundary.ts (synthetic)",
+                "start": "2026-03-11T03:55:00.000Z",
+                "end": "2026-03-11T04:00:00.000Z",
+                "durationMs": 300000,
+                "originalStart": "2026-03-11T03:55:00.000Z",
+                "originalEnd": "2026-03-11T04:10:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": true
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 300000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "midnight-crossing-second-day",
+      "title": "Clip overnight session at local midnight on the second date",
+      "description": "Matches the OpenSpec A session crosses midnight scenario: selecting 2026-03-11 in America/New_York yields 10 minutes with continuesBefore set and originalStart anchored to 23:55 the previous local evening.",
+      "tags": ["midnight", "clipping", "non-utc-zone"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "America/New_York",
+          "localDate": "2026-03-11"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-mid-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - midnight-boundary.ts (synthetic)",
+            "start": "2026-03-11T03:55:00.000Z",
+            "end": "2026-03-11T04:10:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-mid-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-11T03:55:00.000Z",
+            "end": "2026-03-11T04:10:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-11T04:00:00.000Z",
+        "rangeEnd": "2026-03-12T04:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-11T04:00:00.000Z",
+            "end": "2026-03-11T04:10:00.000Z",
+            "durationMs": 600000,
+            "app": "Code Studio",
+            "continuesBefore": true,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-mid-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - midnight-boundary.ts (synthetic)",
+                "start": "2026-03-11T04:00:00.000Z",
+                "end": "2026-03-11T04:10:00.000Z",
+                "durationMs": 600000,
+                "originalStart": "2026-03-11T03:55:00.000Z",
+                "originalEnd": "2026-03-11T04:10:00.000Z",
+                "continuesBefore": true,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 600000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "dst-spring-forward-23-hour-day",
+      "title": "Handle 23-hour spring-forward DST day in America/New_York",
+      "description": "On 2026-03-08 in America/New_York, 02:00 EST springs forward to 03:00 EDT. The day spans 23 hours (82,800,000 ms), and an active session from 01:30 EST to 03:30 EDT lasts 60 elapsed minutes.",
+      "tags": ["dst-spring-forward", "dst", "non-utc-zone"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "America/New_York",
+          "localDate": "2026-03-08"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-dst-sf-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - dst-spring-forward.ts (synthetic)",
+            "start": "2026-03-08T06:30:00.000Z",
+            "end": "2026-03-08T07:30:00.000Z"
+          },
+          {
+            "eventId": "win-dst-sf-late",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Notebook",
+            "title": "Atlas - Sunday Wrap-up (synthetic)",
+            "start": "2026-03-09T03:30:00.000Z",
+            "end": "2026-03-09T03:45:00.000Z"
+          },
+          {
+            "eventId": "win-dst-sf-next-day",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Atlas - Monday Early Boot (synthetic)",
+            "start": "2026-03-09T04:15:00.000Z",
+            "end": "2026-03-09T04:30:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-dst-sf-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-08T06:30:00.000Z",
+            "end": "2026-03-08T07:30:00.000Z"
+          },
+          {
+            "eventId": "afk-dst-sf-late",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-09T03:30:00.000Z",
+            "end": "2026-03-09T03:45:00.000Z"
+          },
+          {
+            "eventId": "afk-dst-sf-next-day",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-09T04:15:00.000Z",
+            "end": "2026-03-09T04:30:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-08T05:00:00.000Z",
+        "rangeEnd": "2026-03-09T04:00:00.000Z",
+        "rangeDurationMs": 82800000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-08T06:30:00.000Z",
+            "end": "2026-03-08T07:30:00.000Z",
+            "durationMs": 3600000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-dst-sf-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - dst-spring-forward.ts (synthetic)",
+                "start": "2026-03-08T06:30:00.000Z",
+                "end": "2026-03-08T07:30:00.000Z",
+                "durationMs": 3600000,
+                "originalStart": "2026-03-08T06:30:00.000Z",
+                "originalEnd": "2026-03-08T07:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-09T03:30:00.000Z",
+            "end": "2026-03-09T03:45:00.000Z",
+            "durationMs": 900000,
+            "app": "Notebook",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-dst-sf-late",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Notebook",
+                "title": "Atlas - Sunday Wrap-up (synthetic)",
+                "start": "2026-03-09T03:30:00.000Z",
+                "end": "2026-03-09T03:45:00.000Z",
+                "durationMs": 900000,
+                "originalStart": "2026-03-09T03:30:00.000Z",
+                "originalEnd": "2026-03-09T03:45:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 4500000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "dst-fall-back-25-hour-day",
+      "title": "Handle 25-hour fall-back DST day in America/New_York",
+      "description": "On 2026-11-01 in America/New_York, 02:00 EDT falls back to 01:00 EST. The day spans 25 hours (90,000,000 ms), an event from 01:30 EDT to 01:30 EST lasts 60 elapsed minutes, and the 25th hour stays inside 2026-11-01.",
+      "tags": ["dst-fall-back", "dst", "non-utc-zone"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "America/New_York",
+          "localDate": "2026-11-01"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-dst-fb-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - dst-fall-back.ts (synthetic)",
+            "start": "2026-11-01T05:30:00.000Z",
+            "end": "2026-11-01T06:30:00.000Z"
+          },
+          {
+            "eventId": "win-dst-fb-25th-hour",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Docs Reader",
+            "title": "Orbit - Release Checklist (synthetic)",
+            "start": "2026-11-02T04:30:00.000Z",
+            "end": "2026-11-02T04:50:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-dst-fb-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-11-01T05:30:00.000Z",
+            "end": "2026-11-01T06:30:00.000Z"
+          },
+          {
+            "eventId": "afk-dst-fb-25th-hour",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-11-02T04:30:00.000Z",
+            "end": "2026-11-02T04:50:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-11-01T04:00:00.000Z",
+        "rangeEnd": "2026-11-02T05:00:00.000Z",
+        "rangeDurationMs": 90000000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-11-01T05:30:00.000Z",
+            "end": "2026-11-01T06:30:00.000Z",
+            "durationMs": 3600000,
+            "app": "Code Studio",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-dst-fb-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - dst-fall-back.ts (synthetic)",
+                "start": "2026-11-01T05:30:00.000Z",
+                "end": "2026-11-01T06:30:00.000Z",
+                "durationMs": 3600000,
+                "originalStart": "2026-11-01T05:30:00.000Z",
+                "originalEnd": "2026-11-01T06:30:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "active",
+            "start": "2026-11-02T04:30:00.000Z",
+            "end": "2026-11-02T04:50:00.000Z",
+            "durationMs": 1200000,
+            "app": "Docs Reader",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-dst-fb-25th-hour",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Docs Reader",
+                "title": "Orbit - Release Checklist (synthetic)",
+                "start": "2026-11-02T04:30:00.000Z",
+                "end": "2026-11-02T04:50:00.000Z",
+                "durationMs": 1200000,
+                "originalStart": "2026-11-02T04:30:00.000Z",
+                "originalEnd": "2026-11-02T04:50:00.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 4800000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "empty-day-no-events",
+      "title": "Return empty timeline and zero totals when no events exist",
+      "description": "Matches the OpenSpec Empty day scenario: a day with no window or idle events returns zero spans and zero totals.",
+      "tags": ["empty"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "America/New_York",
+          "localDate": "2026-03-15"
+        },
+        "windowEvents": [],
+        "idleEvents": []
+      },
+      "expected": {
+        "rangeStart": "2026-03-15T04:00:00.000Z",
+        "rangeEnd": "2026-03-16T04:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [],
+        "totals": {
+          "activeMs": 0,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "subminute-elapsed-sum-before-rounding",
+      "title": "Sum exact elapsed milliseconds before any display rounding",
+      "description": "Three separate 25-second active sessions separated by 5-second idle gaps sum to 75,000 ms (1m 15s), verifying totals are never rounded per span.",
+      "tags": ["rounding", "idle-gap"],
+      "input": {
+        "query": {
+          "kind": "local-day",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "localDate": "2026-03-10"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-sub-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Beacon - quick check 1 (synthetic)",
+            "start": "2026-03-10T15:00:00.000Z",
+            "end": "2026-03-10T15:00:25.000Z"
+          },
+          {
+            "eventId": "win-sub-2",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Beacon - quick check 2 (synthetic)",
+            "start": "2026-03-10T15:00:30.000Z",
+            "end": "2026-03-10T15:00:55.000Z"
+          },
+          {
+            "eventId": "win-sub-3",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Terminal",
+            "title": "Beacon - quick check 3 (synthetic)",
+            "start": "2026-03-10T15:01:00.000Z",
+            "end": "2026-03-10T15:01:25.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-sub-a1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T15:00:00.000Z",
+            "end": "2026-03-10T15:00:25.000Z"
+          },
+          {
+            "eventId": "afk-sub-i1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "afk",
+            "start": "2026-03-10T15:00:25.000Z",
+            "end": "2026-03-10T15:00:30.000Z"
+          },
+          {
+            "eventId": "afk-sub-a2",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T15:00:30.000Z",
+            "end": "2026-03-10T15:00:55.000Z"
+          },
+          {
+            "eventId": "afk-sub-i2",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "afk",
+            "start": "2026-03-10T15:00:55.000Z",
+            "end": "2026-03-10T15:01:00.000Z"
+          },
+          {
+            "eventId": "afk-sub-a3",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T15:01:00.000Z",
+            "end": "2026-03-10T15:01:25.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T00:00:00.000Z",
+        "rangeEnd": "2026-03-11T00:00:00.000Z",
+        "rangeDurationMs": 86400000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T15:00:00.000Z",
+            "end": "2026-03-10T15:00:25.000Z",
+            "durationMs": 25000,
+            "app": "Terminal",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-sub-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Terminal",
+                "title": "Beacon - quick check 1 (synthetic)",
+                "start": "2026-03-10T15:00:00.000Z",
+                "end": "2026-03-10T15:00:25.000Z",
+                "durationMs": 25000,
+                "originalStart": "2026-03-10T15:00:00.000Z",
+                "originalEnd": "2026-03-10T15:00:25.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "idle",
+            "start": "2026-03-10T15:00:25.000Z",
+            "end": "2026-03-10T15:00:30.000Z",
+            "durationMs": 5000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sourceEventIds": ["afk-sub-i1"]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T15:00:30.000Z",
+            "end": "2026-03-10T15:00:55.000Z",
+            "durationMs": 25000,
+            "app": "Terminal",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-sub-2",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Terminal",
+                "title": "Beacon - quick check 2 (synthetic)",
+                "start": "2026-03-10T15:00:30.000Z",
+                "end": "2026-03-10T15:00:55.000Z",
+                "durationMs": 25000,
+                "originalStart": "2026-03-10T15:00:30.000Z",
+                "originalEnd": "2026-03-10T15:00:55.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          },
+          {
+            "kind": "idle",
+            "start": "2026-03-10T15:00:55.000Z",
+            "end": "2026-03-10T15:01:00.000Z",
+            "durationMs": 5000,
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sourceEventIds": ["afk-sub-i2"]
+          },
+          {
+            "kind": "active",
+            "start": "2026-03-10T15:01:00.000Z",
+            "end": "2026-03-10T15:01:25.000Z",
+            "durationMs": 25000,
+            "app": "Terminal",
+            "continuesBefore": false,
+            "continuesAfter": false,
+            "sources": [
+              {
+                "eventId": "win-sub-3",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Terminal",
+                "title": "Beacon - quick check 3 (synthetic)",
+                "start": "2026-03-10T15:01:00.000Z",
+                "end": "2026-03-10T15:01:25.000Z",
+                "durationMs": 25000,
+                "originalStart": "2026-03-10T15:01:00.000Z",
+                "originalEnd": "2026-03-10T15:01:25.000Z",
+                "continuesBefore": false,
+                "continuesAfter": false
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 75000,
+          "idleMs": 10000,
+          "unknownMs": 0
+        }
+      }
+    },
+    {
+      "id": "arbitrary-half-open-range-clipping",
+      "title": "Clip a spanning event on both ends of an arbitrary half-open range",
+      "description": "Queries a custom 30-minute range [09:15, 09:45) inside a 1-hour active window [09:00, 10:00), flagging both continuesBefore and continuesAfter while preserving original instants.",
+      "tags": ["arbitrary-range", "clipping"],
+      "input": {
+        "query": {
+          "kind": "half-open-range",
+          "deviceId": "workstation-alpha",
+          "reportingTimeZone": "UTC",
+          "start": "2026-03-10T09:15:00.000Z",
+          "end": "2026-03-10T09:45:00.000Z"
+        },
+        "windowEvents": [
+          {
+            "eventId": "win-range-1",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - range-slice.ts (synthetic)",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T10:00:00.000Z"
+          }
+        ],
+        "idleEvents": [
+          {
+            "eventId": "afk-range-1",
+            "bucketId": "aw-watcher-afk_workstation-alpha",
+            "deviceId": "workstation-alpha",
+            "status": "not-afk",
+            "start": "2026-03-10T09:00:00.000Z",
+            "end": "2026-03-10T10:00:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "rangeStart": "2026-03-10T09:15:00.000Z",
+        "rangeEnd": "2026-03-10T09:45:00.000Z",
+        "rangeDurationMs": 1800000,
+        "spans": [
+          {
+            "kind": "active",
+            "start": "2026-03-10T09:15:00.000Z",
+            "end": "2026-03-10T09:45:00.000Z",
+            "durationMs": 1800000,
+            "app": "Code Studio",
+            "continuesBefore": true,
+            "continuesAfter": true,
+            "sources": [
+              {
+                "eventId": "win-range-1",
+                "bucketId": "aw-watcher-window_workstation-alpha",
+                "app": "Code Studio",
+                "title": "Atlas - range-slice.ts (synthetic)",
+                "start": "2026-03-10T09:15:00.000Z",
+                "end": "2026-03-10T09:45:00.000Z",
+                "durationMs": 1800000,
+                "originalStart": "2026-03-10T09:00:00.000Z",
+                "originalEnd": "2026-03-10T10:00:00.000Z",
+                "continuesBefore": true,
+                "continuesAfter": true
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "activeMs": 1800000,
+          "idleMs": 0,
+          "unknownMs": 0
+        }
+      }
+    }
+  ]
+}

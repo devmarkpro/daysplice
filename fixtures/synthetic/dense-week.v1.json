@@ -1,0 +1,628 @@
+{
+  "contractVersion": "1.0",
+  "datasetId": "daysplice-synthetic-dense-week-v1",
+  "description": "Deterministic 7-day synthetic ActivityWatch dataset in America/New_York (Mon 2026-03-09 through Sun 2026-03-15) across three invented devices covering dense days, long labels, private titles, overlaps, idle conflicts, incomplete coverage, midnight crossing, duplicate evidence, sparse weekend activity, an empty day, and a device missing an idle watcher.",
+  "synthetic": true,
+  "reportingTimeZone": "America/New_York",
+  "dateRange": {
+    "startDate": "2026-03-09",
+    "endDate": "2026-03-15"
+  },
+  "devices": [
+    {
+      "deviceId": "workstation-alpha",
+      "hostname": "workstation-alpha",
+      "displayName": "Studio Workstation",
+      "windowBucketId": "aw-watcher-window_workstation-alpha",
+      "afkBucketId": "aw-watcher-afk_workstation-alpha"
+    },
+    {
+      "deviceId": "laptop-bravo",
+      "hostname": "laptop-bravo",
+      "displayName": "Travel Laptop",
+      "windowBucketId": "aw-watcher-window_laptop-bravo",
+      "afkBucketId": "aw-watcher-afk_laptop-bravo"
+    },
+    {
+      "deviceId": "studio-mini",
+      "hostname": "studio-mini",
+      "displayName": "Lab Mini (No Idle Watcher)",
+      "windowBucketId": "aw-watcher-window_studio-mini",
+      "afkBucketId": null
+    }
+  ],
+  "buckets": [
+    {
+      "id": "aw-watcher-window_workstation-alpha",
+      "type": "currentwindow",
+      "client": "aw-watcher-window",
+      "hostname": "workstation-alpha",
+      "created": "2026-03-01T12:00:00.000Z"
+    },
+    {
+      "id": "aw-watcher-afk_workstation-alpha",
+      "type": "afkstatus",
+      "client": "aw-watcher-afk",
+      "hostname": "workstation-alpha",
+      "created": "2026-03-01T12:00:00.000Z"
+    },
+    {
+      "id": "aw-watcher-window_laptop-bravo",
+      "type": "currentwindow",
+      "client": "aw-watcher-window",
+      "hostname": "laptop-bravo",
+      "created": "2026-03-01T12:00:00.000Z"
+    },
+    {
+      "id": "aw-watcher-afk_laptop-bravo",
+      "type": "afkstatus",
+      "client": "aw-watcher-afk",
+      "hostname": "laptop-bravo",
+      "created": "2026-03-01T12:00:00.000Z"
+    },
+    {
+      "id": "aw-watcher-window_studio-mini",
+      "type": "currentwindow",
+      "client": "aw-watcher-window",
+      "hostname": "studio-mini",
+      "created": "2026-03-01T12:00:00.000Z"
+    }
+  ],
+  "windowEventsByBucket": {
+    "aw-watcher-window_workstation-alpha": [
+      {
+        "id": 1001,
+        "timestamp": "2026-03-09T12:30:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Calendar", "title": "Atlas - Weekly Plan Review (synthetic)" }
+      },
+      {
+        "id": 1002,
+        "timestamp": "2026-03-09T12:45:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Team Chat", "title": "Atlas - Morning Standup Thread (synthetic)" }
+      },
+      {
+        "id": 1003,
+        "timestamp": "2026-03-09T13:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Atlas - interval-partitioner.ts (synthetic)" }
+      },
+      {
+        "id": 1004,
+        "timestamp": "2026-03-09T13:30:00.000Z",
+        "durationSeconds": 1500,
+        "data": { "app": "Code Studio", "title": "Atlas - interval-partitioner.test.ts (synthetic)" }
+      },
+      {
+        "id": 1005,
+        "timestamp": "2026-03-09T13:55:00.000Z",
+        "durationSeconds": 600,
+        "data": { "app": "Terminal", "title": "Atlas - npm run check (synthetic)" }
+      },
+      {
+        "id": 1006,
+        "timestamp": "2026-03-09T14:05:00.000Z",
+        "durationSeconds": 1800,
+        "data": {
+          "app": "Web Browser",
+          "title": "Orbit - Quarterly Architecture Review Specification and Long Accessibility Checklist Comparison Matrix (synthetic)"
+        }
+      },
+      {
+        "id": 1007,
+        "timestamp": "2026-03-09T14:15:00.000Z",
+        "durationSeconds": 600,
+        "data": { "app": "Notebook", "title": "Orbit - Nested Quick Note Overlap (synthetic)" }
+      },
+      {
+        "id": 1008,
+        "timestamp": "2026-03-09T14:45:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Video Call", "title": "Orbit - Product Design Sync (synthetic)" }
+      },
+      {
+        "id": 1009,
+        "timestamp": "2026-03-09T15:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Design Canvas", "title": "Orbit - Timeline Card Hierarchy (synthetic)" }
+      },
+      {
+        "id": 1010,
+        "timestamp": "2026-03-09T17:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Atlas - incomplete-coverage-demo.ts (synthetic)" }
+      },
+      {
+        "id": 1011,
+        "timestamp": "2026-03-09T17:30:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Notebook", "title": "Private note - household budget outline (synthetic)" }
+      },
+      {
+        "id": 1012,
+        "timestamp": "2026-03-09T17:45:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Code Studio", "title": "Atlas - day-ruler.tsx (synthetic)" }
+      },
+      {
+        "id": 1013,
+        "timestamp": "2026-03-09T18:05:00.000Z",
+        "durationSeconds": 600,
+        "data": { "app": "Code Studio", "title": "Atlas - day-ruler.module.css (synthetic)" }
+      },
+      {
+        "id": 1014,
+        "timestamp": "2026-03-09T18:15:00.000Z",
+        "durationSeconds": 300,
+        "data": { "app": "Terminal", "title": "Atlas - playwright smoke verification (synthetic)" }
+      },
+      {
+        "id": 1015,
+        "timestamp": "2026-03-09T18:20:00.000Z",
+        "durationSeconds": 600,
+        "data": { "app": "Web Browser", "title": "Beacon - Keyboard Focus Audit (synthetic)" }
+      },
+      {
+        "id": 1016,
+        "timestamp": "2026-03-09T18:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Atlas - disclosure-controls.tsx (synthetic)" }
+      },
+      {
+        "id": 1017,
+        "timestamp": "2026-03-09T19:00:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Team Chat", "title": "Beacon - PR Review Follow-up (synthetic)" }
+      },
+      {
+        "id": 1018,
+        "timestamp": "2026-03-09T19:15:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Docs Reader", "title": "Foundry - Contract Fixtures Guide (synthetic)" }
+      },
+      {
+        "id": 1019,
+        "timestamp": "2026-03-09T19:45:00.000Z",
+        "durationSeconds": 1500,
+        "data": { "app": "Code Studio", "title": "Foundry - contract-schema.ts (synthetic)" }
+      },
+      {
+        "id": 1020,
+        "timestamp": "2026-03-09T20:10:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Notebook", "title": "Atlas - End-of-Day Summary (synthetic)" }
+      },
+      {
+        "id": 2001,
+        "timestamp": "2026-03-10T13:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Video Call", "title": "Atlas - Architecture Check-in (synthetic)" }
+      },
+      {
+        "id": 2002,
+        "timestamp": "2026-03-10T13:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Video Call", "title": "Orbit - Sprint Planning (synthetic)" }
+      },
+      {
+        "id": 2003,
+        "timestamp": "2026-03-10T14:00:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Design Canvas", "title": "Orbit - Responsive 390px Frame (synthetic)" }
+      },
+      {
+        "id": 2004,
+        "timestamp": "2026-03-10T14:20:00.000Z",
+        "durationSeconds": 2400,
+        "data": { "app": "Code Studio", "title": "Atlas - fake-upstream.ts (synthetic)" }
+      },
+      {
+        "id": 2005,
+        "timestamp": "2026-03-10T15:00:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Terminal", "title": "Atlas - vitest contract suite (synthetic)" }
+      },
+      {
+        "id": 2006,
+        "timestamp": "2026-03-10T15:20:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Web Browser", "title": "Atlas - Pull Request Diff Review (synthetic)" }
+      },
+      {
+        "id": 2007,
+        "timestamp": "2026-03-10T17:00:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Code Studio", "title": "Foundry - json-vectors.ts (synthetic)" }
+      },
+      {
+        "id": 2008,
+        "timestamp": "2026-03-10T17:45:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Team Chat", "title": "Orbit - Visual Baseline Questions (synthetic)" }
+      },
+      {
+        "id": 2009,
+        "timestamp": "2026-03-10T18:00:00.000Z",
+        "durationSeconds": 2400,
+        "data": { "app": "Design Canvas", "title": "Beacon - Color Contrast Audit (synthetic)" }
+      },
+      {
+        "id": 2010,
+        "timestamp": "2026-03-10T18:40:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Beacon - tokens.css (synthetic)" }
+      },
+      {
+        "id": 2011,
+        "timestamp": "2026-03-10T19:10:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Docs Reader", "title": "Meridian - Timezone Edge Cases (synthetic)" }
+      },
+      {
+        "id": 2012,
+        "timestamp": "2026-03-10T19:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Notebook", "title": "Atlas - Release Notes Draft (synthetic)" }
+      },
+      {
+        "id": 2013,
+        "timestamp": "2026-03-11T03:55:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Code Studio", "title": "Atlas - midnight-crossing-patch.ts (synthetic)" }
+      },
+      {
+        "id": 3001,
+        "timestamp": "2026-03-11T13:00:00.000Z",
+        "durationSeconds": 3600,
+        "data": { "app": "Code Studio", "title": "Atlas - day-aggregation.ts (synthetic)" }
+      },
+      {
+        "id": 3002,
+        "timestamp": "2026-03-11T14:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Terminal", "title": "Atlas - benchmark synthetic fixtures (synthetic)" }
+      },
+      {
+        "id": 3003,
+        "timestamp": "2026-03-11T14:30:00.000Z",
+        "durationSeconds": 2400,
+        "data": { "app": "Design Canvas", "title": "Orbit - Idle Conflict States (synthetic)" }
+      },
+      {
+        "id": 3004,
+        "timestamp": "2026-03-11T15:10:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Team Chat", "title": "Atlas - QA Sign-off Thread (synthetic)" }
+      },
+      {
+        "id": 3005,
+        "timestamp": "2026-03-11T17:00:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Code Studio", "title": "Foundry - ci-pipeline.yml (synthetic)" }
+      },
+      {
+        "id": 3006,
+        "timestamp": "2026-03-11T17:45:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Web Browser", "title": "Meridian - Playwright Container Reference (synthetic)" }
+      },
+      {
+        "id": 3007,
+        "timestamp": "2026-03-11T18:15:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Code Studio", "title": "Atlas - keyboard-navigation.test.ts (synthetic)" }
+      },
+      {
+        "id": 3008,
+        "timestamp": "2026-03-11T19:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Docs Reader", "title": "Beacon - Accessibility Verification Log (synthetic)" }
+      },
+      {
+        "id": 4001,
+        "timestamp": "2026-03-12T12:45:00.000Z",
+        "durationSeconds": 300,
+        "data": { "app": "Calendar", "title": "Orbit - Daily Schedule Check (synthetic)" }
+      },
+      {
+        "id": 4002,
+        "timestamp": "2026-03-12T12:50:00.000Z",
+        "durationSeconds": 240,
+        "data": { "app": "Team Chat", "title": "Atlas - CI Status Check (synthetic)" }
+      },
+      {
+        "id": 4003,
+        "timestamp": "2026-03-12T12:54:00.000Z",
+        "durationSeconds": 360,
+        "data": { "app": "Code Studio", "title": "Atlas - quick-fix.ts (synthetic)" }
+      },
+      {
+        "id": 4004,
+        "timestamp": "2026-03-12T13:00:00.000Z",
+        "durationSeconds": 300,
+        "data": { "app": "Terminal", "title": "Atlas - lint check (synthetic)" }
+      },
+      {
+        "id": 4005,
+        "timestamp": "2026-03-12T13:05:00.000Z",
+        "durationSeconds": 180,
+        "data": { "app": "Web Browser", "title": "Atlas - Issue Tracker (synthetic)" }
+      },
+      {
+        "id": 4006,
+        "timestamp": "2026-03-12T13:08:00.000Z",
+        "durationSeconds": 420,
+        "data": { "app": "Notebook", "title": "Atlas - Triage Notes (synthetic)" }
+      },
+      {
+        "id": 4007,
+        "timestamp": "2026-03-12T13:15:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Code Studio", "title": "Atlas - coverage-matrix.ts (synthetic)" }
+      },
+      {
+        "id": 4008,
+        "timestamp": "2026-03-12T14:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Design Canvas", "title": "Orbit - Empty and Offline States (synthetic)" }
+      },
+      {
+        "id": 4009,
+        "timestamp": "2026-03-12T15:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Foundry - watcher-restart-gap.ts (synthetic)" }
+      },
+      {
+        "id": 4010,
+        "timestamp": "2026-03-12T17:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Video Call", "title": "Beacon - Weekly Demo Dry Run (synthetic)" }
+      },
+      {
+        "id": 4011,
+        "timestamp": "2026-03-12T17:30:00.000Z",
+        "durationSeconds": 2400,
+        "data": { "app": "Code Studio", "title": "Beacon - report-table.tsx (synthetic)" }
+      },
+      {
+        "id": 4012,
+        "timestamp": "2026-03-12T18:10:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Terminal", "title": "Beacon - full verification run (synthetic)" }
+      },
+      {
+        "id": 5001,
+        "timestamp": "2026-03-13T13:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Atlas - duplicate-evidence-check.ts (synthetic)" }
+      },
+      {
+        "id": 5002,
+        "timestamp": "2026-03-13T13:00:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Code Studio", "title": "Atlas - duplicate-evidence-check.ts (synthetic)" }
+      },
+      {
+        "id": 5003,
+        "timestamp": "2026-03-13T13:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Terminal", "title": "Atlas - release packaging dry-run (synthetic)" }
+      },
+      {
+        "id": 5004,
+        "timestamp": "2026-03-13T14:00:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "app": "Video Call", "title": "Orbit - Friday Showcase (synthetic)" }
+      },
+      {
+        "id": 5005,
+        "timestamp": "2026-03-13T14:45:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Docs Reader", "title": "Meridian - Changelog Review (synthetic)" }
+      },
+      {
+        "id": 5006,
+        "timestamp": "2026-03-13T16:30:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Notebook", "title": "Orbit - Retrospective Notes (synthetic)" }
+      },
+      {
+        "id": 5007,
+        "timestamp": "2026-03-13T17:00:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Team Chat", "title": "Atlas - Weekend Handoff (synthetic)" }
+      },
+      {
+        "id": 6001,
+        "timestamp": "2026-03-14T15:00:00.000Z",
+        "durationSeconds": 1500,
+        "data": { "app": "Docs Reader", "title": "Meridian - Time Interval Algebra Study (synthetic)" }
+      },
+      {
+        "id": 6002,
+        "timestamp": "2026-03-14T15:25:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Notebook", "title": "Meridian - Weekend Study Summary (synthetic)" }
+      }
+    ],
+    "aw-watcher-window_laptop-bravo": [
+      {
+        "id": 7001,
+        "timestamp": "2026-03-09T13:10:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Web Browser", "title": "Orbit - Travel Laptop Reading (synthetic)" }
+      },
+      {
+        "id": 7002,
+        "timestamp": "2026-03-09T13:30:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Notebook", "title": "Orbit - Offline Notes on Laptop (synthetic)" }
+      },
+      {
+        "id": 7003,
+        "timestamp": "2026-03-11T13:15:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "app": "Docs Reader", "title": "Beacon - Secondary Device Review (synthetic)" }
+      },
+      {
+        "id": 7004,
+        "timestamp": "2026-03-11T13:45:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Team Chat", "title": "Beacon - Mobile Check-in (synthetic)" }
+      }
+    ],
+    "aw-watcher-window_studio-mini": [
+      {
+        "id": 8001,
+        "timestamp": "2026-03-10T15:00:00.000Z",
+        "durationSeconds": 1200,
+        "data": { "app": "Terminal", "title": "Foundry - Lab Mini Build Node (synthetic)" }
+      },
+      {
+        "id": 8002,
+        "timestamp": "2026-03-10T15:20:00.000Z",
+        "durationSeconds": 900,
+        "data": { "app": "Docs Reader", "title": "Foundry - Build Verification Output (synthetic)" }
+      },
+      {
+        "id": 8003,
+        "timestamp": "2026-03-10T15:35:00.000Z",
+        "durationSeconds": 600,
+        "data": { "app": "Notebook", "title": "Foundry - Lab Mini Summary (synthetic)" }
+      }
+    ]
+  },
+  "afkEventsByBucket": {
+    "aw-watcher-afk_workstation-alpha": [
+      {
+        "id": 9101,
+        "timestamp": "2026-03-09T12:30:00.000Z",
+        "durationSeconds": 11700,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9102,
+        "timestamp": "2026-03-09T15:45:00.000Z",
+        "durationSeconds": 900,
+        "data": { "status": "afk" }
+      },
+      {
+        "id": 9103,
+        "timestamp": "2026-03-09T17:00:00.000Z",
+        "durationSeconds": 900,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9104,
+        "timestamp": "2026-03-09T17:15:00.000Z",
+        "durationSeconds": 600,
+        "data": { "status": "afk" }
+      },
+      {
+        "id": 9105,
+        "timestamp": "2026-03-09T17:30:00.000Z",
+        "durationSeconds": 10800,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9201,
+        "timestamp": "2026-03-10T13:00:00.000Z",
+        "durationSeconds": 10200,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9202,
+        "timestamp": "2026-03-10T15:50:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "status": "afk" }
+      },
+      {
+        "id": 9203,
+        "timestamp": "2026-03-10T17:00:00.000Z",
+        "durationSeconds": 10800,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9204,
+        "timestamp": "2026-03-11T03:55:00.000Z",
+        "durationSeconds": 900,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9301,
+        "timestamp": "2026-03-11T13:00:00.000Z",
+        "durationSeconds": 9000,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9302,
+        "timestamp": "2026-03-11T14:40:00.000Z",
+        "durationSeconds": 600,
+        "data": { "status": "afk" }
+      },
+      {
+        "id": 9303,
+        "timestamp": "2026-03-11T17:00:00.000Z",
+        "durationSeconds": 9000,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9401,
+        "timestamp": "2026-03-12T12:45:00.000Z",
+        "durationSeconds": 6300,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9402,
+        "timestamp": "2026-03-12T14:30:00.000Z",
+        "durationSeconds": 600,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9403,
+        "timestamp": "2026-03-12T17:00:00.000Z",
+        "durationSeconds": 5400,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9501,
+        "timestamp": "2026-03-13T13:00:00.000Z",
+        "durationSeconds": 8100,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9502,
+        "timestamp": "2026-03-13T15:15:00.000Z",
+        "durationSeconds": 1800,
+        "data": { "status": "afk" }
+      },
+      {
+        "id": 9503,
+        "timestamp": "2026-03-13T16:30:00.000Z",
+        "durationSeconds": 3000,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9601,
+        "timestamp": "2026-03-14T15:00:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "status": "not-afk" }
+      }
+    ],
+    "aw-watcher-afk_laptop-bravo": [
+      {
+        "id": 9701,
+        "timestamp": "2026-03-09T13:10:00.000Z",
+        "durationSeconds": 2100,
+        "data": { "status": "not-afk" }
+      },
+      {
+        "id": 9702,
+        "timestamp": "2026-03-11T13:15:00.000Z",
+        "durationSeconds": 2700,
+        "data": { "status": "not-afk" }
+      }
+    ]
+  }
+}
