@@ -116,7 +116,16 @@ function resolveOrgCell(
 }
 
 function sanitizeFilenameSlug(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  const replaced = value.replace(/[^a-zA-Z0-9_-]+/g, "-");
+  let start = 0;
+  while (start < replaced.length && replaced[start] === "-") {
+    start += 1;
+  }
+  let end = replaced.length;
+  while (end > start && replaced[end - 1] === "-") {
+    end -= 1;
+  }
+  return replaced.slice(start, end);
 }
 
 export function buildReportCsvFilename(input: {
