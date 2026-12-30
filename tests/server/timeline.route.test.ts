@@ -1,12 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { Writable } from "node:stream";
 import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
 import { afterEach, describe, expect, it } from "vitest";
 import {
   parseApiErrorResponseV1,
@@ -15,108 +10,20 @@ import {
 } from "../../src/contracts/index.ts";
 import { createApp } from "../../src/server/app.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
-import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
+import { createDayspliceService } from "../../src/server/service.ts";
 import {
-  startFakeActivityWatch,
-  type FakeActivityWatchServer,
-} from "../helpers/fakeActivityWatch.ts";
+  createLogCollector,
+  createServerTestHarness,
+  makeStandardAwBuckets,
+  sendRawHttpRequest,
+} from "../helpers/serverTestUtils.ts";
 
-const activeServices: DayspliceService[] = [];
-const activeFakeServers: FakeActivityWatchServer[] = [];
-const activeApps: { close(): Promise<void> }[] = [];
-const tempDirs: string[] = [];
-
-function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-timeline-test-"));
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function createFakeAw(
-  ...args: Parameters<typeof startFakeActivityWatch>
-): Promise<FakeActivityWatchServer> {
-  const server = await startFakeActivityWatch(...args);
-  activeFakeServers.push(server);
-  return server;
-}
-
-function sendRawHttpRequest(options: {
-  readonly port: number;
-  readonly path: string;
-  readonly method?: string;
-  readonly headers?: Record<string, string>;
-}): Promise<{
-  readonly statusCode: number;
-  readonly headers: http.IncomingHttpHeaders;
-  readonly body: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        host: "127.0.0.1",
-        port: options.port,
-        path: options.path,
-        method: options.method ?? "GET",
-        headers: options.headers,
-      },
-      (res) => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk: string) => {
-          body += chunk;
-        });
-        res.on("end", () => {
-          resolve({ statusCode: res.statusCode ?? 0, headers: res.headers, body });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
-  });
-}
-
-function createLogCollector(): {
-  readonly stream: Writable;
-  readonly getText: () => string;
-} {
-  const chunks: string[] = [];
-  const stream = new Writable({
-    write(chunk, _encoding, callback) {
-      chunks.push(String(chunk));
-      callback();
-    },
-  });
-  return {
-    stream,
-    getText: () => chunks.join(""),
-  };
-}
+const execFileAsync = promisify(execFile);
+const harness = createServerTestHarness("daysplice-timeline-test-");
+const { createTempDir, createFakeAw } = harness;
 
 afterEach(async () => {
-  while (activeApps.length > 0) {
-    const app = activeApps.pop();
-    if (app) {
-      await app.close();
-    }
-  }
-  while (activeServices.length > 0) {
-    const service = activeServices.pop();
-    if (service) {
-      await service.stop();
-    }
-  }
-  while (activeFakeServers.length > 0) {
-    const server = activeFakeServers.pop();
-    if (server) {
-      await server.close();
-    }
-  }
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  }
+  await harness.cleanup();
 });
 
 describe("GET /api/v1/timeline canonical reconstruction and reporting timezone", () => {
@@ -137,7 +44,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
     expect(config.reportingTimeZone).toBe("America/New_York");
 
     const app = await createApp(config);
-    activeApps.push(app);
+    harness.trackApp(app);
     await app.listen({ host: "127.0.0.1", port: 0 });
     const addr = app.server.address();
     if (addr === null || typeof addr !== "object") {
@@ -211,24 +118,8 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
   it("handles 23-hour spring-forward DST, 25-hour fall-back DST, 15m/10m/5m incomplete coverage, missing idle watcher, and arbitrary half-open ranges", async () => {
     const fakeAw = await createFakeAw({
       buckets: {
-        "aw-watcher-window_workstation-alpha": {
-          id: "aw-watcher-window_workstation-alpha",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "workstation-alpha",
-        },
-        "aw-watcher-afk_workstation-alpha": {
-          id: "aw-watcher-afk_workstation-alpha",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "workstation-alpha",
-        },
-        "aw-watcher-window_studio-mini": {
-          id: "aw-watcher-window_studio-mini",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "studio-mini",
-        },
+        ...makeStandardAwBuckets("workstation-alpha"),
+        ...makeStandardAwBuckets("studio-mini", { includeAfk: false }),
       },
       eventsByBucket: {
         "aw-watcher-window_workstation-alpha": [
@@ -308,7 +199,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       reportingTimeZone: "America/New_York",
       activityWatchUrl: fakeAw.url,
     });
-    activeServices.push(service);
+    harness.trackService(service);
     const addr = await service.start();
 
     // 23-hour spring-forward day
@@ -392,22 +283,9 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
     const privateTitle = "Private Legal Draft (synthetic)";
     const fakeAw = await createFakeAw({
       requiredApiKey: sentinelKey,
-      buckets: {
-        "aw-watcher-window_sec": {
-          id: "aw-watcher-window_sec",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "sec-host",
-        },
-        "aw-watcher-afk_sec": {
-          id: "aw-watcher-afk_sec",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "sec-host",
-        },
-      },
+      buckets: makeStandardAwBuckets("sec-host"),
       eventsByBucket: {
-        "aw-watcher-window_sec": [
+        "aw-watcher-window_sec-host": [
           {
             id: 1,
             timestamp: "2026-03-10T09:00:00.000Z",
@@ -415,7 +293,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
             data: { app: "Notes", title: privateTitle },
           },
         ],
-        "aw-watcher-afk_sec": [
+        "aw-watcher-afk_sec-host": [
           {
             id: 2,
             timestamp: "2026-03-10T09:00:00.000Z",
@@ -438,7 +316,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       logger: true,
     });
     const app = await createApp(config, { logStream: logs.stream });
-    activeApps.push(app);
+    harness.trackApp(app);
     await app.listen({ host: "127.0.0.1", port: 0 });
     const addr = app.server.address();
     if (addr === null || typeof addr !== "object") {
@@ -522,20 +400,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
   it("preserves original bounds, continuation flags, and nested overlap ownership when upstream ActivityWatch clips events to query range", async () => {
     const fakeAw = await createFakeAw({
       clipEventsToQueryRange: true,
-      buckets: {
-        "aw-watcher-window_workstation-alpha": {
-          id: "aw-watcher-window_workstation-alpha",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "workstation-alpha",
-        },
-        "aw-watcher-afk_workstation-alpha": {
-          id: "aw-watcher-afk_workstation-alpha",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "workstation-alpha",
-        },
-      },
+      buckets: makeStandardAwBuckets("workstation-alpha"),
       eventsByBucket: {
         "aw-watcher-window_workstation-alpha": [
           {
@@ -594,7 +459,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       reportingTimeZone: "America/New_York",
       activityWatchUrl: fakeAw.url,
     });
-    activeServices.push(service);
+    harness.trackService(service);
     const addr = await service.start();
 
     const day2Res = await fetch(
@@ -657,22 +522,9 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
     // B started later so B must own 00:00..01:00 on March 10 even with 6h chunks.
     const longAw = await createFakeAw({
       clipEventsToQueryRange: true,
-      buckets: {
-        "aw-watcher-window_long": {
-          id: "aw-watcher-window_long",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "long-host",
-        },
-        "aw-watcher-afk_long": {
-          id: "aw-watcher-afk_long",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "long-host",
-        },
-      },
+      buckets: makeStandardAwBuckets("long-host"),
       eventsByBucket: {
-        "aw-watcher-window_long": [
+        "aw-watcher-window_long-host": [
           {
             id: 701,
             timestamp: "2026-03-09T10:00:00.000Z",
@@ -686,7 +538,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
             data: { app: "Terminal", title: "Atlas - long-inner (synthetic)" },
           },
         ],
-        "aw-watcher-afk_long": [
+        "aw-watcher-afk_long-host": [
           {
             id: 703,
             timestamp: "2026-03-09T10:00:00.000Z",
@@ -705,7 +557,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       reportingTimeZone: "UTC",
       activityWatchUrl: longAw.url,
     });
-    activeServices.push(longService);
+    harness.trackService(longService);
     const longAddr = await longService.start();
 
     const longRes = await fetch(
@@ -743,7 +595,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
         maxRequestsPerBucket: 1,
       },
     });
-    activeServices.push(tightService);
+    harness.trackService(tightService);
     const tightAddr = await tightService.start();
 
     const tightRes = await fetch(
@@ -759,22 +611,9 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
     // 3) Saturated AFK read retaining not-afk while omitting an overlapping afk event must NOT inflate activeMs
     const satAw = await createFakeAw({
       clipEventsToQueryRange: true,
-      buckets: {
-        "aw-watcher-window_sat": {
-          id: "aw-watcher-window_sat",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "sat-host",
-        },
-        "aw-watcher-afk_sat": {
-          id: "aw-watcher-afk_sat",
-          type: "afkstatus",
-          client: "aw-watcher-afk",
-          hostname: "sat-host",
-        },
-      },
+      buckets: makeStandardAwBuckets("sat-host"),
       eventsByBucket: {
-        "aw-watcher-window_sat": [
+        "aw-watcher-window_sat-host": [
           {
             id: 801,
             timestamp: "2026-03-10T09:00:00.000Z",
@@ -782,7 +621,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
             data: { app: "Code Studio", title: "Atlas - sat-test.ts (synthetic)" },
           },
         ],
-        "aw-watcher-afk_sat": [
+        "aw-watcher-afk_sat-host": [
           {
             id: 802,
             timestamp: "2026-03-10T09:00:00.000Z",
@@ -812,7 +651,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
         maxRequestsPerBucket: 10,
       },
     });
-    activeServices.push(satService);
+    harness.trackService(satService);
     const satAddr = await satService.start();
 
     const satRes = await fetch(
@@ -828,16 +667,9 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
 
   it("rejects corrupt huge upstream durations cleanly without returning 500", async () => {
     const fakeAw = await createFakeAw({
-      buckets: {
-        "aw-watcher-window_bad": {
-          id: "aw-watcher-window_bad",
-          type: "currentwindow",
-          client: "aw-watcher-window",
-          hostname: "bad-host",
-        },
-      },
+      buckets: makeStandardAwBuckets("bad-host", { includeAfk: false }),
       eventsByBucket: {
-        "aw-watcher-window_bad": [
+        "aw-watcher-window_bad-host": [
           {
             id: 1,
             timestamp: "2026-03-10T09:00:00.000Z",
@@ -856,7 +688,7 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       reportingTimeZone: "UTC",
       activityWatchUrl: fakeAw.url,
     });
-    activeServices.push(service);
+    harness.trackService(service);
     const addr = await service.start();
 
     const res = await fetch(

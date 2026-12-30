@@ -1,8 +1,5 @@
 import fs from "node:fs";
-import http from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { Writable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEVICE_ACTIVITY_ENDPOINT_PATH,
@@ -16,111 +13,19 @@ import {
   assertSafeActivityWatchPath,
   resolveServerConfig,
 } from "../../src/server/config.ts";
-import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
+import { createDayspliceService } from "../../src/server/service.ts";
+import { createApp } from "../../src/server/app.ts";
 import {
-  createApp,
-} from "../../src/server/app.ts";
-import {
-  startFakeActivityWatch,
-  type FakeActivityWatchServer,
-} from "../helpers/fakeActivityWatch.ts";
+  createLogCollector,
+  createServerTestHarness,
+  sendRawHttpRequest,
+} from "../helpers/serverTestUtils.ts";
 
-const activeServices: DayspliceService[] = [];
-const activeFakeServers: FakeActivityWatchServer[] = [];
-const activeApps: { close(): Promise<void> }[] = [];
-const tempDirs: string[] = [];
-
-function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-aw-test-"));
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function createFakeAw(
-  ...args: Parameters<typeof startFakeActivityWatch>
-): Promise<FakeActivityWatchServer> {
-  const server = await startFakeActivityWatch(...args);
-  activeFakeServers.push(server);
-  return server;
-}
-
-function sendRawHttpRequest(options: {
-  readonly port: number;
-  readonly path: string;
-  readonly method?: string;
-  readonly headers?: Record<string, string>;
-}): Promise<{
-  readonly statusCode: number;
-  readonly headers: http.IncomingHttpHeaders;
-  readonly body: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        host: "127.0.0.1",
-        port: options.port,
-        path: options.path,
-        method: options.method ?? "GET",
-        headers: options.headers,
-      },
-      (res) => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk: string) => {
-          body += chunk;
-        });
-        res.on("end", () => {
-          resolve({ statusCode: res.statusCode ?? 0, headers: res.headers, body });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
-  });
-}
-
-function createLogCollector(): {
-  readonly stream: Writable;
-  readonly getText: () => string;
-} {
-  const chunks: string[] = [];
-  const stream = new Writable({
-    write(chunk, _encoding, callback) {
-      chunks.push(String(chunk));
-      callback();
-    },
-  });
-  return {
-    stream,
-    getText: () => chunks.join(""),
-  };
-}
+const harness = createServerTestHarness("daysplice-aw-test-");
+const { createTempDir, createFakeAw } = harness;
 
 afterEach(async () => {
-  while (activeApps.length > 0) {
-    const app = activeApps.pop();
-    if (app) {
-      await app.close();
-    }
-  }
-  while (activeServices.length > 0) {
-    const service = activeServices.pop();
-    if (service) {
-      await service.stop();
-    }
-  }
-  while (activeFakeServers.length > 0) {
-    const server = activeFakeServers.pop();
-    if (server) {
-      await server.close();
-    }
-  }
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  }
+  await harness.cleanup();
 });
 
 describe("ActivityWatch configuration and local config file", () => {
@@ -189,7 +94,7 @@ describe("ActivityWatch configuration and local config file", () => {
     expect(fromEnv.activityWatchApiKey).toBe(envKey);
 
     const service = createDayspliceService({ dataDir, serveClient: false });
-    activeServices.push(service);
+    harness.trackService(service);
     const publicConfig = service.getConfig();
     expect(publicConfig.hasActivityWatchApiKey).toBe(true);
     expect("activityWatchApiKey" in publicConfig).toBe(false);
@@ -263,7 +168,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
       reportingTimeZone: "UTC",
       activityWatchUrl: fakeAw.url,
     });
-    activeServices.push(service);
+    harness.trackService(service);
     const addr = await service.start();
 
     const devicesRes = await fetch(`${addr.baseUrl}${DEVICES_ENDPOINT_PATH}`);
@@ -332,7 +237,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
         chunkDurationMs: 6 * 60 * 60 * 1000,
       },
     });
-    activeServices.push(service);
+    harness.trackService(service);
     const addr = await service.start();
 
     // Empty day on workstation-alpha (2026-03-15 in America/New_York is EDT: 04:00Z..04:00Z)
@@ -470,7 +375,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
         maxRequestsPerBucket: 10,
       },
     });
-    activeServices.push(bisectService);
+    harness.trackService(bisectService);
     const bisectAddr = await bisectService.start();
 
     const bisectRes = await fetch(
@@ -495,7 +400,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
         maxRangeMs: 2 * 60 * 60 * 1000,
       },
     });
-    activeServices.push(tooWideService);
+    harness.trackService(tooWideService);
     const wideAddr = await tooWideService.start();
     const wideRes = await fetch(
       `${wideAddr.baseUrl}${DEVICE_ACTIVITY_ENDPOINT_PATH}?deviceId=dense-host&start=2026-03-10T00:00:00.000Z&end=2026-03-10T03:00:00.000Z`,
@@ -517,7 +422,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
         maxRequestsPerBucket: 10,
       },
     });
-    activeServices.push(saturatedService);
+    harness.trackService(saturatedService);
     const satAddr = await saturatedService.start();
     const satRes = await fetch(
       `${satAddr.baseUrl}${DEVICE_ACTIVITY_ENDPOINT_PATH}?deviceId=dense-host&start=2026-03-10T00:00:00.000Z&end=2026-03-10T02:00:00.000Z`,
@@ -549,7 +454,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
         maxRequestsPerBucket: 1,
       },
     });
-    activeServices.push(budgetService);
+    harness.trackService(budgetService);
     const budgetAddr = await budgetService.start();
     const budgetRes = await fetch(
       `${budgetAddr.baseUrl}${DEVICE_ACTIVITY_ENDPOINT_PATH}?deviceId=dense-host&start=2026-03-10T00:00:00.000Z&end=2026-03-10T02:00:00.000Z`,
@@ -577,7 +482,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
       activityWatchUrl: fakeAw.url,
       activityWatch: { requestTimeoutMs: 200 },
     });
-    activeServices.push(unauthService);
+    harness.trackService(unauthService);
     const unauthAddr = await unauthService.start();
 
     const r401 = await fetch(`${unauthAddr.baseUrl}${DEVICES_ENDPOINT_PATH}`);
@@ -596,7 +501,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
       activityWatchUrl: fakeAw.url,
       activityWatchApiKey: "wrong-synthetic-key-0001",
     });
-    activeServices.push(wrongKeyService);
+    harness.trackService(wrongKeyService);
     const wrongAddr = await wrongKeyService.start();
     const r403 = await fetch(`${wrongAddr.baseUrl}${DEVICES_ENDPOINT_PATH}`);
     expect(r403.status).toBe(502);
@@ -614,7 +519,7 @@ describe("ActivityWatch discovery, bounded reads, and error states", () => {
       activityWatchApiKey: sentinelKey,
       activityWatch: { requestTimeoutMs: 150 },
     });
-    activeServices.push(authService);
+    harness.trackService(authService);
     const authAddr = await authService.start();
 
     const rOk = await fetch(`${authAddr.baseUrl}${DEVICES_ENDPOINT_PATH}`);
@@ -698,7 +603,7 @@ describe("API local-read policy, logging redaction, and no persistent caching", 
       logger: true,
     });
     const app = await createApp(config, { logStream: logs.stream });
-    activeApps.push(app);
+    harness.trackApp(app);
     await app.listen({ host: "127.0.0.1", port: 0 });
     const addr = app.server.address();
     if (addr === null || typeof addr !== "object") {

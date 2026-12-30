@@ -9,6 +9,7 @@ import {
   timelineSpanV1Schema,
   type TimelineSpanV1,
 } from "./intervalVectors.ts";
+import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
 export const TIMELINE_ENDPOINT_PATH = "/api/v1/timeline" as const;
@@ -33,31 +34,6 @@ function isRealCalendarDate(value: string): boolean {
   );
 }
 
-function validateHalfOpenRange(
-  start: string,
-  end: string,
-  ctx: z.RefinementCtx,
-  expectedDurationMs?: number,
-): void {
-  const startMs = Date.parse(start);
-  const endMs = Date.parse(end);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    ctx.addIssue({
-      code: "custom",
-      message: `Invalid half-open interval [${start}, ${end}): end must be strictly after start.`,
-      path: ["end"],
-    });
-    return;
-  }
-  if (expectedDurationMs !== undefined && endMs - startMs !== expectedDurationMs) {
-    ctx.addIssue({
-      code: "custom",
-      message: `durationMs (${String(expectedDurationMs)}) must equal end - start (${String(endMs - startMs)}).`,
-      path: ["durationMs"],
-    });
-  }
-}
-
 export const isoCalendarDateV1Schema = z.iso
   .date()
   .refine(isRealCalendarDate, "Expected a valid calendar date in YYYY-MM-DD format.");
@@ -76,7 +52,7 @@ export const timelineHalfOpenRangeQueryV1Schema = z
     end: z.iso.datetime({ offset: true }),
   })
   .superRefine((query, ctx) => {
-    validateHalfOpenRange(query.start, query.end, ctx);
+    validateHalfOpenPair(query.start, query.end, ctx);
   });
 
 export const timelineQueryV1Schema = z.discriminatedUnion("kind", [
@@ -96,7 +72,7 @@ const timelineHttpHalfOpenRangeQuerySchema = z
     end: z.iso.datetime({ offset: true }),
   })
   .superRefine((query, ctx) => {
-    validateHalfOpenRange(query.start, query.end, ctx);
+    validateHalfOpenPair(query.start, query.end, ctx);
   });
 
 export const timelineHttpQueryV1Schema = z.union([
@@ -134,7 +110,7 @@ export const timelineRangeV1Schema = z
     durationMs: z.number().int().positive(),
   })
   .superRefine((range, ctx) => {
-    validateHalfOpenRange(range.start, range.end, ctx, range.durationMs);
+    validateHalfOpenPair(range.start, range.end, ctx, range.durationMs);
   });
 
 function validateTimelineSpansAndTotals(
