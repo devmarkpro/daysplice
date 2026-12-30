@@ -1,5 +1,6 @@
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -26,6 +27,8 @@ import {
   formatLocalDateInTimeZone,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  getTimelineSpanContinuationGroupId,
+  getTimelineSpanSelectionKey,
   type TimelineGestureKind,
   type TimelineGesturePreview,
 } from "../../domain/index.ts";
@@ -36,6 +39,7 @@ import {
   type ActiveTimelineGesture,
   type TimelineGestureTarget,
 } from "./useTimelineGesture.ts";
+import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
 
 type ManualEntrySpanV1 = Extract<EditedTimelineSpanV1, { readonly kind: "manual-entry" }>;
 type HiddenSpanV1 = Extract<EditedTimelineSpanV1, { readonly kind: "hidden" }>;
@@ -51,6 +55,7 @@ export interface TimelineCardEditHandlers {
     readonly suggestedLabel: string;
     readonly startIso: string;
     readonly endIso: string;
+    readonly targetDate?: string;
   }) => void;
   readonly onCorrectCaptured: (params: {
     readonly originLabel: string;
@@ -84,6 +89,10 @@ export interface TimelineCardListProps {
   readonly reportingTimeZone: string;
   readonly rangeStartIso: string;
   readonly rangeEndIso: string;
+  readonly selectedInterval?: SelectedIntervalRef | null;
+  readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
+  readonly savedScrollTopRef?: { readonly current: number | null };
+  readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
 }
 
@@ -103,6 +112,24 @@ function getSpanKey(span: EditedTimelineSpanV1): string {
     return `unknown:${span.reason}:${span.start}:${span.end}`;
   }
   return `idle:${span.start}:${span.end}`;
+}
+
+function isSpanSelectedInDay(
+  span: EditedTimelineSpanV1,
+  baseLocalDate: string,
+  selectedInterval: SelectedIntervalRef | null | undefined,
+): boolean {
+  if (selectedInterval === null || selectedInterval === undefined) {
+    return false;
+  }
+  if (selectedInterval.localDate !== baseLocalDate) {
+    return false;
+  }
+  const key = getTimelineSpanSelectionKey(span);
+  if (key === selectedInterval.selectionKey) {
+    return true;
+  }
+  return getTimelineSpanContinuationGroupId(span) === selectedInterval.continuationGroupId;
 }
 
 function formatContinuationText(continuesBefore: boolean, continuesAfter: boolean): string | null {
@@ -143,7 +170,9 @@ function formatGestureActionLabel(kind: TimelineGestureKind): string {
   return "Moving";
 }
 
-function toMinimalSourceAnchors(sources: readonly IntervalSourceReferenceV1[]): SourceAnchorV1[] {
+export function toMinimalSourceAnchors(
+  sources: readonly IntervalSourceReferenceV1[],
+): SourceAnchorV1[] {
   const seen = new Set<string>();
   const anchors: SourceAnchorV1[] = [];
   for (const source of sources) {
@@ -642,6 +671,7 @@ function ManualEntrySpanRow({
   baseLocalDate,
   rangeEndIso,
   isExpanded,
+  isSelected,
   onToggle,
   editHandlers,
   gesture,
@@ -654,6 +684,7 @@ function ManualEntrySpanRow({
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
   readonly isExpanded: boolean;
+  readonly isSelected: boolean;
   readonly onToggle: () => void;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
@@ -705,6 +736,7 @@ function ManualEntrySpanRow({
         className={styles.cardShell}
         data-kind="manual-entry"
         data-expanded={isExpanded}
+        data-selected={isSelected}
         data-draggable={gestureTarget !== null}
         data-dragging={isDraggingThis}
         data-conflict-target={isConflictTarget}
@@ -838,6 +870,7 @@ function HiddenSpanRow({
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
+  isSelected,
   editHandlers,
   gesture,
   destinationMarker,
@@ -846,6 +879,7 @@ function HiddenSpanRow({
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
+  readonly isSelected: boolean;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -881,6 +915,7 @@ function HiddenSpanRow({
       <div
         className={styles.gapCard}
         data-kind="hidden"
+        data-selected={isSelected}
         role="group"
         aria-label={`${reasonLabel} gap, ${startTime} to ${endTime}, ${durationLabel}`}
       >
@@ -942,6 +977,7 @@ function ActiveSpanRow({
   baseLocalDate,
   rangeEndIso,
   isExpanded,
+  isSelected,
   onToggle,
   editHandlers,
   gesture,
@@ -953,6 +989,7 @@ function ActiveSpanRow({
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
   readonly isExpanded: boolean;
+  readonly isSelected: boolean;
   readonly onToggle: () => void;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
@@ -997,6 +1034,7 @@ function ActiveSpanRow({
         className={styles.cardShell}
         data-kind="active"
         data-expanded={isExpanded}
+        data-selected={isSelected}
         data-draggable={gestureTarget !== null}
         data-dragging={isDraggingThis}
       >
@@ -1114,6 +1152,7 @@ function IdleSpanRow({
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
+  isSelected,
   editHandlers,
   gesture,
   destinationMarker,
@@ -1122,6 +1161,7 @@ function IdleSpanRow({
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
+  readonly isSelected: boolean;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -1146,6 +1186,7 @@ function IdleSpanRow({
       <div
         className={styles.gapCard}
         data-kind="idle"
+        data-selected={isSelected}
         role="group"
         aria-label={`Idle, ${startTime} to ${endTime}, ${durationLabel}`}
       >
@@ -1194,6 +1235,7 @@ function UnknownSpanRow({
   baseLocalDate,
   rangeEndIso,
   isExpanded,
+  isSelected,
   onToggle,
   editHandlers,
   gesture,
@@ -1204,6 +1246,7 @@ function UnknownSpanRow({
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
   readonly isExpanded: boolean;
+  readonly isSelected: boolean;
   readonly onToggle: () => void;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
@@ -1231,6 +1274,7 @@ function UnknownSpanRow({
         <div
           className={styles.gapCard}
           data-kind="unknown"
+          data-selected={isSelected}
           role="group"
           aria-label={`Unknown, missing window data, ${startTime} to ${endTime}, ${durationLabel}`}
         >
@@ -1287,7 +1331,12 @@ function UnknownSpanRow({
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
     >
-      <div className={styles.cardShell} data-kind="unknown" data-expanded={isExpanded}>
+      <div
+        className={styles.cardShell}
+        data-kind="unknown"
+        data-expanded={isExpanded}
+        data-selected={isSelected}
+      >
         <button
           type="button"
           className={styles.cardTrigger}
@@ -1379,11 +1428,34 @@ export function TimelineCardList({
   reportingTimeZone,
   rangeStartIso,
   rangeEndIso,
+  selectedInterval,
+  onSelectInterval,
+  savedScrollTopRef,
+  onScrollTopChange,
   editHandlers,
 }: TimelineCardListProps) {
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
+
+  useLayoutEffect(() => {
+    const container = viewportRef.current;
+    if (container === null) {
+      return;
+    }
+    const savedTop = savedScrollTopRef?.current ?? null;
+    if (savedTop !== null) {
+      container.scrollTop = savedTop;
+      return;
+    }
+    if (selectedInterval === null || selectedInterval === undefined) {
+      return;
+    }
+    const selectedEl = container.querySelector('[data-selected="true"]');
+    if (selectedEl instanceof HTMLElement && typeof selectedEl.scrollIntoView === "function") {
+      selectedEl.scrollIntoView({ block: "center" });
+    }
+  }, [savedScrollTopRef, selectedInterval]);
 
   const gesture = useTimelineGesture({
     deviceId,
@@ -1431,7 +1503,12 @@ export function TimelineCardList({
     return null;
   }
 
-  function toggleSpan(spanKey: string): void {
+  function toggleSpan(spanKey: string, span: EditedTimelineSpanV1): void {
+    onSelectInterval?.({
+      localDate: baseLocalDate,
+      selectionKey: getTimelineSpanSelectionKey(span),
+      continuationGroupId: getTimelineSpanContinuationGroupId(span),
+    });
     setExpandedKeys((current) => {
       const next = new Set(current);
       if (next.has(spanKey)) {
@@ -1449,7 +1526,10 @@ export function TimelineCardList({
       className={styles.timelineViewport}
       role="region"
       aria-label="Day timeline"
-      onScroll={gesture.handleViewportScroll}
+      onScroll={(event) => {
+        onScrollTopChange?.(event.currentTarget.scrollTop);
+        gesture.handleViewportScroll();
+      }}
     >
       <div className={styles.privacyHint}>
         <DayReviewIcon name="lock" />
@@ -1464,6 +1544,7 @@ export function TimelineCardList({
         {spans.map((span, index) => {
           const spanKey = getSpanKey(span);
           const isExpanded = expandedKeys.has(spanKey);
+          const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
           const destinationMarker = getMarkerForIndex(index);
 
           if (span.kind === "manual-entry") {
@@ -1476,7 +1557,8 @@ export function TimelineCardList({
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
                 isExpanded={isExpanded}
-                onToggle={() => toggleSpan(spanKey)}
+                isSelected={isSelected}
+                onToggle={() => toggleSpan(spanKey, span)}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 isConflictTarget={conflictingEntryIds.has(span.entryId)}
@@ -1493,6 +1575,7 @@ export function TimelineCardList({
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
+                isSelected={isSelected}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1510,7 +1593,8 @@ export function TimelineCardList({
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
                 isExpanded={isExpanded}
-                onToggle={() => toggleSpan(spanKey)}
+                isSelected={isSelected}
+                onToggle={() => toggleSpan(spanKey, span)}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1526,6 +1610,7 @@ export function TimelineCardList({
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
+                isSelected={isSelected}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1541,7 +1626,8 @@ export function TimelineCardList({
               baseLocalDate={baseLocalDate}
               rangeEndIso={rangeEndIso}
               isExpanded={isExpanded}
-              onToggle={() => toggleSpan(spanKey)}
+              isSelected={isSelected}
+              onToggle={() => toggleSpan(spanKey, span)}
               editHandlers={editHandlers}
               gesture={gesture}
               destinationMarker={destinationMarker}

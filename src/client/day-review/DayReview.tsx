@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiscoveredDeviceV1 } from "../../contracts/index.ts";
-import { formatLocalDateLabel, getLocalDateTimeInputParts } from "../../domain/index.ts";
+import {
+  formatLocalDateLabel,
+  formatLocalWeekRangeLabel,
+  getLocalDateTimeInputParts,
+  getLocalWeekDates,
+  sliceWeeklyEditedTimeline,
+} from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
@@ -12,13 +18,20 @@ import {
   useDayReview,
   type LoadError,
   type ReviewMode,
+  type TimelineRangeView,
 } from "./useDayReview.ts";
+import {
+  WeekTimelineGrid,
+  type SelectedIntervalRef,
+  type WeekScrollPosition,
+} from "./WeekTimelineGrid.tsx";
 
 export interface DayReviewProps {
   readonly liveClient: DayspliceClient;
   readonly initialMode?: ReviewMode;
   readonly initialDate?: string;
   readonly initialDeviceId?: string;
+  readonly initialRangeView?: TimelineRangeView;
 }
 
 function getDeviceLabel(device: DiscoveredDeviceV1, mode: ReviewMode): string {
@@ -79,8 +92,9 @@ function ErrorStatePanel({
 }
 
 function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): string | null {
-  if (review.timeline?.status === "ready") {
-    return review.timeline.data.reportingTimeZone;
+  const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
+  if (activeTimeline?.status === "ready") {
+    return activeTimeline.data.reportingTimeZone;
   }
   if (review.devices.status === "ready") {
     return review.devices.data.reportingTimeZone;
@@ -98,8 +112,9 @@ function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError 
   if (review.devices.status === "error") {
     return review.devices.error;
   }
-  if (review.timeline?.status === "error") {
-    return review.timeline.error;
+  const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
+  if (activeTimeline?.status === "error") {
+    return activeTimeline.error;
   }
   return null;
 }
@@ -109,19 +124,24 @@ export function DayReview({
   initialMode,
   initialDate,
   initialDeviceId,
+  initialRangeView,
 }: DayReviewProps) {
   const review = useDayReview({
     liveClient,
     ...(initialMode !== undefined ? { initialMode } : {}),
     ...(initialDate !== undefined ? { initialDate } : {}),
     ...(initialDeviceId !== undefined ? { initialDeviceId } : {}),
+    ...(initialRangeView !== undefined ? { initialRangeView } : {}),
   });
 
   const newEntryButtonRef = useRef<HTMLButtonElement>(null);
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
   const pendingFocusTargetRef = useRef<HTMLElement | "undo" | null>(null);
+  const dayScrollYRef = useRef<number | null>(null);
+  const weekScrollPosRef = useRef<WeekScrollPosition | null>(null);
 
+  const [selectedInterval, setSelectedInterval] = useState<SelectedIntervalRef | null>(null);
   const [editorState, setEditorState] = useState<{
     readonly scope: string;
     readonly session: EntryEditorSession;
@@ -132,11 +152,18 @@ export function DayReview({
   } | null>(null);
 
   const reportingTimeZone = resolveReportingTimeZone(review);
+  const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
 
-  const headingLabel =
-    review.selectedDate !== null && reportingTimeZone !== null
-      ? formatLocalDateLabel(review.selectedDate, reportingTimeZone)
-      : "Day review";
+  const headingLabel = (() => {
+    if (review.selectedDate === null || reportingTimeZone === null) {
+      return review.rangeView === "week" ? "Week review" : "Day review";
+    }
+    if (review.rangeView === "week") {
+      const weekDates = getLocalWeekDates(review.selectedDate);
+      return formatLocalWeekRangeLabel(weekDates[0], weekDates[6], reportingTimeZone);
+    }
+    return formatLocalDateLabel(review.selectedDate, reportingTimeZone);
+  })();
 
   const deviceList = review.devices.status === "ready" ? review.devices.data.devices : [];
   const activeDevice =
@@ -149,13 +176,84 @@ export function DayReview({
     activeError === null &&
     (review.health.status === "loading" ||
       review.devices.status === "loading" ||
-      review.timeline?.status === "loading");
+      activeTimelineResource?.status === "loading");
 
-  const readyTimeline = review.timeline?.status === "ready" ? review.timeline.data : null;
+  const currentWeekStartDate =
+    review.selectedDate !== null ? getLocalWeekDates(review.selectedDate)[0] : null;
+
+  const readyTimeline =
+    activeTimelineResource?.status === "ready" ? activeTimelineResource.data : null;
+
+  const fallbackReadyTimeline =
+    readyTimeline ??
+    (review.timeline?.status === "ready"
+      ? review.timeline.data
+      : review.weekTimeline?.status === "ready"
+        ? review.weekTimeline.data
+        : null);
+
+  const slicedWeek = useMemo(() => {
+    if (review.rangeView !== "week" || readyTimeline === null || currentWeekStartDate === null) {
+      return null;
+    }
+    return sliceWeeklyEditedTimeline({
+      anchorDate: currentWeekStartDate,
+      reportingTimeZone: readyTimeline.reportingTimeZone,
+      observedSpans: readyTimeline.observed.spans,
+      editedSpans: readyTimeline.edited.spans,
+    });
+  }, [review.rangeView, readyTimeline, currentWeekStartDate]);
+
   const isEditBusy = review.isMutating || review.isRefreshing;
-  const editorScope = `${review.mode}:${review.selectedDeviceId ?? ""}:${review.selectedDate ?? ""}`;
+  const editorScope = `${review.mode}:${review.selectedDeviceId ?? ""}:${currentWeekStartDate ?? ""}`;
   const activeEditorSession =
     editorState !== null && editorState.scope === editorScope ? editorState.session : null;
+
+  function switchRangeView(nextView: TimelineRangeView): void {
+    if (nextView === review.rangeView) {
+      return;
+    }
+    review.setRangeView(nextView);
+  }
+
+  function handleSelectInterval(next: SelectedIntervalRef): void {
+    setSelectedInterval((previous) => {
+      const changed =
+        previous === null ||
+        previous.localDate !== next.localDate ||
+        previous.selectionKey !== next.selectionKey;
+      if (changed) {
+        if (review.rangeView === "week") {
+          dayScrollYRef.current = null;
+        } else {
+          weekScrollPosRef.current = null;
+        }
+      }
+      return next;
+    });
+  }
+
+  function handleSelectDate(isoDate: string): void {
+    if (isoDate !== review.selectedDate) {
+      dayScrollYRef.current = null;
+      const nextWeekStart = getLocalWeekDates(isoDate)[0];
+      if (nextWeekStart !== currentWeekStartDate) {
+        weekScrollPosRef.current = null;
+      }
+    }
+    review.setDate(isoDate);
+  }
+
+  function handleOpenInDay(isoDate: string, selection: SelectedIntervalRef | null): void {
+    if (selection !== null) {
+      handleSelectInterval(selection);
+    }
+    if (isoDate !== review.selectedDate) {
+      dayScrollYRef.current = null;
+      review.setDate(isoDate);
+    }
+    review.setRangeView("day");
+  }
 
   useEffect(() => {
     const pending = pendingFocusTargetRef.current;
@@ -243,7 +341,10 @@ export function DayReview({
       ? {
           savedEntries: readyTimeline.edited.entries,
           isMutating: isEditBusy,
-          onCreateFromSpan: ({ originLabel, suggestedLabel, startIso, endIso }) => {
+          onCreateFromSpan: ({ originLabel, suggestedLabel, startIso, endIso, targetDate }) => {
+            if (targetDate !== undefined && targetDate !== review.selectedDate) {
+              handleSelectDate(targetDate);
+            }
             const startParts = getLocalDateTimeInputParts(startIso, readyTimeline.reportingTimeZone);
             const endParts = getLocalDateTimeInputParts(endIso, readyTimeline.reportingTimeZone);
             openEditor({
@@ -398,11 +499,8 @@ export function DayReview({
         }
       : undefined;
 
-  function renderEditorOrActionError() {
-    if (readyTimeline === null) {
-      return null;
-    }
-
+  let editorOrErrorContent = null;
+  if (activeError === null && fallbackReadyTimeline !== null) {
     if (activeEditorSession !== null) {
       let editorKey: string;
       if (activeEditorSession.mode === "create") {
@@ -415,14 +513,14 @@ export function DayReview({
         editorKey = `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
       }
 
-      return (
+      editorOrErrorContent = (
         <EntryEditorPanel
           key={editorKey}
           session={activeEditorSession}
-          deviceId={readyTimeline.device.deviceId}
-          reportingTimeZone={readyTimeline.reportingTimeZone}
-          savedEntries={readyTimeline.edited.entries}
-          isMutating={isEditBusy}
+          deviceId={fallbackReadyTimeline.device.deviceId}
+          reportingTimeZone={fallbackReadyTimeline.reportingTimeZone}
+          savedEntries={fallbackReadyTimeline.edited.entries}
+          isMutating={isEditBusy || isLoading}
           mutationError={review.mutationError}
           onCancel={() => closeEditor()}
           onReload={() => review.refreshTimeline()}
@@ -438,10 +536,8 @@ export function DayReview({
           onMerge={(payload) => review.mergeEntries(payload)}
         />
       );
-    }
-
-    if (review.mutationError !== null) {
-      return (
+    } else if (review.mutationError !== null) {
+      editorOrErrorContent = (
         <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
           <div className={styles.failedSaveHeader}>
             <DayReviewIcon name="alert" />
@@ -477,8 +573,6 @@ export function DayReview({
         </div>
       );
     }
-
-    return null;
   }
 
   function renderMainContent() {
@@ -498,7 +592,7 @@ export function DayReview({
           <span className={styles.stateIcon} data-tone="neutral">
             <DayReviewIcon name="clock" />
           </span>
-          <h2>Loading day activity…</h2>
+          <h2>{review.rangeView === "week" ? "Loading week activity…" : "Loading day activity…"}</h2>
           <p className={styles.stateCopy}>
             Reconstructing observed intervals in {reportingTimeZone ?? "reporting timezone"}.
           </p>
@@ -576,9 +670,25 @@ export function DayReview({
           </div>
         )}
 
-        {renderEditorOrActionError()}
-
-        {showEmptyState ? (
+        {review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
+          <WeekTimelineGrid
+            slicedWeek={slicedWeek}
+            viewBasis={review.viewBasis}
+            selectedDate={review.selectedDate}
+            selectedInterval={selectedInterval}
+            reportingTimeZone={readyTimeline.reportingTimeZone}
+            savedEntries={readyTimeline.edited.entries}
+            missingWindowWatcher={readyTimeline.state === "missing-watcher"}
+            savedScrollPositionRef={weekScrollPosRef}
+            onScrollPositionChange={(pos) => {
+              weekScrollPosRef.current = pos;
+            }}
+            onSelectDate={handleSelectDate}
+            onSelectInterval={handleSelectInterval}
+            onOpenInDay={handleOpenInDay}
+            editHandlers={editHandlers}
+          />
+        ) : showEmptyState ? (
           <div className={styles.statePanel} role="status">
             <span className={styles.stateIcon} data-tone="neutral">
               <DayReviewIcon name={readyTimeline.state === "missing-watcher" ? "info" : "clock"} />
@@ -612,6 +722,12 @@ export function DayReview({
             reportingTimeZone={readyTimeline.reportingTimeZone}
             rangeStartIso={readyTimeline.range.start}
             rangeEndIso={readyTimeline.range.end}
+            selectedInterval={selectedInterval}
+            onSelectInterval={handleSelectInterval}
+            savedScrollTopRef={dayScrollYRef}
+            onScrollTopChange={(scrollTop) => {
+              dayScrollYRef.current = scrollTop;
+            }}
             editHandlers={editHandlers}
           />
         )}
@@ -630,7 +746,9 @@ export function DayReview({
               </svg>
               Daysplice
             </a>
-            <span className={styles.mastheadLabel}>Day review</span>
+            <span className={styles.mastheadLabel}>
+              {review.rangeView === "week" ? "Week review" : "Day review"}
+            </span>
           </div>
 
           <div className={styles.mastheadTools}>
@@ -670,9 +788,17 @@ export function DayReview({
               <div className={styles.stepButtons}>
                 <button
                   type="button"
-                  aria-label="Previous day"
+                  aria-label={review.rangeView === "week" ? "Previous week" : "Previous day"}
                   disabled={!isDateNavigationReady}
-                  onClick={review.goToPreviousDay}
+                  onClick={() => {
+                    dayScrollYRef.current = null;
+                    weekScrollPosRef.current = null;
+                    if (review.rangeView === "week") {
+                      review.goToPreviousWeek();
+                    } else {
+                      review.goToPreviousDay();
+                    }
+                  }}
                 >
                   <DayReviewIcon name="left" />
                 </button>
@@ -680,15 +806,27 @@ export function DayReview({
                   type="button"
                   className={styles.todayButton}
                   disabled={!isDateNavigationReady || review.selectedDate === review.todayDate}
-                  onClick={review.goToToday}
+                  onClick={() => {
+                    dayScrollYRef.current = null;
+                    weekScrollPosRef.current = null;
+                    review.goToToday();
+                  }}
                 >
                   {review.mode === "demo" ? "Demo day 1" : "Today"}
                 </button>
                 <button
                   type="button"
-                  aria-label="Next day"
+                  aria-label={review.rangeView === "week" ? "Next week" : "Next day"}
                   disabled={!isDateNavigationReady}
-                  onClick={review.goToNextDay}
+                  onClick={() => {
+                    dayScrollYRef.current = null;
+                    weekScrollPosRef.current = null;
+                    if (review.rangeView === "week") {
+                      review.goToNextWeek();
+                    } else {
+                      review.goToNextDay();
+                    }
+                  }}
                 >
                   <DayReviewIcon name="right" />
                 </button>
@@ -699,8 +837,24 @@ export function DayReview({
                 aria-label="Select date"
                 value={review.selectedDate ?? ""}
                 disabled={!isDateNavigationReady}
-                onChange={(event) => review.setDate(event.target.value)}
+                onChange={(event) => handleSelectDate(event.target.value)}
               />
+              <div className={styles.modeSwitch} role="group" aria-label="Calendar range">
+                <button
+                  type="button"
+                  aria-pressed={review.rangeView === "day"}
+                  onClick={() => switchRangeView("day")}
+                >
+                  Day
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={review.rangeView === "week"}
+                  onClick={() => switchRangeView("week")}
+                >
+                  Week
+                </button>
+              </div>
             </div>
           </div>
 
@@ -781,11 +935,17 @@ export function DayReview({
           ) : null}
         </div>
 
-        <div className={styles.workspace}>
+        <div className={styles.workspace} data-range-view={review.rangeView}>
           <section
             className={styles.timelinePanel}
             aria-label={
-              review.viewBasis === "edited" ? "Edited day activity" : "Observed day activity"
+              review.rangeView === "week"
+                ? review.viewBasis === "edited"
+                  ? "Edited week activity"
+                  : "Observed week activity"
+                : review.viewBasis === "edited"
+                  ? "Edited day activity"
+                  : "Observed day activity"
             }
           >
             <div className={styles.panelHeader}>
@@ -800,16 +960,19 @@ export function DayReview({
               </span>
             </div>
 
+            {editorOrErrorContent}
             {renderMainContent()}
           </section>
 
           <DaySummarySidebar
             mode={review.mode}
+            rangeView={review.rangeView}
             viewBasis={review.viewBasis}
             selectedDate={review.selectedDate}
             reportingTimeZone={reportingTimeZone}
             health={review.health}
-            timeline={review.timeline}
+            timeline={activeTimelineResource}
+            slicedWeek={slicedWeek}
             onRefresh={review.refreshTimeline}
           />
         </div>

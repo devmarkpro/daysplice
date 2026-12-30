@@ -723,7 +723,13 @@ function appendEditedSpan(spans: EditedTimelineSpan[], next: EditedTimelineSpan)
   spans.push(next);
 }
 
-function sumEditedTotals(spans: readonly EditedTimelineSpan[]): EditedTimelineTotals {
+/**
+ * Sums exact millisecond totals across Edited timeline spans without rounding.
+ * Shared across Day, Week, Reports, and MCP so Edited totals never diverge.
+ */
+export function computeEditedTimelineTotals(
+  spans: readonly EditedTimelineSpan[],
+): EditedTimelineTotals {
   let observedActiveMs = 0;
   let manualEntryMs = 0;
   let hiddenMs = 0;
@@ -1222,6 +1228,6 @@ export function reconstructEditedTimeline(input: {
     rangeDurationMs: input.observed.rangeDurationMs,
     observed: input.observed,
     spans,
-    totals: sumEditedTotals(spans),
+    totals: computeEditedTimelineTotals(spans),
   };
 }

@@ -40,6 +40,7 @@
   --ds-text-total-line: 40px;
 
   /* 4 px spacing grid */
+  --ds-space-half: 2px;
   --ds-space-1: 4px;
   --ds-space-2: 8px;
   --ds-space-3: 12px;
@@ -64,6 +65,12 @@
   --ds-sidebar-max: 360px;
   --ds-ruler-width: 56px;
   --ds-ruler-width-compact: 44px;
+  --ds-week-ruler-width: 60px;
+  --ds-week-ruler-width-dst: 116px;
+  --ds-week-header-scroll-padding: 60px;
+  --ds-week-column-min: 108px;
+  --ds-week-minute-height: 1.5px;
+  --ds-week-viewport-max-height: 620px;
   --ds-duration-min-width: 52px;
 
   /* Radii and lifted shadows */

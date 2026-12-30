@@ -18,6 +18,7 @@ import type {
 import {
   addCalendarDays,
   formatLocalDateInTimeZone,
+  getLocalWeekRange,
   isValidIsoDate,
 } from "../../domain/index.ts";
 import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
@@ -25,6 +26,7 @@ import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
 
 export type ReviewMode = "live" | "demo";
 export type TimelineViewBasis = "edited" | "observed";
+export type TimelineRangeView = "day" | "week";
 
 export interface LoadError {
   readonly message: string;
@@ -46,6 +48,7 @@ export interface UseDayReviewOptions {
   readonly initialMode?: ReviewMode;
   readonly initialDate?: string;
   readonly initialDeviceId?: string;
+  readonly initialRangeView?: TimelineRangeView;
 }
 
 export interface StatusAnnouncement {
@@ -56,11 +59,14 @@ export interface StatusAnnouncement {
 export interface DayReviewController {
   readonly mode: ReviewMode;
   readonly setMode: (nextMode: ReviewMode) => void;
+  readonly rangeView: TimelineRangeView;
+  readonly setRangeView: (nextView: TimelineRangeView) => void;
   readonly viewBasis: TimelineViewBasis;
   readonly setViewBasis: (basis: TimelineViewBasis) => void;
   readonly health: AsyncResource<HealthResponseV1>;
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly selectedDeviceId: string | null;
   readonly selectedDate: string | null;
   readonly todayDate: string | null;
@@ -72,6 +78,8 @@ export interface DayReviewController {
   readonly setDate: (isoDate: string) => void;
   readonly goToPreviousDay: () => void;
   readonly goToNextDay: () => void;
+  readonly goToPreviousWeek: () => void;
+  readonly goToNextWeek: () => void;
   readonly goToToday: () => void;
   readonly retry: () => void;
   readonly refreshTimeline: () => void;
@@ -152,6 +160,7 @@ function readInitialUrlSelection(): {
   readonly mode?: ReviewMode;
   readonly date?: string;
   readonly device?: string;
+  readonly rangeView?: TimelineRangeView;
 } {
   try {
     const pathname = window.location.pathname;
@@ -159,12 +168,18 @@ function readInitialUrlSelection(): {
     const modeParam = params.get("mode");
     const dateParam = params.get("date");
     const deviceParam = params.get("device");
+    const viewParam = params.get("view");
 
     let mode: ReviewMode | undefined;
     if (pathname === "/demo" || modeParam === "demo") {
       mode = "demo";
     } else if (modeParam === "live") {
       mode = "live";
+    }
+
+    let rangeView: TimelineRangeView | undefined;
+    if (viewParam === "week" || viewParam === "day") {
+      rangeView = viewParam;
     }
 
     const date = dateParam !== null && isValidIsoDate(dateParam) ? dateParam : undefined;
@@ -174,6 +189,7 @@ function readInitialUrlSelection(): {
       ...(mode !== undefined ? { mode } : {}),
       ...(date !== undefined ? { date } : {}),
       ...(device !== undefined ? { device } : {}),
+      ...(rangeView !== undefined ? { rangeView } : {}),
     };
   } catch {
     return {};
@@ -186,6 +202,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const [mode, setModeState] = useState<ReviewMode>(
     () => options.initialMode ?? urlDefaults.mode ?? "live",
+  );
+  const [rangeView, setRangeViewState] = useState<TimelineRangeView>(
+    () => options.initialRangeView ?? urlDefaults.rangeView ?? "day",
   );
   const [viewBasis, setViewBasis] = useState<TimelineViewBasis>("edited");
   const [attempt, setAttempt] = useState(0);
@@ -244,6 +263,18 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }));
 
   const [timelineEntry, setTimelineEntry] = useState<{
+    readonly client: DayspliceClient;
+    readonly baseKey: string;
+    readonly refreshVersion: number;
+    readonly resource: AsyncResource<EditedTimelineResponseV1>;
+  }>(() => ({
+    client: activeClient,
+    baseKey: "",
+    refreshVersion: -1,
+    resource: { status: "loading" },
+  }));
+
+  const [weekTimelineEntry, setWeekTimelineEntry] = useState<{
     readonly client: DayspliceClient;
     readonly baseKey: string;
     readonly refreshVersion: number;
@@ -371,14 +402,38 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     return chooseDefaultDeviceId(devices.data.devices, preferredDeviceByMode[mode]);
   }, [devices, preferredDeviceByMode, mode]);
 
+  const reportingTimeZone =
+    health.status === "ready"
+      ? health.data.reportingTimeZone
+      : devices.status === "ready"
+        ? devices.data.reportingTimeZone
+        : null;
+
+  const weekRange = useMemo(() => {
+    if (selectedDate === null || reportingTimeZone === null) {
+      return null;
+    }
+    return getLocalWeekRange(selectedDate, reportingTimeZone);
+  }, [selectedDate, reportingTimeZone]);
+
   const timelineBaseKey =
     selectedDeviceId !== null && selectedDate !== null
       ? `${scopeKey}:${selectedDeviceId}:${selectedDate}`
       : "";
 
-  // 3. Load combined Observed + Edited timeline when device, date, or mutation version changes
+  const weekBaseKey =
+    selectedDeviceId !== null && weekRange !== null
+      ? `${scopeKey}:${selectedDeviceId}:${weekRange.weekStartDate}`
+      : "";
+
+  // 3a. Load single-day Observed + Edited timeline when in Day view
   useEffect(() => {
-    if (selectedDeviceId === null || selectedDate === null || timelineBaseKey === "") {
+    if (
+      rangeView !== "day" ||
+      selectedDeviceId === null ||
+      selectedDate === null ||
+      timelineBaseKey === ""
+    ) {
       return;
     }
 
@@ -426,21 +481,92 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     return () => {
       controller.abort();
     };
-  }, [activeClient, selectedDeviceId, selectedDate, timelineBaseKey, mutationRefresh]);
+  }, [rangeView, activeClient, selectedDeviceId, selectedDate, timelineBaseKey, mutationRefresh]);
+
+  // 3b. Load atomic 7-day Observed + Edited timeline when in Week view
+  useEffect(() => {
+    if (
+      rangeView !== "week" ||
+      selectedDeviceId === null ||
+      weekRange === null ||
+      weekBaseKey === ""
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const deviceId = selectedDeviceId;
+    const start = weekRange.start;
+    const end = weekRange.end;
+    const baseKey = weekBaseKey;
+    const targetRefreshVersion = mutationRefresh;
+
+    async function loadWeekTimeline(): Promise<void> {
+      try {
+        const data = await activeClient.getEditedTimeline(
+          {
+            kind: "half-open-range",
+            deviceId,
+            start,
+            end,
+          },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setWeekTimelineEntry({
+            client: activeClient,
+            baseKey,
+            refreshVersion: targetRefreshVersion,
+            resource: { status: "ready", data },
+          });
+        }
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setWeekTimelineEntry({
+          client: activeClient,
+          baseKey,
+          refreshVersion: targetRefreshVersion,
+          resource: {
+            status: "error",
+            error: toLoadError(error, "Unable to load activity for this week."),
+          },
+        });
+      }
+    }
+
+    void loadWeekTimeline();
+    return () => {
+      controller.abort();
+    };
+  }, [rangeView, activeClient, selectedDeviceId, weekRange, weekBaseKey, mutationRefresh]);
 
   let timeline: AsyncResource<EditedTimelineResponseV1> | null = null;
-  let isRefreshing = false;
+  let isDayRefreshing = false;
   if (timelineBaseKey !== "") {
     const matchesBase =
       timelineEntry.client === activeClient && timelineEntry.baseKey === timelineBaseKey;
     timeline = matchesBase ? timelineEntry.resource : { status: "loading" };
-    isRefreshing = matchesBase && timelineEntry.refreshVersion !== mutationRefresh;
+    isDayRefreshing = matchesBase && timelineEntry.refreshVersion !== mutationRefresh;
   }
+
+  let weekTimeline: AsyncResource<EditedTimelineResponseV1> | null = null;
+  let isWeekRefreshing = false;
+  if (weekBaseKey !== "") {
+    const matchesBase =
+      weekTimelineEntry.client === activeClient && weekTimelineEntry.baseKey === weekBaseKey;
+    weekTimeline = matchesBase ? weekTimelineEntry.resource : { status: "loading" };
+    isWeekRefreshing = matchesBase && weekTimelineEntry.refreshVersion !== mutationRefresh;
+  }
+
+  const isRefreshing = rangeView === "week" ? isWeekRefreshing : isDayRefreshing;
+  const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
   useEffect(() => {
     currentRevisionRef.current =
-      timeline?.status === "ready" ? timeline.data.revision : undefined;
-  }, [timeline]);
+      activeTimelineResource?.status === "ready" ? activeTimelineResource.data.revision : undefined;
+  }, [activeTimelineResource]);
 
   const announce = useCallback((text: string) => {
     announcementIdRef.current += 1;
@@ -681,6 +807,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setModeState(nextMode);
   }, []);
 
+  const setRangeView = useCallback((nextView: TimelineRangeView) => {
+    setRangeViewState(nextView);
+  }, []);
+
   const setDeviceId = useCallback(
     (deviceId: string) => {
       setMutationError(null);
@@ -718,6 +848,24 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setDateByMode((current) => ({ ...current, [mode]: next }));
   }, [mode, selectedDate]);
 
+  const goToPreviousWeek = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const prev = addCalendarDays(selectedDate, -7);
+    setDateByMode((current) => ({ ...current, [mode]: prev }));
+  }, [mode, selectedDate]);
+
+  const goToNextWeek = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const next = addCalendarDays(selectedDate, 7);
+    setDateByMode((current) => ({ ...current, [mode]: next }));
+  }, [mode, selectedDate]);
+
   const goToToday = useCallback(() => {
     if (todayDate === null) {
       return;
@@ -743,11 +891,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   return {
     mode,
     setMode,
+    rangeView,
+    setRangeView,
     viewBasis,
     setViewBasis,
     health,
     devices,
     timeline,
+    weekTimeline,
     selectedDeviceId,
     selectedDate,
     todayDate,
@@ -759,6 +910,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setDate,
     goToPreviousDay,
     goToNextDay,
+    goToPreviousWeek,
+    goToNextWeek,
     goToToday,
     retry,
     refreshTimeline,

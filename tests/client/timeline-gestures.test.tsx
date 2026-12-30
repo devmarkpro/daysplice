@@ -1,14 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDayspliceClient, DayspliceApiError, type ClientTransport } from "../../src/client/api/index.ts";
+import { DayspliceApiError } from "../../src/client/api/index.ts";
 import { App } from "../../src/client/App.tsx";
 import { GESTURE_PX_PER_5_MIN } from "../../src/domain/index.ts";
-import { createApp } from "../../src/server/app.ts";
-import { createUiSessionManager } from "../../src/server/auth/index.ts";
-import { resolveServerConfig } from "../../src/server/config.ts";
-import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
-import { startFakeActivityWatch } from "../helpers/fakeActivityWatch.ts";
+import { createLiveClientTestHarness } from "../helpers/liveClientHarness.ts";
 
 const activeClosers: (() => Promise<void>)[] = [];
 
@@ -25,50 +21,9 @@ afterEach(async () => {
 });
 
 async function setupGestureApp() {
-  const fakeAw = await startFakeActivityWatch({ clipEventsToQueryRange: true });
-  activeClosers.push(() => fakeAw.close());
-
-  const uiSessions = createUiSessionManager({
-    now: () => new Date("2026-03-09T18:00:00.000Z"),
-  });
-  const issued = uiSessions.issueSession();
-  const repo = createInMemoryTimelineRepository({
-    now: () => new Date("2026-03-09T18:00:00.000Z"),
-  });
-
-  const app = await createApp(
-    resolveServerConfig({
-      serveClient: false,
-      reportingTimeZone: "America/New_York",
-      activityWatchUrl: fakeAw.url,
-      now: () => new Date("2026-03-09T18:00:00.000Z"),
-    }),
-    { timelineRepository: repo, uiSessionManager: uiSessions },
-  );
-  activeClosers.push(() => app.close());
-
-  const transport: ClientTransport = {
-    async request(req) {
-      const injected = await app.inject({
-        method: req.method,
-        url: req.path,
-        headers: {
-          host: "127.0.0.1:43110",
-          origin: "http://127.0.0.1:43110",
-          cookie: `daysplice_ui_session=${issued.session.sessionId}`,
-          ...(req.headers ?? {}),
-          ...(req.body !== undefined ? { "content-type": "application/json" } : {}),
-        },
-        ...(req.body !== undefined ? { payload: JSON.stringify(req.body) } : {}),
-      });
-      return {
-        status: injected.statusCode,
-        body: injected.body.length > 0 ? JSON.parse(injected.body) : null,
-      };
-    },
-  };
-
-  return { client: createDayspliceClient(transport), repo };
+  const harness = await createLiveClientTestHarness();
+  activeClosers.push(() => harness.close());
+  return harness;
 }
 
 describe("Daily timeline direct move and resize gestures (#10)", () => {
