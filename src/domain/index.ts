@@ -179,6 +179,17 @@ export {
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
 export {
+  DEFAULT_TREEMAP_MAX_VISIBLE_CHILDREN,
+  DEFAULT_TREEMAP_MIN_TILE_SHARE_RATIO,
+  TREEMAP_OTHER_KEY,
+  buildCategoryTreemap,
+  type CategoryTreemapLeaf,
+  type CategoryTreemapModel,
+  type CategoryTreemapNode,
+  type CategoryTreemapOtherGroup,
+  type CategoryTreemapTile,
+} from "./reportHierarchy.ts";
+export {
   buildCategoryDistribution,
   buildHeatmapTimeSlots,
   computeCategoryHeatmap,

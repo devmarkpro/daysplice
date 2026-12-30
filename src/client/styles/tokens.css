@@ -118,6 +118,11 @@
   --ds-report-ring-min-width: 240px;
   --ds-report-heatmap-height: 280px;
   --ds-report-line-height: 240px;
+  --ds-report-treemap-height: 360px;
+  --ds-treemap-header-height: 24px;
+  --ds-treemap-label-line-height: 16px;
+  --ds-treemap-label-pad-y: 4px;
+  --ds-treemap-label-pad-x: 6px;
   --ds-focus-scale-max-width: 440px;
   --ds-chart-symbol-size: 8px;
   --ds-chart-symbol-size-lg: 9px;

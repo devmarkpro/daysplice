@@ -128,6 +128,41 @@ export function afkEvt(
   };
 }
 
+export function buildEditedActivityReport(input: {
+  readonly query: ObservedTimelineQuery;
+  readonly windowEvents: readonly ObservedWindowEventInput[];
+  readonly idleEvents: readonly ObservedIdleEventInput[];
+  readonly rules?: readonly AssignmentRuleDraftInput[];
+  readonly projects?: readonly Project[];
+  readonly categories: readonly Category[];
+}): ActivityReport {
+  const observed = reconstructObservedTimeline({
+    query: input.query,
+    windowEvents: input.windowEvents,
+    idleEvents: input.idleEvents,
+    ...(input.rules !== undefined ? { rules: input.rules } : {}),
+  });
+  const edited = reconstructEditedTimeline({
+    deviceId: input.query.deviceId,
+    observed,
+    entries: [],
+    hiddenSpans: [],
+    fieldOverrides: [],
+  });
+  return computeActivityReport({
+    basis: "edited",
+    reportingTimeZone: input.query.reportingTimeZone,
+    rangeStart: observed.rangeStart,
+    rangeEnd: observed.rangeEnd,
+    rangeDurationMs: observed.rangeDurationMs,
+    observed,
+    edited,
+    projects: input.projects ?? [],
+    categories: input.categories,
+    filter: { projectId: null, categoryId: null },
+  });
+}
+
 export function buildEditedReportAndHeatmap(input: {
   readonly query: ObservedTimelineQuery;
   readonly windowEvents: readonly ObservedWindowEventInput[];

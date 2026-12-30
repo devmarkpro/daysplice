@@ -3,7 +3,8 @@ import { init, type EChartsType } from "echarts/core";
 import { isCanvas2dAvailable } from "./echartsTheme.ts";
 
 export interface UseManagedEChartsOptions {
-  readonly onDataIndexClick: (dataIndex: number) => void;
+  readonly onDataIndexClick?: (dataIndex: number) => void;
+  readonly onChartClick?: (params: unknown) => void;
   readonly onResize?: (chart: EChartsType, host: HTMLDivElement) => void;
 }
 
@@ -20,17 +21,23 @@ export interface ManagedEChartsHandle {
  */
 export function useManagedECharts({
   onDataIndexClick,
+  onChartClick,
   onResize,
 }: UseManagedEChartsOptions): ManagedEChartsHandle {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
   const clickRef = useRef(onDataIndexClick);
+  const rawClickRef = useRef(onChartClick);
   const resizeRef = useRef(onResize);
   const [renderFailed, setRenderFailed] = useState(() => !isCanvas2dAvailable());
 
   useEffect(() => {
     clickRef.current = onDataIndexClick;
   }, [onDataIndexClick]);
+
+  useEffect(() => {
+    rawClickRef.current = onChartClick;
+  }, [onChartClick]);
 
   useEffect(() => {
     resizeRef.current = onResize;
@@ -55,8 +62,9 @@ export function useManagedECharts({
     chartRef.current = chart;
 
     const handleClick = (params: { dataIndex?: number }): void => {
+      rawClickRef.current?.(params);
       if (params.dataIndex !== undefined) {
-        clickRef.current(params.dataIndex);
+        clickRef.current?.(params.dataIndex);
       }
     };
     chart.on("click", handleClick);

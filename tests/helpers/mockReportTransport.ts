@@ -17,6 +17,15 @@ import {
   type ReconstructedObservedTimeline,
 } from "../../src/domain/index.ts";
 
+export const DEFAULT_MOCK_REPORT_DEVICE: DiscoveredDeviceV1 = {
+  deviceId: "workstation-alpha",
+  hostname: "workstation-alpha",
+  windowBucketId: "aw-watcher-window_workstation-alpha",
+  afkBucketId: "aw-watcher-afk_workstation-alpha",
+  webBucketIds: [],
+  watchers: { window: "present", afk: "present", web: "missing" },
+};
+
 export function createMockReportTransport(input: {
   readonly device: DiscoveredDeviceV1;
   readonly observed: ReconstructedObservedTimeline;
