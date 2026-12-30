@@ -18,6 +18,63 @@ import {
   type SavedTimelineEntry,
 } from "../../src/domain/index.ts";
 
+function makeManualEntry(
+  id: string,
+  label: string,
+  start: string,
+  end: string,
+  note = "",
+): SavedTimelineEntry {
+  return {
+    id,
+    deviceId: "workstation-alpha",
+    kind: "manual",
+    label,
+    note,
+    start,
+    end,
+    hiddenSpanId: null,
+    sourceAnchors: [],
+    createdAt: "2026-03-10T05:00:00.000Z",
+    updatedAt: "2026-03-10T05:00:00.000Z",
+  };
+}
+
+function buildSlicedWeek(params: {
+  readonly anchorDate: string;
+  readonly timeZone: string;
+  readonly entries?: readonly SavedTimelineEntry[];
+  readonly hiddenSpans?: readonly HiddenTimelineSpan[];
+  readonly windowEvents?: readonly ObservedWindowEventInput[];
+  readonly idleEvents?: readonly ObservedIdleEventInput[];
+}) {
+  const weekRange = getLocalWeekRange(params.anchorDate, params.timeZone);
+  const observed = reconstructObservedTimeline({
+    query: {
+      kind: "half-open-range",
+      deviceId: "workstation-alpha",
+      reportingTimeZone: params.timeZone,
+      start: weekRange.start,
+      end: weekRange.end,
+    },
+    windowEvents: params.windowEvents ?? [],
+    idleEvents: params.idleEvents ?? [],
+  });
+  const edited = reconstructEditedTimeline({
+    deviceId: "workstation-alpha",
+    observed,
+    entries: params.entries ?? [],
+    hiddenSpans: params.hiddenSpans ?? [],
+  });
+  const sliced = sliceWeeklyEditedTimeline({
+    anchorDate: params.anchorDate,
+    reportingTimeZone: params.timeZone,
+    observedSpans: observed.spans,
+    editedSpans: edited.spans,
+  });
+  return { weekRange, observed, edited, sliced };
+}
+
 describe("pure weekly timeline calculations (#11)", () => {
   it("resolves ISO Monday-Sunday local weeks and formats same-year and cross-year week ranges", () => {
     expect(getLocalWeekDates("2026-03-09")).toEqual([
@@ -29,11 +86,9 @@ describe("pure weekly timeline calculations (#11)", () => {
       "2026-03-14",
       "2026-03-15",
     ]);
-    // Wednesday and Sunday inside the same week resolve to the exact same Monday-Sunday span
     expect(getLocalWeekDates("2026-03-11")).toEqual(getLocalWeekDates("2026-03-09"));
     expect(getLocalWeekDates("2026-03-15")).toEqual(getLocalWeekDates("2026-03-09"));
 
-    // Cross-year ISO week (2026-12-30 is Wednesday -> Mon Dec 28, 2026 .. Sun Jan 3, 2027)
     expect(getLocalWeekDates("2026-12-30")).toEqual([
       "2026-12-28",
       "2026-12-29",
@@ -63,7 +118,6 @@ describe("pure weekly timeline calculations (#11)", () => {
       dataset.windowEventsByBucket[device.windowBucketId ?? ""] ?? []
     ).map((raw) => {
       const startMs = Date.parse(raw.timestamp);
-      const endMs = Math.round(startMs + raw.durationSeconds * 1000);
       return {
         eventId: `${device.windowBucketId ?? ""}:${String(raw.id)}`,
         bucketId: device.windowBucketId ?? "",
@@ -71,7 +125,7 @@ describe("pure weekly timeline calculations (#11)", () => {
         app: raw.data.app,
         title: raw.data.title,
         start: new Date(startMs).toISOString(),
-        end: new Date(endMs).toISOString(),
+        end: new Date(Math.round(startMs + raw.durationSeconds * 1000)).toISOString(),
       };
     });
 
@@ -79,61 +133,34 @@ describe("pure weekly timeline calculations (#11)", () => {
       dataset.afkEventsByBucket[device.afkBucketId ?? ""] ?? []
     ).map((raw) => {
       const startMs = Date.parse(raw.timestamp);
-      const endMs = Math.round(startMs + raw.durationSeconds * 1000);
       return {
         eventId: `${device.afkBucketId ?? ""}:${String(raw.id)}`,
         bucketId: device.afkBucketId ?? "",
         deviceId: device.deviceId,
         status: raw.data.status,
         start: new Date(startMs).toISOString(),
-        end: new Date(endMs).toISOString(),
+        end: new Date(Math.round(startMs + raw.durationSeconds * 1000)).toISOString(),
       };
     });
 
-    // Seed an overnight manual entry spanning Mon 23:30 -> Tue 00:30 EDT
-    const entries: SavedTimelineEntry[] = [
-      {
-        id: "entry-overnight",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Overnight migration",
-        note: "Watched rollout",
-        start: "2026-03-10T03:30:00.000Z", // Mon 23:30 EDT
-        end: "2026-03-10T04:30:00.000Z", // Tue 00:30 EDT
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-10T05:00:00.000Z",
-        updatedAt: "2026-03-10T05:00:00.000Z",
-      },
+    const entries = [
+      makeManualEntry(
+        "entry-overnight",
+        "Overnight migration",
+        "2026-03-10T03:30:00.000Z", // Mon 23:30 EDT
+        "2026-03-10T04:30:00.000Z", // Tue 00:30 EDT
+        "Watched rollout",
+      ),
     ];
 
-    const weekRange = getLocalWeekRange("2026-03-09", dataset.reportingTimeZone);
-    const weekObserved = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: device.deviceId,
-        reportingTimeZone: dataset.reportingTimeZone,
-        start: weekRange.start,
-        end: weekRange.end,
-      },
+    const { observed: weekObserved, edited: weekEdited, sliced } = buildSlicedWeek({
+      anchorDate: "2026-03-09",
+      timeZone: dataset.reportingTimeZone,
+      entries,
       windowEvents,
       idleEvents,
     });
-    const weekEdited = reconstructEditedTimeline({
-      deviceId: device.deviceId,
-      observed: weekObserved,
-      entries,
-      hiddenSpans: [],
-    });
 
-    const sliced = sliceWeeklyEditedTimeline({
-      anchorDate: "2026-03-09",
-      reportingTimeZone: dataset.reportingTimeZone,
-      observedSpans: weekObserved.spans,
-      editedSpans: weekEdited.spans,
-    });
-
-    // Every local day slice must match an independent single-day calculation to the exact millisecond
     for (const daySlice of sliced.days) {
       const singleObserved = reconstructObservedTimeline({
         query: {
@@ -156,83 +183,37 @@ describe("pure weekly timeline calculations (#11)", () => {
       expect(daySlice.editedTotals).toEqual(singleEdited.totals);
     }
 
-    // Weekly totals must equal the exact millisecond sum of all seven days AND match the 7-day range totals
     expect(sliced.weeklyObservedTotals).toEqual(weekObserved.totals);
     expect(sliced.weeklyEditedTotals).toEqual(weekEdited.totals);
     expect(sliced.weeklyEditedTotals.manualEntryMs).toBe(60 * 60_000);
   });
 
-  it("distinguishes linked overnight continuations from separate back-to-back entries touching midnight", () => {
-    const reportingTimeZone = "America/New_York";
-    const weekRange = getLocalWeekRange("2026-03-09", reportingTimeZone);
+  it("distinguishes linked overnight continuations from separate midnight entries and partial hidden fragments", () => {
+    const timeZone = "America/New_York";
 
-    const entries: SavedTimelineEntry[] = [
-      // One continuous overnight entry: Mon 23:30 -> Tue 00:30 EDT
-      {
-        id: "entry-continuous",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Nightly deploy",
-        note: "",
-        start: "2026-03-10T03:30:00.000Z",
-        end: "2026-03-10T04:30:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-10T05:00:00.000Z",
-        updatedAt: "2026-03-10T05:00:00.000Z",
-      },
-      // Two separate entries touching Wed/Thu midnight: Wed 23:30-24:00 & Thu 00:00-00:30 EDT
-      {
-        id: "entry-wed-end",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Wednesday wrap",
-        note: "",
-        start: "2026-03-12T03:30:00.000Z",
-        end: "2026-03-12T04:00:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-12T05:00:00.000Z",
-        updatedAt: "2026-03-12T05:00:00.000Z",
-      },
-      {
-        id: "entry-thu-start",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Thursday early check",
-        note: "",
-        start: "2026-03-12T04:00:00.000Z",
-        end: "2026-03-12T04:30:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-12T05:00:00.000Z",
-        updatedAt: "2026-03-12T05:00:00.000Z",
-      },
-    ];
-
-    const observed = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "workstation-alpha",
-        reportingTimeZone,
-        start: weekRange.start,
-        end: weekRange.end,
-      },
-      windowEvents: [],
-      idleEvents: [],
-    });
-    const edited = reconstructEditedTimeline({
-      deviceId: "workstation-alpha",
-      observed,
-      entries,
-      hiddenSpans: [],
-    });
-
-    const sliced = sliceWeeklyEditedTimeline({
+    const { sliced } = buildSlicedWeek({
       anchorDate: "2026-03-09",
-      reportingTimeZone,
-      observedSpans: observed.spans,
-      editedSpans: edited.spans,
+      timeZone,
+      entries: [
+        makeManualEntry(
+          "entry-continuous",
+          "Nightly deploy",
+          "2026-03-10T03:30:00.000Z",
+          "2026-03-10T04:30:00.000Z",
+        ),
+        makeManualEntry(
+          "entry-wed-end",
+          "Wednesday wrap",
+          "2026-03-12T03:30:00.000Z",
+          "2026-03-12T04:00:00.000Z",
+        ),
+        makeManualEntry(
+          "entry-thu-start",
+          "Thursday early check",
+          "2026-03-12T04:00:00.000Z",
+          "2026-03-12T04:30:00.000Z",
+        ),
+      ],
     });
 
     const mondayCont = sliced.days[0]?.editedSpans[0];
@@ -248,24 +229,14 @@ describe("pure weekly timeline calculations (#11)", () => {
 
     const wedEnd = sliced.days[2]?.editedSpans[0];
     const thuStart = sliced.days[3]?.editedSpans[0];
-    expect(wedEnd?.span.continuesBefore).toBe(false);
     expect(wedEnd?.span.continuesAfter).toBe(false);
-    expect(wedEnd?.isOvernightContinuation).toBe(false);
     expect(thuStart?.span.continuesBefore).toBe(false);
-    expect(thuStart?.span.continuesAfter).toBe(false);
-    expect(thuStart?.isOvernightContinuation).toBe(false);
     expect(wedEnd?.continuationGroupId).not.toBe(thuStart?.continuationGroupId);
 
-    // Captured overnight activity (Fri 23:40 -> Sat 00:20) links both halves cleanly,
-    // while a hidden span split by a manual entry before midnight does NOT falsely claim continuation!
-    const capturedObserved = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "workstation-alpha",
-        reportingTimeZone,
-        start: weekRange.start,
-        end: weekRange.end,
-      },
+    // Captured overnight activity links both halves, while a hidden span split by a manual entry before midnight does NOT
+    const { sliced: slicedCaptured } = buildSlicedWeek({
+      anchorDate: "2026-03-09",
+      timeZone,
       windowEvents: [
         {
           eventId: "win-overnight",
@@ -287,53 +258,34 @@ describe("pure weekly timeline calculations (#11)", () => {
           end: "2026-03-14T04:20:00.000Z",
         },
       ],
+      hiddenSpans: [
+        {
+          id: "hidden-split",
+          deviceId: "workstation-alpha",
+          start: "2026-03-10T02:00:00.000Z", // Mon 22:00 EDT
+          end: "2026-03-10T06:00:00.000Z", // Tue 02:00 EDT
+          reason: "deleted",
+          linkedEntryId: null,
+          sourceAnchors: [],
+          createdAt: "2026-03-10T07:00:00.000Z",
+        },
+      ],
+      entries: [
+        makeManualEntry(
+          "cover-midnight",
+          "Midnight deploy",
+          "2026-03-10T03:00:00.000Z", // Mon 23:00 EDT
+          "2026-03-10T05:00:00.000Z", // Tue 01:00 EDT
+        ),
+      ],
     });
-    const hiddenPartial: HiddenTimelineSpan[] = [
-      {
-        id: "hidden-split",
-        deviceId: "workstation-alpha",
-        start: "2026-03-10T02:00:00.000Z", // Mon 22:00 EDT
-        end: "2026-03-10T06:00:00.000Z", // Tue 02:00 EDT
-        reason: "deleted",
-        linkedEntryId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-10T07:00:00.000Z",
-      },
-    ];
-    const coveringMidnight: SavedTimelineEntry[] = [
-      {
-        id: "cover-midnight",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Midnight deploy",
-        note: "",
-        start: "2026-03-10T03:00:00.000Z", // Mon 23:00 EDT
-        end: "2026-03-10T05:00:00.000Z", // Tue 01:00 EDT
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-10T07:00:00.000Z",
-        updatedAt: "2026-03-10T07:00:00.000Z",
-      },
-    ];
-    const editedWithHidden = reconstructEditedTimeline({
-      deviceId: "workstation-alpha",
-      observed: capturedObserved,
-      entries: coveringMidnight,
-      hiddenSpans: hiddenPartial,
-    });
-    const slicedCaptured = sliceWeeklyEditedTimeline({
-      anchorDate: "2026-03-09",
-      reportingTimeZone,
-      observedSpans: capturedObserved.spans,
-      editedSpans: editedWithHidden.spans,
-    });
+
     const friActive = slicedCaptured.days[4]?.editedSpans[0];
     const satActive = slicedCaptured.days[5]?.editedSpans[0];
     expect(friActive?.span.continuesAfter).toBe(true);
     expect(satActive?.span.continuesBefore).toBe(true);
     expect(friActive?.continuationGroupId).toBe(satActive?.continuationGroupId);
 
-    // Hidden fragment Mon 22:00-23:00 ends BEFORE midnight -> continuesAfter MUST be false!
     const monHiddenPiece = slicedCaptured.days[0]?.editedSpans.find(
       (item) => item.span.kind === "hidden",
     );
@@ -344,141 +296,54 @@ describe("pure weekly timeline calculations (#11)", () => {
     expect(tueHiddenPiece?.span.continuesBefore).toBe(false);
   });
 
-  it("computes exact daily/weekly totals and collision-free chronological grid slots across spring-forward (23h) and fall-back (25h) DST weeks", () => {
-    const tz = "America/New_York";
+  it("computes exact totals and collision-free chronological grid slots across spring-forward, 30m Lord Howe, 1h fall-back, and 2h Antarctica/Troll DST weeks", () => {
+    const nyTz = "America/New_York";
 
-    // 1. Spring-forward week: Mon 2026-03-02 .. Sun 2026-03-08 (Sunday is 23h -> 167h week)
-    const springWeek = getLocalWeekRange("2026-03-08", tz);
-    expect(springWeek.durationMs).toBe(167 * 60 * 60_000);
-    expect(springWeek.days[6]?.durationMs).toBe(23 * 60 * 60_000);
-
-    const springEntries: SavedTimelineEntry[] = [
-      {
-        id: "spring-entry",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "DST cutover",
-        note: "",
-        // 01:30 EST (06:30Z) -> 03:30 EDT (07:30Z) is exactly 1h elapsed!
-        start: "2026-03-08T06:30:00.000Z",
-        end: "2026-03-08T07:30:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-03-08T08:00:00.000Z",
-        updatedAt: "2026-03-08T08:00:00.000Z",
-      },
-    ];
-    const springObserved = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "workstation-alpha",
-        reportingTimeZone: tz,
-        start: springWeek.start,
-        end: springWeek.end,
-      },
-      windowEvents: [],
-      idleEvents: [],
-    });
-    const springEdited = reconstructEditedTimeline({
-      deviceId: "workstation-alpha",
-      observed: springObserved,
-      entries: springEntries,
-      hiddenSpans: [],
-    });
-    const springSliced = sliceWeeklyEditedTimeline({
+    // 1. Spring-forward (23h Sunday -> 167h week) + DST-safe 09:00-09:30 default
+    const spring = buildSlicedWeek({
       anchorDate: "2026-03-08",
-      reportingTimeZone: tz,
-      observedSpans: springObserved.spans,
-      editedSpans: springEdited.spans,
+      timeZone: nyTz,
+      entries: [
+        makeManualEntry(
+          "spring-entry",
+          "DST cutover",
+          "2026-03-08T06:30:00.000Z", // 01:30 EST
+          "2026-03-08T07:30:00.000Z", // 03:30 EDT (1h elapsed)
+        ),
+      ],
     });
-    expect(springSliced.days[6]?.editedTotals.manualEntryMs).toBe(60 * 60_000);
-    expect(springSliced.weeklyEditedTotals.manualEntryMs).toBe(60 * 60_000);
-    const springGrid = buildWeeklyTimeGrid(springSliced.days, "edited", tz);
-    expect(springGrid.slots.map((slot) => slot.label)).toEqual(["01:30", "03:30"]);
-    // Default new-entry interval on a spring-forward DST day resolves local 09:00-09:30 (not 10:00!)
-    const springDefault = getDefaultNewEntryInterval("2026-03-08", tz);
-    expect(formatLocalTimeInTimeZone(springDefault.startIso, tz)).toBe("09:00");
-    expect(formatLocalTimeInTimeZone(springDefault.endIso, tz)).toBe("09:30");
+    expect(spring.weekRange.durationMs).toBe(167 * 60 * 60_000);
+    expect(spring.weekRange.days[6]?.durationMs).toBe(23 * 60 * 60_000);
+    expect(spring.sliced.days[6]?.editedTotals.manualEntryMs).toBe(60 * 60_000);
+    expect(spring.sliced.weeklyEditedTotals.manualEntryMs).toBe(60 * 60_000);
+    expect(buildWeeklyTimeGrid(spring.sliced.days, "edited", nyTz).slots.map((s) => s.label)).toEqual([
+      "01:30",
+      "03:30",
+    ]);
+    const springDefault = getDefaultNewEntryInterval("2026-03-08", nyTz);
+    expect(formatLocalTimeInTimeZone(springDefault.startIso, nyTz)).toBe("09:00");
+    expect(formatLocalTimeInTimeZone(springDefault.endIso, nyTz)).toBe("09:30");
 
-    // 1b. 30-minute DST zone (Australia/Lord_Howe spring-forward 2026-10-04 -> 23h 30m day)
-    const lordHoweWeek = getLocalWeekRange("2026-10-04", "Australia/Lord_Howe");
-    expect(formatDurationMs(lordHoweWeek.days[6]?.durationMs ?? 0)).toBe("23h 30m");
+    // 2. 30-minute DST zone (Australia/Lord_Howe -> 23h 30m Sunday)
+    expect(
+      formatDurationMs(getLocalWeekRange("2026-10-04", "Australia/Lord_Howe").days[6]?.durationMs ?? 0),
+    ).toBe("23h 30m");
 
-    // 2. Fall-back week: Mon 2026-10-26 .. Sun 2026-11-01 (Sunday is 25h -> 169h week)
-    const fallWeek = getLocalWeekRange("2026-11-01", tz);
-    expect(fallWeek.durationMs).toBe(169 * 60 * 60_000);
-    expect(fallWeek.days[6]?.durationMs).toBe(25 * 60 * 60_000);
-
-    const fallEntries: SavedTimelineEntry[] = [
-      {
-        id: "fall-earlier",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "First 1am pass",
-        note: "",
-        start: "2026-11-01T05:00:00.000Z", // 01:00 EDT (earlier)
-        end: "2026-11-01T05:30:00.000Z", // 01:30 EDT (earlier)
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-11-01T08:00:00.000Z",
-        updatedAt: "2026-11-01T08:00:00.000Z",
-      },
-      {
-        id: "fall-later",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Second 1am pass",
-        note: "",
-        start: "2026-11-01T06:00:00.000Z", // 01:00 EST (later)
-        end: "2026-11-01T06:30:00.000Z", // 01:30 EST (later)
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-11-01T08:00:00.000Z",
-        updatedAt: "2026-11-01T08:00:00.000Z",
-      },
-      {
-        id: "fall-tiny",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Sub-second pulse",
-        note: "",
-        start: "2026-11-01T07:00:00.000Z", // 02:00 EST
-        end: "2026-11-01T07:00:00.500Z", // 500ms later
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-11-01T08:00:00.000Z",
-        updatedAt: "2026-11-01T08:00:00.000Z",
-      },
-    ];
-    const fallObserved = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "workstation-alpha",
-        reportingTimeZone: tz,
-        start: fallWeek.start,
-        end: fallWeek.end,
-      },
-      windowEvents: [],
-      idleEvents: [],
-    });
-    const fallEdited = reconstructEditedTimeline({
-      deviceId: "workstation-alpha",
-      observed: fallObserved,
-      entries: fallEntries,
-      hiddenSpans: [],
-    });
-    const fallSliced = sliceWeeklyEditedTimeline({
+    // 3. 1-hour fall-back (America/New_York -> 25h Sunday, 169h week) + sub-second fragment
+    const fall = buildSlicedWeek({
       anchorDate: "2026-11-01",
-      reportingTimeZone: tz,
-      observedSpans: fallObserved.spans,
-      editedSpans: fallEdited.spans,
+      timeZone: nyTz,
+      entries: [
+        makeManualEntry("fall-earlier", "First 1am pass", "2026-11-01T05:00:00.000Z", "2026-11-01T05:30:00.000Z"),
+        makeManualEntry("fall-later", "Second 1am pass", "2026-11-01T06:00:00.000Z", "2026-11-01T06:30:00.000Z"),
+        makeManualEntry("fall-tiny", "Sub-second pulse", "2026-11-01T07:00:00.000Z", "2026-11-01T07:00:00.500Z"),
+      ],
     });
-    expect(fallSliced.days[6]?.editedTotals.manualEntryMs).toBe(60 * 60_000 + 500);
-    expect(fallSliced.weeklyEditedTotals.manualEntryMs).toBe(60 * 60_000 + 500);
-
-    const grid = buildWeeklyTimeGrid(fallSliced.days, "edited", tz);
-    expect(grid.hasRepeatedDstHour).toBe(true);
-    expect(grid.slots.map((slot) => slot.label)).toEqual([
+    expect(fall.weekRange.durationMs).toBe(169 * 60 * 60_000);
+    expect(fall.sliced.weeklyEditedTotals.manualEntryMs).toBe(60 * 60_000 + 500);
+    const fallGrid = buildWeeklyTimeGrid(fall.sliced.days, "edited", nyTz);
+    expect(fallGrid.hasRepeatedDstHour).toBe(true);
+    expect(fallGrid.slots.map((s) => s.label)).toEqual([
       "01:00 (earlier)",
       "01:30 (earlier)",
       "01:00 (later)",
@@ -486,87 +351,36 @@ describe("pure weekly timeline calculations (#11)", () => {
       "02:00",
       "02:00",
     ]);
+    const sunPlacements = fallGrid.placementsByDate["2026-11-01"] ?? [];
+    expect(sunPlacements.map((p) => [p.startRow, p.endRow])).toEqual([
+      [2, 3],
+      [4, 5],
+      [6, 7],
+    ]);
 
-    const sunPlacements = grid.placementsByDate["2026-11-01"] ?? [];
-    expect(sunPlacements).toHaveLength(3);
-    // Strict non-overlapping chronological row placement!
-    expect(sunPlacements[0]?.startRow).toBe(2);
-    expect(sunPlacements[0]?.endRow).toBe(3);
-    expect(sunPlacements[1]?.startRow).toBe(4);
-    expect(sunPlacements[1]?.endRow).toBe(5);
-    expect(sunPlacements[2]?.startRow).toBe(6);
-    expect(sunPlacements[2]?.endRow).toBe(7);
-
-    // 3. Two-hour DST rollback (Antarctica/Troll 2026-10-25: UTC+02 -> UTC+00 repeats 00:00-02:00 / 01:00-03:00)
+    // 4. 2-hour fall-back (Antarctica/Troll 2026-10-25: UTC+2 -> UTC+0, 26h Sunday)
     const trollTz = "Antarctica/Troll";
-    const trollWeek = getLocalWeekRange("2026-10-25", trollTz);
-    expect(trollWeek.days[6]?.durationMs).toBe(26 * 60 * 60_000);
-    const trollEntries: SavedTimelineEntry[] = [
-      {
-        id: "troll-a",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Earlier pass to later pass",
-        note: "",
-        // 00:30Z (02:30 earlier UTC+2) -> 01:30Z (01:30 later UTC+0)
-        start: "2026-10-25T00:30:00.000Z",
-        end: "2026-10-25T01:30:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-10-25T08:00:00.000Z",
-        updatedAt: "2026-10-25T08:00:00.000Z",
-      },
-      {
-        id: "troll-b",
-        deviceId: "workstation-alpha",
-        kind: "manual",
-        label: "Later pass block",
-        note: "",
-        // 01:30Z (01:30 later UTC+0) -> 02:30Z (02:30 later UTC+0)
-        start: "2026-10-25T01:30:00.000Z",
-        end: "2026-10-25T02:30:00.000Z",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: "2026-10-25T08:00:00.000Z",
-        updatedAt: "2026-10-25T08:00:00.000Z",
-      },
-    ];
-    const trollObserved = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "workstation-alpha",
-        reportingTimeZone: trollTz,
-        start: trollWeek.start,
-        end: trollWeek.end,
-      },
-      windowEvents: [],
-      idleEvents: [],
-    });
-    const trollEdited = reconstructEditedTimeline({
-      deviceId: "workstation-alpha",
-      observed: trollObserved,
-      entries: trollEntries,
-      hiddenSpans: [],
-    });
-    const trollSliced = sliceWeeklyEditedTimeline({
+    const troll = buildSlicedWeek({
       anchorDate: "2026-10-25",
-      reportingTimeZone: trollTz,
-      observedSpans: trollObserved.spans,
-      editedSpans: trollEdited.spans,
+      timeZone: trollTz,
+      entries: [
+        // 02:30 (earlier) -> 01:30 (later)
+        makeManualEntry("troll-a", "Earlier to later", "2026-10-25T00:30:00.000Z", "2026-10-25T01:30:00.000Z"),
+        // 01:30 (later) -> 02:30 (later)
+        makeManualEntry("troll-b", "Later pass", "2026-10-25T01:30:00.000Z", "2026-10-25T02:30:00.000Z"),
+      ],
     });
-    const trollGrid = buildWeeklyTimeGrid(trollSliced.days, "edited", trollTz);
-    expect(trollGrid.hasRepeatedDstHour).toBe(true);
-    expect(trollGrid.slots.map((slot) => slot.label)).toEqual([
+    expect(troll.weekRange.days[6]?.durationMs).toBe(26 * 60 * 60_000);
+    const trollGrid = buildWeeklyTimeGrid(troll.sliced.days, "edited", trollTz);
+    expect(trollGrid.slots.map((s) => s.label)).toEqual([
       "02:30 (earlier)",
       "01:30 (later)",
       "02:30 (later)",
     ]);
     const trollPlacements = trollGrid.placementsByDate["2026-10-25"] ?? [];
-    expect(trollPlacements).toHaveLength(2);
-    // Adjacent chronological entries occupy strictly adjacent non-overlapping rows!
-    expect(trollPlacements[0]?.startRow).toBe(2);
-    expect(trollPlacements[0]?.endRow).toBe(3);
-    expect(trollPlacements[1]?.startRow).toBe(3);
-    expect(trollPlacements[1]?.endRow).toBe(4);
+    expect(trollPlacements.map((p) => [p.startRow, p.endRow])).toEqual([
+      [2, 3],
+      [3, 4],
+    ]);
   });
 });

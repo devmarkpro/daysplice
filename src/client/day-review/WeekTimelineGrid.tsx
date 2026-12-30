@@ -8,9 +8,7 @@ import {
 } from "react";
 import type {
   EditedTimelineSpanV1,
-  IntervalSourceReferenceV1,
   SavedTimelineEntryV1,
-  SourceAnchorV1,
 } from "../../contracts/index.ts";
 import {
   buildWeeklyTimeGrid,
@@ -28,7 +26,7 @@ import {
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
-import type { TimelineCardEditHandlers } from "./TimelineCardList.tsx";
+import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import type { TimelineViewBasis } from "./useDayReview.ts";
 
 export interface SelectedIntervalRef {
@@ -59,25 +57,6 @@ export interface WeekTimelineGridProps {
 }
 
 const STANDARD_DAY_MS = 24 * 60 * 60_000;
-
-function toMinimalSourceAnchors(sources: readonly IntervalSourceReferenceV1[]): SourceAnchorV1[] {
-  const seen = new Set<string>();
-  const anchors: SourceAnchorV1[] = [];
-  for (const source of sources) {
-    const key = `${source.bucketId}\0${source.eventId}`;
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    anchors.push({
-      bucketId: source.bucketId,
-      eventId: source.eventId,
-      originalStart: source.originalStart,
-      originalEnd: source.originalEnd,
-    });
-  }
-  return anchors;
-}
 
 function getBlockPrimaryLabel(span: EditedTimelineSpanV1): string {
   switch (span.kind) {

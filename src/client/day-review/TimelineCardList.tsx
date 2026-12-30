@@ -170,7 +170,9 @@ function formatGestureActionLabel(kind: TimelineGestureKind): string {
   return "Moving";
 }
 
-function toMinimalSourceAnchors(sources: readonly IntervalSourceReferenceV1[]): SourceAnchorV1[] {
+export function toMinimalSourceAnchors(
+  sources: readonly IntervalSourceReferenceV1[],
+): SourceAnchorV1[] {
   const seen = new Set<string>();
   const anchors: SourceAnchorV1[] = [];
   for (const source of sources) {
