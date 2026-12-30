@@ -16,9 +16,14 @@ import {
   parseApiErrorResponseV1,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
+  parseEditedTimelineResponseV1,
+  parseEditMutationResponseV1,
+  parseEntryConflictResponseV1,
   parseHealthResponseV1,
   parseIntervalVectorSuiteV1,
+  parseRevisionsResponseV1,
   parseTimelineResponseV1,
+  parseUiSessionResponseV1,
 } from "../../src/contracts/index.ts";
 import type {
   ObservedIdleEventInput,
@@ -428,6 +433,21 @@ describe("desktop portability boundaries (#7)", () => {
       CONTRACT_VERSION,
     );
     expect(parseApiErrorResponseV1(readJson("api-error.v1.json")).contractVersion).toBe(
+      CONTRACT_VERSION,
+    );
+    expect(parseUiSessionResponseV1(readJson("ui-session.v1.json")).contractVersion).toBe(
+      CONTRACT_VERSION,
+    );
+    expect(parseEditMutationResponseV1(readJson("edit-mutation.v1.json")).contractVersion).toBe(
+      CONTRACT_VERSION,
+    );
+    expect(parseEditedTimelineResponseV1(readJson("edited-timeline.v1.json")).contractVersion).toBe(
+      CONTRACT_VERSION,
+    );
+    expect(parseRevisionsResponseV1(readJson("edit-revisions.v1.json")).contractVersion).toBe(
+      CONTRACT_VERSION,
+    );
+    expect(parseEntryConflictResponseV1(readJson("entry-conflict.v1.json")).contractVersion).toBe(
       CONTRACT_VERSION,
     );
     expect(

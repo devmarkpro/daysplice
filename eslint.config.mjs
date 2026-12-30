@@ -56,6 +56,29 @@ const FORBIDDEN_PURE_SYNTAX = [
   },
 ];
 
+const SERVER_STORAGE_RESTRICTED_PATHS = [
+  {
+    name: "sqlite",
+    message: "SQLite imports are restricted to src/server/storage/.",
+  },
+  {
+    name: "node:sqlite",
+    message: "SQLite imports are restricted to src/server/storage/.",
+  },
+  {
+    name: "better-sqlite3",
+    message: "SQLite driver imports are restricted to src/server/storage/.",
+  },
+  {
+    name: "sqlite3",
+    message: "SQLite driver imports are restricted to src/server/storage/.",
+  },
+  {
+    name: "drizzle-orm",
+    message: "ORM imports are restricted to src/server/storage/.",
+  },
+];
+
 const SERVER_RESTRICTED_IMPORTS = {
   paths: [
     { name: "react", message: "Server modules cannot import React." },
@@ -76,11 +99,16 @@ const SERVER_RESTRICTED_IMPORTS = {
       name: "node:https",
       message: "Direct node:https imports are forbidden in server modules; use the ActivityWatch adapter.",
     },
+    ...SERVER_STORAGE_RESTRICTED_PATHS,
   ],
   patterns: [
     {
       group: ["react/*", "react-dom/*"],
       message: "Server modules cannot import React packages.",
+    },
+    {
+      group: ["drizzle-orm/*"],
+      message: "ORM imports are restricted to src/server/storage/.",
     },
     {
       group: ["../client/*", "../client/**", "../../client/*", "../../client/**", "**/client/**"],
@@ -296,6 +324,24 @@ export default tseslint.config(
         },
       ],
       "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
+    },
+  },
+  // Allow SQLite/ORM strictly inside the storage adapter boundary
+  {
+    files: ["src/server/storage/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: SERVER_RESTRICTED_IMPORTS.paths.filter(
+            (entry) =>
+              !SERVER_STORAGE_RESTRICTED_PATHS.some((storage) => storage.name === entry.name),
+          ),
+          patterns: SERVER_RESTRICTED_IMPORTS.patterns.filter(
+            (entry) => !entry.group.includes("drizzle-orm/*"),
+          ),
+        },
+      ],
     },
   },
   // Allow fetch strictly inside the single ActivityWatch adapter

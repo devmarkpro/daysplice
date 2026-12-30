@@ -1,0 +1,391 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { z } from "zod";
+import {
+  CONTRACT_VERSION,
+  correctCapturedSpanRequestV1Schema,
+  createManualEntryRequestV1Schema,
+  deleteManualEntryRequestV1Schema,
+  EDIT_CORRECT_ENDPOINT_PATH,
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
+  EDITED_TIMELINE_ENDPOINT_PATH,
+  hideCapturedSpanRequestV1Schema,
+  parseApiErrorResponseV1,
+  parseEditedTimelineResponseV1,
+  parseEditMutationResponseV1,
+  parseEntryConflictResponseV1,
+  parseRevisionsResponseV1,
+  restoreCorrectionRequestV1Schema,
+  undoRevisionRequestV1Schema,
+  updateManualEntryRequestV1Schema,
+  type EditedTimelineResponseV1,
+  type EditMutationResponseV1,
+  type RevisionsResponseV1,
+} from "../../contracts/index.ts";
+import { reconstructEditedTimeline } from "../../domain/index.ts";
+import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
+import type { UiSessionManager } from "../auth/index.ts";
+import {
+  StorageConflictError,
+  StorageNotFoundError,
+  StorageNothingToUndoError,
+  StorageRevisionConflictError,
+  type RepositoryMutationResult,
+  type TimelineStorageRepository,
+} from "../storage/index.ts";
+import { readObservedTimelineForRequest, sendInvalidRequest } from "./routeHelpers.ts";
+
+export interface EditRouteOptions {
+  readonly reportingTimeZone: string;
+  readonly activityWatchAdapter: ActivityWatchAdapter;
+  readonly uiSessions: UiSessionManager;
+  readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+  readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
+}
+
+function formatMutationPayload(result: RepositoryMutationResult): EditMutationResponseV1 {
+  return parseEditMutationResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    revision: result.revision,
+    operation: result.operation,
+    entry: result.entry,
+    hiddenSpan: result.hiddenSpan,
+    affectedEntryIds: [...result.affectedEntryIds],
+    affectedHiddenSpanIds: [...result.affectedHiddenSpanIds],
+    canUndo: result.canUndo,
+  });
+}
+
+function sendStorageError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof StorageConflictError) {
+    return reply.code(409).send(
+      parseEntryConflictResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "entry-conflict",
+        message: error.message,
+        conflicts: [...error.conflicts],
+      }),
+    );
+  }
+  if (error instanceof StorageRevisionConflictError || error instanceof StorageNothingToUndoError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "revision-conflict",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageNotFoundError) {
+    return reply.code(404).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "not-found",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof RangeError) {
+    return sendInvalidRequest(reply, error.message);
+  }
+  throw error;
+}
+
+async function runValidatedMutation<TBody>(
+  options: EditRouteOptions,
+  reply: FastifyReply,
+  schema: z.ZodType<TBody>,
+  invalidMessage: string,
+  successStatus: 200 | 201,
+  execute: (repo: TimelineStorageRepository, data: TBody) => RepositoryMutationResult,
+  rawBody: unknown,
+): Promise<EditMutationResponseV1 | FastifyReply> {
+  const parsed = schema.safeParse(rawBody);
+  if (!parsed.success) {
+    return sendInvalidRequest(reply, invalidMessage);
+  }
+
+  try {
+    const repo = await options.getRepositoryForWrite();
+    const result = execute(repo, parsed.data);
+    return reply.code(successStatus).send(formatMutationPayload(result));
+  } catch (error: unknown) {
+    return sendStorageError(reply, error);
+  }
+}
+
+async function handleGetEditedTimeline(
+  options: EditRouteOptions,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<EditedTimelineResponseV1 | FastifyReply> {
+  const read = await readObservedTimelineForRequest(request, reply, options);
+  if (!read.ok) {
+    return read.reply;
+  }
+
+  const repo = options.getRepositoryForRead();
+  const deviceState =
+    repo !== null
+      ? repo.listDeviceState(read.deviceId, {
+          start: read.observed.rangeStart,
+          end: read.observed.rangeEnd,
+        })
+      : { revision: 0, canUndo: false, entries: [], hiddenSpans: [] };
+
+  const edited = reconstructEditedTimeline({
+    deviceId: read.deviceId,
+    observed: read.observed,
+    entries: deviceState.entries,
+    hiddenSpans: deviceState.hiddenSpans,
+  });
+
+  return parseEditedTimelineResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    reportingTimeZone: options.reportingTimeZone,
+    device: read.evidence.device,
+    query: read.responseQuery,
+    range: {
+      start: read.observed.rangeStart,
+      end: read.observed.rangeEnd,
+      durationMs: read.observed.rangeDurationMs,
+    },
+    state: read.evidence.state,
+    truncated: read.evidence.truncated,
+    incompleteRanges: read.evidence.incompleteRanges,
+    revision: deviceState.revision,
+    canUndo: deviceState.canUndo,
+    observed: {
+      basis: "observed",
+      spans: read.observed.spans,
+      totals: read.observed.totals,
+    },
+    edited: {
+      basis: "edited",
+      spans: edited.spans,
+      totals: edited.totals,
+      entries: deviceState.entries,
+      hiddenSpans: deviceState.hiddenSpans,
+    },
+  });
+}
+
+function handleGetRevisions(options: EditRouteOptions): RevisionsResponseV1 {
+  const repo = options.getRepositoryForRead();
+  if (repo === null) {
+    return parseRevisionsResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      currentRevision: 0,
+      canUndo: false,
+      revisions: [],
+    });
+  }
+  const state = repo.listRevisions();
+  return parseRevisionsResponseV1({
+    contractVersion: CONTRACT_VERSION,
+    currentRevision: state.currentRevision,
+    canUndo: state.canUndo,
+    revisions: state.revisions,
+  });
+}
+
+function extractValidEntryId(rawId: string): string | null {
+  const trimmed = rawId.trim();
+  return trimmed.length > 0 && trimmed.length <= 128 ? trimmed : null;
+}
+
+export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptions): void {
+  app.get(EDITED_TIMELINE_ENDPOINT_PATH, (request, reply) =>
+    handleGetEditedTimeline(options, request, reply),
+  );
+
+  app.get(EDIT_REVISIONS_ENDPOINT_PATH, async () => handleGetRevisions(options));
+
+  // Encapsulate all mutation endpoints so UI session and MCP rejection run in preParsing
+  // before Fastify parses any JSON request body
+  void app.register(async (mutationApp) => {
+    mutationApp.addHook("preParsing", async (request, reply, payload) => {
+      const auth = options.uiSessions.verifyMutationRequest(request);
+      if (!auth.ok) {
+        return reply.code(auth.status).send(
+          parseApiErrorResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            code: auth.code,
+            message: auth.message,
+          }),
+        );
+      }
+      return payload;
+    });
+
+    mutationApp.post(EDIT_ENTRIES_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        createManualEntryRequestV1Schema,
+        "Invalid manual entry payload.",
+        201,
+        (repo, data) =>
+          repo.createEntry({
+            deviceId: data.deviceId,
+            label: data.label,
+            start: data.start,
+            end: data.end,
+            ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.conflictResolution !== undefined
+              ? { conflictResolution: data.conflictResolution }
+              : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.patch<{ Params: { readonly entryId: string } }>(
+      `${EDIT_ENTRIES_ENDPOINT_PATH}/:entryId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          updateManualEntryRequestV1Schema,
+          "Invalid entry update payload.",
+          200,
+          (repo, data) => {
+            const entryId = extractValidEntryId(request.params.entryId);
+            if (entryId === null) {
+              throw new RangeError("Invalid entry identifier.");
+            }
+            return repo.updateEntry(entryId, {
+              ...(data.label !== undefined ? { label: data.label } : {}),
+              ...(data.note !== undefined ? { note: data.note } : {}),
+              ...(data.start !== undefined ? { start: data.start } : {}),
+              ...(data.end !== undefined ? { end: data.end } : {}),
+              ...(data.conflictResolution !== undefined
+                ? { conflictResolution: data.conflictResolution }
+                : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
+    );
+
+    mutationApp.delete<{ Params: { readonly entryId: string } }>(
+      `${EDIT_ENTRIES_ENDPOINT_PATH}/:entryId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          deleteManualEntryRequestV1Schema,
+          "Invalid entry delete payload.",
+          200,
+          (repo, data) => {
+            const entryId = extractValidEntryId(request.params.entryId);
+            if (entryId === null) {
+              throw new RangeError("Invalid entry identifier.");
+            }
+            return repo.deleteEntry(entryId, {
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body ?? {},
+        ),
+    );
+
+    mutationApp.post(EDIT_HIDE_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        hideCapturedSpanRequestV1Schema,
+        "Invalid hide span payload.",
+        201,
+        (repo, data) =>
+          repo.hideSpan({
+            deviceId: data.deviceId,
+            start: data.start,
+            end: data.end,
+            ...(data.sourceAnchors !== undefined ? { sourceAnchors: data.sourceAnchors } : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_CORRECT_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        correctCapturedSpanRequestV1Schema,
+        "Invalid captured-span correction payload.",
+        201,
+        (repo, data) =>
+          repo.correctCapturedSpan({
+            deviceId: data.deviceId,
+            label: data.label,
+            anchorStart: data.anchorStart,
+            anchorEnd: data.anchorEnd,
+            start: data.start,
+            end: data.end,
+            reason: data.reason,
+            ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.sourceAnchors !== undefined ? { sourceAnchors: data.sourceAnchors } : {}),
+            ...(data.conflictResolution !== undefined
+              ? { conflictResolution: data.conflictResolution }
+              : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_RESTORE_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        restoreCorrectionRequestV1Schema,
+        "Invalid restore payload.",
+        200,
+        (repo, data) =>
+          repo.restoreSpan({
+            deviceId: data.deviceId,
+            ...(data.hiddenSpanId !== undefined ? { hiddenSpanId: data.hiddenSpanId } : {}),
+            ...(data.entryId !== undefined ? { entryId: data.entryId } : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_UNDO_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        undoRevisionRequestV1Schema,
+        "Invalid undo payload.",
+        200,
+        (repo, data) =>
+          repo.undoLatest({
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body ?? {},
+      ),
+    );
+  });
+}

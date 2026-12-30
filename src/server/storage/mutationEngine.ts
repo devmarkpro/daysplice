@@ -1,0 +1,706 @@
+import { randomUUID } from "node:crypto";
+import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
+import {
+  assertValidHalfOpenInterval,
+  parseIsoInstantMs,
+  planEntryConflictResolution,
+  type ConflictResolutionPlan,
+  type HiddenTimelineSpan,
+  type SavedTimelineEntry,
+  type SourceAnchor,
+} from "../../domain/index.ts";
+import {
+  StorageConflictError,
+  StorageNotFoundError,
+  StorageNothingToUndoError,
+  StorageRevisionConflictError,
+  type CorrectCapturedSpanCommand,
+  type CreateEntryCommand,
+  type DeleteEntryCommand,
+  type HideSpanCommand,
+  type RepositoryMutationResult,
+  type RestoreCorrectionCommand,
+  type UndoRevisionCommand,
+  type UpdateEntryCommand,
+} from "./repository.ts";
+
+export interface RevisionSnapshot {
+  readonly beforeEntries: readonly SavedTimelineEntry[];
+  readonly afterEntries: readonly SavedTimelineEntry[];
+  readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
+  readonly afterHiddenSpans: readonly HiddenTimelineSpan[];
+}
+
+export interface StoredRevisionRecord extends RevisionSummaryV1 {
+  readonly snapshot: RevisionSnapshot;
+}
+
+export interface MutationBackend {
+  getCurrentRevision(): number;
+  setCurrentRevision(revision: number): void;
+  getEntryById(entryId: string): SavedTimelineEntry | undefined;
+  getHiddenSpanById(hiddenSpanId: string): HiddenTimelineSpan | undefined;
+  listEntriesForDevice(deviceId: string): SavedTimelineEntry[];
+  upsertEntry(entry: SavedTimelineEntry): void;
+  deleteEntryById(entryId: string): void;
+  upsertHiddenSpan(span: HiddenTimelineSpan): void;
+  deleteHiddenSpanById(hiddenSpanId: string): void;
+  appendRevision(record: StoredRevisionRecord): void;
+  findLatestUndoableRevision(): StoredRevisionRecord | undefined;
+  markRevisionUndone(targetRevision: number, undoneByRevision: number): void;
+  hasUndoableRevision(): boolean;
+}
+
+function normalizeIsoInstant(iso: string): string {
+  return new Date(parseIsoInstantMs(iso)).toISOString();
+}
+
+function normalizeHalfOpenPair(startIso: string, endIso: string): {
+  readonly start: string;
+  readonly end: string;
+} {
+  const start = normalizeIsoInstant(startIso);
+  const end = normalizeIsoInstant(endIso);
+  assertValidHalfOpenInterval({ startMs: Date.parse(start), endMs: Date.parse(end) });
+  return { start, end };
+}
+
+function normalizeRequiredLabel(rawLabel: string): string {
+  const trimmed = rawLabel.trim();
+  if (trimmed.length === 0) {
+    throw new RangeError("Entry label must not be empty.");
+  }
+  return trimmed;
+}
+
+function normalizeSourceAnchors(anchors: readonly SourceAnchor[] | undefined): SourceAnchor[] {
+  return (anchors ?? []).map((anchor) => {
+    const pair = normalizeHalfOpenPair(anchor.originalStart, anchor.originalEnd);
+    return {
+      bucketId: anchor.bucketId,
+      eventId: anchor.eventId,
+      originalStart: pair.start,
+      originalEnd: pair.end,
+    };
+  });
+}
+
+function checkExpectedRevision(
+  backend: MutationBackend,
+  expectedRevision: number | undefined,
+): number {
+  const currentRevision = backend.getCurrentRevision();
+  if (expectedRevision !== undefined && expectedRevision !== currentRevision) {
+    throw new StorageRevisionConflictError(expectedRevision, currentRevision);
+  }
+  return currentRevision;
+}
+
+function applyConflictPlan(
+  backend: MutationBackend,
+  plan: Extract<ConflictResolutionPlan, { readonly ok: true }>,
+  nowIso: string,
+  beforeEntries: Map<string, SavedTimelineEntry>,
+  afterEntries: Map<string, SavedTimelineEntry>,
+  beforeHidden: Map<string, HiddenTimelineSpan>,
+  afterHidden: Map<string, HiddenTimelineSpan>,
+  affectedEntryIds: Set<string>,
+  affectedHiddenIds: Set<string>,
+): void {
+  for (const deleteId of plan.deleteIds) {
+    const existing = backend.getEntryById(deleteId);
+    if (existing === undefined) {
+      continue;
+    }
+    beforeEntries.set(existing.id, existing);
+    backend.deleteEntryById(existing.id);
+    afterEntries.delete(existing.id);
+    affectedEntryIds.add(existing.id);
+
+    if (existing.hiddenSpanId !== null) {
+      const linkedHidden = backend.getHiddenSpanById(existing.hiddenSpanId);
+      if (linkedHidden !== undefined) {
+        beforeHidden.set(linkedHidden.id, linkedHidden);
+        const unlinked: HiddenTimelineSpan = { ...linkedHidden, linkedEntryId: null };
+        backend.upsertHiddenSpan(unlinked);
+        afterHidden.set(unlinked.id, unlinked);
+        affectedHiddenIds.add(unlinked.id);
+      }
+    }
+  }
+
+  for (const update of plan.updates) {
+    const existing = backend.getEntryById(update.entryId);
+    if (existing === undefined) {
+      continue;
+    }
+    if (!beforeEntries.has(existing.id)) {
+      beforeEntries.set(existing.id, existing);
+    }
+    const updated: SavedTimelineEntry = {
+      ...existing,
+      start: normalizeIsoInstant(update.start),
+      end: normalizeIsoInstant(update.end),
+      updatedAt: nowIso,
+    };
+    backend.upsertEntry(updated);
+    afterEntries.set(updated.id, updated);
+    affectedEntryIds.add(updated.id);
+  }
+
+  for (const split of plan.splits) {
+    const splitEntry: SavedTimelineEntry = {
+      id: `entry-${randomUUID()}`,
+      deviceId: split.fromEntry.deviceId,
+      kind: split.fromEntry.kind,
+      label: split.fromEntry.label,
+      note: split.fromEntry.note,
+      start: normalizeIsoInstant(split.start),
+      end: normalizeIsoInstant(split.end),
+      hiddenSpanId: null,
+      sourceAnchors: split.fromEntry.sourceAnchors,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    backend.upsertEntry(splitEntry);
+    afterEntries.set(splitEntry.id, splitEntry);
+    affectedEntryIds.add(splitEntry.id);
+  }
+}
+
+function commitRevision(
+  backend: MutationBackend,
+  params: {
+    readonly currentRevision: number;
+    readonly operation: EditOperationV1;
+    readonly deviceId: string | null;
+    readonly createdAt: string;
+    readonly entry: SavedTimelineEntry | null;
+    readonly hiddenSpan: HiddenTimelineSpan | null;
+    readonly beforeEntries: readonly SavedTimelineEntry[];
+    readonly afterEntries: readonly SavedTimelineEntry[];
+    readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
+    readonly afterHiddenSpans: readonly HiddenTimelineSpan[];
+    readonly affectedEntryIds: readonly string[];
+    readonly affectedHiddenSpanIds: readonly string[];
+  },
+): RepositoryMutationResult {
+  const nextRevision = params.currentRevision + 1;
+  backend.setCurrentRevision(nextRevision);
+  backend.appendRevision({
+    revision: nextRevision,
+    operation: params.operation,
+    deviceId: params.deviceId,
+    createdAt: params.createdAt,
+    undoneByRevision: null,
+    snapshot: {
+      beforeEntries: params.beforeEntries,
+      afterEntries: params.afterEntries,
+      beforeHiddenSpans: params.beforeHiddenSpans,
+      afterHiddenSpans: params.afterHiddenSpans,
+    },
+  });
+
+  return {
+    revision: nextRevision,
+    operation: params.operation,
+    entry: params.entry,
+    hiddenSpan: params.hiddenSpan,
+    affectedEntryIds: [...params.affectedEntryIds],
+    affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
+    canUndo: backend.hasUndoableRevision(),
+  };
+}
+
+export function executeCreateEntry(
+  backend: MutationBackend,
+  command: CreateEntryCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const label = normalizeRequiredLabel(command.label);
+  const { start: startIso, end: endIso } = normalizeHalfOpenPair(command.start, command.end);
+  const strategy = command.conflictResolution ?? "reject";
+
+  const existingEntries = backend.listEntriesForDevice(command.deviceId);
+  const plan = planEntryConflictResolution(
+    existingEntries,
+    command.deviceId,
+    startIso,
+    endIso,
+    strategy,
+  );
+  if (!plan.ok) {
+    throw new StorageConflictError(
+      "The requested interval overlaps one or more saved entries on this device.",
+      plan.conflicts,
+    );
+  }
+
+  const beforeEntries = new Map<string, SavedTimelineEntry>();
+  const afterEntries = new Map<string, SavedTimelineEntry>();
+  const beforeHidden = new Map<string, HiddenTimelineSpan>();
+  const afterHidden = new Map<string, HiddenTimelineSpan>();
+  const affectedEntryIds = new Set<string>();
+  const affectedHiddenIds = new Set<string>();
+
+  applyConflictPlan(
+    backend,
+    plan,
+    nowIso,
+    beforeEntries,
+    afterEntries,
+    beforeHidden,
+    afterHidden,
+    affectedEntryIds,
+    affectedHiddenIds,
+  );
+
+  const created: SavedTimelineEntry = {
+    id: `entry-${randomUUID()}`,
+    deviceId: command.deviceId,
+    kind: "manual",
+    label,
+    note: command.note ?? "",
+    start: startIso,
+    end: endIso,
+    hiddenSpanId: null,
+    sourceAnchors: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  backend.upsertEntry(created);
+  afterEntries.set(created.id, created);
+  affectedEntryIds.add(created.id);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "create-entry",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: created,
+    hiddenSpan: null,
+    beforeEntries: [...beforeEntries.values()],
+    afterEntries: [...afterEntries.values()],
+    beforeHiddenSpans: [...beforeHidden.values()],
+    afterHiddenSpans: [...afterHidden.values()],
+    affectedEntryIds: [...affectedEntryIds],
+    affectedHiddenSpanIds: [...affectedHiddenIds],
+  });
+}
+
+export function executeUpdateEntry(
+  backend: MutationBackend,
+  entryId: string,
+  command: UpdateEntryCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const existing = backend.getEntryById(entryId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Saved entry "${entryId}" was not found.`);
+  }
+
+  const nextLabel =
+    command.label !== undefined ? normalizeRequiredLabel(command.label) : existing.label;
+  const { start: nextStart, end: nextEnd } = normalizeHalfOpenPair(
+    command.start ?? existing.start,
+    command.end ?? existing.end,
+  );
+  const strategy = command.conflictResolution ?? "reject";
+
+  const deviceEntries = backend.listEntriesForDevice(existing.deviceId);
+  const plan = planEntryConflictResolution(
+    deviceEntries,
+    existing.deviceId,
+    nextStart,
+    nextEnd,
+    strategy,
+    existing.id,
+  );
+  if (!plan.ok) {
+    throw new StorageConflictError(
+      "The updated interval overlaps one or more saved entries on this device.",
+      plan.conflicts,
+    );
+  }
+
+  const beforeEntries = new Map<string, SavedTimelineEntry>([[existing.id, existing]]);
+  const afterEntries = new Map<string, SavedTimelineEntry>();
+  const beforeHidden = new Map<string, HiddenTimelineSpan>();
+  const afterHidden = new Map<string, HiddenTimelineSpan>();
+  const affectedEntryIds = new Set<string>([existing.id]);
+  const affectedHiddenIds = new Set<string>();
+
+  applyConflictPlan(
+    backend,
+    plan,
+    nowIso,
+    beforeEntries,
+    afterEntries,
+    beforeHidden,
+    afterHidden,
+    affectedEntryIds,
+    affectedHiddenIds,
+  );
+
+  const updated: SavedTimelineEntry = {
+    ...existing,
+    label: nextLabel,
+    note: command.note !== undefined ? command.note : existing.note,
+    start: nextStart,
+    end: nextEnd,
+    updatedAt: nowIso,
+  };
+  backend.upsertEntry(updated);
+  afterEntries.set(updated.id, updated);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "update-entry",
+    deviceId: existing.deviceId,
+    createdAt: nowIso,
+    entry: updated,
+    hiddenSpan: null,
+    beforeEntries: [...beforeEntries.values()],
+    afterEntries: [...afterEntries.values()],
+    beforeHiddenSpans: [...beforeHidden.values()],
+    afterHiddenSpans: [...afterHidden.values()],
+    affectedEntryIds: [...affectedEntryIds],
+    affectedHiddenSpanIds: [...affectedHiddenIds],
+  });
+}
+
+export function executeDeleteEntry(
+  backend: MutationBackend,
+  entryId: string,
+  command: DeleteEntryCommand | undefined,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command?.expectedRevision);
+  const existing = backend.getEntryById(entryId);
+  if (existing === undefined) {
+    throw new StorageNotFoundError(`Saved entry "${entryId}" was not found.`);
+  }
+
+  const beforeHidden: HiddenTimelineSpan[] = [];
+  const afterHidden: HiddenTimelineSpan[] = [];
+  const affectedHiddenIds: string[] = [];
+
+  backend.deleteEntryById(existing.id);
+
+  if (existing.hiddenSpanId !== null) {
+    const linkedHidden = backend.getHiddenSpanById(existing.hiddenSpanId);
+    if (linkedHidden !== undefined) {
+      beforeHidden.push(linkedHidden);
+      const unlinked: HiddenTimelineSpan = { ...linkedHidden, linkedEntryId: null };
+      backend.upsertHiddenSpan(unlinked);
+      afterHidden.push(unlinked);
+      affectedHiddenIds.push(unlinked.id);
+    }
+  }
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "delete-entry",
+    deviceId: existing.deviceId,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    beforeEntries: [existing],
+    afterEntries: [],
+    beforeHiddenSpans: beforeHidden,
+    afterHiddenSpans: afterHidden,
+    affectedEntryIds: [existing.id],
+    affectedHiddenSpanIds: affectedHiddenIds,
+  });
+}
+
+export function executeHideSpan(
+  backend: MutationBackend,
+  command: HideSpanCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const { start: startIso, end: endIso } = normalizeHalfOpenPair(command.start, command.end);
+
+  const hidden: HiddenTimelineSpan = {
+    id: `hidden-${randomUUID()}`,
+    deviceId: command.deviceId,
+    start: startIso,
+    end: endIso,
+    reason: "deleted",
+    linkedEntryId: null,
+    sourceAnchors: normalizeSourceAnchors(command.sourceAnchors),
+    createdAt: nowIso,
+  };
+  backend.upsertHiddenSpan(hidden);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "hide-span",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: hidden,
+    beforeEntries: [],
+    afterEntries: [],
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [hidden],
+    affectedEntryIds: [],
+    affectedHiddenSpanIds: [hidden.id],
+  });
+}
+
+export function executeCorrectCapturedSpan(
+  backend: MutationBackend,
+  command: CorrectCapturedSpanCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const label = normalizeRequiredLabel(command.label);
+  const { start: anchorStartIso, end: anchorEndIso } = normalizeHalfOpenPair(
+    command.anchorStart,
+    command.anchorEnd,
+  );
+  const { start: startIso, end: endIso } = normalizeHalfOpenPair(command.start, command.end);
+  const strategy = command.conflictResolution ?? "reject";
+
+  const existingEntries = backend.listEntriesForDevice(command.deviceId);
+  const plan = planEntryConflictResolution(
+    existingEntries,
+    command.deviceId,
+    startIso,
+    endIso,
+    strategy,
+  );
+  if (!plan.ok) {
+    throw new StorageConflictError(
+      "The moved or resized interval overlaps one or more saved entries on this device.",
+      plan.conflicts,
+    );
+  }
+
+  const beforeEntries = new Map<string, SavedTimelineEntry>();
+  const afterEntries = new Map<string, SavedTimelineEntry>();
+  const beforeHidden = new Map<string, HiddenTimelineSpan>();
+  const afterHidden = new Map<string, HiddenTimelineSpan>();
+  const affectedEntryIds = new Set<string>();
+  const affectedHiddenIds = new Set<string>();
+
+  applyConflictPlan(
+    backend,
+    plan,
+    nowIso,
+    beforeEntries,
+    afterEntries,
+    beforeHidden,
+    afterHidden,
+    affectedEntryIds,
+    affectedHiddenIds,
+  );
+
+  const entryId = `entry-${randomUUID()}`;
+  const hiddenId = `hidden-${randomUUID()}`;
+  const normalizedAnchors = normalizeSourceAnchors(command.sourceAnchors);
+
+  const hiddenSpan: HiddenTimelineSpan = {
+    id: hiddenId,
+    deviceId: command.deviceId,
+    start: anchorStartIso,
+    end: anchorEndIso,
+    reason: command.reason,
+    linkedEntryId: entryId,
+    sourceAnchors: normalizedAnchors,
+    createdAt: nowIso,
+  };
+  const entry: SavedTimelineEntry = {
+    id: entryId,
+    deviceId: command.deviceId,
+    kind: "correction",
+    label,
+    note: command.note ?? "",
+    start: startIso,
+    end: endIso,
+    hiddenSpanId: hiddenId,
+    sourceAnchors: normalizedAnchors,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  backend.upsertHiddenSpan(hiddenSpan);
+  backend.upsertEntry(entry);
+  afterHidden.set(hiddenSpan.id, hiddenSpan);
+  afterEntries.set(entry.id, entry);
+  affectedHiddenIds.add(hiddenSpan.id);
+  affectedEntryIds.add(entry.id);
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "correct-span",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry,
+    hiddenSpan,
+    beforeEntries: [...beforeEntries.values()],
+    afterEntries: [...afterEntries.values()],
+    beforeHiddenSpans: [...beforeHidden.values()],
+    afterHiddenSpans: [...afterHidden.values()],
+    affectedEntryIds: [...affectedEntryIds],
+    affectedHiddenSpanIds: [...affectedHiddenIds],
+  });
+}
+
+export function executeRestoreSpan(
+  backend: MutationBackend,
+  command: RestoreCorrectionCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+
+  if (command.hiddenSpanId === undefined && command.entryId === undefined) {
+    throw new RangeError("Either hiddenSpanId or entryId is required to restore a correction.");
+  }
+
+  let hidden: HiddenTimelineSpan | undefined;
+  if (command.hiddenSpanId !== undefined) {
+    const foundHidden = backend.getHiddenSpanById(command.hiddenSpanId);
+    if (foundHidden === undefined || foundHidden.deviceId !== command.deviceId) {
+      throw new StorageNotFoundError(
+        `Hidden span "${command.hiddenSpanId}" was not found for device "${command.deviceId}".`,
+      );
+    }
+    hidden = foundHidden;
+  }
+
+  let entry: SavedTimelineEntry | undefined;
+  if (command.entryId !== undefined) {
+    const foundEntry = backend.getEntryById(command.entryId);
+    if (foundEntry === undefined || foundEntry.deviceId !== command.deviceId) {
+      throw new StorageNotFoundError(
+        `Saved entry "${command.entryId}" was not found for device "${command.deviceId}".`,
+      );
+    }
+    entry = foundEntry;
+  }
+
+  if (hidden !== undefined && entry !== undefined) {
+    if (hidden.linkedEntryId !== entry.id || entry.hiddenSpanId !== hidden.id) {
+      throw new RangeError(
+        "The supplied hiddenSpanId and entryId do not belong to the same linked correction.",
+      );
+    }
+  } else if (entry !== undefined) {
+    if (entry.kind !== "correction" || entry.hiddenSpanId === null) {
+      throw new RangeError(
+        "Only linked captured-span corrections can be restored; delete plain manual entries directly.",
+      );
+    }
+    const linkedHidden = backend.getHiddenSpanById(entry.hiddenSpanId);
+    if (linkedHidden !== undefined && linkedHidden.deviceId === command.deviceId) {
+      hidden = linkedHidden;
+    }
+  } else if (hidden !== undefined && hidden.linkedEntryId !== null) {
+    const linkedEntry = backend.getEntryById(hidden.linkedEntryId);
+    if (linkedEntry !== undefined && linkedEntry.deviceId === command.deviceId) {
+      entry = linkedEntry;
+    }
+  }
+
+  const beforeEntries: SavedTimelineEntry[] = [];
+  const beforeHidden: HiddenTimelineSpan[] = [];
+  const affectedEntryIds: string[] = [];
+  const affectedHiddenIds: string[] = [];
+
+  if (entry !== undefined) {
+    beforeEntries.push(entry);
+    backend.deleteEntryById(entry.id);
+    affectedEntryIds.push(entry.id);
+  }
+  if (hidden !== undefined) {
+    beforeHidden.push(hidden);
+    backend.deleteHiddenSpanById(hidden.id);
+    affectedHiddenIds.push(hidden.id);
+  }
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "restore-span",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: null,
+    hiddenSpan: null,
+    beforeEntries,
+    afterEntries: [],
+    beforeHiddenSpans: beforeHidden,
+    afterHiddenSpans: [],
+    affectedEntryIds,
+    affectedHiddenSpanIds: affectedHiddenIds,
+  });
+}
+
+export function executeUndoLatest(
+  backend: MutationBackend,
+  command: UndoRevisionCommand | undefined,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command?.expectedRevision);
+  const target = backend.findLatestUndoableRevision();
+  if (target === undefined) {
+    throw new StorageNothingToUndoError();
+  }
+
+  const affectedEntryIds = new Set<string>();
+  const affectedHiddenIds = new Set<string>();
+  const beforeIds = new Set(target.snapshot.beforeEntries.map((entry) => entry.id));
+  const beforeHiddenIds = new Set(target.snapshot.beforeHiddenSpans.map((span) => span.id));
+
+  for (const createdOrModified of target.snapshot.afterEntries) {
+    affectedEntryIds.add(createdOrModified.id);
+    if (!beforeIds.has(createdOrModified.id)) {
+      backend.deleteEntryById(createdOrModified.id);
+    }
+  }
+  for (const restoredEntry of target.snapshot.beforeEntries) {
+    affectedEntryIds.add(restoredEntry.id);
+    backend.upsertEntry(restoredEntry);
+  }
+
+  for (const createdOrModified of target.snapshot.afterHiddenSpans) {
+    affectedHiddenIds.add(createdOrModified.id);
+    if (!beforeHiddenIds.has(createdOrModified.id)) {
+      backend.deleteHiddenSpanById(createdOrModified.id);
+    }
+  }
+  for (const restoredHidden of target.snapshot.beforeHiddenSpans) {
+    affectedHiddenIds.add(restoredHidden.id);
+    backend.upsertHiddenSpan(restoredHidden);
+  }
+
+  const nextRevision = currentRevision + 1;
+  backend.setCurrentRevision(nextRevision);
+  backend.markRevisionUndone(target.revision, nextRevision);
+  backend.appendRevision({
+    revision: nextRevision,
+    operation: "undo",
+    deviceId: target.deviceId,
+    createdAt: nowIso,
+    undoneByRevision: null,
+    snapshot: {
+      beforeEntries: target.snapshot.afterEntries,
+      afterEntries: target.snapshot.beforeEntries,
+      beforeHiddenSpans: target.snapshot.afterHiddenSpans,
+      afterHiddenSpans: target.snapshot.beforeHiddenSpans,
+    },
+  });
+
+  return {
+    revision: nextRevision,
+    operation: "undo",
+    entry: target.snapshot.beforeEntries[0] ?? null,
+    hiddenSpan: target.snapshot.beforeHiddenSpans[0] ?? null,
+    affectedEntryIds: [...affectedEntryIds],
+    affectedHiddenSpanIds: [...affectedHiddenIds],
+    canUndo: backend.hasUndoableRevision(),
+  };
+}

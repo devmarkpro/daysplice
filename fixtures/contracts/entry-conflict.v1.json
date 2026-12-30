@@ -1,0 +1,13 @@
+{
+  "contractVersion": "1.0",
+  "code": "entry-conflict",
+  "message": "The requested interval overlaps one or more saved entries on this device.",
+  "conflicts": [
+    {
+      "entryId": "entry-meeting-001",
+      "label": "Design sync",
+      "start": "2026-03-09T13:15:00.000Z",
+      "end": "2026-03-09T13:30:00.000Z"
+    }
+  ]
+}

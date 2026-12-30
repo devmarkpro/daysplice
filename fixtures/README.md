@@ -11,6 +11,11 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/device-activity.v1.json` | `deviceActivityResponseV1Schema` | Bounded device window and idle evidence wire contract (`GET /api/v1/activity`, v1.0). |
 | `fixtures/contracts/timeline.v1.json` | `timelineResponseV1Schema` | Canonical reconstructed observed timeline wire contract (`GET /api/v1/timeline`, v1.0). |
 | `fixtures/contracts/api-error.v1.json` | `apiErrorResponseV1Schema` | Sanitized API error envelope contract (v1.0). |
+| `fixtures/contracts/ui-session.v1.json` | `uiSessionResponseV1Schema` | Authenticated UI session and CSRF token contract (`GET`/`POST /api/v1/session`, v1.0). |
+| `fixtures/contracts/edit-mutation.v1.json` | `editMutationResponseV1Schema` | Timeline edit mutation result contract (`/api/v1/edits/*`, v1.0). |
+| `fixtures/contracts/edited-timeline.v1.json` | `editedTimelineResponseV1Schema` | Combined immutable Observed and computed Edited timeline contract (`GET /api/v1/edits/timeline`, v1.0). |
+| `fixtures/contracts/edit-revisions.v1.json` | `revisionsResponseV1Schema` | Monotonic revision history contract (`GET /api/v1/edits/revisions`, v1.0). |
+| `fixtures/contracts/entry-conflict.v1.json` | `entryConflictResponseV1Schema` | Structured competing-edit conflict contract (`409 entry-conflict`, v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 

@@ -26,3 +26,124 @@ export function validateHalfOpenPair(
     });
   }
 }
+
+export interface TimedSpanLike {
+  readonly start: string;
+  readonly end: string;
+  readonly durationMs: number;
+  readonly kind: string;
+}
+
+export function validateOrderedRangeSpans(
+  spans: readonly TimedSpanLike[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+  spansPath: readonly (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  let previousEndMs = rangeStartMs;
+
+  for (const [index, span] of spans.entries()) {
+    const startMs = Date.parse(span.start);
+    const endMs = Date.parse(span.end);
+
+    if (startMs < rangeStartMs || endMs > rangeEndMs) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Timeline span must lie within [range.start, range.end).",
+        path: [...spansPath, index],
+      });
+    } else if (startMs < previousEndMs) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Timeline spans must be sorted chronologically without overlapping.",
+        path: [...spansPath, index, "start"],
+      });
+    }
+
+    previousEndMs = Math.max(previousEndMs, endMs);
+  }
+}
+
+export function validateObservedSpansAndTotals(
+  spans: readonly TimedSpanLike[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+  expectedTotals: { readonly activeMs: number; readonly idleMs: number; readonly unknownMs: number },
+  pathPrefix: readonly string[],
+  ctx: z.RefinementCtx,
+): void {
+  validateOrderedRangeSpans(spans, rangeStartMs, rangeEndMs, [...pathPrefix, "spans"], ctx);
+
+  let activeMs = 0;
+  let idleMs = 0;
+  let unknownMs = 0;
+
+  for (const span of spans) {
+    if (span.kind === "active") {
+      activeMs += span.durationMs;
+    } else if (span.kind === "idle") {
+      idleMs += span.durationMs;
+    } else {
+      unknownMs += span.durationMs;
+    }
+  }
+
+  if (
+    expectedTotals.activeMs !== activeMs ||
+    expectedTotals.idleMs !== idleMs ||
+    expectedTotals.unknownMs !== unknownMs
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "totals must equal the exact millisecond sums of spans by kind.",
+      path: [...pathPrefix, "totals"],
+    });
+  }
+}
+
+export function validateObservedStateInvariants(
+  params: {
+    readonly state: "ok" | "empty" | "missing-watcher";
+    readonly device: { readonly watchers: { readonly window: "present" | "missing" } };
+    readonly spans: readonly TimedSpanLike[];
+    readonly incompleteRanges: readonly unknown[];
+    readonly spansPath: readonly string[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (params.state === "empty") {
+    if (params.device.watchers.window !== "present") {
+      ctx.addIssue({
+        code: "custom",
+        message: 'state "empty" requires an available window watcher.',
+        path: ["state"],
+      });
+    }
+    if (params.spans.length > 0 || params.incompleteRanges.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'state "empty" cannot include spans or incompleteRanges.',
+        path: ["state"],
+      });
+    }
+    return;
+  }
+
+  if (params.state === "missing-watcher") {
+    if (params.device.watchers.window !== "missing") {
+      ctx.addIssue({
+        code: "custom",
+        message: 'state "missing-watcher" requires watchers.window to be "missing".',
+        path: ["state"],
+      });
+    }
+    if (params.spans.some((span) => span.kind === "active")) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'state "missing-watcher" cannot include active spans.',
+        path: [...params.spansPath],
+      });
+    }
+  }
+}

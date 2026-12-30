@@ -1,0 +1,156 @@
+{
+  "contractVersion": "1.0",
+  "reportingTimeZone": "America/New_York",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "watchers": {
+      "window": "present",
+      "afk": "present"
+    }
+  },
+  "query": {
+    "kind": "local-day",
+    "localDate": "2026-03-09"
+  },
+  "range": {
+    "start": "2026-03-09T04:00:00.000Z",
+    "end": "2026-03-10T04:00:00.000Z",
+    "durationMs": 86400000
+  },
+  "state": "ok",
+  "truncated": false,
+  "incompleteRanges": [],
+  "revision": 1,
+  "canUndo": true,
+  "observed": {
+    "basis": "observed",
+    "spans": [
+      {
+        "kind": "active",
+        "start": "2026-03-09T13:00:00.000Z",
+        "end": "2026-03-09T14:00:00.000Z",
+        "durationMs": 3600000,
+        "app": "Code Studio",
+        "continuesBefore": false,
+        "continuesAfter": false,
+        "sources": [
+          {
+            "eventId": "aw-watcher-window_workstation-alpha:1003",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - editor.ts (synthetic)",
+            "start": "2026-03-09T13:00:00.000Z",
+            "end": "2026-03-09T14:00:00.000Z",
+            "durationMs": 3600000,
+            "originalStart": "2026-03-09T13:00:00.000Z",
+            "originalEnd": "2026-03-09T14:00:00.000Z",
+            "continuesBefore": false,
+            "continuesAfter": false
+          }
+        ]
+      }
+    ],
+    "totals": {
+      "activeMs": 3600000,
+      "idleMs": 0,
+      "unknownMs": 0
+    }
+  },
+  "edited": {
+    "basis": "edited",
+    "spans": [
+      {
+        "kind": "active",
+        "start": "2026-03-09T13:00:00.000Z",
+        "end": "2026-03-09T13:15:00.000Z",
+        "durationMs": 900000,
+        "app": "Code Studio",
+        "continuesBefore": false,
+        "continuesAfter": false,
+        "sources": [
+          {
+            "eventId": "aw-watcher-window_workstation-alpha:1003",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - editor.ts (synthetic)",
+            "start": "2026-03-09T13:00:00.000Z",
+            "end": "2026-03-09T13:15:00.000Z",
+            "durationMs": 900000,
+            "originalStart": "2026-03-09T13:00:00.000Z",
+            "originalEnd": "2026-03-09T14:00:00.000Z",
+            "continuesBefore": false,
+            "continuesAfter": false
+          }
+        ]
+      },
+      {
+        "kind": "manual-entry",
+        "entryId": "entry-meeting-001",
+        "entryKind": "manual",
+        "label": "Design sync",
+        "note": "Offline discussion (synthetic)",
+        "start": "2026-03-09T13:15:00.000Z",
+        "end": "2026-03-09T13:30:00.000Z",
+        "durationMs": 900000,
+        "originalStart": "2026-03-09T13:15:00.000Z",
+        "originalEnd": "2026-03-09T13:30:00.000Z",
+        "continuesBefore": false,
+        "continuesAfter": false,
+        "hiddenSpanId": null,
+        "sourceAnchors": [],
+        "sourceStatus": "none"
+      },
+      {
+        "kind": "active",
+        "start": "2026-03-09T13:30:00.000Z",
+        "end": "2026-03-09T14:00:00.000Z",
+        "durationMs": 1800000,
+        "app": "Code Studio",
+        "continuesBefore": false,
+        "continuesAfter": false,
+        "sources": [
+          {
+            "eventId": "aw-watcher-window_workstation-alpha:1003",
+            "bucketId": "aw-watcher-window_workstation-alpha",
+            "app": "Code Studio",
+            "title": "Atlas - editor.ts (synthetic)",
+            "start": "2026-03-09T13:30:00.000Z",
+            "end": "2026-03-09T14:00:00.000Z",
+            "durationMs": 1800000,
+            "originalStart": "2026-03-09T13:00:00.000Z",
+            "originalEnd": "2026-03-09T14:00:00.000Z",
+            "continuesBefore": false,
+            "continuesAfter": false
+          }
+        ]
+      }
+    ],
+    "totals": {
+      "activeMs": 3600000,
+      "observedActiveMs": 2700000,
+      "manualEntryMs": 900000,
+      "hiddenMs": 0,
+      "idleMs": 0,
+      "unknownMs": 0
+    },
+    "entries": [
+      {
+        "id": "entry-meeting-001",
+        "deviceId": "workstation-alpha",
+        "kind": "manual",
+        "label": "Design sync",
+        "note": "Offline discussion (synthetic)",
+        "start": "2026-03-09T13:15:00.000Z",
+        "end": "2026-03-09T13:30:00.000Z",
+        "hiddenSpanId": null,
+        "sourceAnchors": [],
+        "createdAt": "2026-03-09T15:00:00.000Z",
+        "updatedAt": "2026-03-09T15:00:00.000Z"
+      }
+    ],
+    "hiddenSpans": []
+  }
+}

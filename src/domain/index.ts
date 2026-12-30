@@ -1,4 +1,29 @@
 export {
+  findConflictingEntries,
+  planEntryConflictResolution,
+  reconstructEditedTimeline,
+  type AnchorSourceStatus,
+  type ConflictResolutionPlan,
+  type ConflictResolutionStrategy,
+  type EditedTimelineSpan,
+  type EditedTimelineTotals,
+  type EntryConflictSummary,
+  type EntryTrimSplit,
+  type EntryTrimUpdate,
+  type HiddenEditedSpan,
+  type HiddenSpanReason,
+  type HiddenTimelineSpan,
+  type ManualEntryEditedSpan,
+  type ReconstructedEditedTimeline,
+  type SavedEntryKind,
+  type SavedTimelineEntry,
+  type SourceAnchor,
+} from "./editedTimeline.ts";
+export {
+  compareLexicographically,
+  parseIsoInstantMs,
+} from "./isoInstant.ts";
+export {
   formatDurationMs,
   formatLocalDateLabel,
   formatLocalTimeInTimeZone,
