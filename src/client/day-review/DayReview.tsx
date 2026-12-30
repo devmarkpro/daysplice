@@ -6,7 +6,6 @@ import type {
 } from "../../contracts/index.ts";
 import {
   computeFilteredActiveDurationMs,
-  createDefaultGlobalCategories,
   formatLocalDateLabel,
   formatLocalDateTimePreview,
   formatLocalWeekRangeLabel,
@@ -28,6 +27,7 @@ import {
 import { DayReviewIcon } from "./Icons.tsx";
 import { OrganizationFilterBar } from "./OrganizationControls.tsx";
 import { OrganizationPanel } from "./OrganizationPanel.tsx";
+import { RulesPanel } from "./RulesPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import {
   useDayReview,
@@ -163,11 +163,13 @@ export function DayReview({
     readonly session: EntryEditorSession;
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
+  const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [failedDirectAction, setFailedDirectAction] = useState<{
     readonly label: string;
     readonly retry: () => Promise<boolean>;
   } | null>(null);
   const organizeButtonRef = useRef<HTMLButtonElement>(null);
+  const rulesButtonRef = useRef<HTMLButtonElement>(null);
 
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
@@ -210,11 +212,9 @@ export function DayReview({
         ? review.weekTimeline.data
         : null);
 
-  const catalogProjects = fallbackReadyTimeline?.projects ?? [];
-  const catalogCategories = useMemo(
-    () => fallbackReadyTimeline?.categories ?? createDefaultGlobalCategories(),
-    [fallbackReadyTimeline?.categories],
-  );
+  const catalogProjects = review.catalogProjects;
+  const catalogCategories = review.catalogCategories;
+  const rulesPanelDeviceId = review.selectedDeviceId ?? fallbackReadyTimeline?.device.deviceId ?? null;
 
   const slicedWeek = useMemo(() => {
     if (review.rangeView !== "week" || readyTimeline === null || currentWeekStartDate === null) {
@@ -491,6 +491,7 @@ export function DayReview({
       pending === null ||
       activeEditorSession !== null ||
       organizationPanelOpen ||
+      rulesPanelOpen ||
       isEditBusy
     ) {
       return;
@@ -514,7 +515,7 @@ export function DayReview({
     } else {
       newEntryButtonRef.current?.focus();
     }
-  }, [activeEditorSession, organizationPanelOpen, isEditBusy, readyTimeline?.canUndo]);
+  }, [activeEditorSession, organizationPanelOpen, rulesPanelOpen, isEditBusy, readyTimeline?.canUndo]);
 
   function openEditor(
     session: EntryEditorSession,
@@ -530,6 +531,7 @@ export function DayReview({
     }
     setFailedDirectAction(null);
     setOrganizationPanelOpen(false);
+    setRulesPanelOpen(false);
     review.setViewBasis("edited");
     setEditorState({ scope: editorScope, session });
   }
@@ -717,7 +719,36 @@ export function DayReview({
       : undefined;
 
   let editorOrErrorContent = null;
-  if (activeError === null && fallbackReadyTimeline !== null) {
+  if (
+    activeError === null &&
+    rulesPanelOpen &&
+    activeEditorSession === null &&
+    !organizationPanelOpen &&
+    rulesPanelDeviceId !== null &&
+    review.selectedDate !== null &&
+    reportingTimeZone !== null
+  ) {
+    editorOrErrorContent = (
+      <RulesPanel
+        key={review.mode}
+        deviceId={rulesPanelDeviceId}
+        selectedDate={review.selectedDate}
+        reportingTimeZone={reportingTimeZone}
+        projects={catalogProjects}
+        categories={catalogCategories}
+        isMutating={isEditBusy || isLoading || fallbackReadyTimeline === null}
+        rulesRefreshVersion={review.rulesRefreshVersion}
+        onClose={() => {
+          review.clearMutationError();
+          setRulesPanelOpen(false);
+          pendingFocusTargetRef.current = rulesButtonRef.current;
+        }}
+        onLoadRules={review.loadRules}
+        onPreviewRules={review.previewRules}
+        onApplyRules={review.replaceRules}
+      />
+    );
+  } else if (activeError === null && fallbackReadyTimeline !== null) {
     if (activeEditorSession !== null) {
       let editorKey: string;
       if (activeEditorSession.mode === "create") {
@@ -1051,8 +1082,37 @@ export function DayReview({
 
       <main className={styles.container}>
         <div className={styles.toolbar}>
-          <div className={styles.dateGroup}>
+          <div className={styles.toolbarHeaderRow}>
             <h1 className={styles.pageTitle}>{headingLabel}</h1>
+            <div className={styles.deviceControl}>
+              <label className={styles.deviceSelectShell}>
+                <span className={styles.selectIconLeft}>
+                  <DayReviewIcon name="monitor" />
+                </span>
+                <select
+                  aria-label="Device"
+                  value={review.selectedDeviceId ?? ""}
+                  disabled={deviceList.length === 0}
+                  onChange={(event) => review.setDeviceId(event.target.value)}
+                >
+                  {deviceList.length === 0 ? (
+                    <option value="">No devices</option>
+                  ) : (
+                    deviceList.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {getDeviceLabel(device, review.mode)}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <span className={styles.selectIconRight}>
+                  <DayReviewIcon name="down" />
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div className={styles.toolbarActionRow}>
             <div className={styles.dateControls}>
               <div className={styles.stepButtons}>
                 <button
@@ -1125,94 +1185,95 @@ export function DayReview({
                 </button>
               </div>
             </div>
-          </div>
 
-          <div className={styles.toolbarRight}>
-            <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
+            <div className={styles.toolbarRight}>
+              <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
+                <button
+                  type="button"
+                  aria-pressed={review.viewBasis === "edited"}
+                  onClick={() => review.setViewBasis("edited")}
+                >
+                  Edited
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={review.viewBasis === "observed"}
+                  onClick={() => {
+                    closeEditor({ restoreFocus: false });
+                    review.setViewBasis("observed");
+                  }}
+                >
+                  Observed
+                </button>
+              </div>
+
               <button
+                ref={newEntryButtonRef}
                 type="button"
-                aria-pressed={review.viewBasis === "edited"}
-                onClick={() => review.setViewBasis("edited")}
+                className={styles.primaryButton}
+                disabled={readyTimeline === null || isEditBusy}
+                onClick={openBlankCreateForm}
               >
-                Edited
+                New entry
               </button>
+
               <button
+                ref={organizeButtonRef}
                 type="button"
-                aria-pressed={review.viewBasis === "observed"}
+                className={styles.secondaryButton}
+                aria-expanded={organizationPanelOpen}
+                disabled={fallbackReadyTimeline === null || isEditBusy}
                 onClick={() => {
-                  closeEditor({ restoreFocus: false });
-                  review.setViewBasis("observed");
+                  if (organizationPanelOpen) {
+                    review.clearMutationError();
+                    setOrganizationPanelOpen(false);
+                  } else {
+                    closeEditor({ restoreFocus: false });
+                    setRulesPanelOpen(false);
+                    setOrganizationPanelOpen(true);
+                  }
                 }}
               >
-                Observed
+                Projects &amp; categories
               </button>
-            </div>
 
-            <button
-              ref={newEntryButtonRef}
-              type="button"
-              className={styles.primaryButton}
-              disabled={readyTimeline === null || isEditBusy}
-              onClick={openBlankCreateForm}
-            >
-              New entry
-            </button>
-
-            <button
-              ref={organizeButtonRef}
-              type="button"
-              className={styles.secondaryButton}
-              aria-expanded={organizationPanelOpen}
-              disabled={fallbackReadyTimeline === null || isEditBusy}
-              onClick={() => {
-                if (organizationPanelOpen) {
-                  review.clearMutationError();
-                  setOrganizationPanelOpen(false);
-                } else {
-                  closeEditor({ restoreFocus: false });
-                  setOrganizationPanelOpen(true);
+              <button
+                ref={rulesButtonRef}
+                type="button"
+                className={styles.secondaryButton}
+                aria-expanded={rulesPanelOpen}
+                disabled={
+                  isEditBusy ||
+                  (!rulesPanelOpen &&
+                    (fallbackReadyTimeline === null ||
+                      rulesPanelDeviceId === null ||
+                      review.selectedDate === null ||
+                      reportingTimeZone === null))
                 }
-              }}
-            >
-              Projects &amp; categories
-            </button>
+                onClick={() => {
+                  if (rulesPanelOpen) {
+                    review.clearMutationError();
+                    setRulesPanelOpen(false);
+                  } else {
+                    closeEditor({ restoreFocus: false });
+                    setOrganizationPanelOpen(false);
+                    setRulesPanelOpen(true);
+                  }
+                }}
+              >
+                Rules
+              </button>
 
-            <button
-              ref={undoButtonRef}
-              type="button"
-              className={styles.secondaryButton}
-              aria-label="Undo last edit"
-              disabled={readyTimeline === null || !readyTimeline.canUndo || isEditBusy}
-              onClick={() => void runDirectAction("Undo last edit", () => review.undoLatest())}
-            >
-              Undo
-            </button>
-
-            <div className={styles.deviceControl}>
-              <label className={styles.deviceSelectShell}>
-                <span className={styles.selectIconLeft}>
-                  <DayReviewIcon name="monitor" />
-                </span>
-                <select
-                  aria-label="Device"
-                  value={review.selectedDeviceId ?? ""}
-                  disabled={deviceList.length === 0}
-                  onChange={(event) => review.setDeviceId(event.target.value)}
-                >
-                  {deviceList.length === 0 ? (
-                    <option value="">No devices</option>
-                  ) : (
-                    deviceList.map((device) => (
-                      <option key={device.deviceId} value={device.deviceId}>
-                        {getDeviceLabel(device, review.mode)}
-                      </option>
-                    ))
-                  )}
-                </select>
-                <span className={styles.selectIconRight}>
-                  <DayReviewIcon name="down" />
-                </span>
-              </label>
+              <button
+                ref={undoButtonRef}
+                type="button"
+                className={styles.secondaryButton}
+                aria-label="Undo last edit"
+                disabled={readyTimeline === null || !readyTimeline.canUndo || isEditBusy}
+                onClick={() => void runDirectAction("Undo last edit", () => review.undoLatest())}
+              >
+                Undo
+              </button>
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiErrorCodeV1,
+  CategoryV1,
   CorrectCapturedSpanRequestV1,
   CreateCategoryRequestV1,
   CreateManualEntryRequestV1,
@@ -13,7 +14,12 @@ import type {
   HealthResponseV1,
   HideCapturedSpanRequestV1,
   MergeEntriesRequestV1,
+  PreviewRulesRequestV1,
+  ProjectV1,
+  ReplaceRulesRequestV1,
   RestoreCorrectionRequestV1,
+  RulesPreviewResponseV1,
+  RulesResponseV1,
   SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
   UpdateCategoryRequestV1,
@@ -22,6 +28,7 @@ import type {
 } from "../../contracts/index.ts";
 import {
   addCalendarDays,
+  createDefaultGlobalCategories,
   formatLocalDateInTimeZone,
   getLocalWeekRange,
   isValidIsoDate,
@@ -78,6 +85,8 @@ export interface DayReviewController {
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly catalogProjects: readonly ProjectV1[];
+  readonly catalogCategories: readonly CategoryV1[];
   readonly selectedDeviceId: string | null;
   readonly selectedDate: string | null;
   readonly todayDate: string | null;
@@ -139,6 +148,18 @@ export interface DayReviewController {
     request: Omit<SetSpanFieldOverrideRequestV1, "expectedRevision">,
   ) => Promise<boolean>;
   readonly deleteSpanFieldOverride: (overrideId: string) => Promise<boolean>;
+  readonly rulesRefreshVersion: number;
+  readonly loadRules: (signal?: AbortSignal) => Promise<RulesResponseV1>;
+  readonly previewRules: (
+    request: PreviewRulesRequestV1,
+    signal?: AbortSignal,
+  ) => Promise<RulesPreviewResponseV1>;
+  readonly replaceRules: (
+    request: ReplaceRulesRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: RulesResponseV1 }
+    | { readonly ok: false; readonly stalePreview: boolean; readonly message: string }
+  >;
   readonly undoLatest: () => Promise<boolean>;
 }
 
@@ -625,6 +646,24 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const isRefreshing = rangeView === "week" ? isWeekRefreshing : isDayRefreshing;
   const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
+  const fallbackCatalogSource =
+    (activeTimelineResource?.status === "ready" ? activeTimelineResource.data : null) ??
+    (timelineEntry.client === activeClient && timelineEntry.resource.status === "ready"
+      ? timelineEntry.resource.data
+      : null) ??
+    (weekTimelineEntry.client === activeClient && weekTimelineEntry.resource.status === "ready"
+      ? weekTimelineEntry.resource.data
+      : null);
+
+  const catalogProjects = useMemo(
+    () => fallbackCatalogSource?.projects ?? [],
+    [fallbackCatalogSource?.projects],
+  );
+  const catalogCategories = useMemo(
+    () => fallbackCatalogSource?.categories ?? createDefaultGlobalCategories(),
+    [fallbackCatalogSource?.categories],
+  );
+
   useEffect(() => {
     currentRevisionRef.current =
       activeTimelineResource?.status === "ready" ? activeTimelineResource.data.revision : undefined;
@@ -636,14 +675,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }, []);
 
   const ensureCsrfToken = useCallback(
-    async (forceRefresh = false): Promise<string> => {
+    async (forceRefresh = false, signal?: AbortSignal): Promise<string> => {
       if (!forceRefresh) {
         const cached = csrfTokenCacheRef.current.get(activeClient);
         if (cached !== undefined) {
           return cached;
         }
       }
-      const session = await activeClient.getSession();
+      const session = await activeClient.getSession(signal);
       csrfTokenCacheRef.current.set(activeClient, session.csrfToken);
       return session.csrfToken;
     },
@@ -1024,6 +1063,68 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setOrganizationFilter({ projectId: null, categoryId: null });
   }, []);
 
+  const loadRules = useCallback(
+    (signal?: AbortSignal): Promise<RulesResponseV1> => activeClient.getRules(signal),
+    [activeClient],
+  );
+
+  const runWithCsrfRetry = useCallback(
+    async <T,>(execute: (csrfToken: string) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+      const token = await ensureCsrfToken(false, signal);
+      try {
+        return await execute(token);
+      } catch (firstError: unknown) {
+        if (firstError instanceof DayspliceApiError && firstError.status === 401) {
+          csrfTokenCacheRef.current.delete(activeClient);
+          const refreshedToken = await ensureCsrfToken(true, signal);
+          return execute(refreshedToken);
+        }
+        throw firstError;
+      }
+    },
+    [activeClient, ensureCsrfToken],
+  );
+
+  const previewRules = useCallback(
+    (request: PreviewRulesRequestV1, signal?: AbortSignal): Promise<RulesPreviewResponseV1> =>
+      runWithCsrfRetry((csrf) => activeClient.previewRules(request, csrf, signal), signal),
+    [activeClient, runWithCsrfRetry],
+  );
+
+  const replaceRules = useCallback(
+    async (
+      request: ReplaceRulesRequestV1,
+    ): Promise<
+      | { readonly ok: true; readonly response: RulesResponseV1 }
+      | { readonly ok: false; readonly stalePreview: boolean; readonly message: string }
+    > => {
+      setIsMutating(true);
+      setMutationError(null);
+      try {
+        const response = await runWithCsrfRetry((csrf) => activeClient.replaceRules(request, csrf));
+        currentRevisionRef.current = response.revision;
+        announce(
+          "Applied assignment ruleset across all history. Use Undo to restore the previous revision while keeping manual overrides.",
+        );
+        setMutationRefresh((current) => current + 1);
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(
+          error,
+          "Could not apply the assignment ruleset. Your draft was kept.",
+        );
+        const stalePreview = mapped.code === "revision-conflict";
+        if (stalePreview) {
+          setMutationRefresh((current) => current + 1);
+        }
+        return { ok: false, stalePreview, message: mapped.message };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry],
+  );
+
   const undoLatest = useCallback(
     () =>
       runMutation(
@@ -1153,6 +1254,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     devices,
     timeline,
     weekTimeline,
+    catalogProjects,
+    catalogCategories,
     selectedDeviceId,
     selectedDate,
     todayDate,
@@ -1184,6 +1287,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     updateCategory,
     setSpanFieldOverride,
     deleteSpanFieldOverride,
+    rulesRefreshVersion: mutationRefresh,
+    loadRules,
+    previewRules,
+    replaceRules,
     undoLatest,
   };
 }

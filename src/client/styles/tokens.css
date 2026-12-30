@@ -96,6 +96,12 @@
   --ds-week-minute-height: 1.5px;
   --ds-week-viewport-max-height: 620px;
   --ds-duration-min-width: 52px;
+  --ds-rule-cond-field-min: 110px;
+  --ds-rule-cond-op-min: 120px;
+  --ds-rule-cond-value-min: 150px;
+  --ds-rule-table-min-width: 660px;
+  --ds-rule-table-col-min: 112px;
+  --ds-rule-table-why-min: 220px;
 
   /* Radii and lifted shadows */
   --ds-radius-panel: 8px;

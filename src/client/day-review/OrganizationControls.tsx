@@ -207,6 +207,9 @@ export function OrganizationAssignmentControls({
                   Reset to automatic
                 </button>
               )}
+              <span className={styles.metaText}>
+                Clear the manual override to resume automatic rule classification.
+              </span>
             </>
           ) : (
             <span className={styles.metaText}>
