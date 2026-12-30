@@ -57,6 +57,12 @@
   --ds-grip-height: 6px;
   --ds-swatch-size: 10px;
   --ds-icon-size: 18px;
+  --ds-brand-mark-size: 28px;
+  --ds-sidebar-min: 280px;
+  --ds-sidebar-max: 360px;
+  --ds-ruler-width: 56px;
+  --ds-ruler-width-compact: 44px;
+  --ds-duration-min-width: 52px;
 
   /* Radii */
   --ds-radius-panel: 8px;

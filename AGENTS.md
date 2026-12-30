@@ -9,7 +9,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
 - `npm run build` builds the Vite client (`dist/client`) and TypeScript server (`dist/server`).
 - `npm start` starts the single-process loopback server serving the built client and read-only `/api/v1/*` routes (`health`, `devices`, `activity`, `timeline`).
-- `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright shell and showcase checks against the built server).
+- `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright day review, demo, live fake-upstream, and showcase checks against the built server).
 - Compare the six `/design` images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container. Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates. Keep ordinary runs read-only for reference images.
 
 ## OpenSpec workflow

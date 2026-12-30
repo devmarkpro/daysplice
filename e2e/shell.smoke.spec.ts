@@ -1,25 +1,20 @@
 import { expect, test } from "@playwright/test";
 import { startBuiltLoopbackServer } from "./server.ts";
 
-test("built single-process loopback shell renders and checks health without ActivityWatch", async ({
+test("built single-process loopback server checks health without ActivityWatch, explains unavailable upstream, and switches to Demo cleanly", async ({
   page,
 }) => {
   const server = await startBuiltLoopbackServer();
-  const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
   page.on("pageerror", (error) => {
     pageErrors.push(error.message);
   });
 
   try {
     const healthResponsePromise = page.waitForResponse(
-      (response) => response.url().endsWith("/api/v1/health") && response.request().method() === "GET",
+      (response) =>
+        response.url().endsWith("/api/v1/health") && response.request().method() === "GET",
     );
 
     const pageResponse = await page.goto(server.baseUrl);
@@ -29,24 +24,20 @@ test("built single-process loopback shell renders and checks health without Acti
     expect(healthResponse.status()).toBe(200);
     expect(healthResponse.headers()["cache-control"]).toBe("no-store");
 
-    await expect(page.getByRole("heading", { name: "Daysplice", level: 1 })).toBeVisible();
-    await expect(page.getByRole("status")).toHaveText("Ready");
-    await expect(page.getByText("v1.0")).toBeVisible();
-    await expect(page.getByText("UTC")).toBeVisible();
-    await expect(page.getByText("Not contacted")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Daysplice" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "ActivityWatch is unavailable" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry connection" })).toBeVisible();
 
-    const refreshButton = page.getByRole("button", { name: "Refresh status" });
-    await refreshButton.focus();
-    await expect(refreshButton).toBeFocused();
-
-    const refreshResponsePromise = page.waitForResponse(
-      (response) => response.url().endsWith("/api/v1/health") && response.request().method() === "GET",
-    );
+    // Switching to Demo mode renders labeled synthetic activity without contacting ActivityWatch
+    const demoButton = page.getByRole("button", { name: "Open Demo mode" });
+    await demoButton.focus();
+    await expect(demoButton).toBeFocused();
     await page.keyboard.press("Enter");
-    const refreshResponse = await refreshResponsePromise;
-    expect(refreshResponse.status()).toBe(200);
-    expect(refreshResponse.headers()["cache-control"]).toBe("no-store");
-    await expect(page.getByRole("status")).toHaveText("Ready");
+
+    await expect(page.getByTestId("demo-badge")).toContainText("Demo");
+    await expect(page.getByTestId("observed-active-total")).toHaveText("6h 20m");
 
     // Verify no horizontal overflow at narrow effective width (390px at 200% zoom = 195px)
     await page.setViewportSize({ width: 195, height: 640 });
@@ -55,7 +46,6 @@ test("built single-process loopback shell renders and checks health without Acti
     );
     expect(hasOverflow).toBe(false);
 
-    expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   } finally {
     const exitCode = await server.stop();

@@ -15,7 +15,7 @@
 
 ## How editing works
 
-ActivityWatch provides read-only evidence. Daysplice keeps its own entries and corrections. The existing [day-review proposal](../openspec/changes/add-day-review/proposal.md) covers the first read path. Daily editing and later milestones get their own change proposals. Scaffold once in the foundation milestone. The first usable release is read-only day review. Use a single reporting timezone across clients. Day review reads it from local service settings.
+ActivityWatch provides read-only evidence. Daysplice keeps its own entries and corrections. The shipped [day-review spec](../openspec/specs/day-review/spec.md) (archived in [2026-12-30-add-day-review](../openspec/changes/archive/2026-12-30-add-day-review/proposal.md)) covers the first read path. Daily editing and later milestones get their own change proposals. Scaffold once in the foundation milestone. The first usable release is read-only day review. Use a single reporting timezone across clients. Day review reads it from local service settings.
 
 - **Observed** shows the original confirmed active intervals. Keep idle and missing coverage distinct. Preserve links to the source behind a grouped card.
 - **Edited** starts with that timeline. A correction replaces its original span in this view. A manual entry takes priority over captured activity it covers. Deleting a captured block hides it in Edited. Deleting a manual entry reveals underlying activity. Make restore and undo easy to find.

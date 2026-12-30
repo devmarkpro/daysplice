@@ -14,6 +14,6 @@
 
 ## 3. Review experience
 
-- [ ] 3.1 Build the device and date controls, time ruler, expandable cards with titles hidden by default, totals, gap labels, empty view and retry action.
-- [ ] 3.2 Add a labeled demo and verify with Playwright that it works by keyboard without contacting ActivityWatch.
-- [ ] 3.3 Exercise live mode against the fake upstream, verify read-only traffic and run the complete check suite.
+- [x] 3.1 Build the device and date controls, time ruler, expandable cards with titles hidden by default, totals, gap labels, empty view and retry action.
+- [x] 3.2 Add a labeled demo and verify with Playwright that it works by keyboard without contacting ActivityWatch.
+- [x] 3.3 Exercise live mode against the fake upstream, verify read-only traffic and run the complete check suite.
