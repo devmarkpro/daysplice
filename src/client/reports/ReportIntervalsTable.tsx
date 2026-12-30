@@ -12,6 +12,16 @@ import {
 } from "../../domain/index.ts";
 import styles from "./ReportsWorkspace.module.css";
 
+export function formatAttributionKindBadge(kind: "site" | "app" | "unattributed"): string {
+  if (kind === "site") {
+    return "Site";
+  }
+  if (kind === "app") {
+    return "App";
+  }
+  return "Unattributed";
+}
+
 export function resolveOrgName(
   id: string | null,
   map: ReadonlyMap<string, ProjectV1 | CategoryV1>,

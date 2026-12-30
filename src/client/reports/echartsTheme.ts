@@ -15,6 +15,10 @@ export interface ReportChartThemeTokens {
   readonly sectionFontSize: number;
   readonly chartSymbolSize: number;
   readonly chartSymbolSizeLg: number;
+  readonly treemapHeaderHeight: number;
+  readonly treemapLabelLineHeight: number;
+  readonly treemapLabelPadY: number;
+  readonly treemapLabelPadX: number;
   readonly reducedMotion: boolean;
 }
 
@@ -37,6 +41,13 @@ export function colorVarForCategoryColor(
   color: OrganizationColorV1,
 ): string {
   return categoryId === null ? "--ds-category-unassigned" : `--ds-color-${color}`;
+}
+
+export function fillVarForCategoryColor(
+  categoryId: string | null,
+  color: OrganizationColorV1,
+): string {
+  return categoryId === null ? "--ds-fill-unassigned" : `--ds-fill-${color}`;
 }
 
 export function escapeTooltipHtml(text: string): string {
@@ -83,6 +94,10 @@ export function readReportChartTheme(): ReportChartThemeTokens {
     sectionFontSize: readCssPxToken("--ds-text-section-size", 20),
     chartSymbolSize: readCssPxToken("--ds-chart-symbol-size", 8),
     chartSymbolSizeLg: readCssPxToken("--ds-chart-symbol-size-lg", 9),
+    treemapHeaderHeight: readCssPxToken("--ds-treemap-header-height", 24),
+    treemapLabelLineHeight: readCssPxToken("--ds-treemap-label-line-height", 16),
+    treemapLabelPadY: readCssPxToken("--ds-treemap-label-pad-y", 4),
+    treemapLabelPadX: readCssPxToken("--ds-treemap-label-pad-x", 6),
     reducedMotion: prefersReducedMotion(),
   };
 }

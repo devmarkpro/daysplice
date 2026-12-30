@@ -20,10 +20,11 @@ import {
 } from "../../domain/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
 import { CategoryDistributionRing } from "./CategoryDistributionRing.tsx";
+import { CategoryTreemapSection } from "./CategoryTreemapSection.tsx";
 import type { EChartsBarItem } from "./EChartsBarPrototype.tsx";
 import { colorVarForCategoryColor } from "./echartsTheme.ts";
 import { FocusAnalysisSection } from "./FocusAnalysisSection.tsx";
-import { ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
 import styles from "./ReportsWorkspace.module.css";
 import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
 
@@ -68,6 +69,8 @@ export interface ReportUiSnapshot {
   readonly focusSettings?: FocusMetricSettings;
   readonly focusSelectedCellKey?: string | null;
   readonly focusSelectedDate?: string | null;
+  readonly treemapCategoryFilter?: string | null;
+  readonly treemapSelectedTileKey?: string | null;
 }
 
 export interface ReportsWorkspaceProps {
@@ -118,16 +121,6 @@ const DIMENSION_QUESTIONS: Readonly<Record<ReportDimension, { readonly title: st
     subtitle: "Overnight intervals clip cleanly at local midnight in the reporting timezone.",
   },
 };
-
-function formatAttributionKindBadge(kind: "site" | "app" | "unattributed"): string {
-  if (kind === "site") {
-    return "Site";
-  }
-  if (kind === "app") {
-    return "App";
-  }
-  return "Unattributed";
-}
 
 function formatReportRangeBanner(report: ReportSummaryResponseV1): string {
   const startDate = formatLocalDateInTimeZone(
@@ -254,6 +247,12 @@ export function ReportsWorkspace({
   );
   const [focusSelectedDate, setFocusSelectedDate] = useState<string | null>(
     initialSnapshot?.focusSelectedDate ?? null,
+  );
+  const [treemapCategoryFilter, setTreemapCategoryFilter] = useState<string | null>(
+    initialSnapshot?.treemapCategoryFilter ?? null,
+  );
+  const [treemapSelectedTileKey, setTreemapSelectedTileKey] = useState<string | null>(
+    initialSnapshot?.treemapSelectedTileKey ?? null,
   );
   const [drilldown, setDrilldown] = useState<ReportDrilldownSelection | null>(
     initialSnapshot?.drilldown ?? null,
@@ -519,6 +518,8 @@ export function ReportsWorkspace({
       focusSettings,
       focusSelectedCellKey,
       focusSelectedDate,
+      treemapCategoryFilter,
+      treemapSelectedTileKey,
     });
   }
 
@@ -757,6 +758,18 @@ export function ReportsWorkspace({
             onChangeSettings={setFocusSettings}
             onChangeSelectedCellKey={setFocusSelectedCellKey}
             onChangeSelectedDate={setFocusSelectedDate}
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
+          />
+
+          <CategoryTreemapSection
+            report={report}
+            showChart={displayMode === "chart-and-table"}
+            projectMap={projectMap}
+            categoryMap={categoryMap}
+            focusedCategoryFilterValue={treemapCategoryFilter}
+            selectedTileKey={treemapSelectedTileKey}
+            onChangeFocusedCategory={setTreemapCategoryFilter}
+            onChangeSelectedTileKey={setTreemapSelectedTileKey}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />
 
