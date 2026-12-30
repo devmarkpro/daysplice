@@ -126,7 +126,13 @@ afterEach(async () => {
 describe("ActivityWatch configuration and local config file", () => {
   it("accepts loopback ActivityWatch URLs (including CI port 1 and IPv6) and rejects unsafe URLs and paths", () => {
     expect(assertLoopbackActivityWatchUrl("http://127.0.0.1:1")).toBe("http://127.0.0.1:1");
+    expect(assertLoopbackActivityWatchUrl("http://127.0.0.1:5600///")).toBe(
+      "http://127.0.0.1:5600",
+    );
     expect(assertLoopbackActivityWatchUrl("http://127.0.0.1:5600/aw/")).toBe(
+      "http://127.0.0.1:5600/aw",
+    );
+    expect(assertLoopbackActivityWatchUrl("http://127.0.0.1:5600/aw///")).toBe(
       "http://127.0.0.1:5600/aw",
     );
     expect(assertLoopbackActivityWatchUrl("http://[::1]:5600/")).toBe("http://[::1]:5600");

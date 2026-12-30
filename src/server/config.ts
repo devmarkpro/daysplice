@@ -171,6 +171,14 @@ export function getDefaultReportingTimeZone(): string {
   return resolved && resolved.length > 0 ? resolved : "UTC";
 }
 
+export function stripTrailingSlashes(pathname: string): string {
+  let end = pathname.length;
+  while (end > 0 && pathname.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === pathname.length ? pathname : pathname.slice(0, end);
+}
+
 function hasControlCharacters(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
@@ -240,7 +248,7 @@ export function assertLoopbackActivityWatchUrl(rawUrl: string): string {
     throw new Error("ActivityWatch URL pathname must not contain traversal segments.");
   }
 
-  const normalizedPathname = parsed.pathname.replace(/\/+$/, "");
+  const normalizedPathname = stripTrailingSlashes(parsed.pathname);
   return `${parsed.origin}${normalizedPathname}`;
 }
 
