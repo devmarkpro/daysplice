@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import sea from "node:sea";
 import { fileURLToPath } from "node:url";
 import { MCP_MIN_TOKEN_LENGTH } from "../contracts/index.ts";
 
@@ -112,6 +113,23 @@ function assertValidMcpTokenSecret(rawToken: string, sourceLabel: string): strin
 
 function readTokenFromFile(rawPath: string, cwd: string): string {
   const resolvedPath = path.resolve(cwd, rawPath.trim());
+  // On platforms without O_NOFOLLOW (e.g. Windows), explicitly reject symlinks via lstat first
+  if (fs.constants.O_NOFOLLOW === undefined) {
+    try {
+      if (fs.lstatSync(resolvedPath).isSymbolicLink()) {
+        throw new Error(`DAYSPLICE_MCP_TOKEN_FILE must not be a symbolic link: "${resolvedPath}".`);
+      }
+    } catch (error: unknown) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code: unknown }).code)
+          : "";
+      if (code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
 
   let fd: number;
@@ -236,6 +254,24 @@ function parseTimeoutMs(
 }
 
 function readPackageVersion(): string {
+  try {
+    if (typeof sea.isSea === "function" && sea.isSea()) {
+      const raw = sea.getAsset("daysplice:metadata.json", "utf8");
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "version" in parsed &&
+        typeof (parsed as { version: unknown }).version === "string" &&
+        (parsed as { version: string }).version.length > 0
+      ) {
+        return (parsed as { version: string }).version;
+      }
+    }
+  } catch {
+    // Fall through to package.json lookup
+  }
+
   try {
     let current = path.dirname(fileURLToPath(import.meta.url));
     for (let depth = 0; depth < 6; depth += 1) {

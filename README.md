@@ -50,6 +50,15 @@ Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under 
 ./dist/cli/cli/main.js completion zsh  # Also supports bash and fish; see docs/CLI.md
 ```
 
+To package a self-contained zero-Node executable (`dist/sea/daysplice` / `dist/sea/daysplice.exe`) with the web UI embedded in memory via Node 26 SEA and verify it with `node` removed from `PATH`:
+
+```sh
+npm run build:sea
+npm run verify:sea
+```
+
+See [docs/CLI.md](docs/CLI.md) for prebuilt release downloads, checksums, macOS Gatekeeper notes, and shell completion setup.
+
 To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.
 
 Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, canonical observed timeline reconstruction, and shared activity reports (capped at 14 days / 336 hours) are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`), and `/api/v1/reports/summary?deviceId=...&date=YYYY-MM-DD&basis=edited` (or `start=...&end=...` with optional `projectId` and `categoryId`). Combined Observed/Edited timeline reads, organization catalog reads, assignment rule reads/previews/applies, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/organization`, `/api/v1/edits/projects`, `/api/v1/edits/categories`, `/api/v1/edits/overrides`, `/api/v1/edits/rules`, `/api/v1/edits/rules/preview`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.

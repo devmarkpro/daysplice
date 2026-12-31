@@ -39,6 +39,12 @@ import {
   type UiSessionManager,
 } from "./auth/index.ts";
 import { isLoopbackHost, type ServerConfig } from "./config.ts";
+import {
+  loadSeaEmbeddedClient,
+  normalizeSafeEmbeddedWebPath,
+  type EmbeddedClientAsset,
+  type EmbeddedClientStore,
+} from "./embeddedClient.ts";
 import { registerApiRoutes } from "./routes/index.ts";
 import {
   createSqliteTimelineRepository,
@@ -53,6 +59,7 @@ export interface CreateAppOptions {
   readonly uiSessionManager?: UiSessionManager;
   readonly uiBootstrapSecret?: string;
   readonly mcpTokenManager?: McpTokenManager;
+  readonly embeddedClient?: EmbeddedClientStore;
 }
 
 const POST_ONLY_EDIT_PATHS = new Set<string>([
@@ -147,14 +154,44 @@ function isAllowedLoopbackOrigin(originHeader: string, hostHeader: string): bool
   }
 }
 
-function tryDecodeRequestPathname(rawUrl: string): string | null {
+function tryDecodeRawRequestPathname(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl, "http://127.0.0.1");
-    const decoded = decodeURIComponent(parsed.pathname);
-    return path.posix.normalize(decoded);
+    let rawPath = rawUrl;
+    const queryIdx = rawPath.indexOf("?");
+    if (queryIdx >= 0) {
+      rawPath = rawPath.slice(0, queryIdx);
+    }
+    const hashIdx = rawPath.indexOf("#");
+    if (hashIdx >= 0) {
+      rawPath = rawPath.slice(0, hashIdx);
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) {
+      const schemeEnd = rawPath.indexOf("://") + 3;
+      const slashIdx = rawPath.indexOf("/", schemeEnd);
+      rawPath = slashIdx >= 0 ? rawPath.slice(slashIdx) : "/";
+    }
+    return decodeURIComponent(rawPath);
   } catch {
     return null;
   }
+}
+
+function tryDecodeRequestPathname(rawUrl: string): string | null {
+  const decoded = tryDecodeRawRequestPathname(rawUrl);
+  return decoded !== null ? path.posix.normalize(decoded) : null;
+}
+
+function sendEmbeddedAsset(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  asset: EmbeddedClientAsset,
+): FastifyReply {
+  reply
+    .code(200)
+    .header("Content-Type", asset.contentType)
+    .header("Content-Length", String(asset.content.byteLength))
+    .header("X-Content-Type-Options", "nosniff");
+  return request.method === "HEAD" ? reply.send() : reply.send(asset.content);
 }
 
 function decodeRequestPathname(rawUrl: string): string {
@@ -179,9 +216,11 @@ function isApiPathname(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/");
 }
 
-function hasFileExtension(pathname: string): boolean {
-  const baseName = path.posix.basename(pathname);
-  return baseName.includes(".");
+function isAssetOrFilePathname(pathname: string): boolean {
+  if (pathname === "/assets" || pathname.startsWith("/assets/")) {
+    return true;
+  }
+  return pathname.split("/").some((segment) => segment.includes("."));
 }
 
 function getAllowedApiMethods(pathname: string): readonly string[] {
@@ -662,12 +701,18 @@ export async function createApp(
     });
   });
 
+  const embeddedClient = config.serveClient
+    ? (options.embeddedClient ?? loadSeaEmbeddedClient())
+    : null;
+
   if (config.serveClient) {
-    const indexHtmlPath = path.join(config.clientDistDir, "index.html");
-    if (!fs.existsSync(indexHtmlPath)) {
-      throw new Error(
-        `Built client assets not found at "${indexHtmlPath}". Run "npm run build" first (or set DAYSPLICE_SERVE_CLIENT=false for API-only mode).`,
-      );
+    if (embeddedClient === null) {
+      const indexHtmlPath = path.join(config.clientDistDir, "index.html");
+      if (!fs.existsSync(indexHtmlPath)) {
+        throw new Error(
+          `Built client assets not found at "${indexHtmlPath}". Run "npm run build" first (or set DAYSPLICE_SERVE_CLIENT=false for API-only mode).`,
+        );
+      }
     }
 
     // Issue an HttpOnly SameSite=Strict UI session cookie on top-level HTML shell navigation
@@ -689,7 +734,7 @@ export async function createApp(
         request.method === "GET" &&
         reply.statusCode === 200 &&
         !isApiPathname(pathname) &&
-        !hasFileExtension(pathname) &&
+        !isAssetOrFilePathname(pathname) &&
         accept.includes("text/html") &&
         isAllowedSite &&
         isAllowedMode &&
@@ -703,11 +748,13 @@ export async function createApp(
       return payload;
     });
 
-    await app.register(fastifyStatic, {
-      root: config.clientDistDir,
-      prefix: "/",
-      cacheControl: false,
-    });
+    if (embeddedClient === null) {
+      await app.register(fastifyStatic, {
+        root: config.clientDistDir,
+        prefix: "/",
+        cacheControl: false,
+      });
+    }
   }
 
   app.setNotFoundHandler(async (request, reply) => {
@@ -727,11 +774,40 @@ export async function createApp(
       return sendApiError(reply, 404, "not-found", "API route not found.");
     }
 
+    if (config.serveClient && embeddedClient !== null) {
+      const rawDecoded = tryDecodeRawRequestPathname(request.url);
+      if (rawDecoded === null || normalizeSafeEmbeddedWebPath(rawDecoded) === null) {
+        return reply.code(404).send({ error: "Not found." });
+      }
+
+      const matchedAsset = embeddedClient.getAsset(rawDecoded);
+      if (matchedAsset !== null) {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return reply
+            .code(405)
+            .header("Allow", "GET, HEAD")
+            .send({ error: "Method not allowed." });
+        }
+        return sendEmbeddedAsset(request, reply, matchedAsset);
+      }
+
+      const acceptHeader = request.headers.accept ?? "";
+      const isHtmlNavigation =
+        (request.method === "GET" || request.method === "HEAD") &&
+        acceptHeader.includes("text/html") &&
+        !isAssetOrFilePathname(rawDecoded);
+      if (isHtmlNavigation) {
+        return sendEmbeddedAsset(request, reply, embeddedClient.getIndexHtml());
+      }
+
+      return reply.code(404).send({ error: "Not found." });
+    }
+
     const acceptHeader = request.headers.accept ?? "";
     const isHtmlNavigation =
       (request.method === "GET" || request.method === "HEAD") &&
       acceptHeader.includes("text/html") &&
-      !hasFileExtension(pathname);
+      !isAssetOrFilePathname(pathname);
 
     if (config.serveClient && isHtmlNavigation) {
       return reply.sendFile("index.html");

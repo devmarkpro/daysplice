@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import sea from "node:sea";
 import { getPackageRoot } from "../server/config.ts";
+import { isSeaRuntime } from "../server/embeddedClient.ts";
 
 export interface ResolveCliDataDirOptions {
   readonly explicitDataDir?: string | undefined;
@@ -30,11 +30,7 @@ export interface InspectedCliDataPaths {
 }
 
 export function isRunningAsSea(): boolean {
-  try {
-    return typeof sea.isSea === "function" && sea.isSea();
-  } catch {
-    return false;
-  }
+  return isSeaRuntime();
 }
 
 /**

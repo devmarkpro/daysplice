@@ -65,6 +65,11 @@ jobs:
       - name: Run Playwright browser smoke tests without ActivityWatch
         run: npm run test:e2e
 
+      - name: Build and verify standalone zero-Node SEA executable
+        run: |
+          npm run build:sea
+          npm run verify:sea
+
       - name: Upload Playwright failure artifacts
         if: ${{ !cancelled() && failure() }}
         uses: actions/upload-artifact@v7
