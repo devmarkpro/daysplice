@@ -4,6 +4,7 @@ export {
   type BrowserLaunchCommand,
   type BrowserLaunchResult,
 } from "./browser.ts";
+export { generateCompletionScript } from "./completions.ts";
 export {
   CliUsageError,
   createDefaultCliIo,
@@ -31,11 +32,13 @@ export {
   CLI_COMMAND_TREE,
   findCommandSpec,
   GLOBAL_OPTIONS,
+  SUPPORTED_COMPLETION_SHELLS,
   type CliCommandSpec,
   type CliHandlerId,
   type CliOptionSpec,
   type CliOptionValueType,
   type CliPositionalSpec,
+  type CompletionShell,
 } from "./registry.ts";
 export { runCli } from "./run.ts";
 export {
