@@ -198,6 +198,28 @@ const MCP_RESTRICTED_IMPORTS = {
   ],
 };
 
+const CLI_DOM_RESTRICTED_GLOBALS = [
+  { name: "window", message: "DOM globals are forbidden in CLI modules." },
+  { name: "document", message: "DOM globals are forbidden in CLI modules." },
+  { name: "localStorage", message: "Browser storage is forbidden in CLI modules." },
+];
+
+const CLI_DYNAMIC_IMPORT_RESTRICTIONS = [
+  {
+    selector: "CallExpression[callee.property.name='getBuiltinModule']",
+    message: "Dynamic built-in module loading is forbidden in CLI modules.",
+  },
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: "Dynamic non-literal import() is forbidden in CLI modules.",
+  },
+  {
+    selector:
+      "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+client(?:$|\\/))/]",
+    message: "CLI modules cannot dynamically import SQLite, React, or src/client.",
+  },
+];
+
 const CLI_RESTRICTED_IMPORTS = {
   paths: [
     { name: "react", message: "CLI modules cannot import React." },
@@ -622,9 +644,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-globals": [
         "error",
-        { name: "window", message: "DOM globals are forbidden in CLI modules." },
-        { name: "document", message: "DOM globals are forbidden in CLI modules." },
-        { name: "localStorage", message: "Browser storage is forbidden in CLI modules." },
+        ...CLI_DOM_RESTRICTED_GLOBALS,
         {
           name: "fetch",
           message: "Keep loopback HTTP calls strictly inside src/cli/httpClient.ts.",
@@ -642,19 +662,7 @@ export default tseslint.config(
             "MemberExpression[computed=true][object.name=/^(globalThis|global|self)$/]",
           message: "Avoid dynamic global lookups in CLI modules; keep HTTP inside src/cli/httpClient.ts.",
         },
-        {
-          selector: "CallExpression[callee.property.name='getBuiltinModule']",
-          message: "Dynamic built-in module loading is forbidden in CLI modules.",
-        },
-        {
-          selector: "ImportExpression[source.type!='Literal']",
-          message: "Dynamic non-literal import() is forbidden in CLI modules.",
-        },
-        {
-          selector:
-            "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+client(?:$|\\/))/]",
-          message: "CLI modules cannot dynamically import SQLite, React, or src/client.",
-        },
+        ...CLI_DYNAMIC_IMPORT_RESTRICTIONS,
       ],
       "no-restricted-imports": ["error", CLI_RESTRICTED_IMPORTS],
     },
@@ -663,28 +671,8 @@ export default tseslint.config(
   {
     files: ["src/cli/httpClient.ts"],
     rules: {
-      "no-restricted-globals": [
-        "error",
-        { name: "window", message: "DOM globals are forbidden in CLI modules." },
-        { name: "document", message: "DOM globals are forbidden in CLI modules." },
-        { name: "localStorage", message: "Browser storage is forbidden in CLI modules." },
-      ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "CallExpression[callee.property.name='getBuiltinModule']",
-          message: "Dynamic built-in module loading is forbidden in CLI modules.",
-        },
-        {
-          selector: "ImportExpression[source.type!='Literal']",
-          message: "Dynamic non-literal import() is forbidden in CLI modules.",
-        },
-        {
-          selector:
-            "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+client(?:$|\\/))/]",
-          message: "CLI modules cannot dynamically import SQLite, React, or src/client.",
-        },
-      ],
+      "no-restricted-globals": ["error", ...CLI_DOM_RESTRICTED_GLOBALS],
+      "no-restricted-syntax": ["error", ...CLI_DYNAMIC_IMPORT_RESTRICTIONS],
     },
   },
   // Scripts and config files
