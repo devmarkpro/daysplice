@@ -44,6 +44,8 @@
   --ds-fill-slate: var(--ds-fill-unassigned);
 
   /* Focus score scale: separate blue-to-orange ramp with labeled midpoint 50 (docs/DESIGN.md) */
+  --ds-focus-marker-light: #ffffff;
+  --ds-focus-marker-dark: #000000;
   --ds-focus-scale-0: #1e4ed8;
   --ds-focus-scale-25: #5a9cf6;
   --ds-focus-scale-50: #8fa1bc;

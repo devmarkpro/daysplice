@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { z } from "zod";
+import { relativeLuminance } from "../styles/contrast.ts";
 
 export const appearanceSchema = z.object({
   mode: z.enum(["system", "light", "dark"]),
@@ -27,14 +28,10 @@ export function readAppearance(): Appearance {
 // Keep the chosen hue, but constrain its luminance on the lightest or darkest
 // category fills too. Always derive from the original, not a previous adjustment.
 export function readableAccent(hex: string, dark: boolean): string {
-  const channels = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
   for (let step = 0; step <= 100; step++) {
     const rgb = channels.map((value) => Math.round(value + ((dark ? 255 : 0) - value) * step / 100));
-    const brightness = rgb.reduce((sum, value, index) => {
-      const channel = value / 255;
-      const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-      return sum + linear * ([0.2126, 0.7152, 0.0722][index] ?? 0);
-    }, 0);
+    const brightness = relativeLuminance(rgb);
     if (dark ? brightness >= 0.5 : brightness <= 0.105) {
       return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
     }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useId, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 import type {
   OrganizationColorV1,
   ReportSourceIntervalV1,
@@ -210,6 +210,16 @@ function buildOrgDimensionRows(
           : { kind: "project", key: entry.key, projectId: row.id, label: entry.label },
     };
   });
+}
+
+function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  // Filter changes replace the current URL. Keep jumps in that same history
+  // entry so Back cannot restore older filters without updating the report.
+  event.preventDefault();
+  window.location.replace(event.currentTarget.href);
 }
 
 export function ReportsWorkspace({
@@ -825,12 +835,12 @@ export function ReportsWorkspace({
           </section>
 
           <nav className={styles.jumpLinks} aria-label="Report sections">
-            <a href="#distribution">Distribution</a>
-            <a href="#patterns">Weekly pattern</a>
-            <a href="#focus">Focus</a>
-            <a href="#treemap">Tools</a>
-            <a href="#flow">Time flow</a>
-            <a href="#breakdown">Breakdown</a>
+            <a onClick={jumpToSection} href="#distribution">Distribution</a>
+            <a onClick={jumpToSection} href="#patterns">Weekly pattern</a>
+            <a onClick={jumpToSection} href="#focus">Focus</a>
+            <a onClick={jumpToSection} href="#treemap">Tools</a>
+            <a onClick={jumpToSection} href="#flow">Time flow</a>
+            <a onClick={jumpToSection} href="#breakdown">Breakdown</a>
           </nav>
 
           <CategoryDistributionRing

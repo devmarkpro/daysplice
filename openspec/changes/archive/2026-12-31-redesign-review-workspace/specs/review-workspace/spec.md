@@ -11,9 +11,24 @@ Daysplice SHALL use the available desktop workspace for Day and Week and preserv
 - **WHEN** a person navigates from the day overview to an interval and opens its edit action
 - **THEN** the editor shows the interval without shifting the timeline or revealing private details automatically and cancellation returns focus to the trigger
 
+#### Scenario: Escape while saving a draft
+- **WHEN** an entry, catalog item or rule update is still saving and the person presses Escape repeatedly
+- **THEN** the editor stays open, a failed request leaves the draft and error visible, and Escape works again once the request settles
+
+### Requirement: Navigate report sections
+Daysplice SHALL let a person jump between report sections without losing the selected filters or their place as charts load.
+
+#### Scenario: Jump between sections and change a filter
+- **WHEN** a person follows the links for distribution, weekly pattern, focus, tools, time flow and breakdown, then changes a category filter
+- **THEN** each link reaches its section, loading the charts keeps the selected section in view, and Back, Forward and reload keep the report filters consistent with the URL
+
 ### Requirement: Choose a local appearance
 Daysplice SHALL offer system, light and dark modes, presets and a customizable accent with readable contrast.
 
 #### Scenario: Customize and reset
 - **WHEN** a person chooses a mode and custom color and reloads the browser
 - **THEN** the appearance persists across review views until the person changes it or restores the system defaults
+
+#### Scenario: Read focus transitions across themes
+- **WHEN** a focus heatmap cell contains a transition count and the person switches between light and dark themes
+- **THEN** the marker has at least 4.5:1 contrast against the cell in both themes

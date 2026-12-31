@@ -1,3 +1,4 @@
+import { relativeLuminance } from "../styles/contrast.ts";
 import { readCssToken } from "../styles/readCssToken.ts";
 import type { OrganizationColorV1 } from "../../contracts/index.ts";
 
@@ -136,6 +137,8 @@ export interface FocusChartScaleTokens {
   readonly scale50: string;
   readonly scale75: string;
   readonly scale100: string;
+  readonly lightMarker: string;
+  readonly darkMarker: string;
   readonly lineContext: string;
   readonly lineDistraction: string;
 }
@@ -147,6 +150,8 @@ export function readFocusChartScaleTokens(): FocusChartScaleTokens {
     scale50: readCssToken("--ds-focus-scale-50"),
     scale75: readCssToken("--ds-focus-scale-75"),
     scale100: readCssToken("--ds-focus-scale-100"),
+    lightMarker: readCssToken("--ds-focus-marker-light"),
+    darkMarker: readCssToken("--ds-focus-marker-dark"),
     lineContext: readCssToken("--ds-focus-line-context"),
     lineDistraction: readCssToken("--ds-focus-line-distraction"),
   };
@@ -161,7 +166,7 @@ function parseHexRgb(hex: string): readonly [number, number, number] | null {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-export function focusColorForScore(score: number, scale: FocusChartScaleTokens): string {
+export function focusColorsForScore(score: number, scale: FocusChartScaleTokens) {
   const clamped = Math.max(0, Math.min(100, score));
   const stops = [scale.scale0, scale.scale25, scale.scale50, scale.scale75, scale.scale100];
   const segmentPos = (clamped / 100) * (stops.length - 1);
@@ -172,10 +177,16 @@ export function focusColorForScore(score: number, scale: FocusChartScaleTokens):
   const fromRgb = parseHexRgb(fromHex);
   const toRgb = parseHexRgb(toHex);
   if (fromRgb === null || toRgb === null) {
-    return fromHex;
+    return { fill: fromHex, marker: scale.darkMarker };
   }
   const r = Math.round(fromRgb[0] + (toRgb[0] - fromRgb[0]) * t);
   const g = Math.round(fromRgb[1] + (toRgb[1] - fromRgb[1]) * t);
   const b = Math.round(fromRgb[2] + (toRgb[2] - fromRgb[2]) * t);
-  return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
+  // The focus ramp is independent of the page theme. Prefer white only where
+  // it reaches 4.5:1; black meets that threshold on the remaining cells.
+  const whiteContrast = 1.05 / (relativeLuminance([r, g, b]) + 0.05);
+  return {
+    fill: `rgb(${String(r)}, ${String(g)}, ${String(b)})`,
+    marker: whiteContrast >= 4.5 ? scale.lightMarker : scale.darkMarker,
+  };
 }

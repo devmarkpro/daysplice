@@ -21,6 +21,13 @@ Creating a project and saving the entry are separate revisions, so cancelling th
 Store only appearance preferences in this browser.
 Use the same color tokens for controls and charts so changing the theme doesn't require leaving a report.
 
+Reports use the filtered totals for the selected range instead of the Day summary sidebar.
+Showing both would put a single date next to a report that can cover several days.
+Section links replace the current fragment so they don't add browser history entries with stale filters.
+
+Escape cancels an uncommitted gesture or draft as described in `timeline-editing`.
+Once a write starts, Escape cannot cancel the service request, so the editor stays open until the result is known.
+
 ## Risks / Trade-offs
 
 A custom color may be unreadable against the selected surface.

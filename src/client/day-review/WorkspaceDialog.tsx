@@ -17,6 +17,23 @@ export function WorkspaceDialog({ label, children, onDismiss, busy = false, comp
     return () => dialog.close?.();
   }, []);
 
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !busy) return;
+    // A disabled submit button can drop focus onto the document. A repeated
+    // native close request is not always cancelable, so stop it at the source.
+    dialog.setAttribute("closedby", "none");
+    function holdEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") event.preventDefault();
+    }
+    const owner = dialog.ownerDocument;
+    owner.addEventListener("keydown", holdEscape, true);
+    return () => {
+      owner.removeEventListener("keydown", holdEscape, true);
+      dialog.removeAttribute("closedby");
+    };
+  }, [busy]);
+
   return (
     <dialog
       ref={ref}

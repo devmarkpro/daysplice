@@ -100,3 +100,69 @@ test("focus heatmap, daily comparison lines, user-defined labels/thresholds, cou
     await fakeAw.close();
   }
 });
+
+test("a high-score transition marker is readable on the heatmap in either theme", async ({ page }) => {
+  const fake = await startFakeActivityWatch({
+    clipEventsToQueryRange: true,
+    buckets: createStandardWebBuckets("work-mac"),
+    eventsByBucket: {
+      "aw-watcher-window_work-mac": [
+        { id: 1, timestamp: "2026-03-09T09:00:00.000Z", duration: 3600, data: { app: "Code Studio", title: "Example code" } },
+        { id: 2, timestamp: "2026-03-09T10:00:00.000Z", duration: 3600, data: { app: "Docs Reader", title: "Example notes" } },
+      ],
+      "aw-watcher-afk_work-mac": [
+        { id: 3, timestamp: "2026-03-09T09:00:00.000Z", duration: 7200, data: { status: "not-afk" } },
+      ],
+      "aw-watcher-web-chrome_work-mac": [],
+    },
+  });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "UTC" });
+  try {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(`${server.baseUrl}/?date=2026-03-09&device=work-mac`);
+    await expect(page.getByTestId("observed-active-total")).toHaveText("2h");
+    await applyAppCategoryRules(page, server.baseUrl, [
+      { id: "dev", name: "Dev", app: "Code Studio", categoryId: "cat-development" },
+      { id: "read", name: "Reading", app: "Docs Reader", categoryId: "cat-research" },
+    ]);
+    // ECharts paints labels and cells on separate canvas layers. Sample the opaque cell beneath the label.
+    await page.evaluate(() => {
+      const draw = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (...args) {
+        const [text, x, y] = args;
+        const host = this.canvas.closest<HTMLElement>('[data-testid="focus-heatmap-canvas"]');
+        if (host && text === "1") {
+          const point = new DOMPoint(x, y).matrixTransform(this.getTransform());
+          for (const layer of host.querySelectorAll("canvas")) {
+            const pixel = layer.getContext("2d")?.getImageData(point.x, point.y, 1, 1).data;
+            if (pixel?.[3] === 255) {
+              host.dataset["marker"] = JSON.stringify([this.fillStyle, pixel[0], pixel[1], pixel[2]]);
+              host.dataset["mode"] = document.documentElement.dataset["appearance"];
+              break;
+            }
+          }
+        }
+        draw.apply(this, args);
+      };
+    });
+    await page.getByRole("button", { name: "Reports", exact: true }).click();
+    const canvas = page.getByTestId("focus-heatmap-canvas");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(canvas).toHaveAttribute("data-mode", colorScheme);
+      const [ink, r, g, b] = JSON.parse((await canvas.getAttribute("data-marker")) ?? "[]") as [string, number, number, number];
+      const brightness = (channels: number[]) => channels.reduce((sum, value, index) => {
+        const c = value / 255;
+        const linear = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        return sum + linear * ([0.2126, 0.7152, 0.0722][index] ?? 0);
+      }, 0);
+      expect(ink).toMatch(/^#[0-9a-f]{6}$/i);
+      const fg = brightness([1, 3, 5].map((offset) => Number.parseInt(ink.slice(offset, offset + 2), 16)));
+      const bg = brightness([r, g, b]);
+      expect((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05), `${colorScheme}: ${ink} on ${r},${g},${b}`).toBeGreaterThanOrEqual(4.5);
+    }
+  } finally {
+    await server.stop();
+    await fake.close();
+  }
+});

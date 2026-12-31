@@ -281,3 +281,72 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     await fake.close();
   }
 });
+
+for (const editing of ["entry", "project"] as const) {
+  test(`repeated Escape during a pending ${editing} write keeps the failed draft available`, async ({ page }) => {
+    const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+    const response = Promise.withResolvers<undefined>();
+    try {
+      await page.goto(`${server.baseUrl}/?date=2026-03-09&device=workstation-alpha`);
+      const entry = editing === "entry";
+      await button(page, entry ? "New entry" : "Projects & categories").click();
+      const panel = page.getByTestId(entry ? "entry-editor-panel" : "organization-panel");
+      const input = panel.getByLabel(entry ? "Label" : "New project name", { exact: true });
+      await input.fill("Keep this example");
+      const path = `/api/v1/edits/${entry ? "entries" : "projects"}`;
+      await page.route(`**${path}`, async (route) => {
+        await response.promise;
+        await route.abort();
+      }, { times: 1 });
+      const request = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith(path));
+      await button(page, entry ? "Save entry" : "Add project").click();
+      await request;
+      if (!entry) await expect(button(page, "Done")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      response.resolve(undefined);
+      await expect(panel.getByRole("alert")).toBeVisible();
+      await expect(input).toHaveValue("Keep this example");
+      await input.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await button(page, entry ? "New entry" : "Projects & categories").click();
+      await expect(panel).toBeVisible();
+    } finally {
+      response.resolve(undefined);
+      await server.stop();
+      await fake.close();
+    }
+  });
+}
+
+test("report section jumps keep a single history entry for changing filters", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/design`);
+    await page.goto(`${server.baseUrl}/demo?view=reports`);
+    const links = page.getByRole("navigation", { name: "Report sections" }).getByRole("link");
+    await expect(links).toHaveCount(6);
+    const initialLength = await page.evaluate(() => window.history.length);
+    for (const link of await links.all()) {
+      const fragment = await link.getAttribute("href");
+      if (!fragment) throw new Error("Report section link is missing its target");
+      await link.press("Enter");
+      await expect(page.locator(fragment)).toBeInViewport();
+      expect(new URL(page.url()).hash).toBe(fragment);
+    }
+    const filter = page.getByLabel("Filter by category");
+    await filter.selectOption({ label: "Meeting" });
+    const selected = await filter.inputValue();
+    expect(new URL(page.url()).searchParams.get("category")).toBe(selected);
+    expect(await page.evaluate(() => window.history.length)).toBe(initialLength);
+    await page.goBack();
+    await expect(page).toHaveURL(`${server.baseUrl}/design`);
+    await page.goForward();
+    await expect(filter).toHaveValue(selected);
+    await page.reload();
+    await expect(filter).toHaveValue(selected);
+  } finally {
+    await server.stop();
+  }
+});
