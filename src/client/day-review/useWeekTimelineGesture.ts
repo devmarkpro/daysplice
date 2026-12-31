@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -366,7 +367,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
   } = options;
 
   const [activeGesture, setActiveGesture] = useState<ActiveWeekGesture | null>(null);
-  const [hasPointerSession, setHasPointerSession] = useState(false);
   const pointerSessionRef = useRef<WeekPointerSession | null>(null);
   const autoScrollRafRef = useRef<number | null>(null);
   const keyboardStateRef = useRef<{
@@ -443,7 +443,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       pointerSessionRef.current = null;
     }
     keyboardStateRef.current = null;
-    setHasPointerSession(false);
     setActiveGesture(null);
   }, [armSuppressedClick, stopAutoScroll]);
 
@@ -552,11 +551,9 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
   }, [recomputePointerFromScroll, viewportRef]);
 
   useEffect(() => {
-    if (activeGesture === null && !hasPointerSession) {
-      return;
-    }
+    // A possible drag is not visible yet. Reading its ref avoids rendering on every press and release.
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && (activeGesture !== null || pointerSessionRef.current !== null)) {
         event.preventDefault();
         cancelGesture();
       }
@@ -570,7 +567,7 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("scroll", onWindowScroll);
     };
-  }, [activeGesture, hasPointerSession, cancelGesture, recomputePointerFromScroll]);
+  }, [activeGesture, cancelGesture, recomputePointerFromScroll]);
 
   const startPointerGesture = useCallback(
     (
@@ -599,11 +596,11 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       }
 
       const viewport = viewportRef.current;
-      const measuredBands = measureWeeklyVerticalBands(
-        viewport,
-        target.originLocalDate,
-        reportingTimeZone,
-      );
+      // A click should not read layout for every ruler tick. Resize starts
+      // immediately, but a move only needs the bands once it becomes a drag.
+      const measuredBands = kind === "move"
+        ? []
+        : measureWeeklyVerticalBands(viewport, target.originLocalDate, reportingTimeZone);
       const viewportRect = viewport?.getBoundingClientRect() ?? null;
       const startContentY =
         viewport !== null && viewportRect !== null && viewportRect.height > 0
@@ -636,7 +633,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
         autoScrollY: 0,
         preview: initialPreview,
       };
-      setHasPointerSession(true);
 
       if (activated) {
         setActiveGesture({
@@ -709,12 +705,11 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
               totalDeltaX,
             )
           : 0;
-      const rawTimeDeltaMs = resolveRawVerticalDeltaMs(
-        viewport,
-        session,
-        event.clientY,
-        totalDeltaY,
-      );
+      const drag = session.activated ? session : {
+        ...session,
+        measuredBands: measureWeeklyVerticalBands(viewport, session.target.originLocalDate, reportingTimeZone),
+      };
+      const rawTimeDeltaMs = resolveRawVerticalDeltaMs(viewport, drag, event.clientY, totalDeltaY);
       const snapMs = event.shiftKey ? FINE_GESTURE_SNAP_MS : DEFAULT_GESTURE_SNAP_MS;
       const nextPreview = computeForTarget(
         session.target,
@@ -725,7 +720,7 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       );
 
       pointerSessionRef.current = {
-        ...session,
+        ...drag,
         lastClientX: event.clientX,
         lastClientY: event.clientY,
         shiftKey: event.shiftKey,
@@ -747,7 +742,7 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
         preview: nextPreview,
       });
     },
-    [computeForTarget, ensureAutoScrollLoop, stopAutoScroll, viewportRef, weekDates],
+    [computeForTarget, ensureAutoScrollLoop, reportingTimeZone, stopAutoScroll, viewportRef, weekDates],
   );
 
   const handlePointerUp = useCallback(
@@ -759,7 +754,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       stopAutoScroll();
       safeReleasePointerCapture(session.captureElement, session.pointerId);
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
 
       if (session.activated) {
@@ -783,7 +777,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       stopAutoScroll();
       safeReleasePointerCapture(session.captureElement, session.pointerId);
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
     },
     [stopAutoScroll],
@@ -797,7 +790,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       }
       stopAutoScroll();
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
     },
     [stopAutoScroll],
@@ -829,7 +821,6 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
       if (pointerSession !== null) {
         safeReleasePointerCapture(pointerSession.captureElement, pointerSession.pointerId);
         pointerSessionRef.current = null;
-        setHasPointerSession(false);
       }
 
       const existing = keyboardStateRef.current;
@@ -871,7 +862,7 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
     [clearSuppressedClick, computeForTarget, disabled, stopAutoScroll],
   );
 
-  return {
+  return useMemo(() => ({
     activeGesture,
     startPointerGesture,
     handlePointerMove,
@@ -883,5 +874,9 @@ export function useWeekTimelineGesture(options: UseWeekTimelineGestureOptions) {
     nudgeByKeyboard,
     commitKeyboardGesture,
     cancelGesture,
-  };
+  }), [
+    activeGesture, startPointerGesture, handlePointerMove, handlePointerUp, handlePointerCancel,
+    handleLostPointerCapture, recomputePointerFromScroll, consumeSuppressedClick, nudgeByKeyboard,
+    commitKeyboardGesture, cancelGesture,
+  ]);
 }

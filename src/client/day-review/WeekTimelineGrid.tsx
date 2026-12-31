@@ -1,7 +1,10 @@
+import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import { createPortal } from "react-dom";
 import {
+  memo,
   useLayoutEffect,
+  type RefObject,
   useMemo,
   useRef,
   useState,
@@ -25,7 +28,7 @@ import {
   formatDurationMs,
   formatExactDurationMs,
   formatLocalDateTimePreview,
-  formatLocalTimeInTimeZone,
+  formatExactLocalTimeInTimeZone,
   formatOrganizationLabel,
   formatShortLocalDateLabel,
   getDefaultNewEntryInterval,
@@ -34,6 +37,7 @@ import {
   getZonedDateTimeParts,
   hasActiveOrganizationFilter,
   matchesOrganizationFilter,
+  type EditedTimelineSpan,
   type TimelineGestureKind,
   type TimelineOrganizationFilter,
   type WeeklyDaySlice,
@@ -166,7 +170,7 @@ const WEEK_QUICK_NUDGES: readonly {
   },
 ];
 
-function getBlockPrimaryLabel(span: EditedTimelineSpanV1): string {
+function getBlockPrimaryLabel(span: EditedTimelineSpan): string {
   switch (span.kind) {
     case "manual-entry":
       return span.label;
@@ -224,15 +228,15 @@ function getColumnHeaderParts(
 }
 
 function buildWeekGestureTarget(
-  span: EditedTimelineSpanV1,
+  span: EditedTimelineSpan,
   continuationGroupId: string,
   localDate: string,
   blockKey: string,
-  savedEntries: readonly SavedTimelineEntryV1[],
-  unclippedEditedSpans: readonly EditedTimelineSpanV1[],
+  entries: ReadonlyMap<string, SavedTimelineEntryV1>,
+  captures: ReadonlyMap<string, EditedTimelineSpanV1>,
 ): WeekGestureTarget | null {
   if (span.kind === "manual-entry") {
-    const savedEntry = savedEntries.find((entry) => entry.id === span.entryId);
+    const savedEntry = entries.get(span.entryId);
     if (savedEntry === undefined) {
       return null;
     }
@@ -248,11 +252,7 @@ function buildWeekGestureTarget(
     };
   }
   if (span.kind === "active") {
-    const unclipped = unclippedEditedSpans.find(
-      (candidate) =>
-        candidate.kind === "active" &&
-        getTimelineSpanContinuationGroupId(candidate) === continuationGroupId,
-    );
+    const unclipped = captures.get(continuationGroupId);
     const fullSpan = unclipped !== undefined && unclipped.kind === "active" ? unclipped : span;
     return {
       targetKind: "captured-active",
@@ -795,8 +795,8 @@ function WeekSelectionInspector({
                 <li key={`${source.eventId}:${source.start}`} className={styles.sourceItem}>
                   <div className={styles.sourceHeader}>
                     <span className={styles.sourceTime}>
-                      {formatLocalTimeInTimeZone(source.start, reportingTimeZone)} –{" "}
-                      {formatLocalTimeInTimeZone(source.end, reportingTimeZone, {
+                      {formatExactLocalTimeInTimeZone(source.start, reportingTimeZone)} –{" "}
+                      {formatExactLocalTimeInTimeZone(source.end, reportingTimeZone, {
                         isRangeEnd: true,
                         rangeEndIso: dayRangeEndIso,
                       })}
@@ -988,7 +988,6 @@ export function WeekTimelineGrid({
     () => new Map(categories.map((item) => [item.id, item])),
     [categories],
   );
-  const isFiltered = hasActiveOrganizationFilter(organizationFilter);
   const restoredForKeyRef = useRef<string>("");
 
   const grid = useMemo(
@@ -996,6 +995,41 @@ export function WeekTimelineGrid({
     [slicedWeek.days, viewBasis, reportingTimeZone],
   );
 
+  const editable = editHandlers !== undefined;
+  const blocks = useMemo(() => {
+    // A single capture can produce two placements at midnight. Both gestures
+    // must use the original capture while their labels show the daily slice.
+    const entries = new Map(savedEntries.map((entry) => [entry.id, entry]));
+    const captures = new Map(unclippedEditedSpans
+      .filter((span) => span.kind === "active")
+      .map((span) => [getTimelineSpanContinuationGroupId(span), span]));
+    return new Map(slicedWeek.days.flatMap((day) => {
+      const shortDate = formatShortLocalDateLabel(day.localDate, reportingTimeZone);
+      return (grid.placementsByDate[day.localDate] ?? []).map((placement) => {
+        const { span, selectionKey, continuationGroupId } = placement.sliced;
+        const blockKey = `${day.localDate}:${selectionKey}`;
+        return [placement, {
+          blockKey,
+          shortDate,
+          label: getBlockPrimaryLabel(span),
+          durationLabel: formatDurationMs(span.durationMs),
+          startTime: formatLocalDateTimePreview(span.start, reportingTimeZone, day.localDate),
+          endTime: formatLocalDateTimePreview(span.end, reportingTimeZone, day.localDate, {
+            isRangeEnd: true, rangeEndIso: day.range.end,
+          }),
+          gestureTarget: editable
+            ? buildWeekGestureTarget(span, continuationGroupId, day.localDate, blockKey, entries, captures)
+            : null,
+        }] as const;
+      });
+    }));
+  }, [editable, grid, reportingTimeZone, savedEntries, slicedWeek.days, unclippedEditedSpans]);
+
+  const selectBlock = useTimelineCallback((selection: SelectedIntervalRef) => {
+    onSelectDate(selection.localDate);
+    onSelectInterval(selection);
+  });
+  const commit = useTimelineCallback(onCommitWeekGesture);
   const gesture = useWeekTimelineGesture({
     deviceId,
     reportingTimeZone,
@@ -1003,9 +1037,7 @@ export function WeekTimelineGrid({
     savedEntries,
     disabled: editHandlers === undefined || editHandlers.isMutating || onCommitWeekGesture === undefined,
     viewportRef,
-    onCommit: (target, preview) => {
-      onCommitWeekGesture?.(target, preview);
-    },
+    onCommit: commit,
   });
 
   const activeGesture = gesture.activeGesture;
@@ -1092,17 +1124,7 @@ export function WeekTimelineGrid({
         slicedWeek.week.end)
       : slicedWeek.week.end;
 
-  const inspectorGestureTarget =
-    selectedPlacement !== null && editHandlers !== undefined
-      ? buildWeekGestureTarget(
-          selectedPlacement.sliced.span as EditedTimelineSpanV1,
-          selectedPlacement.sliced.continuationGroupId,
-          selectedPlacement.localDate,
-          `${selectedPlacement.localDate}:${selectedPlacement.sliced.selectionKey}`,
-          savedEntries,
-          unclippedEditedSpans,
-        )
-      : null;
+  const inspectorGestureTarget = selectedPlacement ? blocks.get(selectedPlacement)?.gestureTarget ?? null : null;
 
   const activeContinuationGroupId =
     selectedPlacement?.sliced.continuationGroupId ??
@@ -1304,37 +1326,11 @@ export function WeekTimelineGrid({
             }
 
             return placements.map((placement) => {
-              const { sliced, startRow, endRow } = placement;
+              const { sliced } = placement;
               const span = sliced.span as EditedTimelineSpanV1;
-              const label = getBlockPrimaryLabel(span);
-              const startTime = formatLocalDateTimePreview(
-                span.start,
-                reportingTimeZone,
-                day.localDate,
-              );
-              const endTime = formatLocalDateTimePreview(
-                span.end,
-                reportingTimeZone,
-                day.localDate,
-                {
-                  isRangeEnd: true,
-                  rangeEndIso: day.range.end,
-                },
-              );
-              const durationLabel = formatDurationMs(span.durationMs);
-              const shortDate = formatShortLocalDateLabel(day.localDate, reportingTimeZone);
-              const blockKey = `${day.localDate}:${sliced.selectionKey}`;
-              const gestureTarget =
-                editHandlers !== undefined
-                  ? buildWeekGestureTarget(
-                      span,
-                      sliced.continuationGroupId,
-                      day.localDate,
-                      blockKey,
-                      savedEntries,
-                      unclippedEditedSpans,
-                    )
-                  : null;
+              const block = blocks.get(placement);
+              if (!block) return null;
+              const { blockKey } = block;
 
               const isExactSelected =
                 selectedPlacement !== null &&
@@ -1352,164 +1348,23 @@ export function WeekTimelineGrid({
               const isConflictTarget =
                 span.kind === "manual-entry" && conflictingEntryIds.has(span.entryId);
 
-              // Suppress pointer edge handles on dashed midnight continuation seams when the actual
-              // start/end lives on an adjacent visible column in this week.
-              const showTopResizeHandle =
-                gestureTarget !== null && !(span.continuesBefore && columnIndex > 0);
-              const showBottomResizeHandle =
-                gestureTarget !== null &&
-                !(span.continuesAfter && columnIndex < slicedWeek.days.length - 1);
-
-              const continuationAria =
-                span.continuesBefore && span.continuesAfter
-                  ? ", spans previous and next day"
-                  : span.continuesBefore
-                    ? ", continues from previous day"
-                    : span.continuesAfter
-                      ? ", continues into next day"
-                      : "";
-
-              const minutes = Math.max(1, Math.round(span.durationMs / 60_000));
-              const org = getSpanOrganization(span);
-              const assignedProject =
-                org.projectId !== null ? projectById.get(org.projectId) : undefined;
-              const assignedCategory =
-                org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
-              const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
-              const categoryLabel = formatOrganizationLabel(assignedCategory);
-              const projectLabel = formatOrganizationLabel(assignedProject);
-              const filterAria = isFiltered && isFilterMatch ? ", matches filter" : "";
-              const orgAria = [
-                categoryLabel !== null ? `, ${categoryLabel}` : "",
-                projectLabel !== null ? `, ${projectLabel}` : "",
-              ].join("");
-              const wrapStyle = {
-                gridColumn: columnIndex + 2,
-                gridRow: `${String(startRow)} / ${String(endRow)}`,
-                "--week-block-minutes": minutes,
-                ...(span.kind === "active" ? { "--tool-tone": toolIdentity(label, span.site !== undefined).tone } : {}),
-                ...getOrganizationColorStyle(assignedCategory?.color ?? null),
-              } as CSSProperties;
-
               return (
-                <div
+                <WeekBlock
                   key={`${blockKey}:${span.start}`}
-                  className={styles.weekBlockWrap}
-                  style={wrapStyle}
-                  data-selected={isExactSelected}
-                  data-dragging={isDraggingThis}
-                >
-                  <button
-                    ref={isExactSelected ? selectedButtonRef : null}
-                    type="button"
-                    className={styles.weekBlock}
-                    data-kind={span.kind}
-                    data-muted={isFiltered && !isFilterMatch}
-                    data-draggable={gestureTarget !== null}
-                    data-dragging={isDraggingThis}
-                    data-conflict-target={isConflictTarget}
-                    data-continues-before={span.continuesBefore}
-                    data-continues-after={span.continuesAfter}
-                    data-continuation-group={sliced.continuationGroupId}
-                    data-continuation-selected={isContinuationLinked}
-                    aria-pressed={isExactSelected}
-                    aria-keyshortcuts={
-                      gestureTarget !== null
-                        ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
-                        : undefined
-                    }
-                    aria-label={`${shortDate} ${startTime} – ${endTime}, ${label}, ${getBlockKindBadge(span)}${orgAria}, ${durationLabel}${continuationAria}${filterAria}`}
-                    onPointerDown={
-                      gestureTarget !== null
-                        ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
-                        : undefined
-                    }
-                    onPointerMove={gestureTarget !== null ? gesture.handlePointerMove : undefined}
-                    onPointerUp={gestureTarget !== null ? gesture.handlePointerUp : undefined}
-                    onPointerCancel={
-                      gestureTarget !== null ? gesture.handlePointerCancel : undefined
-                    }
-                    onLostPointerCapture={
-                      gestureTarget !== null ? gesture.handleLostPointerCapture : undefined
-                    }
-                    onKeyDown={
-                      gestureTarget !== null
-                        ? (event) => handleWeekBlockKeyDown(event, gestureTarget, gesture)
-                        : undefined
-                    }
-                    onClick={() => {
-                      if (gesture.consumeSuppressedClick(blockKey)) {
-                        return;
-                      }
-                      onSelectDate(day.localDate);
-                      onSelectInterval({
-                        localDate: day.localDate,
-                        selectionKey: sliced.selectionKey,
-                        continuationGroupId: sliced.continuationGroupId,
-                      });
-                    }}
-                  >
-                    {span.continuesBefore && (
-                      <span className={styles.weekContBadge} aria-hidden="true">
-                        ← Continued
-                      </span>
-                    )}
-                    <span className={styles.weekBlockTitle}>
-                      {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
-                      {label}
-                    </span>
-                    {span.kind === "manual-entry" && (
-                      <span className={styles.weekKindPill}>{getBlockKindBadge(span)}</span>
-                    )}
-                    {(assignedCategory !== undefined || assignedProject !== undefined) && (
-                      <OrganizationTagBadges
-                        project={assignedProject}
-                        category={assignedCategory}
-                        compact={true}
-                      />
-                    )}
-                    <span className={styles.weekBlockFooter}>
-                      <span className={styles.weekBlockMeta}>{startTime}</span>
-                      <span className={styles.weekBlockDuration}>{durationLabel}</span>
-                    </span>
-                    {span.continuesAfter && (
-                      <span className={styles.weekContBadge} aria-hidden="true">
-                        Continues →
-                      </span>
-                    )}
-                  </button>
-
-                  {gestureTarget !== null && showTopResizeHandle && (
-                    <span
-                      aria-hidden="true"
-                      className={styles.weekResizeHandleTop}
-                      title="Drag top edge to resize start (can cross midnight)"
-                      data-gesture-handle="resize-start"
-                      onPointerDown={(event) =>
-                        gesture.startPointerGesture(event, gestureTarget, "resize-start")
-                      }
-                      onPointerMove={gesture.handlePointerMove}
-                      onPointerUp={gesture.handlePointerUp}
-                      onPointerCancel={gesture.handlePointerCancel}
-                      onLostPointerCapture={gesture.handleLostPointerCapture}
-                    />
-                  )}
-                  {gestureTarget !== null && showBottomResizeHandle && (
-                    <span
-                      aria-hidden="true"
-                      className={styles.weekResizeHandleBottom}
-                      title="Drag bottom edge to resize end (can cross midnight)"
-                      data-gesture-handle="resize-end"
-                      onPointerDown={(event) =>
-                        gesture.startPointerGesture(event, gestureTarget, "resize-end")
-                      }
-                      onPointerMove={gesture.handlePointerMove}
-                      onPointerUp={gesture.handlePointerUp}
-                      onPointerCancel={gesture.handlePointerCancel}
-                      onLostPointerCapture={gesture.handleLostPointerCapture}
-                    />
-                  )}
-                </div>
+                  placement={placement}
+                  block={block}
+                  lastColumn={columnIndex === slicedWeek.days.length - 1}
+                  isExactSelected={isExactSelected}
+                  isContinuationLinked={isContinuationLinked}
+                  isDraggingThis={isDraggingThis}
+                  isConflictTarget={isConflictTarget}
+                  selectedButtonRef={selectedButtonRef}
+                  gesture={gesture}
+                  onSelect={selectBlock}
+                  organizationFilter={organizationFilter}
+                  projectById={projectById}
+                  categoryById={categoryById}
+                />
               );
             });
           })}
@@ -1529,3 +1384,196 @@ export function WeekTimelineGrid({
     </div>
   );
 }
+
+interface WeekBlockProps {
+  readonly placement: WeeklyGridPlacement;
+  readonly block: {
+    readonly label: string;
+    readonly startTime: string;
+    readonly endTime: string;
+    readonly durationLabel: string;
+    readonly shortDate: string;
+    readonly blockKey: string;
+    readonly gestureTarget: WeekGestureTarget | null;
+  };
+  readonly lastColumn: boolean;
+  readonly isExactSelected: boolean;
+  readonly isContinuationLinked: boolean;
+  readonly isDraggingThis: boolean;
+  readonly isConflictTarget: boolean;
+  readonly selectedButtonRef: RefObject<HTMLButtonElement | null>;
+  readonly gesture: WeekGestureController;
+  readonly onSelect: (selection: SelectedIntervalRef) => void;
+  readonly organizationFilter: TimelineOrganizationFilter;
+  readonly projectById: ReadonlyMap<string, ProjectV1>;
+  readonly categoryById: ReadonlyMap<string, CategoryV1>;
+}
+
+const WeekBlock = memo(function WeekBlock({
+  placement, block, lastColumn, isExactSelected, isContinuationLinked, isDraggingThis,
+  isConflictTarget, selectedButtonRef, gesture, onSelect, organizationFilter, projectById, categoryById,
+}: WeekBlockProps) {
+  const { sliced, startRow, endRow, columnIndex } = placement;
+  const span = sliced.span as EditedTimelineSpanV1;
+  const { label, startTime, endTime, durationLabel, shortDate, blockKey, gestureTarget } = block;
+  const isFiltered = hasActiveOrganizationFilter(organizationFilter);
+  // Suppress pointer edge handles on dashed midnight continuation seams when the actual
+  // start/end lives on an adjacent visible column in this week.
+  const showTopResizeHandle =
+    gestureTarget !== null && !(span.continuesBefore && columnIndex > 0);
+  const showBottomResizeHandle =
+    gestureTarget !== null &&
+    !(span.continuesAfter && !lastColumn);
+
+  const continuationAria =
+    span.continuesBefore && span.continuesAfter
+      ? ", spans previous and next day"
+      : span.continuesBefore
+        ? ", continues from previous day"
+        : span.continuesAfter
+          ? ", continues into next day"
+          : "";
+
+  const minutes = Math.max(1, Math.round(span.durationMs / 60_000));
+  const org = getSpanOrganization(span);
+  const assignedProject =
+    org.projectId !== null ? projectById.get(org.projectId) : undefined;
+  const assignedCategory =
+    org.categoryId !== null ? categoryById.get(org.categoryId) : undefined;
+  const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
+  const categoryLabel = formatOrganizationLabel(assignedCategory);
+  const projectLabel = formatOrganizationLabel(assignedProject);
+  const filterAria = isFiltered && isFilterMatch ? ", matches filter" : "";
+  const orgAria = [
+    categoryLabel !== null ? `, ${categoryLabel}` : "",
+    projectLabel !== null ? `, ${projectLabel}` : "",
+  ].join("");
+  const wrapStyle = {
+    gridColumn: columnIndex + 2,
+    gridRow: `${String(startRow)} / ${String(endRow)}`,
+    "--week-block-minutes": minutes,
+    ...(span.kind === "active" ? { "--tool-tone": toolIdentity(label, span.site !== undefined).tone } : {}),
+    ...getOrganizationColorStyle(assignedCategory?.color ?? null),
+  } as CSSProperties;
+
+  return (
+    <div
+      className={styles.weekBlockWrap}
+      style={wrapStyle}
+      data-selected={isExactSelected}
+      data-dragging={isDraggingThis}
+    >
+      <button
+        ref={isExactSelected ? selectedButtonRef : null}
+        type="button"
+        className={styles.weekBlock}
+        data-kind={span.kind}
+        data-muted={isFiltered && !isFilterMatch}
+        data-draggable={gestureTarget !== null}
+        data-dragging={isDraggingThis}
+        data-conflict-target={isConflictTarget}
+        data-continues-before={span.continuesBefore}
+        data-continues-after={span.continuesAfter}
+        data-continuation-group={sliced.continuationGroupId}
+        data-continuation-selected={isContinuationLinked}
+        aria-pressed={isExactSelected}
+        aria-keyshortcuts={
+          gestureTarget !== null
+            ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+[ Alt+] Alt+- Alt+="
+            : undefined
+        }
+        aria-label={`${shortDate} ${startTime} – ${endTime}, ${label}, ${getBlockKindBadge(span)}${orgAria}, ${durationLabel}${continuationAria}${filterAria}`}
+        onPointerDown={
+          gestureTarget !== null
+            ? (event) => gesture.startPointerGesture(event, gestureTarget, "move")
+            : undefined
+        }
+        onPointerMove={gestureTarget !== null ? gesture.handlePointerMove : undefined}
+        onPointerUp={gestureTarget !== null ? gesture.handlePointerUp : undefined}
+        onPointerCancel={
+          gestureTarget !== null ? gesture.handlePointerCancel : undefined
+        }
+        onLostPointerCapture={
+          gestureTarget !== null ? gesture.handleLostPointerCapture : undefined
+        }
+        onKeyDown={
+          gestureTarget !== null
+            ? (event) => handleWeekBlockKeyDown(event, gestureTarget, gesture)
+            : undefined
+        }
+        onClick={() => {
+          if (gesture.consumeSuppressedClick(blockKey)) {
+            return;
+          }
+          onSelect({
+            localDate: placement.localDate,
+            selectionKey: sliced.selectionKey,
+            continuationGroupId: sliced.continuationGroupId,
+          });
+        }}
+      >
+        <span className={styles.weekBlockContent} data-multi-row={endRow > startRow + 1}>
+          {span.continuesBefore && (
+            <span className={styles.weekContBadge} aria-hidden="true">
+              ← Continued
+            </span>
+          )}
+          <span className={styles.weekBlockTitle}>
+            {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
+            {label}
+          </span>
+          {span.kind === "manual-entry" && (
+            <span className={styles.weekKindPill}>{getBlockKindBadge(span)}</span>
+          )}
+          {(assignedCategory !== undefined || assignedProject !== undefined) && (
+            <OrganizationTagBadges
+              project={assignedProject}
+              category={assignedCategory}
+              compact={true}
+            />
+          )}
+          <span className={styles.weekBlockFooter}>
+            <span className={styles.weekBlockMeta}>{startTime}</span>
+            <span className={styles.weekBlockDuration}>{durationLabel}</span>
+          </span>
+          {span.continuesAfter && (
+            <span className={styles.weekContBadge} aria-hidden="true">
+              Continues →
+            </span>
+          )}
+        </span>
+      </button>
+
+      {gestureTarget !== null && showTopResizeHandle && (
+        <span
+          aria-hidden="true"
+          className={styles.weekResizeHandleTop}
+          title="Drag top edge to resize start (can cross midnight)"
+          data-gesture-handle="resize-start"
+          onPointerDown={(event) =>
+            gesture.startPointerGesture(event, gestureTarget, "resize-start")
+          }
+          onPointerMove={gesture.handlePointerMove}
+          onPointerUp={gesture.handlePointerUp}
+          onPointerCancel={gesture.handlePointerCancel}
+          onLostPointerCapture={gesture.handleLostPointerCapture}
+        />
+      )}
+      {gestureTarget !== null && showBottomResizeHandle && (
+        <span
+          aria-hidden="true"
+          className={styles.weekResizeHandleBottom}
+          title="Drag bottom edge to resize end (can cross midnight)"
+          data-gesture-handle="resize-end"
+          onPointerDown={(event) =>
+            gesture.startPointerGesture(event, gestureTarget, "resize-end")
+          }
+          onPointerMove={gesture.handlePointerMove}
+          onPointerUp={gesture.handlePointerUp}
+          onPointerCancel={gesture.handlePointerCancel}
+          onLostPointerCapture={gesture.handleLostPointerCapture}
+        />
+      )}
+    </div>
+  );
+});
