@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { CategoryV1, EditedTimelineSpanV1 } from "../../contracts/index.ts";
 import { dayOverview, getSpanOrganization, matchesOrganizationFilter, type TimelineOrganizationFilter } from "../../domain/index.ts";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import styles from "./DayReview.module.css";
 
-export function DayMap({ spans, zone, filter, panel, colorBy, categories }: {
+export const DayMap = memo(function DayMap({ spans, zone, filter, panel, colorBy, categories }: {
   readonly spans: readonly EditedTimelineSpanV1[];
   readonly zone: string;
   readonly filter: TimelineOrganizationFilter;
@@ -81,4 +81,4 @@ export function DayMap({ spans, zone, filter, panel, colorBy, categories }: {
       })}
     </div>
   );
-}
+});

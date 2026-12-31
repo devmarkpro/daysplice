@@ -80,3 +80,14 @@ The Edited workspace SHALL offer the same entry editor from Week and supporting 
 #### Scenario: Stale or unavailable detail
 - **WHEN** the day is unavailable or no longer matches the report
 - **THEN** editing cannot target a different interval and the person can retry or return without losing the report
+
+### Requirement: Select intervals on a dense timeline
+The workspace SHALL reuse unchanged interval time labels during local selection without dropping intervals or changing their boundaries.
+
+#### Scenario: Expand and collapse a busy day
+- **WHEN** a person repeatedly expands and collapses different intervals on an already loaded day
+- **THEN** each chosen row reflects the action, the other intervals remain available and the browser does not reformat the whole day on each click
+
+#### Scenario: Inspect a busy week
+- **WHEN** a person selects different blocks on an already loaded week
+- **THEN** the inspector follows the chosen block, its original bounds remain editable and the browser does not reformat the whole week on each click

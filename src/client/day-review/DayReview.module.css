@@ -1430,7 +1430,21 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 .weekBlock[aria-pressed="true"],
 .weekBlock[data-continuation-selected="true"] {
-  border: var(--ds-selection);
+  /* Keep the grid tracks fixed when selection moves between blocks. */
+  border-color: var(--ds-accent-apricot);
+  box-shadow: inset 0 0 0 1px var(--ds-accent-apricot);
+}
+
+@media (forced-colors: active) {
+  /* Forced colors drops shadows. Reserve the outer outline for keyboard focus. */
+  .weekBlock:is([aria-pressed="true"], [data-continuation-selected="true"])::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border: 2px solid Highlight;
+    border-radius: inherit;
+    pointer-events: none;
+  }
 }
 
 .weekBlock[data-continues-before="true"][data-continuation-selected="true"] {
@@ -1476,6 +1490,20 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 .weekDstAlert[data-dst-status="ambiguous"] {
   color: var(--ds-accent-apricot);
+}
+
+.weekBlockContent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-space-half);
+  width: 100%;
+}
+
+/* Many short intervals on another day can stretch this block beyond the viewport. */
+.weekBlockContent[data-multi-row="true"] {
+  position: sticky;
+  top: var(--ds-week-header-scroll-padding);
 }
 
 .weekBlockTitle {

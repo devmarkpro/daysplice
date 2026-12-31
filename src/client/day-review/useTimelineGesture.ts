@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -160,7 +161,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
   } = options;
 
   const [activeGesture, setActiveGesture] = useState<ActiveTimelineGesture | null>(null);
-  const [hasPointerSession, setHasPointerSession] = useState(false);
   const pointerSessionRef = useRef<PointerSession | null>(null);
   const autoScrollRafRef = useRef<number | null>(null);
   const keyboardDeltaRef = useRef<{
@@ -212,7 +212,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       pointerSessionRef.current = null;
     }
     keyboardDeltaRef.current = null;
-    setHasPointerSession(false);
     setActiveGesture(null);
   }, [stopAutoScrollLoop]);
 
@@ -299,12 +298,10 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
   // Listen for Escape (cancels both pre-threshold pointer drags and active pointer/keyboard previews)
   // and keep pointer drag previews synchronized with window scrolling.
   useEffect(() => {
-    if (activeGesture === null && !hasPointerSession) {
-      return;
-    }
+    // A possible drag is not visible yet. Reading its ref avoids rendering on every press and release.
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && (activeGesture !== null || pointerSessionRef.current !== null)) {
         event.preventDefault();
         cancelGesture();
       }
@@ -320,7 +317,7 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("scroll", onWindowScroll);
     };
-  }, [activeGesture, hasPointerSession, cancelGesture, updatePointerPreviewFromScroll]);
+  }, [activeGesture, cancelGesture, updatePointerPreviewFromScroll]);
 
   const startPointerGesture = useCallback(
     (
@@ -368,7 +365,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
         autoScrollDirection: 0,
         preview: initialPreview,
       };
-      setHasPointerSession(true);
 
       if (activated) {
         setActiveGesture({
@@ -459,7 +455,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       stopAutoScrollLoop();
       safeReleasePointerCapture(session.captureElement, session.pointerId);
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
 
       if (session.activated) {
@@ -483,7 +478,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       stopAutoScrollLoop();
       safeReleasePointerCapture(session.captureElement, session.pointerId);
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
     },
     [stopAutoScrollLoop],
@@ -497,7 +491,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       }
       stopAutoScrollLoop();
       pointerSessionRef.current = null;
-      setHasPointerSession(false);
       setActiveGesture(null);
     },
     [stopAutoScrollLoop],
@@ -521,7 +514,6 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
       if (pointerSession !== null) {
         safeReleasePointerCapture(pointerSession.captureElement, pointerSession.pointerId);
         pointerSessionRef.current = null;
-        setHasPointerSession(false);
       }
 
       const existing = keyboardDeltaRef.current;
@@ -556,7 +548,7 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
     [computeForTarget, disabled, stopAutoScrollLoop],
   );
 
-  return {
+  return useMemo(() => ({
     activeGesture,
     startPointerGesture,
     handlePointerMove,
@@ -568,5 +560,9 @@ export function useTimelineGesture(options: UseTimelineGestureOptions) {
     nudgeByKeyboard,
     commitKeyboardGesture,
     cancelGesture,
-  };
+  }), [
+    activeGesture, startPointerGesture, handlePointerMove, handlePointerUp, handlePointerCancel,
+    handleLostPointerCapture, updatePointerPreviewFromScroll, consumeSuppressedClick, nudgeByKeyboard,
+    commitKeyboardGesture, cancelGesture,
+  ]);
 }

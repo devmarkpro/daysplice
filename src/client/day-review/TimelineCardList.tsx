@@ -1,6 +1,9 @@
+import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import {
+  memo,
   useId,
+  useMemo,
   useLayoutEffect,
   useRef,
   useState,
@@ -33,7 +36,6 @@ import {
   formatExactLocalTimeInTimeZone,
   formatLocalDateInTimeZone,
   formatLocalDateTimePreview,
-  formatLocalTimeInTimeZone,
   getSpanOrganization,
   getTimelineSpanContinuationGroupId,
   getTimelineSpanSelectionKey,
@@ -328,6 +330,13 @@ function DestinationSlotMarker({
       </span>
     </div>
   );
+}
+
+function useSpanTimes({ start, end }: EditedTimelineSpanV1, zone: string, rangeEndIso: string) {
+  return useMemo(() => ({
+    startTime: formatExactLocalTimeInTimeZone(start, zone),
+    endTime: formatExactLocalTimeInTimeZone(end, zone, { isRangeEnd: true, rangeEndIso }),
+  }), [start, end, zone, rangeEndIso]);
 }
 
 function TimelineRowFrame({
@@ -688,13 +697,13 @@ function SourceEvidenceList({
   return (
     <ol className={styles.sourceList} aria-label="Captured window details">
       {sources.map((source) => {
-        const startTime = formatLocalTimeInTimeZone(source.start, reportingTimeZone);
-        const endTime = formatLocalTimeInTimeZone(source.end, reportingTimeZone, {
+        const startTime = formatExactLocalTimeInTimeZone(source.start, reportingTimeZone);
+        const endTime = formatExactLocalTimeInTimeZone(source.end, reportingTimeZone, {
           isRangeEnd: true,
           rangeEndIso,
         });
-        const originalStartTime = formatLocalTimeInTimeZone(source.originalStart, reportingTimeZone);
-        const originalEndTime = formatLocalTimeInTimeZone(source.originalEnd, reportingTimeZone);
+        const originalStartTime = formatExactLocalTimeInTimeZone(source.originalStart, reportingTimeZone);
+        const originalEndTime = formatExactLocalTimeInTimeZone(source.originalEnd, reportingTimeZone);
         const isClipped = source.continuesBefore || source.continuesAfter;
         const displayTitle = source.title.length > 0 ? source.title : "(Untitled window)";
 
@@ -725,7 +734,7 @@ function SourceEvidenceList({
   );
 }
 
-function ManualEntrySpanRow({
+const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
   span,
   spanKey,
   reportingTimeZone,
@@ -765,11 +774,7 @@ function ManualEntrySpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
-    isRangeEnd: true,
-    rangeEndIso,
-  });
+  const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
   const sourceStatusLabel = formatSourceStatusLabel(span.sourceStatus);
@@ -980,9 +985,9 @@ function ManualEntrySpanRow({
       </div>
     </TimelineRowFrame>
   );
-}
+});
 
-function HiddenSpanRow({
+const HiddenSpanRow = memo(function HiddenSpanRow({
   span,
   reportingTimeZone,
   baseLocalDate,
@@ -1001,11 +1006,7 @@ function HiddenSpanRow({
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
-  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
-    isRangeEnd: true,
-    rangeEndIso,
-  });
+  const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
   const sourceStatusLabel = formatSourceStatusLabel(span.sourceStatus);
@@ -1086,9 +1087,9 @@ function HiddenSpanRow({
       </div>
     </TimelineRowFrame>
   );
-}
+});
 
-function ActiveSpanRow({
+const ActiveSpanRow = memo(function ActiveSpanRow({
   span,
   spanKey,
   reportingTimeZone,
@@ -1126,11 +1127,7 @@ function ActiveSpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
-    isRangeEnd: true,
-    rangeEndIso,
-  });
+  const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const sourceCountLabel =
     span.sources.length === 1 ? "1 window" : `${String(span.sources.length)} windows`;
@@ -1351,9 +1348,9 @@ function ActiveSpanRow({
       </div>
     </TimelineRowFrame>
   );
-}
+});
 
-function IdleSpanRow({
+const IdleSpanRow = memo(function IdleSpanRow({
   span,
   reportingTimeZone,
   baseLocalDate,
@@ -1372,11 +1369,7 @@ function IdleSpanRow({
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
-  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
-    isRangeEnd: true,
-    rangeEndIso,
-  });
+  const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
 
@@ -1434,9 +1427,9 @@ function IdleSpanRow({
       </div>
     </TimelineRowFrame>
   );
-}
+});
 
-function UnknownSpanRow({
+const UnknownSpanRow = memo(function UnknownSpanRow({
   span,
   reportingTimeZone,
   baseLocalDate,
@@ -1460,11 +1453,7 @@ function UnknownSpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
-    isRangeEnd: true,
-    rangeEndIso,
-  });
+  const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
 
@@ -1629,7 +1618,39 @@ function UnknownSpanRow({
       </div>
     </TimelineRowFrame>
   );
+});
+
+// Selection changes the parent callbacks but not their meaning for a mounted row.
+// Forward events to the latest committed handlers without hiding changes to row data.
+function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
+  const latest = useRef(handlers);
+  useLayoutEffect(() => { latest.current = handlers; }, [handlers]);
+  const savedEntries = handlers?.savedEntries;
+  const isMutating = handlers?.isMutating;
+  return useMemo<TimelineCardEditHandlers | undefined>(() => {
+    if (savedEntries === undefined || isMutating === undefined) return undefined;
+    return {
+      savedEntries,
+      isMutating,
+      onCreateFromSpan: (...args) => latest.current?.onCreateFromSpan(...args),
+      onCorrectCaptured: (...args) => latest.current?.onCorrectCaptured(...args),
+      onHideCaptured: (...args) => latest.current?.onHideCaptured(...args),
+      onEditEntry: (...args) => latest.current?.onEditEntry(...args),
+      onSplitEntry: (...args) => latest.current?.onSplitEntry(...args),
+      onMergeEntry: (...args) => latest.current?.onMergeEntry(...args),
+      onDeleteEntry: (...args) => latest.current?.onDeleteEntry(...args),
+      onRestoreSpan: (...args) => latest.current?.onRestoreSpan(...args),
+      onUpdateEntryOrganization: (...args) => latest.current?.onUpdateEntryOrganization(...args),
+      onSetSpanFieldOverride: (...args) => latest.current?.onSetSpanFieldOverride(...args),
+      onCommitGesture: (...args) => latest.current?.onCommitGesture(...args),
+    };
+  }, [isMutating, savedEntries]);
 }
+
+const noEntries: readonly SavedTimelineEntryV1[] = [];
+const noProjects: readonly ProjectV1[] = [];
+const noCategories: readonly CategoryV1[] = [];
+const ignoreGesture = () => undefined;
 
 export function TimelineCardList({
   deviceId,
@@ -1637,22 +1658,23 @@ export function TimelineCardList({
   reportingTimeZone,
   rangeStartIso,
   rangeEndIso,
-  projects = [],
-  categories = [],
+  projects = noProjects,
+  categories = noCategories,
   organizationFilter = EMPTY_ORGANIZATION_FILTER,
   selectedInterval,
   onSelectInterval,
   savedScrollTopRef,
   focusOnArrival,
   onScrollTopChange,
-  editHandlers,
+  editHandlers: handlers,
 }: TimelineCardListProps) {
+  const editHandlers = useRowActions(handlers);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
   const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
-  const projectById = new Map(projects.map((item) => [item.id, item]));
-  const categoryById = new Map(categories.map((item) => [item.id, item]));
+  const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
+  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const isFiltered = hasActiveOrganizationFilter(organizationFilter);
 
   useLayoutEffect(() => {
@@ -1698,12 +1720,10 @@ export function TimelineCardList({
     deviceId,
     dayRangeStartIso: rangeStartIso,
     dayRangeEndIso: rangeEndIso,
-    savedEntries: editHandlers?.savedEntries ?? [],
+    savedEntries: editHandlers?.savedEntries ?? noEntries,
     disabled: editHandlers === undefined || editHandlers.isMutating,
     viewportRef,
-    onCommit: (target, preview) => {
-      editHandlers?.onCommitGesture(target, preview);
-    },
+    onCommit: editHandlers?.onCommitGesture ?? ignoreGesture,
   });
 
   const activeGesture = gesture.activeGesture;
@@ -1740,22 +1760,24 @@ export function TimelineCardList({
     return null;
   }
 
-  function toggleSpan(spanKey: string, span: EditedTimelineSpanV1): void {
-    onSelectInterval?.({
-      localDate: baseLocalDate,
-      selectionKey: getTimelineSpanSelectionKey(span),
-      continuationGroupId: getTimelineSpanContinuationGroupId(span),
-    });
-    setExpandedKeys((current) => {
-      const next = new Set(current);
-      if (next.has(spanKey)) {
-        next.delete(spanKey);
-      } else {
-        next.add(spanKey);
-      }
-      return next;
-    });
-  }
+  const select = useTimelineCallback(onSelectInterval);
+  const rows = useMemo(() => spans.map((span) => {
+    const spanKey = getSpanKey(span);
+    function onToggle() {
+      select({
+        localDate: baseLocalDate,
+        selectionKey: getTimelineSpanSelectionKey(span),
+        continuationGroupId: getTimelineSpanContinuationGroupId(span),
+      });
+      setExpandedKeys((current) => {
+        const next = new Set(current);
+        if (next.has(spanKey)) next.delete(spanKey);
+        else next.add(spanKey);
+        return next;
+      });
+    }
+    return { span, spanKey, onToggle };
+  }), [spans, baseLocalDate, select]);
 
   return (
     <div
@@ -1769,8 +1791,7 @@ export function TimelineCardList({
       }}
     >
       <ul className={styles.timelineList} data-filtered={isFiltered}>
-        {spans.map((span, index) => {
-          const spanKey = getSpanKey(span);
+        {rows.map(({ span, spanKey, onToggle }, index) => {
           const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
           const destinationMarker = getMarkerForIndex(index);
@@ -1793,7 +1814,7 @@ export function TimelineCardList({
                 isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
-                onToggle={() => toggleSpan(spanKey, span)}
+                onToggle={onToggle}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 isConflictTarget={conflictingEntryIds.has(span.entryId)}
@@ -1835,7 +1856,7 @@ export function TimelineCardList({
                 isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
-                onToggle={() => toggleSpan(spanKey, span)}
+                onToggle={onToggle}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1868,7 +1889,7 @@ export function TimelineCardList({
               rangeEndIso={rangeEndIso}
               isExpanded={isExpanded}
               isSelected={isSelected}
-              onToggle={() => toggleSpan(spanKey, span)}
+              onToggle={onToggle}
               editHandlers={editHandlers}
               gesture={gesture}
               destinationMarker={destinationMarker}

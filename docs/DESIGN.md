@@ -214,6 +214,36 @@ Demo makes no API calls.
   Show sampled, matched and changed spans, manual conflicts and before and after examples.
   Mark preserved overrides and keep rule patterns behind **Show proposed rules** as plain text.
 
+## Dense timeline selection
+
+Selection should move the highlight without changing Week row heights.
+In forced colors, an inset border marks selection and the outer outline marks keyboard focus.
+When a block spans several [rows in a busy week](images/dense-selection.webp), keep its label below the date header until the block ends.
+Keep all rows available for keyboard use and strip jumps, and show nonzero seconds in expanded source times so a 15-second capture does not read as zero length.
+
+Run `npm run build` followed by `npm run test:e2e -- dense-selection` to compare two revisions on the same machine.
+If the older revision predates `e2e/dense-selection.spec.ts`, copy that test into the older checkout before running it.
+The test feeds an isolated fake ActivityWatch server 480 one-minute intervals on Monday and 80 six-minute intervals on each of the next six days.
+It clicks ten times per view, including repeat selections, then opens the editor with the keyboard and checks both endpoints, focus and the active total.
+
+The table shows local medians in milliseconds for the built client at 1440 × 900, comparing `b34180f` with this change.
+The first number starts at pointer-down and includes gesture handling, while the second starts at click.
+The first animation frame that sees the requested detail schedules the next frame as the endpoint.
+This measures a paint opportunity, not pixels reaching the display.
+
+| Browser | View | Before (press / click) | After (press / click) |
+| --- | --- | ---: | ---: |
+| Chromium | Day | 37 / 21 | 23 / 20 |
+| Chromium | Week | 238 / 95 | 14 / 10 |
+| WebKit | Day | 59 / 37 | 44 / 40 |
+| WebKit | Week | 221 / 103 | 66 / 47 |
+
+Frame timing varies with scheduling, so these samples show a clear Week improvement but do not establish a faster click phase in Day.
+The CI check counts `Intl.DateTimeFormat.formatToParts` calls instead of using a timing threshold.
+The maximum per interaction fell from 2,909 to 16 in Day and from 72,202 to 104 in Week.
+A single selection must stay below 100 calls in Day and 300 in Week.
+It does not measure initial loading or ActivityWatch response time.
+
 ## Review checklist
 
 - [ ] Compare the same synthetic day and week at 1440, 1024 and 390 px widths. Include dense, sparse and missing data, long labels and a midnight crossing.
