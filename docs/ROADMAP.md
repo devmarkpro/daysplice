@@ -13,6 +13,7 @@
 | [05 · Visual reports](https://github.com/devmarkpro/daysplice/milestone/5) | Explore where time went, drill down to supporting intervals and export the filtered result. |
 | [06 · Agent access](https://github.com/devmarkpro/daysplice/milestone/6) | Use a local MCP client to inspect activity and make authorized, reversible changes. |
 | [07 · Standalone CLI & packaging](https://github.com/devmarkpro/daysplice/milestone/7) | Run Daysplice from a structured CLI with shell completions or a self-contained zero-Node executable. |
+| [08 · Extended time horizons](https://github.com/devmarkpro/daysplice/milestone/8) | Explore activity across Month, Quarter, Year, and adaptive Custom ranges up to 366 days with Observed/Edited parity and direct drill-down. |
 
 ## How editing works
 

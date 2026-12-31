@@ -46,6 +46,7 @@ import {
   type EmbeddedClientStore,
 } from "./embeddedClient.ts";
 import { registerApiRoutes } from "./routes/index.ts";
+import { createDailyRollupCache } from "./rollupCache.ts";
 import {
   createSqliteTimelineRepository,
   openExistingSqliteTimelineRepository,
@@ -600,7 +601,13 @@ export async function createApp(
   const repoLifecycle = createRepositoryLifecycle(config, options.timelineRepository);
   await repoLifecycle.openExistingIfPresent();
 
+  const rollupCache = createDailyRollupCache({
+    maxEntries: config.rollup.cacheMaxEntries,
+    ttlMs: config.rollup.cacheTtlMs,
+  });
+
   app.addHook("onClose", async () => {
+    rollupCache.clear();
     await repoLifecycle.close();
   });
 
@@ -691,6 +698,8 @@ export async function createApp(
       appVersion: config.appVersion,
       reportingTimeZone: config.reportingTimeZone,
       maxRangeMs: config.activityWatch.maxRangeMs,
+      rollup: config.rollup,
+      rollupCache,
       mcpProposalTtlMs: config.mcpProposalTtlMs,
       now: config.now,
       activityWatchAdapter,

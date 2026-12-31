@@ -1,6 +1,27 @@
-import { isValidIsoDate } from "../../domain/index.ts";
+import {
+  getMonthKeyForDate,
+  getQuarterKeyForDate,
+  getYearKeyForDate,
+  isValidIsoDate,
+} from "../../domain/index.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { parseWorkspaceRoute, workspaceUrl, type WorkspaceRoute } from "./workspaceRoute.ts";
+
+function shouldRestoreAnchorDate(route: WorkspaceRoute, anchor: string): boolean {
+  if (!route.date || route.rangeView === "custom" || route.reportPreset === "custom") {
+    return true;
+  }
+  if (route.rangeView === "month") {
+    return getMonthKeyForDate(anchor) === getMonthKeyForDate(route.date);
+  }
+  if (route.rangeView === "quarter") {
+    return getQuarterKeyForDate(anchor) === getQuarterKeyForDate(route.date);
+  }
+  if (route.rangeView === "year") {
+    return getYearKeyForDate(anchor) === getYearKeyForDate(route.date);
+  }
+  return false;
+}
 
 // Only navigation metadata goes into history, never the timeline, drafts or report content.
 export function useWorkspaceHistory(
@@ -53,9 +74,9 @@ export function useWorkspaceHistory(
       restoring.current = true;
       const anchor = event.state?.anchor;
       if (
-        (route.reportPreset === "custom" || !route.date) &&
         typeof anchor === "string" &&
-        isValidIsoDate(anchor)
+        isValidIsoDate(anchor) &&
+        shouldRestoreAnchorDate(route, anchor)
       ) {
         onRestore({ ...route, date: anchor });
       } else onRestore(route);

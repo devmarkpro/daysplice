@@ -39,6 +39,7 @@ import {
   parseOrganizationResponseV1,
   parseRejectAgentProposalResponseV1,
   parseReportSummaryResponseV1,
+  parseRollupSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -48,7 +49,9 @@ import {
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
   replaceRulesRequestV1Schema,
+  REPORTS_ROLLUP_ENDPOINT_PATH,
   REPORTS_SUMMARY_ENDPOINT_PATH,
+  rollupSummaryHttpQueryV1Schema,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
   setSpanFieldOverrideRequestV1Schema,
@@ -84,6 +87,7 @@ import {
   type ReplaceRulesRequestV1,
   type ReportBasisV1,
   type ReportSummaryResponseV1,
+  type RollupSummaryResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RulesPreviewResponseV1,
@@ -131,6 +135,18 @@ export interface ReportSummaryQuery {
   readonly categoryId?: string | null;
 }
 
+export type RollupSummaryQuery = (
+  | { readonly horizon: "month"; readonly month: string }
+  | { readonly horizon: "quarter"; readonly quarter: string }
+  | { readonly horizon: "year"; readonly year: string }
+  | { readonly horizon: "custom"; readonly startDate: string; readonly endDate: string }
+) & {
+  readonly deviceId: string;
+  readonly basis?: ReportBasisV1;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
+};
+
 export interface DayspliceClient {
   getHealth(signal?: AbortSignal): Promise<HealthResponseV1>;
   getDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
@@ -149,6 +165,10 @@ export interface DayspliceClient {
     query: ReportSummaryQuery,
     signal?: AbortSignal,
   ): Promise<ReportSummaryResponseV1>;
+  getRollupSummary(
+    query: RollupSummaryQuery,
+    signal?: AbortSignal,
+  ): Promise<RollupSummaryResponseV1>;
   getRevisions(signal?: AbortSignal): Promise<RevisionsResponseV1>;
   getOrganization(signal?: AbortSignal): Promise<OrganizationResponseV1>;
   createEntry(
@@ -483,6 +503,71 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         failurePrefix: "Report summary read failed",
         unexpectedMessage:
           "The local Daysplice service returned an unexpected report summary response.",
+      });
+    },
+
+    async getRollupSummary(
+      query: RollupSummaryQuery,
+      signal?: AbortSignal,
+    ): Promise<RollupSummaryResponseV1> {
+      const candidate: Record<string, unknown> = {
+        horizon: query.horizon,
+        deviceId: query.deviceId,
+        ...(query.horizon === "month"
+          ? { month: query.month }
+          : query.horizon === "quarter"
+            ? { quarter: query.quarter }
+            : query.horizon === "year"
+              ? { year: query.year }
+              : { startDate: query.startDate, endDate: query.endDate }),
+        ...(query.basis !== undefined ? { basis: query.basis } : {}),
+        ...(query.projectId !== undefined && query.projectId !== null
+          ? { projectId: query.projectId }
+          : {}),
+        ...(query.categoryId !== undefined && query.categoryId !== null
+          ? { categoryId: query.categoryId }
+          : {}),
+      };
+      const parsedResult = rollupSummaryHttpQueryV1Schema.safeParse(candidate);
+      if (!parsedResult.success) {
+        throw new DayspliceApiError(
+          "Invalid rollup summary query parameters.",
+          400,
+          "invalid-request",
+        );
+      }
+      const parsed = parsedResult.data;
+      const params = new URLSearchParams({
+        horizon: parsed.horizon,
+        deviceId: parsed.deviceId,
+      });
+      if (parsed.horizon === "month") {
+        params.set("month", parsed.month);
+      } else if (parsed.horizon === "quarter") {
+        params.set("quarter", parsed.quarter);
+      } else if (parsed.horizon === "year") {
+        params.set("year", parsed.year);
+      } else {
+        params.set("startDate", parsed.startDate);
+        params.set("endDate", parsed.endDate);
+      }
+      if (parsed.basis !== undefined) {
+        params.set("basis", parsed.basis);
+      }
+      if (parsed.projectId !== undefined) {
+        params.set("projectId", parsed.projectId);
+      }
+      if (parsed.categoryId !== undefined) {
+        params.set("categoryId", parsed.categoryId);
+      }
+      return requestAndParse({
+        method: "GET",
+        path: `${REPORTS_ROLLUP_ENDPOINT_PATH}?${params.toString()}`,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRollupSummaryResponseV1,
+        failurePrefix: "Rollup summary read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected rollup summary response.",
       });
     },
 

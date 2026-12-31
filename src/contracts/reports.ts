@@ -123,6 +123,99 @@ export const reportCoverageSpanV1Schema = z
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
   });
 
+export interface ReportBreakdownValidationTarget {
+  readonly basis: z.infer<typeof reportBasisV1Schema>;
+  readonly rangeDurationMs: number;
+  readonly totals: z.infer<typeof reportTotalsV1Schema>;
+  readonly byCategory: readonly { readonly categoryId: string | null; readonly durationMs: number }[];
+  readonly byProject: readonly { readonly projectId: string | null; readonly durationMs: number }[];
+  readonly byAttribution: readonly {
+    readonly kind: z.infer<typeof reportAttributionKindV1Schema>;
+    readonly durationMs: number;
+  }[];
+  readonly otherAttributionDurationMs?: number;
+  readonly label: "reports" | "rollups";
+}
+
+export function validateReportTotalsAndBreakdowns(
+  target: ReportBreakdownValidationTarget,
+  ctx: z.RefinementCtx,
+): void {
+  const { totals } = target;
+  const add = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+
+  if (totals.rangeDurationMs !== target.rangeDurationMs) {
+    add(["totals", "rangeDurationMs"], "totals.rangeDurationMs must match range.durationMs.");
+  }
+  if (totals.filteredActiveMs > totals.totalActiveMs) {
+    add(["totals", "filteredActiveMs"], "totals.filteredActiveMs cannot exceed totals.totalActiveMs.");
+  }
+  if (totals.observedActiveMs + totals.manualEntryMs !== totals.filteredActiveMs) {
+    add(
+      ["totals", "filteredActiveMs"],
+      "observedActiveMs + manualEntryMs must equal filteredActiveMs.",
+    );
+  }
+  if (
+    totals.unassignedAnyMs < Math.max(totals.unassignedProjectMs, totals.unassignedCategoryMs) ||
+    totals.unassignedAnyMs >
+      Math.min(totals.filteredActiveMs, totals.unassignedProjectMs + totals.unassignedCategoryMs)
+  ) {
+    add(
+      ["totals", "unassignedAnyMs"],
+      "unassignedAnyMs must lie between max(unassignedProjectMs, unassignedCategoryMs) and min(filteredActiveMs, unassignedProjectMs + unassignedCategoryMs).",
+    );
+  }
+  if (target.basis === "observed" && (totals.manualEntryMs !== 0 || totals.hiddenMs !== 0)) {
+    add(["basis"], `Observed ${target.label} must have zero manualEntryMs and hiddenMs.`);
+  }
+  if (target.byCategory.reduce((acc, row) => acc + row.durationMs, 0) !== totals.filteredActiveMs) {
+    add(["byCategory"], "byCategory durations must sum to totals.filteredActiveMs.");
+  }
+  if (
+    (target.byCategory.find((row) => row.categoryId === null)?.durationMs ?? 0) !==
+    totals.unassignedCategoryMs
+  ) {
+    add(
+      ["totals", "unassignedCategoryMs"],
+      "totals.unassignedCategoryMs must match the Unassigned byCategory row.",
+    );
+  }
+  if (target.byProject.reduce((acc, row) => acc + row.durationMs, 0) !== totals.filteredActiveMs) {
+    add(["byProject"], "byProject durations must sum to totals.filteredActiveMs.");
+  }
+  if (
+    (target.byProject.find((row) => row.projectId === null)?.durationMs ?? 0) !==
+    totals.unassignedProjectMs
+  ) {
+    add(
+      ["totals", "unassignedProjectMs"],
+      "totals.unassignedProjectMs must match the Unassigned byProject row.",
+    );
+  }
+  const attributionSum =
+    target.byAttribution.reduce((acc, row) => acc + row.durationMs, 0) +
+    (target.otherAttributionDurationMs ?? 0);
+  if (attributionSum !== totals.filteredActiveMs) {
+    add(
+      ["byAttribution"],
+      target.otherAttributionDurationMs !== undefined
+        ? "byAttribution + otherAttribution durations must sum to totals.filteredActiveMs."
+        : "byAttribution durations must sum to totals.filteredActiveMs.",
+    );
+  }
+  if (
+    (target.byAttribution.find((row) => row.kind === "unattributed")?.durationMs ?? 0) !==
+    totals.unattributedMs
+  ) {
+    add(
+      ["totals", "unattributedMs"],
+      "totals.unattributedMs must match the Unattributed byAttribution row.",
+    );
+  }
+}
+
 export const reportSummaryResponseV1Schema = z
   .strictObject({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -156,100 +249,18 @@ export const reportSummaryResponseV1Schema = z
         message: "truncated must equal incompleteRanges.length > 0.",
       });
     }
-    if (totals.rangeDurationMs !== response.range.durationMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "rangeDurationMs"],
-        message: "totals.rangeDurationMs must match range.durationMs.",
-      });
-    }
-    if (totals.filteredActiveMs > totals.totalActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "filteredActiveMs"],
-        message: "totals.filteredActiveMs cannot exceed totals.totalActiveMs.",
-      });
-    }
-    if (totals.observedActiveMs + totals.manualEntryMs !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "filteredActiveMs"],
-        message: "observedActiveMs + manualEntryMs must equal filteredActiveMs.",
-      });
-    }
-    if (
-      totals.unassignedAnyMs < Math.max(totals.unassignedProjectMs, totals.unassignedCategoryMs) ||
-      totals.unassignedAnyMs >
-        Math.min(totals.filteredActiveMs, totals.unassignedProjectMs + totals.unassignedCategoryMs)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedAnyMs"],
-        message:
-          "unassignedAnyMs must lie between max(unassignedProjectMs, unassignedCategoryMs) and min(filteredActiveMs, unassignedProjectMs + unassignedCategoryMs).",
-      });
-    }
-    if (response.basis === "observed" && (totals.manualEntryMs !== 0 || totals.hiddenMs !== 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["basis"],
-        message: "Observed reports must have zero manualEntryMs and hiddenMs.",
-      });
-    }
-
-    const sumCategory = response.byCategory.reduce((acc, row) => acc + row.durationMs, 0);
-    if (sumCategory !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byCategory"],
-        message: "byCategory durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unassignedCatRowMs =
-      response.byCategory.find((row) => row.categoryId === null)?.durationMs ?? 0;
-    if (unassignedCatRowMs !== totals.unassignedCategoryMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedCategoryMs"],
-        message: "totals.unassignedCategoryMs must match the Unassigned byCategory row.",
-      });
-    }
-
-    const sumProject = response.byProject.reduce((acc, row) => acc + row.durationMs, 0);
-    if (sumProject !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byProject"],
-        message: "byProject durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unassignedProjRowMs =
-      response.byProject.find((row) => row.projectId === null)?.durationMs ?? 0;
-    if (unassignedProjRowMs !== totals.unassignedProjectMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedProjectMs"],
-        message: "totals.unassignedProjectMs must match the Unassigned byProject row.",
-      });
-    }
-
-    const sumAttr = response.byAttribution.reduce((acc, row) => acc + row.durationMs, 0);
-    if (sumAttr !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byAttribution"],
-        message: "byAttribution durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unattributedRowMs =
-      response.byAttribution.find((row) => row.kind === "unattributed")?.durationMs ?? 0;
-    if (unattributedRowMs !== totals.unattributedMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unattributedMs"],
-        message: "totals.unattributedMs must match the Unattributed byAttribution row.",
-      });
-    }
+    validateReportTotalsAndBreakdowns(
+      {
+        basis: response.basis,
+        rangeDurationMs: response.range.durationMs,
+        totals,
+        byCategory: response.byCategory,
+        byProject: response.byProject,
+        byAttribution: response.byAttribution,
+        label: "reports",
+      },
+      ctx,
+    );
 
     const sumDayFiltered = response.byDay.reduce((acc, row) => acc + row.filteredActiveMs, 0);
     if (sumDayFiltered !== totals.filteredActiveMs) {

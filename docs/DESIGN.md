@@ -322,6 +322,13 @@ The maximum per interaction fell from 2,909 to 16 in Day and from 72,202 to 104 
 A single selection must stay below 100 calls in Day and 300 in Week.
 It does not measure initial loading or ActivityWatch response time.
 
+## Extended time horizons
+
+In the long-range rollup foundation (#64), the shared `Calendar range` navigation bar adds **Month** (`/month/YYYY-MM`), **Quarter** (`/quarter/YYYY-Qn`), **Year** (`/year/YYYY`), and **Custom** (`/custom/YYYY-MM-DD/YYYY-MM-DD`) beside **Day**, **Week**, and **Reports** (all supporting the `/demo` prefix and shared `device`, `basis`, `project`, and `category` query parameters).
+
+- **Full-width analytical layout & masthead responsiveness**: Long-range horizon views share the sticky full-width layout (`data-layout="full-width"`) used by Reports, while Day and Week retain their desktop viewport-locked timeline scroll area (`data-layout="timeline"`). Below `1330px` navigation buttons drop icons and tighten padding; below `960px` and `760px` the navigation group wraps cleanly across full width so `1440px`, `1024px`, `961px`, `390px`, and `195px` viewports stay free of horizontal overflow.
+- **Privacy-safe rollup summary & coverage honesty**: Long-range views query bounded daily/weekly/monthly rollups (`GET /api/v1/reports/rollup`, up to 366 calendar days) without transferring raw window titles, full URLs, notes, entry labels, or rule patterns. Totals reuse the five independent summary cards (**Total / Filtered active** with `Edited`/`Observed` pill, **Unassigned active**, **Unattributed active**, **Idle**, and diagonal-hatched **Unknown coverage**), pair categories with circular dots and projects with square swatches, surface explicit `Complete` / `Partial` / `Empty` / `No window watcher` coverage badges, and provide direct keyboard-accessible drill-down from any day, week, or month bucket into narrower views while preserving active filters.
+
 ## Review checklist
 
 - [ ] Check the header and tab at actual size in both themes.

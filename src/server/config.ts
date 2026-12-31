@@ -36,6 +36,13 @@ const MAX_AW_EVENTS_PER_REQUEST = 50_000;
 const MAX_AW_REQUESTS_PER_BUCKET = 1_000;
 const MAX_AW_REQUEST_TIMEOUT_MS = 60_000;
 
+const DEFAULT_ROLLUP_MAX_CHUNKS = 60;
+const MAX_ROLLUP_MAX_CHUNKS = 366;
+const DEFAULT_ROLLUP_CACHE_MAX_ENTRIES = 800;
+const MAX_ROLLUP_CACHE_MAX_ENTRIES = 5_000;
+const DEFAULT_ROLLUP_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_ROLLUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
 export const localConfigFileSchema = z.strictObject({
   reportingTimeZone: z.string().min(1).optional(),
   activityWatchUrl: z.string().min(1).optional(),
@@ -54,6 +61,12 @@ export interface ActivityWatchAdapterConfig {
   readonly requestTimeoutMs: number;
 }
 
+export interface RollupConfig {
+  readonly maxChunksPerRequest: number;
+  readonly cacheMaxEntries: number;
+  readonly cacheTtlMs: number;
+}
+
 export interface ServerConfig {
   readonly host: string;
   readonly port: number;
@@ -67,6 +80,7 @@ export interface ServerConfig {
   readonly mcpTokens: readonly NormalizedMcpTokenRecord[];
   readonly mcpProposalTtlMs: number;
   readonly activityWatch: ActivityWatchAdapterConfig;
+  readonly rollup: RollupConfig;
   readonly appVersion: string;
   readonly logger: boolean;
   readonly now: () => Date;
@@ -93,6 +107,7 @@ export interface ServerConfigOverrides {
   readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
   readonly mcpProposalTtlMs?: number;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
+  readonly rollup?: Partial<RollupConfig>;
   readonly localConfigPath?: string;
   readonly appVersion?: string;
   readonly logger?: boolean;
@@ -662,6 +677,57 @@ function resolveActivityWatchAdapterConfig(
   };
 }
 
+function resolveRollupConfig(
+  overrides: Partial<RollupConfig> | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): RollupConfig {
+  const maxChunksPerRequest = assertIntInRange(
+    overrides?.maxChunksPerRequest ??
+      parsePositiveInt(
+        env["DAYSPLICE_ROLLUP_MAX_CHUNKS"],
+        DEFAULT_ROLLUP_MAX_CHUNKS,
+        "DAYSPLICE_ROLLUP_MAX_CHUNKS",
+        1,
+        MAX_ROLLUP_MAX_CHUNKS,
+      ),
+    "rollup.maxChunksPerRequest",
+    1,
+    MAX_ROLLUP_MAX_CHUNKS,
+  );
+  const cacheMaxEntries = assertIntInRange(
+    overrides?.cacheMaxEntries ??
+      parsePositiveInt(
+        env["DAYSPLICE_ROLLUP_CACHE_MAX_ENTRIES"],
+        DEFAULT_ROLLUP_CACHE_MAX_ENTRIES,
+        "DAYSPLICE_ROLLUP_CACHE_MAX_ENTRIES",
+        0,
+        MAX_ROLLUP_CACHE_MAX_ENTRIES,
+      ),
+    "rollup.cacheMaxEntries",
+    0,
+    MAX_ROLLUP_CACHE_MAX_ENTRIES,
+  );
+  const cacheTtlMs = assertIntInRange(
+    overrides?.cacheTtlMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_ROLLUP_CACHE_TTL_MS"],
+        DEFAULT_ROLLUP_CACHE_TTL_MS,
+        "DAYSPLICE_ROLLUP_CACHE_TTL_MS",
+        0,
+        MAX_ROLLUP_CACHE_TTL_MS,
+      ),
+    "rollup.cacheTtlMs",
+    0,
+    MAX_ROLLUP_CACHE_TTL_MS,
+  );
+
+  return {
+    maxChunksPerRequest,
+    cacheMaxEntries,
+    cacheTtlMs,
+  };
+}
+
 function resolveMcpTokenConfigs(
   overrideTokens: readonly McpTokenConfigOrNormalized[] | undefined,
   localConfigTokens: readonly McpTokenConfigInput[] | undefined,
@@ -763,6 +829,7 @@ export function resolveServerConfig(
     MCP_MAX_PROPOSAL_TTL_MS,
   );
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
+  const rollup = resolveRollupConfig(overrides.rollup, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
   const logger = overrides.logger ?? parseBoolean(env["DAYSPLICE_LOG"], false);
   const now = overrides.now ?? (() => new Date());
@@ -780,6 +847,7 @@ export function resolveServerConfig(
     mcpTokens,
     mcpProposalTtlMs,
     activityWatch,
+    rollup,
     appVersion,
     logger,
     now,

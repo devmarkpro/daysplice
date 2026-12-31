@@ -116,7 +116,10 @@ function compareSlotKeys(left: string, right: string): number {
  */
 export function getLocalWeekDates(anchorIsoDate: string): LocalWeekDates {
   const { year, month, day } = parseIsoDateParts(anchorIsoDate);
-  const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const utcDate = new Date(0);
+  utcDate.setUTCFullYear(year, month - 1, day);
+  utcDate.setUTCHours(0, 0, 0, 0);
+  const utcDay = utcDate.getUTCDay();
   const offsetFromMonday = (utcDay + 6) % 7;
   const monday = addCalendarDays(anchorIsoDate, -offsetFromMonday);
   return [

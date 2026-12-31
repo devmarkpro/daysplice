@@ -159,6 +159,34 @@ export function getSpanOrganization(span: EditedTimelineSpan): ResolvedSpanOrgan
   };
 }
 
+export function matchesOrganizationFields(
+  fields: { readonly projectId: string | null; readonly categoryId: string | null },
+  filter: TimelineOrganizationFilter,
+): boolean {
+  if (!hasActiveOrganizationFilter(filter)) {
+    return true;
+  }
+  if (filter.projectId !== null) {
+    const matchesProject =
+      filter.projectId === UNASSIGNED_FILTER_VALUE
+        ? fields.projectId === null
+        : fields.projectId === filter.projectId;
+    if (!matchesProject) {
+      return false;
+    }
+  }
+  if (filter.categoryId !== null) {
+    const matchesCategory =
+      filter.categoryId === UNASSIGNED_FILTER_VALUE
+        ? fields.categoryId === null
+        : fields.categoryId === filter.categoryId;
+    if (!matchesCategory) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function matchesOrganizationFilter(
   span: EditedTimelineSpan,
   filter: TimelineOrganizationFilter,
@@ -170,25 +198,7 @@ export function matchesOrganizationFilter(
   if (!org.isClassifiable) {
     return false;
   }
-  if (filter.projectId !== null) {
-    const matchesProject =
-      filter.projectId === UNASSIGNED_FILTER_VALUE
-        ? org.projectId === null
-        : org.projectId === filter.projectId;
-    if (!matchesProject) {
-      return false;
-    }
-  }
-  if (filter.categoryId !== null) {
-    const matchesCategory =
-      filter.categoryId === UNASSIGNED_FILTER_VALUE
-        ? org.categoryId === null
-        : org.categoryId === filter.categoryId;
-    if (!matchesCategory) {
-      return false;
-    }
-  }
-  return true;
+  return matchesOrganizationFields(org, filter);
 }
 
 export function computeFilteredActiveDurationMs(
