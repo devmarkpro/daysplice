@@ -3,7 +3,7 @@ import type {
   RollupGranularityV1,
   RollupSummaryResponseV1,
 } from "../../contracts/index.ts";
-import type { LongRangeHorizon } from "../../domain/index.ts";
+import type { LongRangeHorizon, RollupColorBy } from "../../domain/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
 import styles from "./HorizonRollupFoundation.module.css";
 import {
@@ -15,7 +15,11 @@ import {
   buildMonthlyTableRows,
   buildWeeklyTableRows,
 } from "./HorizonRollupShared.tsx";
-import { MonthHorizonView } from "./MonthHorizonView.tsx";
+import {
+  MonthHorizonView,
+  type MonthDisplayMode,
+  type MonthTableTab,
+} from "./MonthHorizonView.tsx";
 
 export interface HorizonRollupFoundationProps {
   readonly horizon: LongRangeHorizon;
@@ -56,6 +60,11 @@ export function HorizonRollupFoundation({
     readonly scope: string;
     readonly value: RollupGranularityV1;
   } | null>(null);
+  // Keep Month presentation choices above loading boundaries so changing month/filter/basis
+  // never resets Color by, Calendar + trend vs Table only, or Daily vs Weekly table tabs.
+  const [monthColorBy, setMonthColorBy] = useState<RollupColorBy>("category");
+  const [monthDisplayMode, setMonthDisplayMode] = useState<MonthDisplayMode>("visual");
+  const [monthTableTab, setMonthTableTab] = useState<MonthTableTab>("day");
 
   const rollup = rollupResource?.status === "ready" ? rollupResource.data : null;
   const scope = rollup
@@ -155,6 +164,12 @@ export function HorizonRollupFoundation({
       {rollup !== null && horizon === "month" && (
         <MonthHorizonView
           rollup={rollup}
+          colorBy={monthColorBy}
+          displayMode={monthDisplayMode}
+          tableTab={monthTableTab}
+          onChangeColorBy={setMonthColorBy}
+          onChangeDisplayMode={setMonthDisplayMode}
+          onChangeTableTab={setMonthTableTab}
           onRetry={onRetry}
           onOpenDay={onOpenDay}
           onOpenWeek={onOpenWeek}

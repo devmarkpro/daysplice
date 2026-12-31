@@ -47,22 +47,26 @@ test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend,
     await expect(page.getByTestId("month-calendar-section")).toBeVisible();
     await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
 
-    // Check 28-day Feb 2026, 29-day leap Feb 2024, and 30-day Apr 2026
+    // Check 28-day Feb 2026, 29-day leap Feb 2024, and 30-day Apr 2026 via draft + Go submit
     await page.getByLabel("Jump to month").fill("2026-02");
+    await page.getByRole("button", { name: "Go", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText("February 2026");
     await expect(page.getByTestId("month-day-cell-2026-02-28")).toBeVisible();
     await expect(page.getByTestId("month-day-cell-2026-02-29")).toHaveCount(0);
 
     await page.getByLabel("Jump to month").fill("2024-02");
+    await page.getByRole("button", { name: "Go", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText("February 2024");
     await expect(page.getByTestId("month-day-cell-2024-02-29")).toBeVisible();
 
     await page.getByLabel("Jump to month").fill("2026-04");
+    await page.getByRole("button", { name: "Go", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText("April 2026");
     await expect(page.getByTestId("month-day-cell-2026-04-30")).toBeVisible();
 
     // Return to March 2026 and verify overflow-free layouts across Light, Dark, Custom Accent, and 1440/1024/390/195px
     await page.getByLabel("Jump to month").fill("2026-03");
+    await page.getByRole("button", { name: "Go", exact: true }).click();
     await page.getByLabel("Filter by project").selectOption("");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("month-calendar-section")).toBeVisible();

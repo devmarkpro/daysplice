@@ -14,6 +14,15 @@
   min-width: 0;
 }
 
+.monthPickerForm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
 .monthPickerLabel {
   display: inline-flex;
   align-items: center;
@@ -185,8 +194,8 @@
 }
 
 .dayCell[data-coverage="partial"],
-.dayCell[data-coverage="missing-watcher"] {
-  border-style: dashed;
+.dayCell[data-coverage="missing-watcher"],
+.dayCell[data-unknown="true"] {
   background-image: repeating-linear-gradient(
     -45deg,
     transparent,
@@ -194,6 +203,11 @@
     color-mix(in srgb, var(--ds-divider-quiet) 45%, transparent) var(--ds-space-tight),
     color-mix(in srgb, var(--ds-divider-quiet) 45%, transparent) var(--ds-space-2)
   );
+}
+
+.dayCell[data-coverage="partial"],
+.dayCell[data-coverage="missing-watcher"] {
+  border-style: dashed;
 }
 
 .dayCell[data-selected="true"] {
@@ -275,6 +289,7 @@
 .cellBarFill {
   display: flex;
   height: 100%;
+  min-width: var(--ds-space-1);
   border-radius: var(--ds-radius-pill);
   overflow: hidden;
 }
@@ -620,6 +635,7 @@
   display: flex;
   flex-direction: column-reverse;
   width: 100%;
+  min-height: var(--ds-radius-swatch);
   border-radius: var(--ds-space-half) var(--ds-space-half) 0 0;
   overflow: hidden;
 }

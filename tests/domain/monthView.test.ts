@@ -198,7 +198,23 @@ describe("pure Monthly view calendar & stacked breakdown model (#65)", () => {
       { localDate: "2026-11-01", hours: 25, kind: "fall-back" },
     ]);
     expect(modelNov.days[0]?.isDstLongDay).toBe(true);
+    expect(modelNov.days[0]?.dstHours).toBe(25);
     expect(modelNov.legend[0]).toMatchObject({ id: "proj-atlas", name: "Atlas", color: "teal" });
+
+    // Half-hour DST transition (Australia/Lord_Howe: 24.5h fall-back on 2026-04-05)
+    const lordHoweApr = buildMonthlyRollupFixture("2026-04", "Australia/Lord_Howe", {});
+    const modelLordHowe = buildMonthCalendarModel({
+      monthKey: "2026-04",
+      colorBy: "category",
+      byDay: lordHoweApr.byDay,
+      byWeek: lordHoweApr.byWeek,
+      categories: CATEGORIES,
+      projects: PROJECTS,
+    });
+    expect(modelLordHowe.dstTransitionDays).toEqual([
+      { localDate: "2026-04-05", hours: 24.5, kind: "fall-back" },
+    ]);
+    expect(modelLordHowe.days.find((d) => d.localDate === "2026-04-05")?.dstHours).toBe(24.5);
 
     expect(computeNiceDurationAxis(0)).toEqual({
       axisMaxMs: 7_200_000,

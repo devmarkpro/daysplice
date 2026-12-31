@@ -60,28 +60,53 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
     fireEvent.keyDown(screen.getByTestId("month-day-cell-2026-03-01"), { key: "PageDown" });
     expect(document.activeElement).toBe(screen.getByTestId("month-day-cell-2026-03-31"));
 
-    // Out-of-range month picker values (0001-12, 9999-01) are ignored cleanly
-    fireEvent.change(screen.getByLabelText("Jump to month"), { target: { value: "0001-12" } });
-    expect(window.location.pathname).toBe("/demo/month/2026-03");
-    fireEvent.change(screen.getByLabelText("Jump to month"), { target: { value: "9999-01" } });
+    // Typing a partial year (e.g. Chromium typing "2" -> "0002-03") does NOT navigate prematurely
+    const monthInput = screen.getByLabelText("Jump to month");
+    fireEvent.change(monthInput, { target: { value: "0002-03" } });
     expect(window.location.pathname).toBe("/demo/month/2026-03");
 
-    // Color by Project switches trend subtitle & legend cleanly
+    // Out-of-range month picker values (0001-12, 9999-01) reset cleanly on submit
+    fireEvent.change(monthInput, { target: { value: "0001-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    expect(window.location.pathname).toBe("/demo/month/2026-03");
+    fireEvent.change(monthInput, { target: { value: "9999-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    expect(window.location.pathname).toBe("/demo/month/2026-03");
+
+    // Color by Project + Table only survive basis/filter reload without resetting to defaults
     const colorKeyGroup = screen.getByRole("group", { name: "Month color key" });
     fireEvent.click(within(colorKeyGroup).getByRole("button", { name: "Project" }));
     expect(trendSection).toHaveTextContent(/by project/i);
 
-    // Table only mode hides visual calendar/trend while preserving semantic table
     const displayGroup = screen.getByRole("group", { name: "Month display mode" });
     fireEvent.click(within(displayGroup).getByRole("button", { name: "Table only" }));
     expect(screen.queryByTestId("month-calendar-section")).not.toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Daily rollup summary" })).toBeInTheDocument();
-    fireEvent.click(within(displayGroup).getByRole("button", { name: "Calendar + trend" }));
+
+    // Switching basis while in Table only + Project preserves both choices after reload!
+    fireEvent.click(screen.getByRole("button", { name: "Observed" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
+    });
+    expect(screen.queryByTestId("month-calendar-section")).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("group", { name: "Month color key" })).getByRole("button", {
+        name: "Project",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Month display mode" })).getByRole("button", {
+        name: "Calendar + trend",
+      }),
+    );
     expect(screen.getByTestId("month-calendar-section")).toBeInTheDocument();
 
-    // Apply project filter + Observed basis, drill down to Day, verify Back to March 2026 banner restores Month & filters
+    // Complete day with non-zero unknownMs (2026-03-09 has 15m unknown) still carries data-unknown="true"
+    expect(screen.getByTestId("month-day-cell-2026-03-09")).toHaveAttribute("data-unknown", "true");
+
+    // Apply project filter (Observed already active), drill down to Day, verify Back to March 2026 banner restores Month & filters
     fireEvent.change(screen.getByLabelText("Filter by project"), { target: { value: "proj-atlas" } });
-    fireEvent.click(screen.getByRole("button", { name: "Observed" }));
     await waitFor(() => {
       expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
     });
@@ -108,8 +133,9 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
     expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
-    // Jump directly to leap-year February 2024 via Month picker -> 29 day cells
+    // Jump directly to leap-year February 2024 via Month picker + Go -> 29 day cells
     fireEvent.change(screen.getByLabelText("Jump to month"), { target: { value: "2024-02" } });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("February 2024");
     });
@@ -138,5 +164,29 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
       expect(window.location.pathname).toBe("/demo/day/2024-02-29");
     });
     expect(screen.queryByTestId("back-to-horizon-banner")).not.toBeInTheDocument();
+  });
+
+  it("restores the saved anchor date when returning to a Custom horizon via the return banner", async () => {
+    window.history.replaceState(null, "", "/demo/custom/2026-02-01/2026-03-31");
+    const client = createDemoClient({ sampleRules: true });
+    render(<App client={client} initialMode="demo" initialDate="2026-02-01" initialRangeView="custom" />);
+
+    const weeklyTable = await screen.findByRole("table", { name: "Weekly rollup summary" });
+    fireEvent.click(within(weeklyTable).getByRole("button", { name: /Open week 2026-W11/ }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/demo/week/2026-03-09");
+    });
+
+    const backBanner = screen.getByTestId("back-to-horizon-banner");
+    fireEvent.click(within(backBanner).getByRole("button", { name: /← Back to/ }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/demo/custom/2026-02-01/2026-03-31");
+    });
+
+    // Selecting Month after returning opens February 2026 (restored 2026-02-01 anchor), not March!
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/demo/month/2026-02");
+    });
   });
 });

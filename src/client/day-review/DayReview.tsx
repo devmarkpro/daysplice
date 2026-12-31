@@ -567,10 +567,11 @@ export function DayReview({
     review.setViewBasis(ctx.basis);
     review.setProjectFilter(ctx.projectId);
     review.setCategoryFilter(ctx.categoryId);
+    if (ctx.returnDate !== null) {
+      review.setDate(ctx.returnDate);
+    }
     if (ctx.horizon === "custom") {
       review.setCustomDates(ctx.customStartDate, ctx.customEndDate);
-    } else if (ctx.returnDate !== null) {
-      review.setDate(ctx.returnDate);
     }
     setSelectedInterval(null);
     setHorizonReturnContext(null);

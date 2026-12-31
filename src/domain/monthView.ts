@@ -53,6 +53,7 @@ export interface MonthCalendarDayCell {
   readonly dayOfMonth: number;
   readonly weekKey: string;
   readonly rangeDurationMs: number;
+  readonly dstHours: number | null;
   readonly isDstShortDay: boolean;
   readonly isDstLongDay: boolean;
   readonly filteredActiveMs: number;
@@ -359,6 +360,10 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
       dayOfMonth,
       weekKey: day.weekKey,
       rangeDurationMs: day.rangeDurationMs,
+      dstHours:
+        day.rangeDurationMs !== STANDARD_LOCAL_DAY_MS
+          ? Math.round((day.rangeDurationMs / HOUR_MS) * 10) / 10
+          : null,
       isDstShortDay: day.rangeDurationMs < STANDARD_LOCAL_DAY_MS,
       isDstLongDay: day.rangeDurationMs > STANDARD_LOCAL_DAY_MS,
       filteredActiveMs: day.filteredActiveMs,

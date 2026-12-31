@@ -25,16 +25,22 @@ import {
 } from "./HorizonRollupShared.tsx";
 import styles from "./MonthHorizonView.module.css";
 
+export type MonthDisplayMode = "visual" | "table";
+export type MonthTableTab = "day" | "week";
+
 export interface MonthHorizonViewProps {
   readonly rollup: RollupSummaryResponseV1;
+  readonly colorBy: RollupColorBy;
+  readonly displayMode: MonthDisplayMode;
+  readonly tableTab: MonthTableTab;
+  readonly onChangeColorBy: (colorBy: RollupColorBy) => void;
+  readonly onChangeDisplayMode: (mode: MonthDisplayMode) => void;
+  readonly onChangeTableTab: (tab: MonthTableTab) => void;
   readonly onRetry: () => void;
   readonly onOpenDay: (localDate: string) => void;
   readonly onOpenWeek: (localDate: string) => void;
   readonly onOpenMonth: (monthKey: string) => void;
 }
-
-type MonthDisplayMode = "visual" | "table";
-type MonthTableTab = "day" | "week";
 
 function segmentColorVar(segment: StackedRollupSegment): string {
   return segment.isUnassigned ? "var(--ds-category-unassigned)" : getOrganizationToneVar(segment.color);
@@ -47,10 +53,10 @@ function StackedStrip({
   readonly segments: readonly StackedRollupSegment[];
   readonly intensityRatio: number;
 }) {
-  const widthPct = segments.length > 0 ? Math.max(8, Math.round(intensityRatio * 100)) : 0;
+  const widthPct = segments.length > 0 ? Math.min(100, intensityRatio * 100) : 0;
   return (
     <div className={styles.cellBarTrack} aria-hidden="true">
-      {widthPct > 0 && (
+      {segments.length > 0 && (
         <div className={styles.cellBarFill} style={{ width: `${String(widthPct)}%` }}>
           {segments.map((segment) => (
             <span
@@ -101,30 +107,59 @@ function InspectorSegmentList({
   );
 }
 
-function isDayCoverageImpaired(day: MonthCalendarDayCell): boolean {
+function hasDayCoverageGap(day: MonthCalendarDayCell): boolean {
   return (
-    day.incomplete || day.coverageState === "partial" || day.coverageState === "missing-watcher"
+    day.unknownMs > 0 ||
+    day.incomplete ||
+    day.coverageState === "partial" ||
+    day.coverageState === "missing-watcher"
   );
 }
 
 export function MonthHorizonView({
   rollup,
+  colorBy,
+  displayMode,
+  tableTab,
+  onChangeColorBy,
+  onChangeDisplayMode,
+  onChangeTableTab,
   onRetry,
   onOpenDay,
   onOpenWeek,
   onOpenMonth,
 }: MonthHorizonViewProps) {
-  const [colorBy, setColorBy] = useState<RollupColorBy>("category");
-  const [displayMode, setDisplayMode] = useState<MonthDisplayMode>("visual");
-  const [tableTab, setTableTab] = useState<MonthTableTab>("day");
   const [selectionState, setSelectionState] = useState<{
     readonly scope: string;
     readonly localDate: string;
+  } | null>(null);
+  const [monthDraftState, setMonthDraftState] = useState<{
+    readonly syncedKey: string;
+    readonly value: string;
   } | null>(null);
   const cellRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const monthKey =
     rollup.query.horizon === "month" ? rollup.query.month : rollup.range.startDate.slice(0, 7);
+  const monthDraft =
+    monthDraftState !== null && monthDraftState.syncedKey === monthKey
+      ? monthDraftState.value
+      : monthKey;
+
+  function commitMonthDraft(): void {
+    const next = monthDraft.trim();
+    if (next === monthKey) {
+      return;
+    }
+    if (isValidIsoMonthKey(next)) {
+      const nextYear = Number(next.slice(0, 4));
+      if (nextYear >= 2 && nextYear <= 9998) {
+        onOpenMonth(next);
+        return;
+      }
+    }
+    setMonthDraftState(null);
+  }
 
   const scope = `month:${monthKey}:${rollup.basis}:${rollup.filter.projectId ?? ""}:${rollup.filter.categoryId ?? ""}`;
 
@@ -205,7 +240,7 @@ export function MonthHorizonView({
 
   const peakDay = model.peakDay;
   const busiestWeek = model.busiestWeek;
-  const hasPartialOrUnknown = model.days.some(isDayCoverageImpaired);
+  const hasPartialOrUnknown = model.days.some(hasDayCoverageGap);
   const averageMeta =
     model.averageActiveDayMs !== null
       ? `Avg ${formatDurationMs(model.averageActiveDayMs)}/active day`
@@ -220,26 +255,36 @@ export function MonthHorizonView({
               {rollup.range.startDate} to {rollup.range.endDate} · {String(rollup.range.dayCount)}{" "}
               days · {rollup.reportingTimeZone}
             </p>
-            <label className={styles.monthPickerLabel}>
-              <span>Month</span>
-              <input
-                type="month"
-                className={styles.monthPickerInput}
-                aria-label="Jump to month"
-                min="0002-01"
-                max="9998-12"
-                value={monthKey}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (isValidIsoMonthKey(next)) {
-                    const nextYear = Number(next.slice(0, 4));
-                    if (nextYear >= 2 && nextYear <= 9998) {
-                      onOpenMonth(next);
-                    }
+            <form
+              className={styles.monthPickerForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                commitMonthDraft();
+              }}
+            >
+              <label className={styles.monthPickerLabel}>
+                <span>Month</span>
+                <input
+                  type="month"
+                  className={styles.monthPickerInput}
+                  aria-label="Jump to month"
+                  min="0002-01"
+                  max="9998-12"
+                  value={monthDraft}
+                  onChange={(event) =>
+                    setMonthDraftState({ syncedKey: monthKey, value: event.target.value })
                   }
-                }}
-              />
-            </label>
+                  onBlur={commitMonthDraft}
+                />
+              </label>
+              <button
+                type="submit"
+                className={baseStyles.compactButton}
+                disabled={monthDraft === monthKey}
+              >
+                Go
+              </button>
+            </form>
             {model.dstTransitionDays.map((dst) => (
               <span key={dst.localDate} className={styles.dstChip} data-testid="month-dst-chip">
                 {String(dst.hours)}h DST day ({dst.localDate})
@@ -254,7 +299,7 @@ export function MonthHorizonView({
                   key={key}
                   type="button"
                   aria-pressed={colorBy === key}
-                  onClick={() => setColorBy(key)}
+                  onClick={() => onChangeColorBy(key)}
                 >
                   {key === "category" ? "Category" : "Project"}
                 </button>
@@ -265,14 +310,14 @@ export function MonthHorizonView({
               <button
                 type="button"
                 aria-pressed={displayMode === "visual"}
-                onClick={() => setDisplayMode("visual")}
+                onClick={() => onChangeDisplayMode("visual")}
               >
                 Calendar + trend
               </button>
               <button
                 type="button"
                 aria-pressed={displayMode === "table"}
-                onClick={() => setDisplayMode("table")}
+                onClick={() => onChangeDisplayMode("table")}
               >
                 Table only
               </button>
@@ -356,11 +401,10 @@ export function MonthHorizonView({
                     }
                     const isSelected = slot.localDate === selectedDate;
                     const dayIndex = dayIndexByDate.get(slot.localDate) ?? 0;
-                    const dstSuffix = slot.isDstShortDay
-                      ? ", 23-hour DST day"
-                      : slot.isDstLongDay
-                        ? ", 25-hour DST day"
-                        : "";
+                    const dstSuffix =
+                      slot.dstHours !== null ? `, ${String(slot.dstHours)}-hour DST day` : "";
+                    const unknownSuffix =
+                      slot.unknownMs > 0 ? `, ${formatDurationMs(slot.unknownMs)} unknown` : "";
                     const cellAriaLabel = `${formatLocalDateLabel(
                       slot.localDate,
                       rollup.reportingTimeZone,
@@ -368,7 +412,7 @@ export function MonthHorizonView({
                       slot.filteredActiveMs > 0
                         ? `${formatDurationMs(slot.filteredActiveMs)} active`
                         : "no active time"
-                    }, ${formatCoverageStateLabel(slot.coverageState)}${dstSuffix}`;
+                    }, ${formatCoverageStateLabel(slot.coverageState)}${unknownSuffix}${dstSuffix}`;
 
                     return (
                       <div key={slot.localDate} role="gridcell">
@@ -386,6 +430,7 @@ export function MonthHorizonView({
                           data-selected={isSelected ? "true" : "false"}
                           data-weekend={slot.isWeekend ? "true" : "false"}
                           data-coverage={slot.coverageState}
+                          data-unknown={slot.unknownMs > 0 ? "true" : "false"}
                           aria-pressed={isSelected}
                           aria-label={cellAriaLabel}
                           tabIndex={isSelected ? 0 : -1}
@@ -395,8 +440,9 @@ export function MonthHorizonView({
                           <div className={styles.dayTopRow}>
                             <span className={styles.dayNumber}>{String(slot.dayOfMonth)}</span>
                             <span className={styles.dayBadges}>
-                              {slot.isDstShortDay && <span className={styles.microTag}>23h</span>}
-                              {slot.isDstLongDay && <span className={styles.microTag}>25h</span>}
+                              {slot.dstHours !== null && (
+                                <span className={styles.microTag}>{String(slot.dstHours)}h</span>
+                              )}
                               {slot.coverageState === "partial" && (
                                 <span className={`${styles.microTag} ${styles.microTagPartial}`}>
                                   Partial
@@ -406,6 +452,9 @@ export function MonthHorizonView({
                                 <span className={`${styles.microTag} ${styles.microTagPartial}`}>
                                   No watcher
                                 </span>
+                              )}
+                              {slot.coverageState === "complete" && slot.unknownMs > 0 && (
+                                <span className={styles.microTag}>Unknown</span>
                               )}
                             </span>
                           </div>
@@ -489,11 +538,11 @@ export function MonthHorizonView({
                       >
                         {formatCoverageStateLabel(selectedDay.coverageState)}
                       </span>
-                      {selectedDay.isDstShortDay && (
-                        <span className={styles.dstChip}>23h spring-forward day</span>
-                      )}
-                      {selectedDay.isDstLongDay && (
-                        <span className={styles.dstChip}>25h fall-back day</span>
+                      {selectedDay.dstHours !== null && (
+                        <span className={styles.dstChip}>
+                          {String(selectedDay.dstHours)}h{" "}
+                          {selectedDay.isDstShortDay ? "spring-forward" : "fall-back"} day
+                        </span>
                       )}
                     </div>
                     <p className={baseStyles.metaText}>
@@ -640,13 +689,7 @@ export function MonthHorizonView({
                       const isSelected = day.localDate === selectedDate;
                       const heightPct =
                         day.filteredActiveMs > 0
-                          ? Math.max(
-                              3,
-                              Math.min(
-                                100,
-                                (day.filteredActiveMs / model.dailyAxis.axisMaxMs) * 100,
-                              ),
-                            )
+                          ? Math.min(100, (day.filteredActiveMs / model.dailyAxis.axisMaxMs) * 100)
                           : 0;
                       const topSeg = day.dominantSegment;
                       const barLabel = `${formatShortLocalDateLabel(
@@ -671,10 +714,10 @@ export function MonthHorizonView({
                           aria-label={barLabel}
                           onClick={() => selectDate(day.localDate)}
                         >
-                          {isDayCoverageImpaired(day) && (
+                          {hasDayCoverageGap(day) && (
                             <span className={styles.trendUnknownCap} aria-hidden="true" />
                           )}
-                          {heightPct > 0 && (
+                          {day.filteredActiveMs > 0 && (
                             <span
                               className={styles.trendStackColumn}
                               style={{ height: `${String(heightPct)}%` }}
@@ -745,14 +788,14 @@ export function MonthHorizonView({
             <button
               type="button"
               aria-pressed={tableTab === "day"}
-              onClick={() => setTableTab("day")}
+              onClick={() => onChangeTableTab("day")}
             >
               Daily
             </button>
             <button
               type="button"
               aria-pressed={tableTab === "week"}
-              onClick={() => setTableTab("week")}
+              onClick={() => onChangeTableTab("week")}
             >
               Weekly
             </button>
