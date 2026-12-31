@@ -10,9 +10,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-3);
-  padding: var(--ds-space-4);
-  border-radius: var(--ds-radius-panel);
-  border: 1px solid var(--ds-edge-strong);
+  padding: var(--ds-space-4) var(--ds-space-5);
+  border-radius: 0 0 var(--ds-radius-panel) var(--ds-radius-panel);
   background: var(--ds-surface-slate);
   min-width: 0;
   max-width: 100%;
@@ -59,7 +58,7 @@
   background: var(--ds-bg-ink);
   color: var(--ds-text-primary);
   border: 1px solid var(--ds-edge-strong);
-  border-radius: var(--ds-radius-panel);
+  border-radius: var(--ds-radius-block);
   font: inherit;
   font-size: var(--ds-text-meta-size);
 }
@@ -70,8 +69,8 @@
   flex-wrap: wrap;
   padding: var(--ds-space-1);
   background: var(--ds-bg-ink);
-  border: 1px solid var(--ds-edge-strong);
-  border-radius: var(--ds-radius-panel);
+  gap: var(--ds-space-half);
+  border-radius: var(--ds-radius-block);
   min-height: var(--ds-control-height);
   max-width: 100%;
 }
@@ -79,9 +78,9 @@
 .modeSwitch button {
   background: transparent;
   border: none;
-  color: var(--ds-text-primary);
-  padding: var(--ds-space-1) var(--ds-space-3);
-  border-radius: var(--ds-radius-block);
+  color: var(--ds-text-secondary);
+  padding: var(--ds-space-tight) var(--ds-space-3);
+  border-radius: var(--ds-radius-segment);
   cursor: pointer;
   font-size: var(--ds-text-meta-size);
   line-height: var(--ds-text-meta-line);
@@ -95,9 +94,10 @@
 
 .modeSwitch button[aria-pressed="true"],
 .modeSwitch button[aria-selected="true"] {
-  background: var(--ds-accent-apricot);
-  color: var(--ds-accent-ink);
-  font-weight: 600;
+  background: var(--ds-surface-slate);
+  color: var(--ds-accent-apricot);
+  box-shadow: var(--ds-shadow-control);
+  font-weight: 650;
 }
 
 .secondaryButton {
@@ -107,7 +107,7 @@
   gap: var(--ds-space-1);
   min-height: var(--ds-control-height);
   padding: var(--ds-space-2) var(--ds-space-3);
-  border-radius: var(--ds-radius-panel);
+  border-radius: var(--ds-radius-block);
   border: 1px solid var(--ds-edge-strong);
   background: var(--ds-bg-ink);
   color: var(--ds-text-primary);
@@ -217,7 +217,8 @@
 }
 
 .summaryCardPrimary {
-  border: var(--ds-selection);
+  background: var(--ds-summary-surface);
+  border-color: var(--ds-accent-edge);
 }
 
 .summaryCardUnknown {
@@ -232,15 +233,16 @@
 }
 
 .summaryValue {
-  font-size: var(--ds-text-section-size);
-  line-height: var(--ds-text-section-line);
+  font-size: var(--ds-text-page-size);
+  line-height: var(--ds-text-page-line);
+  letter-spacing: -0.045em;
   font-weight: 600;
   color: var(--ds-text-primary);
 }
 
 .summaryLabelRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--ds-space-2);
@@ -251,9 +253,9 @@
   align-items: center;
   flex: none;
   padding: var(--ds-space-half) var(--ds-space-2);
-  border-radius: var(--ds-radius-block);
-  background: var(--ds-bg-ink);
-  border: 1px solid var(--ds-accent-apricot);
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-surface-slate);
+  border: 1px solid var(--ds-accent-edge);
   color: var(--ds-accent-apricot);
   font-size: var(--ds-text-compact-size);
   font-weight: 600;
@@ -264,9 +266,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-4);
-  padding: var(--ds-space-4);
+  padding: var(--ds-space-5);
+  scroll-margin-top: var(--ds-report-jump-offset);
   border-radius: var(--ds-radius-panel);
-  border: 1px solid var(--ds-edge-strong);
+  border: 1px solid var(--ds-divider-quiet);
+  box-shadow: var(--ds-shadow-panel);
   background: var(--ds-surface-slate);
   min-width: 0;
   max-width: 100%;
@@ -283,6 +287,7 @@
 
 .sectionTitle {
   margin: 0;
+  letter-spacing: -0.025em;
   font-family: var(--ds-font-serif);
   font-size: var(--ds-text-section-size);
   line-height: var(--ds-text-section-line);
@@ -937,13 +942,6 @@
   font-weight: 600;
 }
 .jumpLinks a:hover, .jumpLinks a:focus-visible { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); }
-.sectionPanel { scroll-margin-top: var(--ds-report-jump-offset); border-color: var(--ds-divider-quiet); padding: var(--ds-space-5); }
-.controlsPanel { border: none; border-radius: 0 0 var(--ds-radius-panel) var(--ds-radius-panel); padding: var(--ds-space-4) var(--ds-space-5); }
-.modeSwitch { border: none; border-radius: var(--ds-radius-block); }
-.summaryValue { font-size: var(--ds-text-page-size); line-height: var(--ds-text-page-line); letter-spacing: -0.035em; }
-.summaryCardPrimary { background: var(--ds-soft-accent); border: 1px solid var(--ds-accent-apricot); }
-.summaryLabelRow { align-items: flex-start; }
-.sectionTitle { letter-spacing: -0.02em; }
 @media (max-width: 960px) {
   .jumpLinks { position: static; }
   .sectionPanel { padding: var(--ds-space-3); scroll-margin-top: var(--ds-space-3); }

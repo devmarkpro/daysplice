@@ -13,7 +13,7 @@ import {
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
-import { getOrganizationToneVar } from "./organizationColors.ts";
+import { getOrganizationColorStyle, getOrganizationToneVar } from "./organizationColors.ts";
 
 export interface OrganizationTagBadgesProps {
   readonly project: ProjectV1 | undefined;
@@ -38,14 +38,10 @@ export function OrganizationTagBadges({
         <span
           className={styles.orgCategoryBadge}
           data-testid="org-category-badge"
-          style={{ borderColor: getOrganizationToneVar(category.color) }}
+          style={getOrganizationColorStyle(category.color)}
         >
-          <span
-            className={styles.orgSwatch}
-            aria-hidden="true"
-            style={{ background: getOrganizationToneVar(category.color) }}
-          />
-          {formatOrganizationLabel(category)}
+          <span className={styles.orgSwatch} aria-hidden="true" />
+          <span className={styles.orgBadgeLabel}>{formatOrganizationLabel(category)}</span>
         </span>
       )}
       {project !== undefined && (
@@ -55,7 +51,7 @@ export function OrganizationTagBadges({
             aria-hidden="true"
             style={{ background: getOrganizationToneVar(project.color) }}
           />
-          {formatOrganizationLabel(project)}
+          <span className={styles.orgBadgeLabel}>{formatOrganizationLabel(project)}</span>
         </span>
       )}
       {showOverrideBadge && (

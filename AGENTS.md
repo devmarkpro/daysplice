@@ -52,6 +52,10 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 ## Product consistency
 
+- For UI work, follow [Daybreak](docs/DESIGN.md#daybreak) and its design review guidance before choosing a visual treatment.
+  Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.
+  Compare the affected `/demo` views in light and dark modes at desktop and phone widths, including a saved custom accent.
+  Treat `/design` as the fixed reference, not the working app's palette.
 - Keep workspace paths in `src/client/day-review/workspaceRoute.ts` separate from API queries. Test legacy links, Back and Forward, and the `/demo` prefix without contacting ActivityWatch.
 
 - Preserve the same Observed and Edited calculations across day, week, reports and MCP. A manual entry replaces the covered time in Edited.

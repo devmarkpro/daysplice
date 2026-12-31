@@ -1,6 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <rect width="40" height="40" rx="11" fill="#00675b"/>
-  <path d="M9 7h9l-5 26H9z" fill="#baf5a3"/>
-  <path d="M21 7a13 13 0 0 1 6.2 24.6L16 33z" fill="#fff"/>
-  <path d="M15 24 34 13v5L14 29z" fill="#00675b"/>
+<svg role="img" aria-label="Daysplice: Glow" xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<defs>
+<radialGradient id="dsFlightsky" cx="0.5" cy="1" r="0.5">
+<stop offset="0" stop-color="#FFF37D" stop-opacity="1"/>
+<stop offset="0.12" stop-color="#FFCB19" stop-opacity="1"/>
+<stop offset="0.33" stop-color="#FF8017" stop-opacity="1"/>
+<stop offset="0.55" stop-color="#FF4115" stop-opacity="1"/>
+<stop offset="0.73" stop-color="#FF235D" stop-opacity="0.76"/>
+<stop offset="0.89" stop-color="#FD1A73" stop-opacity="0.22"/>
+<stop offset="1" stop-color="#FD1A73" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="dsFlightwater" cx="0.5" cy="0" r="0.5">
+<stop offset="0" stop-color="#FFCB19" stop-opacity="1"/>
+<stop offset="0.17" stop-color="#FF8017" stop-opacity="1"/>
+<stop offset="0.4" stop-color="#FF4115" stop-opacity="0.95"/>
+<stop offset="0.66" stop-color="#FF235D" stop-opacity="0.6"/>
+<stop offset="0.93" stop-color="#FD1A73" stop-opacity="0.09"/>
+<stop offset="1" stop-color="#FD1A73" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<rect x="0" y="-36" width="100" height="98" fill="url(#dsFlightsky)"/>
+<rect x="0" y="66" width="100" height="43" fill="url(#dsFlightwater)"/>
 </svg>

@@ -60,6 +60,9 @@
 .cell:hover {
   background: var(--ds-soft-accent);
 }
+.summary[aria-expanded="true"] {
+  box-shadow: inset var(--ds-indicator-size) 0 var(--ds-accent-apricot);
+}
 .time,
 .duration {
   font-variant-numeric: tabular-nums;
@@ -88,7 +91,7 @@
   flex: none;
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 12%, var(--ds-surface-slate));
-  border-radius: var(--ds-radius-block);
+  border-radius: var(--ds-radius-icon);
 }
 .main,
 .memberLabel {
@@ -250,7 +253,7 @@
 }
 .cell[data-active="true"][data-muted="false"] {
   color: var(--ds-text-primary);
-  border-left: 3px solid var(--tone);
+  border-left: var(--ds-indicator-size) solid var(--tone);
   background: linear-gradient(
     to right,
     color-mix(in srgb, var(--tone) 16%, var(--ds-surface-slate)) var(--share),

@@ -45,7 +45,7 @@ export function AppearanceProvider({ children }: { readonly children: ReactNode 
   }
 
   return (
-    <AppearanceContext.Provider value={{ preference, update, palette: mode + accent + preference.surface }}>
+    <AppearanceContext.Provider value={{ preference, dark, update, palette: mode + accent + preference.surface }}>
       {children}
     </AppearanceContext.Provider>
   );

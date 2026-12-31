@@ -283,9 +283,9 @@ describe("Agent approvals & audit UI workflow (#24)", () => {
       expect(undoButton).toBeEnabled();
     });
     fireEvent.click(undoButton);
-    await waitFor(() => {
-      expect(harness.repo.listRules().rules).toHaveLength(0);
-    });
+    // The audit refresh finishes after both the undo and the timeline reload.
+    await within(panel).findByText(/^Undone by r\d+$/, {}, { timeout: 3_000 });
+    expect(harness.repo.listRules().rules).toHaveLength(0);
     expect(harness.repo.listDeviceState("workstation-alpha").fieldOverrides).toHaveLength(1);
   });
 });
