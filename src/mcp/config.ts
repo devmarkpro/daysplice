@@ -18,6 +18,7 @@ export interface McpServerConfig {
   readonly token: string;
   readonly requestTimeoutMs: number;
   readonly serverVersion: string;
+  readonly allowWriteProposals: boolean;
 }
 
 export interface McpServerConfigOverrides {
@@ -26,6 +27,7 @@ export interface McpServerConfigOverrides {
   readonly tokenFilePath?: string;
   readonly requestTimeoutMs?: number;
   readonly serverVersion?: string;
+  readonly allowWriteProposals?: boolean;
 }
 
 function hasControlCharacters(value: string): boolean {
@@ -188,6 +190,28 @@ function readTokenFromFile(rawPath: string, cwd: string): string {
   }
 }
 
+function parseStrictBooleanEnv(
+  overrideValue: boolean | undefined,
+  envValue: string | undefined,
+  envName: string,
+  fallback: boolean,
+): boolean {
+  if (overrideValue !== undefined) {
+    return overrideValue;
+  }
+  if (envValue === undefined || envValue.trim() === "") {
+    return fallback;
+  }
+  const normalized = envValue.trim().toLowerCase();
+  if (normalized === "true") {
+    return true;
+  }
+  if (normalized === "false") {
+    return false;
+  }
+  throw new Error(`Invalid ${envName}: expected "true" or "false".`);
+}
+
 function parseTimeoutMs(
   overrideValue: number | undefined,
   envValue: string | undefined,
@@ -291,11 +315,18 @@ export function resolveMcpServerConfig(
     overrides.requestTimeoutMs,
     env["DAYSPLICE_MCP_TIMEOUT_MS"],
   );
+  const allowWriteProposals = parseStrictBooleanEnv(
+    overrides.allowWriteProposals,
+    env["DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS"],
+    "DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS",
+    false,
+  );
 
   return {
     serviceUrl,
     token,
     requestTimeoutMs,
     serverVersion: overrides.serverVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION,
+    allowWriteProposals,
   };
 }

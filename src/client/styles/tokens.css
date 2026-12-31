@@ -137,9 +137,11 @@
   --ds-report-drilldown-table-min-width: 660px;
 
   /* Radii and lifted shadows */
+  --ds-badge-size: 18px;
   --ds-radius-panel: 8px;
   --ds-radius-block: 4px;
   --ds-radius-swatch: 3px;
+  --ds-radius-pill: 999px;
   --ds-shadow-lifted: 0 12px 32px rgba(0, 0, 0, 0.55);
   --ds-shadow-tag: 0 4px 12px rgba(0, 0, 0, 0.4);
 

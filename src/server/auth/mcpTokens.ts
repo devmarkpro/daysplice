@@ -111,6 +111,7 @@ export type McpAuthResult =
 export interface McpTokenManager {
   verifyRequest(request: FastifyRequest, requiredScope?: McpScopeV1): McpAuthResult;
   isMcpTokenPresentation(request: FastifyRequest): boolean;
+  isTokenActive(tokenId: string): boolean;
   getTokenCount(): number;
 }
 
@@ -433,6 +434,23 @@ export function createMcpTokenManager(options: McpTokenManagerOptions = {}): Mcp
         ) {
           return true;
         }
+      }
+      return false;
+    },
+
+    isTokenActive(tokenId: string): boolean {
+      const nowMs = now().getTime();
+      for (const entry of compiled) {
+        if (entry.record.id !== tokenId) {
+          continue;
+        }
+        if (entry.record.revoked) {
+          return false;
+        }
+        if (entry.record.expiresAtMs !== null && entry.record.expiresAtMs <= nowMs) {
+          return false;
+        }
+        return true;
       }
       return false;
     },

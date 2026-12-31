@@ -78,7 +78,9 @@ describe("Assignment rules storage v3 migration, read-only preview, read-time ev
     // Upgrade v2 -> v3 creates backup and exposes assignment_rules table
     const repoV3 = await createSqliteTimelineRepository({ dataDir });
     try {
-      expect(repoV3.schemaVersion).toBe(3);
+      expect(repoV3.schemaVersion).toBe(
+        DEFAULT_SQLITE_MIGRATIONS[DEFAULT_SQLITE_MIGRATIONS.length - 1]?.version,
+      );
       expect(repoV3.lastPreMigrationBackupPath).not.toBeNull();
       expect(fs.existsSync(repoV3.lastPreMigrationBackupPath ?? "")).toBe(true);
       expect(repoV3.listRules().rules).toEqual([]);

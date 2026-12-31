@@ -1,11 +1,13 @@
-# Daysplice local MCP server (read-only)
+# Daysplice local MCP server (read-only & UI-approved edit proposals)
 
-Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server over **stdio** so a local AI assistant can answer time-tracking questions using the exact same ActivityWatch evidence, Observed and Edited totals, projects, categories, assignment rules, and report breakdowns shown in the web UI.
+Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server over **stdio** so a local AI assistant can answer time-tracking questions using the exact same ActivityWatch evidence, Observed and Edited totals, projects, categories, assignment rules, and report breakdowns shown in the web UI, and—only when explicitly enabled by the user—preview and queue edit proposals for human approval in the Daysplice UI.
 
 ## Security and privacy model
 
 - **Loopback Fastify only (never SQLite):** The stdio MCP process (`src/mcp/`) calls the running local Daysplice Fastify service over loopback HTTP (`http://127.0.0.1:43110/api/v1/mcp/*`). It never opens SQLite and never contacts ActivityWatch directly. If Daysplice is stopped, MCP tools return a clear `service-offline` error.
-- **Read-only by default:** All 8 registered tools are read-only (`readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`). Non-GET/HEAD requests to `/api/v1/mcp/*` fail with `405 method-not-allowed`, and unknown write tool calls return an MCP error without changing saved data.
+- **Read-only by default:** By default (`DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` unset/false and `DEFAULT_MCP_READ_SCOPES`), only 8 read-only tools are registered (`readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`). Non-GET/HEAD requests to read `/api/v1/mcp/*` routes fail with `405 method-not-allowed`, and unknown write tool calls return a `read-only-mode` error without changing saved data.
+- **Human-in-the-loop UI approval for writes:** Granting `write:entries` (paired with `read:timeline`) or `write:organization` (paired with `read:organization`) on a local token AND setting `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true` allows an agent ONLY to preview and queue proposals (`POST /api/v1/mcp/proposals`, max 15 pending per token / 25 global, max 14-day interval, max 64 conflicts per preview) or cancel its own pending proposals. There is no MCP approve tool or route. Every proposal is cryptographically bound to one `proposalId`, SHA-256 `previewHash`, `baseRevision`, and `expiresAt` (default 10 minutes), and requires an authenticated Daysplice UI session (`HttpOnly SameSite=Strict` cookie + `x-daysplice-csrf` + same-origin loopback `Origin` for approval/rejection) while rejecting MCP tokens (`403`) and anonymous API callers (`401`) even with a valid `Origin` header. Raw ActivityWatch stays strictly immutable, every approved edit records `actorKind: "mcp-approved"` provenance in the revision audit log, and **Undo** atomically reverts approved MCP edits.
+- **Local-process threat boundary:** UI-session approval enforces a hard boundary against tool-only MCP agents, MCP token replay, anonymous API calls, and cross-origin websites. As documented in [docs/STACK.md](docs/STACK.md), when `DAYSPLICE_SERVE_CLIENT=true` on loopback, a same-OS-user process with direct shell or raw loopback HTTP access (`curl`) can navigate `/` or access local SQLite files directly; keep shell/network sandboxing enabled for untrusted local agents, or run Fastify with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET` when stronger local-process isolation is required.
 - **User-granted scopes only:** Scopes live strictly in server-side owner-only configuration (`config.json` or `DAYSPLICE_MCP_SCOPES`). Agent tool arguments and HTTP headers cannot expand access; forged parameters or scope-override headers are rejected (`400` / `403`).
 - **Sensitive fields redacted by default:** Window titles, full web URLs, manual/correction entry notes, and assignment rule patterns (including matched-condition patterns inside timeline explanations) are redacted to `null` with explicit `*Redacted: true` flags unless you explicitly grant the matching scope on the token.
 - **Route isolation & local trust boundary:** MCP tokens (`dsp_mcp_...` or any registered MCP token) are rejected with `403 forbidden` on browser UI routes (`/api/v1/session`, `/api/v1/edits/*` mutations, and non-MCP `/api/v1/*` read routes) even with a valid loopback `Origin` header, preventing accidental credential confusion and blocking MCP tokens from UI writes. Browser read endpoints on loopback remain intentionally open to same-origin local browser tabs without a Bearer token; as documented in `docs/STACK.md`, these HTTP boundaries govern browser and MCP clients and cannot isolate another local process running with full access to the same OS account.
@@ -67,6 +69,8 @@ Add the printed `tokenSha256` entry to your owner-only Daysplice `config.json` (
 | `read:urls` | Sensitive | **No (redacted)** | Include minimized captured web URLs (`scheme://host/path`) on timeline spans and sources. |
 | `read:notes` | Sensitive | **No (redacted)** | Include manual and correction entry notes in edited timeline reads. |
 | `read:rule-patterns` | Sensitive | **No (redacted)** | Include rule condition pattern values and rule-match explanation patterns. |
+| `write:entries` | Write proposal | **No (disabled)** | Preview and queue entry, span correction/hide/restore, and field override proposals for UI approval (paired with `read:timeline`; never self-approves). |
+| `write:organization` | Write proposal | **No (disabled)** | Preview and queue project and global category create/update proposals for UI approval (paired with `read:organization`; never self-approves). |
 
 Each token entry in `config.json` also supports optional `expiresAt` (ISO-8601 timestamp with offset, enforced in real time against the server clock) and `revoked: true`. Because `config.json` is loaded at service startup, adding, editing scopes on, or revoking a token requires restarting the Daysplice Fastify service process for the updated config to take effect.
 
@@ -97,6 +101,8 @@ Start the local Daysplice Fastify service (`npm start` or `npm run dev`), then r
 | `DAYSPLICE_MCP_TOKEN_FILE` | None (recommended) | Path to an owner-only (`chmod 600` on POSIX) file containing the scoped local Bearer token. |
 | `DAYSPLICE_MCP_TOKEN` | None | Alternative environment variable for the scoped local Bearer token if `DAYSPLICE_MCP_TOKEN_FILE` is not set. |
 | `DAYSPLICE_MCP_TIMEOUT_MS` | `10000` (10s) | Request timeout for loopback Fastify calls (`500`–`60000` ms). |
+| `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` | `false` | Set to `true` to register the 5 write-proposal tools (`daysplice_propose_*`, `daysplice_list_proposals`, `daysplice_cancel_proposal`); Fastify still requires `write:entries`/`write:organization` token scopes and human UI approval. |
+| `DAYSPLICE_MCP_PROPOSAL_TTL_MS` (server) | `600000` (10m) | Pending MCP proposal expiry TTL on Fastify (`10000`–`3600000` ms). |
 
 ## 3. Capabilities and bounds
 
@@ -127,6 +133,11 @@ All tool inputs use `z.strictObject` (`additionalProperties: false`). Every succ
 | `daysplice_list_categories` | `read:organization` | `includeArchived?` (default `false`), `limit?` (1–200), `offset?` | `revision`, `canUndo`, `includeArchived`, `categories[]`, `resultBounds`, `privacyNotice`. |
 | `daysplice_list_rules` | `read:rules` | `includeDisabled?` (default `true`), `limit?` (1–200), `offset?` | `revision`, `canUndo`, `includeDisabled`, pattern-redacted `rules[]`, `resultBounds`, `privacyNotice`. |
 | `daysplice_get_report_summary` | `read:reports` | `deviceId`, (`date` OR `start` + `end`), `basis?` (`"edited"` \| `"observed"`), `projectId?`, `categoryId?`, `rowLimit?` (1–200), `intervalLimit?` (0–250), `intervalOffset?` | `basis`, `revision`, `filter`, full-range `totals`, bounded `byCategory`, `byProject`, `byAttribution`, `byDay`, `intervals`, `resultBounds`, `privacyNotice`. |
+| `daysplice_propose_entry_edit` *(opt-in)* | `write:entries` | `operation` (`create-entry`, `update-entry`, `split-entry`, `merge-entries`, `delete-entry`, `hide-span`, `correct-span`, `restore-span`, `set-field-override`, `delete-field-override`) + fields, `rationale?`, `idempotencyKey?`, `expectedRevision?` | Queued `proposal` (`id`, `previewHash`, `baseRevision`, `expiresAt`, before/after `preview`, `conflicts`), `approvalNotice`, `privacyNotice`. |
+| `daysplice_propose_project_edit` *(opt-in)* | `write:organization` | `operation` (`create-project`, `update-project`), `projectId?`, `name?`, `color?`, `archived?`, `rationale?`, `idempotencyKey?`, `expectedRevision?` | Queued `proposal` + preview + `approvalNotice` + `privacyNotice`. |
+| `daysplice_propose_category_edit` *(opt-in)* | `write:organization` | `operation` (`create-category`, `update-category`), `categoryId?`, `name?`, `color?`, `archived?`, `rationale?`, `idempotencyKey?`, `expectedRevision?` | Queued `proposal` + preview + `approvalNotice` + `privacyNotice`. |
+| `daysplice_list_proposals` *(opt-in)* | Any valid token | `status?`, `limit?` (1–200), `offset?` | Own token's proposals (`pending`, `approved`, `rejected`, `cancelled`, `expired`), `currentRevision`, `resultBounds`, `privacyNotice`. |
+| `daysplice_cancel_proposal` *(opt-in)* | Matching write scope | `proposalId` | Cancelled `proposal` record, `approvalNotice`, `privacyNotice`. |
 
 ## 5. Error handling
 
@@ -138,6 +149,12 @@ Tool errors return `{ isError: true }` with a sanitized JSON payload `{ "error":
 | `unauthorized` | Missing, invalid, expired, or revoked local MCP token, or no tokens configured on Fastify. |
 | `forbidden` | Valid token lacks the required scope, or a forged scope-override header was rejected. |
 | `invalid-request` | Malformed parameters, unknown/forged tool argument, range > 14 days (336 hours), or out-of-range limit/offset. |
+| `entry-conflict` | Proposed entry overlaps existing saved entries while `conflictResolution` is `"reject"` (includes structured `conflicts[]`). |
+| `revision-conflict` | `expectedRevision` or `previewHash` does not match the current revision or preview; generate a fresh preview. |
+| `duplicate-proposal` | Reused `idempotencyKey` or identical active pending proposal already exists. |
+| `proposal-expired` | Pending proposal passed `expiresAt` and was transitioned to `expired`. |
+| `proposal-already-resolved` | One-time-use proposal was already approved, rejected, or cancelled. |
+| `proposal-queue-full` | Active pending proposal queue reached its safety cap (15 per token / 25 global). |
 | `device-not-found` | Requested `deviceId` was not found in ActivityWatch. |
 | `activitywatch-unavailable` | Local ActivityWatch server is offline or timed out. |
 | `activitywatch-auth-required` | ActivityWatch rejected the server-side API key. |

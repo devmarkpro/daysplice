@@ -17,15 +17,20 @@ async function main(): Promise<void> {
   const server = createDayspliceMcpServer({
     apiClient,
     serverVersion: config.serverVersion,
+    allowWriteProposals: config.allowWriteProposals,
   });
 
   const transport = new StdioServerTransport(process.stdin, process.stdout, {
     maxBufferSize: STDIO_MAX_BUFFER_BYTES,
   });
 
+  const modeLabel = config.allowWriteProposals
+    ? "propose-writes (UI approval required)"
+    : "read-only";
+
   // Always write startup notices strictly to stderr so stdout carries only MCP JSON-RPC frames
   process.stderr.write(
-    `Daysplice MCP server v${config.serverVersion} (read-only) ready over stdio targeting ${config.serviceUrl}. ${MCP_HOSTED_MODEL_WARNING} ${MCP_UNTRUSTED_DATA_WARNING}\n`,
+    `Daysplice MCP server v${config.serverVersion} (${modeLabel}) ready over stdio targeting ${config.serviceUrl}. ${MCP_HOSTED_MODEL_WARNING} ${MCP_UNTRUSTED_DATA_WARNING}\n`,
   );
 
   await server.connect(transport);

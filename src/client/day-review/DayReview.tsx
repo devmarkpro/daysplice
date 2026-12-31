@@ -23,6 +23,8 @@ import {
   type ReportUiSnapshot,
 } from "../reports/ReportsWorkspace.tsx";
 import reportStyles from "../reports/ReportsWorkspace.module.css";
+import { AgentApprovalsPanel } from "./AgentApprovalsPanel.tsx";
+import approvalsStyles from "./AgentApprovalsPanel.module.css";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
 import { DEMO_DEVICE_DISPLAY_NAMES } from "./demoClient.ts";
@@ -177,6 +179,8 @@ export function DayReview({
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
+  const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
+  const [pendingProposalCount, setPendingProposalCount] = useState(0);
   const [reportReturnContext, setReportReturnContext] = useState<{
     readonly returnDate: string | null;
     readonly preset: ReportRangePreset;
@@ -199,6 +203,7 @@ export function DayReview({
   } | null>(null);
   const organizeButtonRef = useRef<HTMLButtonElement>(null);
   const rulesButtonRef = useRef<HTMLButtonElement>(null);
+  const approvalsButtonRef = useRef<HTMLButtonElement>(null);
 
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
@@ -603,6 +608,7 @@ export function DayReview({
       activeEditorSession !== null ||
       organizationPanelOpen ||
       rulesPanelOpen ||
+      approvalsPanelOpen ||
       isEditBusy
     ) {
       return;
@@ -626,7 +632,56 @@ export function DayReview({
     } else {
       newEntryButtonRef.current?.focus();
     }
-  }, [activeEditorSession, organizationPanelOpen, rulesPanelOpen, isEditBusy, readyTimeline?.canUndo]);
+  }, [
+    activeEditorSession,
+    organizationPanelOpen,
+    rulesPanelOpen,
+    approvalsPanelOpen,
+    isEditBusy,
+    readyTimeline?.canUndo,
+  ]);
+
+  const displayedPendingProposalCount = review.mode === "live" ? pendingProposalCount : 0;
+  const loadAgentProposalsFn = review.loadAgentProposals;
+  const badgeRequestSeqRef = useRef(0);
+
+  // Keep the live Agent approvals badge updated in Live mode once service health is ready,
+  // serializing updates by request sequence so older responses never overwrite newer counts.
+  useEffect(() => {
+    if (review.mode !== "live" || review.health.status !== "ready") {
+      return;
+    }
+    let activeController: AbortController | null = null;
+    const refreshBadge = (): void => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      const seq = badgeRequestSeqRef.current + 1;
+      badgeRequestSeqRef.current = seq;
+      void loadAgentProposalsFn(controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted && badgeRequestSeqRef.current === seq) {
+            setPendingProposalCount(res.pendingCount);
+          }
+        })
+        .catch(() => {
+          // Ignore when UI session is not yet established or transport does not expose proposals
+        });
+    };
+    refreshBadge();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshBadge();
+      }
+    }, 15_000);
+    window.addEventListener("focus", refreshBadge);
+    return () => {
+      badgeRequestSeqRef.current += 1;
+      activeController?.abort();
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshBadge);
+    };
+  }, [review.mode, review.health.status, review.rulesRefreshVersion, loadAgentProposalsFn]);
 
   function openEditor(
     session: EntryEditorSession,
@@ -643,6 +698,7 @@ export function DayReview({
     setFailedDirectAction(null);
     setOrganizationPanelOpen(false);
     setRulesPanelOpen(false);
+    setApprovalsPanelOpen(false);
     review.setViewBasis("edited");
     setEditorState({ scope: editorScope, session });
   }
@@ -857,6 +913,28 @@ export function DayReview({
         onLoadRules={review.loadRules}
         onPreviewRules={review.previewRules}
         onApplyRules={review.replaceRules}
+      />
+    );
+  } else if (approvalsPanelOpen) {
+    editorOrErrorContent = (
+      <AgentApprovalsPanel
+        key={review.mode}
+        mode={review.mode}
+        reportingTimeZone={reportingTimeZone ?? "UTC"}
+        refreshVersion={review.rulesRefreshVersion}
+        isMutating={isEditBusy}
+        canUndo={readyTimeline?.canUndo ?? false}
+        onClose={() => {
+          review.clearMutationError();
+          setApprovalsPanelOpen(false);
+          pendingFocusTargetRef.current = approvalsButtonRef.current;
+        }}
+        onLoadProposals={review.loadAgentProposals}
+        onLoadRevisions={review.loadRevisions}
+        onApproveProposal={review.approveAgentProposal}
+        onRejectProposal={review.rejectAgentProposal}
+        onUndoLatest={review.undoLatest}
+        onPendingCountChange={setPendingProposalCount}
       />
     );
   } else if (activeError === null && organizationPanelOpen && hasLoadedCatalogContext) {
@@ -1208,6 +1286,40 @@ export function DayReview({
                 Demo · Synthetic data
               </span>
             )}
+            <button
+              ref={approvalsButtonRef}
+              type="button"
+              className={styles.secondaryButton}
+              aria-expanded={approvalsPanelOpen}
+              aria-label={
+                displayedPendingProposalCount > 0
+                  ? `Agent approvals (${String(displayedPendingProposalCount)} pending)`
+                  : "Agent approvals"
+              }
+              disabled={isEditBusy}
+              onClick={() => {
+                if (approvalsPanelOpen) {
+                  review.clearMutationError();
+                  setApprovalsPanelOpen(false);
+                } else {
+                  closeEditor({ restoreFocus: false });
+                  setOrganizationPanelOpen(false);
+                  setRulesPanelOpen(false);
+                  setApprovalsPanelOpen(true);
+                }
+              }}
+            >
+              Agent approvals
+              {displayedPendingProposalCount > 0 && (
+                <span
+                  className={approvalsStyles.pendingBadge}
+                  aria-hidden="true"
+                  data-testid="agent-approvals-badge"
+                >
+                  {String(displayedPendingProposalCount)}
+                </span>
+              )}
+            </button>
             <div className={styles.modeSwitch} role="group" aria-label="Data source mode">
               <button
                 type="button"
@@ -1410,6 +1522,7 @@ export function DayReview({
                   } else {
                     closeEditor({ restoreFocus: false });
                     setRulesPanelOpen(false);
+                    setApprovalsPanelOpen(false);
                     setOrganizationPanelOpen(true);
                   }
                 }}
@@ -1437,6 +1550,7 @@ export function DayReview({
                   } else {
                     closeEditor({ restoreFocus: false });
                     setOrganizationPanelOpen(false);
+                    setApprovalsPanelOpen(false);
                     setRulesPanelOpen(true);
                   }
                 }}

@@ -2,8 +2,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 import {
+  createAgentProposalRequestV1Schema,
   MCP_HOSTED_MODEL_WARNING,
   MCP_UNTRUSTED_DATA_WARNING,
+  mcpCancelProposalToolInputV1Schema,
   mcpCapabilitiesResponseV1Schema,
   mcpCategoriesResponseV1Schema,
   mcpDevicesResponseV1Schema,
@@ -14,12 +16,23 @@ import {
   mcpGetReportSummaryToolInputV1Schema,
   mcpListDevicesToolInputV1Schema,
   mcpListOrganizationCatalogToolInputV1Schema,
+  mcpListProposalsToolInputV1Schema,
   mcpListRulesToolInputV1Schema,
   mcpObservedActivityResponseV1Schema,
   mcpProjectsResponseV1Schema,
+  mcpProposalResponseV1Schema,
+  mcpProposalsListResponseV1Schema,
+  mcpProposeCategoryEditToolInputV1Schema,
+  mcpProposeEntryEditToolInputV1Schema,
+  mcpProposeProjectEditToolInputV1Schema,
   mcpReportSummaryResponseV1Schema,
   mcpRulesResponseV1Schema,
+  type CreateAgentProposalRequestV1,
+  type EntryConflictSummaryV1,
   type McpErrorCodeV1,
+  type McpProposeCategoryEditToolInputV1,
+  type McpProposeEntryEditToolInputV1,
+  type McpProposeProjectEditToolInputV1,
 } from "../contracts/index.ts";
 import { McpApiClientError, type DayspliceMcpApiClient } from "./apiClient.ts";
 
@@ -27,6 +40,13 @@ const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+const PROPOSAL_WRITE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
   openWorldHint: false,
 } as const;
 
@@ -38,6 +58,7 @@ const WRITE_TOOL_NAME_RE =
 export interface CreateDayspliceMcpServerOptions {
   readonly apiClient: DayspliceMcpApiClient;
   readonly serverVersion: string;
+  readonly allowWriteProposals?: boolean;
 }
 
 interface RegisteredReadToolEntry {
@@ -58,7 +79,11 @@ function buildSuccessResult<T extends Record<string, unknown>>(payload: T): Call
   };
 }
 
-function buildErrorResult(code: McpErrorCodeV1, message: string): CallToolResult {
+function buildErrorResult(
+  code: McpErrorCodeV1,
+  message: string,
+  conflicts?: readonly EntryConflictSummaryV1[],
+): CallToolResult {
   return {
     isError: true,
     content: [
@@ -68,11 +93,216 @@ function buildErrorResult(code: McpErrorCodeV1, message: string): CallToolResult
           error: {
             code,
             message,
+            ...(conflicts !== undefined && conflicts.length > 0 ? { conflicts } : {}),
           },
         }),
       },
     ],
   };
+}
+
+function buildProposalMeta(input: {
+  readonly rationale?: string | undefined;
+  readonly idempotencyKey?: string | undefined;
+  readonly expectedRevision?: number | undefined;
+}) {
+  return {
+    ...(input.rationale !== undefined ? { rationale: input.rationale } : {}),
+    ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+  };
+}
+
+function validateAndParseProposalEnvelope(candidate: unknown): CreateAgentProposalRequestV1 {
+  const parsed = createAgentProposalRequestV1Schema.safeParse(candidate);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    const pathText = first !== undefined && first.path.length > 0 ? ` (${first.path.join(".")})` : "";
+    throw new McpApiClientError(
+      "invalid-request",
+      `Invalid proposal arguments${pathText}: ${first?.message ?? "validation failed"}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function toEntryProposalEnvelope(args: McpProposeEntryEditToolInputV1): CreateAgentProposalRequestV1 {
+  const meta = buildProposalMeta(args);
+  switch (args.operation) {
+    case "create-entry":
+      return validateAndParseProposalEnvelope({
+        operation: "create-entry",
+        payload: {
+          deviceId: args.deviceId,
+          label: args.label,
+          start: args.start,
+          end: args.end,
+          ...(args.note !== undefined ? { note: args.note } : {}),
+          ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+          ...(args.categoryId !== undefined ? { categoryId: args.categoryId } : {}),
+          ...(args.conflictResolution !== undefined
+            ? { conflictResolution: args.conflictResolution }
+            : {}),
+        },
+        ...meta,
+      });
+    case "update-entry":
+      return validateAndParseProposalEnvelope({
+        operation: "update-entry",
+        entryId: args.entryId,
+        payload: {
+          ...(args.label !== undefined ? { label: args.label } : {}),
+          ...(args.note !== undefined ? { note: args.note } : {}),
+          ...(args.start !== undefined ? { start: args.start } : {}),
+          ...(args.end !== undefined ? { end: args.end } : {}),
+          ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+          ...(args.categoryId !== undefined ? { categoryId: args.categoryId } : {}),
+          ...(args.conflictResolution !== undefined
+            ? { conflictResolution: args.conflictResolution }
+            : {}),
+        },
+        ...meta,
+      });
+    case "split-entry":
+      return validateAndParseProposalEnvelope({
+        operation: "split-entry",
+        entryId: args.entryId,
+        payload: {
+          splitAt: args.splitAt,
+          ...(args.secondLabel !== undefined ? { secondLabel: args.secondLabel } : {}),
+          ...(args.secondNote !== undefined ? { secondNote: args.secondNote } : {}),
+        },
+        ...meta,
+      });
+    case "merge-entries":
+      return validateAndParseProposalEnvelope({
+        operation: "merge-entries",
+        payload: {
+          deviceId: args.deviceId,
+          firstEntryId: args.firstEntryId,
+          secondEntryId: args.secondEntryId,
+        },
+        ...meta,
+      });
+    case "delete-entry":
+      return validateAndParseProposalEnvelope({
+        operation: "delete-entry",
+        entryId: args.entryId,
+        payload: {},
+        ...meta,
+      });
+    case "hide-span":
+      return validateAndParseProposalEnvelope({
+        operation: "hide-span",
+        payload: {
+          deviceId: args.deviceId,
+          start: args.start,
+          end: args.end,
+        },
+        ...meta,
+      });
+    case "correct-span":
+      return validateAndParseProposalEnvelope({
+        operation: "correct-span",
+        payload: {
+          deviceId: args.deviceId,
+          label: args.label,
+          anchorStart: args.anchorStart,
+          anchorEnd: args.anchorEnd,
+          start: args.start,
+          end: args.end,
+          reason: args.reason,
+          ...(args.note !== undefined ? { note: args.note } : {}),
+          ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+          ...(args.categoryId !== undefined ? { categoryId: args.categoryId } : {}),
+          ...(args.conflictResolution !== undefined
+            ? { conflictResolution: args.conflictResolution }
+            : {}),
+        },
+        ...meta,
+      });
+    case "restore-span":
+      return validateAndParseProposalEnvelope({
+        operation: "restore-span",
+        payload: {
+          deviceId: args.deviceId,
+          ...(args.hiddenSpanId !== undefined ? { hiddenSpanId: args.hiddenSpanId } : {}),
+          ...(args.entryId !== undefined ? { entryId: args.entryId } : {}),
+        },
+        ...meta,
+      });
+    case "set-field-override":
+      return validateAndParseProposalEnvelope({
+        operation: "set-field-override",
+        payload: {
+          deviceId: args.deviceId,
+          start: args.start,
+          end: args.end,
+          ...(args.project !== undefined ? { project: args.project } : {}),
+          ...(args.category !== undefined ? { category: args.category } : {}),
+        },
+        ...meta,
+      });
+    case "delete-field-override":
+      return validateAndParseProposalEnvelope({
+        operation: "delete-field-override",
+        overrideId: args.overrideId,
+        payload: {},
+        ...meta,
+      });
+  }
+}
+
+function toProjectProposalEnvelope(
+  args: McpProposeProjectEditToolInputV1,
+): CreateAgentProposalRequestV1 {
+  const meta = buildProposalMeta(args);
+  if (args.operation === "create-project") {
+    return validateAndParseProposalEnvelope({
+      operation: "create-project",
+      payload: {
+        name: args.name,
+        color: args.color,
+      },
+      ...meta,
+    });
+  }
+  return validateAndParseProposalEnvelope({
+    operation: "update-project",
+    projectId: args.projectId,
+    payload: {
+      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(args.color !== undefined ? { color: args.color } : {}),
+      ...(args.archived !== undefined ? { archived: args.archived } : {}),
+    },
+    ...meta,
+  });
+}
+
+function toCategoryProposalEnvelope(
+  args: McpProposeCategoryEditToolInputV1,
+): CreateAgentProposalRequestV1 {
+  const meta = buildProposalMeta(args);
+  if (args.operation === "create-category") {
+    return validateAndParseProposalEnvelope({
+      operation: "create-category",
+      payload: {
+        name: args.name,
+        color: args.color,
+      },
+      ...meta,
+    });
+  }
+  return validateAndParseProposalEnvelope({
+    operation: "update-category",
+    categoryId: args.categoryId,
+    payload: {
+      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(args.color !== undefined ? { color: args.color } : {}),
+      ...(args.archived !== undefined ? { archived: args.archived } : {}),
+    },
+    ...meta,
+  });
 }
 
 function countInputElementsBounded(value: unknown, maxLimit: number): number {
@@ -135,7 +365,7 @@ async function runValidatedReadTool(
     return buildSuccessResult(validatedOutput);
   } catch (error: unknown) {
     if (error instanceof McpApiClientError) {
-      return buildErrorResult(error.code, error.message);
+      return buildErrorResult(error.code, error.message, error.conflicts);
     }
     return buildErrorResult(
       "internal-error",
@@ -145,6 +375,7 @@ async function runValidatedReadTool(
 }
 
 export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOptions): McpServer {
+  const allowWriteProposals = options.allowWriteProposals === true;
   const server = new McpServer(
     {
       name: "daysplice",
@@ -156,7 +387,9 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
       },
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
       instructions: [
-        "Daysplice local MCP server (read-only mode). All writes are rejected.",
+        allowWriteProposals
+          ? "Daysplice local MCP server (read + write-proposal mode). Agents may only preview and queue proposals; every change requires explicit human approval in the Daysplice UI. Raw ActivityWatch stays immutable."
+          : "Daysplice local MCP server (read-only mode). All writes are rejected.",
         "Keep Observed and Edited totals separate and never sum them.",
         MCP_UNTRUSTED_DATA_WARNING,
         MCP_HOSTED_MODEL_WARNING,
@@ -166,7 +399,7 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
 
   const registry = new Map<string, RegisteredReadToolEntry>();
 
-  function registerReadTool<
+  function registerManagedTool<
     TInput extends z.ZodObject<z.ZodRawShape>,
     TOutput extends z.ZodObject<z.ZodRawShape>,
   >(
@@ -175,6 +408,7 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
     description: string,
     inputSchema: TInput,
     outputSchema: TOutput,
+    annotations: typeof READ_ONLY_ANNOTATIONS | typeof PROPOSAL_WRITE_ANNOTATIONS,
     execute: (input: z.infer<TInput>, signal?: AbortSignal) => Promise<z.infer<TOutput>>,
   ): void {
     const entry: RegisteredReadToolEntry = {
@@ -194,9 +428,31 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
         description,
         inputSchema: concreteInput,
         outputSchema: concreteOutput,
-        annotations: READ_ONLY_ANNOTATIONS,
+        annotations,
       },
       async (args, extra) => runValidatedReadTool(entry, name, args, extra.signal),
+    );
+  }
+
+  function registerReadTool<
+    TInput extends z.ZodObject<z.ZodRawShape>,
+    TOutput extends z.ZodObject<z.ZodRawShape>,
+  >(
+    name: string,
+    title: string,
+    description: string,
+    inputSchema: TInput,
+    outputSchema: TOutput,
+    execute: (input: z.infer<TInput>, signal?: AbortSignal) => Promise<z.infer<TOutput>>,
+  ): void {
+    registerManagedTool(
+      name,
+      title,
+      description,
+      inputSchema,
+      outputSchema,
+      READ_ONLY_ANNOTATIONS,
+      execute,
     );
   }
 
@@ -206,7 +462,19 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
     "Inspect the local Daysplice service version, reporting timezone, read-only status, granted scopes for the active token, range/result limits, and privacy/redaction policy.",
     mcpGetCapabilitiesToolInputV1Schema,
     mcpCapabilitiesResponseV1Schema,
-    (_args, signal) => options.apiClient.getCapabilities(signal),
+    async (_args, signal) => {
+      const caps = await options.apiClient.getCapabilities(signal);
+      if (allowWriteProposals) {
+        return caps;
+      }
+      const { approvalRequiredInUi: _ignoredApprovalNotice, ...baseCaps } = caps;
+      return {
+        ...baseCaps,
+        mode: "read-only" as const,
+        writesEnabled: false,
+        tools: caps.tools.filter((tool) => registry.has(tool.name)),
+      };
+    },
   );
 
   registerReadTool(
@@ -272,6 +540,57 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
     (args, signal) => options.apiClient.getReportSummary(args, signal),
   );
 
+  if (allowWriteProposals) {
+    registerManagedTool(
+      "daysplice_propose_entry_edit",
+      "Propose Daysplice Entry Edit (UI Approval Required)",
+      "Preview and queue a Daysplice entry, span correction/hide/restore, or field override edit for human approval in the Daysplice UI (requires write:entries scope). Never modifies raw ActivityWatch or commits without UI approval.",
+      mcpProposeEntryEditToolInputV1Schema,
+      mcpProposalResponseV1Schema,
+      PROPOSAL_WRITE_ANNOTATIONS,
+      (args, signal) => options.apiClient.createProposal(toEntryProposalEnvelope(args), signal),
+    );
+
+    registerManagedTool(
+      "daysplice_propose_project_edit",
+      "Propose Daysplice Project Edit (UI Approval Required)",
+      "Preview and queue a Daysplice project create or update (rename, recolor, archive/restore) for human approval in the Daysplice UI (requires write:organization scope). Never commits without UI approval.",
+      mcpProposeProjectEditToolInputV1Schema,
+      mcpProposalResponseV1Schema,
+      PROPOSAL_WRITE_ANNOTATIONS,
+      (args, signal) => options.apiClient.createProposal(toProjectProposalEnvelope(args), signal),
+    );
+
+    registerManagedTool(
+      "daysplice_propose_category_edit",
+      "Propose Daysplice Category Edit (UI Approval Required)",
+      "Preview and queue a reusable global Daysplice category create or update (rename, recolor, archive/restore) for human approval in the Daysplice UI (requires write:organization scope). Never commits without UI approval.",
+      mcpProposeCategoryEditToolInputV1Schema,
+      mcpProposalResponseV1Schema,
+      PROPOSAL_WRITE_ANNOTATIONS,
+      (args, signal) => options.apiClient.createProposal(toCategoryProposalEnvelope(args), signal),
+    );
+
+    registerReadTool(
+      "daysplice_list_proposals",
+      "List Own MCP Proposals",
+      "List edit proposals queued by this MCP token along with their current status (pending, approved, rejected, cancelled, expired) and applied revision.",
+      mcpListProposalsToolInputV1Schema,
+      mcpProposalsListResponseV1Schema,
+      (args, signal) => options.apiClient.listProposals(args, signal),
+    );
+
+    registerManagedTool(
+      "daysplice_cancel_proposal",
+      "Cancel Own Pending Proposal",
+      "Cancel a pending edit proposal previously queued by this MCP token before human approval.",
+      mcpCancelProposalToolInputV1Schema,
+      mcpProposalResponseV1Schema,
+      PROPOSAL_WRITE_ANNOTATIONS,
+      (args, signal) => options.apiClient.cancelProposal(args.proposalId, signal),
+    );
+  }
+
   // Normalize all tools/call validation and unknown/write-tool errors into the documented JSON error envelope
   server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const toolName = request.params.name;
@@ -280,7 +599,9 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
       if (WRITE_TOOL_NAME_RE.test(toolName)) {
         return buildErrorResult(
           "read-only-mode",
-          `Tool "${toolName}" is rejected because Daysplice MCP runs in read-only mode.`,
+          allowWriteProposals
+            ? `Tool "${toolName}" is rejected. Agents can only queue proposals; approval and direct writes require a person in an authenticated Daysplice UI session.`
+            : `Tool "${toolName}" is rejected because Daysplice MCP runs in read-only mode.`,
         );
       }
       return buildErrorResult("not-found", `Unknown Daysplice MCP tool "${toolName}".`);

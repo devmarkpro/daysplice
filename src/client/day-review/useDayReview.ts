@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiErrorCodeV1,
+  ApproveAgentProposalRequestV1,
+  ApproveAgentProposalResponseV1,
   CategoryV1,
   CorrectCapturedSpanRequestV1,
   CreateCategoryRequestV1,
@@ -16,13 +18,17 @@ import type {
   MergeEntriesRequestV1,
   PreviewRulesRequestV1,
   ProjectV1,
+  RejectAgentProposalRequestV1,
+  RejectAgentProposalResponseV1,
   ReplaceRulesRequestV1,
   ReportSummaryResponseV1,
   RestoreCorrectionRequestV1,
+  RevisionsResponseV1,
   RulesPreviewResponseV1,
   RulesResponseV1,
   SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
+  UiAgentProposalsResponseV1,
   UpdateCategoryRequestV1,
   UpdateManualEntryRequestV1,
   UpdateProjectRequestV1,
@@ -169,6 +175,22 @@ export interface DayReviewController {
   ) => Promise<
     | { readonly ok: true; readonly response: RulesResponseV1 }
     | { readonly ok: false; readonly stalePreview: boolean; readonly message: string }
+  >;
+  readonly loadAgentProposals: (signal?: AbortSignal) => Promise<UiAgentProposalsResponseV1>;
+  readonly loadRevisions: (signal?: AbortSignal) => Promise<RevisionsResponseV1>;
+  readonly approveAgentProposal: (
+    proposalId: string,
+    request: ApproveAgentProposalRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: ApproveAgentProposalResponseV1 }
+    | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
+  >;
+  readonly rejectAgentProposal: (
+    proposalId: string,
+    request: RejectAgentProposalRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: RejectAgentProposalResponseV1 }
+    | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
   >;
   readonly undoLatest: () => Promise<boolean>;
 }
@@ -1359,6 +1381,103 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, announce, runWithCsrfRetry],
   );
 
+  const loadAgentProposals = useCallback(
+    async (signal?: AbortSignal): Promise<UiAgentProposalsResponseV1> => {
+      try {
+        return await activeClient.listAgentProposals(signal);
+      } catch (firstError: unknown) {
+        if (firstError instanceof DayspliceApiError && firstError.status === 401) {
+          await ensureCsrfToken(true, signal);
+          return activeClient.listAgentProposals(signal);
+        }
+        throw firstError;
+      }
+    },
+    [activeClient, ensureCsrfToken],
+  );
+
+  const loadRevisions = useCallback(
+    (signal?: AbortSignal): Promise<RevisionsResponseV1> => activeClient.getRevisions(signal),
+    [activeClient],
+  );
+
+  const approveAgentProposal = useCallback(
+    async (
+      proposalId: string,
+      request: ApproveAgentProposalRequestV1,
+    ): Promise<
+      | { readonly ok: true; readonly response: ApproveAgentProposalResponseV1 }
+      | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
+    > => {
+      setIsMutating(true);
+      setMutationError(null);
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.approveAgentProposal(proposalId, request, csrf),
+        );
+        currentRevisionRef.current = response.mutation.revision;
+        announce(
+          `Approved agent proposal (${response.proposal.preview.summary}). Use Undo to revert if needed.`,
+        );
+        setMutationRefresh((current) => current + 1);
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(
+          error,
+          "Could not approve this agent proposal. Refresh and verify the preview before retrying.",
+        );
+        if (
+          mapped.code === "revision-conflict" ||
+          mapped.code === "proposal-expired" ||
+          mapped.code === "proposal-already-resolved" ||
+          mapped.code === "entry-conflict"
+        ) {
+          setMutationRefresh((current) => current + 1);
+        }
+        return {
+          ok: false,
+          ...(mapped.code !== undefined ? { code: mapped.code } : {}),
+          message: mapped.message,
+        };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry],
+  );
+
+  const rejectAgentProposal = useCallback(
+    async (
+      proposalId: string,
+      request: RejectAgentProposalRequestV1,
+    ): Promise<
+      | { readonly ok: true; readonly response: RejectAgentProposalResponseV1 }
+      | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
+    > => {
+      setIsMutating(true);
+      setMutationError(null);
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.rejectAgentProposal(proposalId, request, csrf),
+        );
+        announce(`Rejected agent proposal (${response.proposal.preview.summary}).`);
+        setMutationRefresh((current) => current + 1);
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(error, "Could not reject this agent proposal.");
+        setMutationRefresh((current) => current + 1);
+        return {
+          ok: false,
+          ...(mapped.code !== undefined ? { code: mapped.code } : {}),
+          message: mapped.message,
+        };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry],
+  );
+
   const undoLatest = useCallback(
     () =>
       runMutation(
@@ -1564,6 +1683,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     loadRules,
     previewRules,
     replaceRules,
+    loadAgentProposals,
+    loadRevisions,
+    approveAgentProposal,
+    rejectAgentProposal,
     undoLatest,
   };
 }

@@ -1,0 +1,47 @@
+{
+  "contractVersion": "1.0",
+  "currentRevision": 4,
+  "canUndo": true,
+  "pendingCount": 0,
+  "proposals": [
+    {
+      "id": "prop-atlas-standup-01",
+      "idempotencyKey": "req-standup-2026-03-09",
+      "tokenId": "local-agent-editor",
+      "tokenLabel": "Local MCP Agent (write proposals)",
+      "domain": "entries",
+      "operation": "create-entry",
+      "deviceId": "work-laptop",
+      "baseRevision": 3,
+      "previewHash": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "rationale": "Fill 30m offline Atlas standup gap.",
+      "preview": {
+        "summary": "Create manual entry \"Atlas standup\" (30m) on work-laptop",
+        "deviceId": "work-laptop",
+        "targetId": null,
+        "targetLabel": "Atlas standup",
+        "affectedRange": {
+          "start": "2026-03-09T14:00:00.000Z",
+          "end": "2026-03-09T14:30:00.000Z",
+          "durationMs": 1800000
+        },
+        "changes": [
+          { "field": "label", "before": null, "after": "Atlas standup" },
+          { "field": "project", "before": null, "after": "Atlas" },
+          { "field": "category", "before": null, "after": "Meeting" }
+        ],
+        "proposedNote": "Synced on sprint milestones.",
+        "noteRedacted": false,
+        "conflicts": [],
+        "conflictResolution": "reject",
+        "rawActivityWatchImmutable": true
+      },
+      "status": "approved",
+      "createdAt": "2026-03-09T15:00:00.000Z",
+      "expiresAt": "2026-03-09T15:10:00.000Z",
+      "resolvedAt": "2026-03-09T15:02:00.000Z",
+      "appliedRevision": 4,
+      "rejectionReason": null
+    }
+  ]
+}

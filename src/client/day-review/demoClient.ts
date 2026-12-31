@@ -12,6 +12,7 @@ import {
   parseRulesResponseV1,
   parseSyntheticActivityDatasetV1,
   parseTimelineResponseV1,
+  parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
   type CorrectCapturedSpanRequestV1,
@@ -1404,6 +1405,32 @@ export function createDemoClient(): DayspliceClient {
         affectedHiddenSpanIds: [],
         pushUndo: false,
       });
+    },
+
+    async listAgentProposals() {
+      return parseUiAgentProposalsResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        currentRevision: revision,
+        canUndo: undoStack.length > 0,
+        pendingCount: 0,
+        proposals: [],
+      });
+    },
+
+    async approveAgentProposal() {
+      throw new DayspliceApiError(
+        "Agent proposals are unavailable in synthetic Demo mode.",
+        404,
+        "not-found",
+      );
+    },
+
+    async rejectAgentProposal() {
+      throw new DayspliceApiError(
+        "Agent proposals are unavailable in synthetic Demo mode.",
+        404,
+        "not-found",
+      );
     },
   };
 }

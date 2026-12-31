@@ -3,7 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
-import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
+import {
+  MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
+  type AgentProposalDomainV1,
+  type AgentProposalOperationV1,
+  type AgentProposalPreviewV1,
+  type AgentProposalStatusV1,
+  type CreateAgentProposalRequestV1,
+  type EditActorKindV1,
+  type EditOperationV1,
+  type RevisionSummaryV1,
+} from "../../contracts/index.ts";
 import {
   sortAssignmentRules,
   sortCatalogItems,
@@ -42,12 +52,19 @@ import {
   type RevisionSnapshot,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
-import type {
-  DeviceEditState,
-  OrganizationState,
-  RepositoryRevisionsState,
-  RulesState,
-  TimelineStorageRepository,
+import {
+  createAgentProposalRepositoryMethods,
+  type ProposalBackend,
+  type StoredAgentProposalRecord,
+} from "./proposalEngine.ts";
+import {
+  StorageNotFoundError,
+  StorageProposalAlreadyResolvedError,
+  type DeviceEditState,
+  type OrganizationState,
+  type RepositoryRevisionsState,
+  type RulesState,
+  type TimelineStorageRepository,
 } from "./repository.ts";
 
 export interface SqliteMigration {
@@ -208,6 +225,50 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         ON assignment_rules (priority ASC, id ASC);
     `,
   },
+  {
+    version: 4,
+    name: "004_mcp_proposals_and_audit",
+    sql: `
+      ALTER TABLE revision_log ADD COLUMN actor_kind TEXT NOT NULL DEFAULT 'ui' CHECK (actor_kind IN ('ui', 'mcp-approved'));
+      ALTER TABLE revision_log ADD COLUMN actor_token_id TEXT;
+      ALTER TABLE revision_log ADD COLUMN actor_token_label TEXT;
+      ALTER TABLE revision_log ADD COLUMN proposal_id TEXT;
+      ALTER TABLE revision_log ADD COLUMN approved_at TEXT;
+
+      CREATE TABLE IF NOT EXISTS agent_proposals (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT,
+        token_id TEXT NOT NULL,
+        token_label TEXT NOT NULL,
+        domain TEXT NOT NULL CHECK (domain IN ('entries', 'organization', 'rules')),
+        operation TEXT NOT NULL,
+        device_id TEXT,
+        base_revision INTEGER NOT NULL CHECK (base_revision >= 0),
+        preview_hash TEXT NOT NULL,
+        canonical_command_hash TEXT NOT NULL,
+        rationale TEXT,
+        command_json TEXT NOT NULL,
+        preview_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'expired')),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by_session_id_hash TEXT,
+        applied_revision INTEGER,
+        rejection_reason TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_agent_proposals_status_created
+        ON agent_proposals (status, created_at DESC, id DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_agent_proposals_token_created
+        ON agent_proposals (token_id, created_at DESC, id DESC);
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_proposals_token_idempotency
+        ON agent_proposals (token_id, idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+    `,
+  },
 ];
 
 function ensureOwnerOnlyDirectory(dirPath: string): void {
@@ -355,6 +416,8 @@ async function createPreMigrationBackup(
     backupsDir,
     `daysplice-pre-v${String(targetVersion)}-${stamp}-${suffix}.sqlite`,
   );
+  // Pre-create with owner-only 0o600 permissions before writing SQLite pages
+  fs.closeSync(fs.openSync(backupPath, "wx", 0o600));
   await backup(db, backupPath);
   enforceOwnerOnlyFile(backupPath);
   verifyBackupIntegrity(backupPath);
@@ -441,7 +504,35 @@ interface RawRevisionRow {
   readonly device_id: string | null;
   readonly created_at: string;
   readonly undone_by_revision: number | null;
+  readonly actor_kind?: string | null;
+  readonly actor_token_id?: string | null;
+  readonly actor_token_label?: string | null;
+  readonly proposal_id?: string | null;
+  readonly approved_at?: string | null;
   readonly snapshot_json: string;
+}
+
+interface RawProposalRow {
+  readonly id: string;
+  readonly idempotency_key: string | null;
+  readonly token_id: string;
+  readonly token_label: string;
+  readonly domain: string;
+  readonly operation: string;
+  readonly device_id: string | null;
+  readonly base_revision: number;
+  readonly preview_hash: string;
+  readonly canonical_command_hash: string;
+  readonly rationale: string | null;
+  readonly command_json: string;
+  readonly preview_json: string;
+  readonly status: string;
+  readonly created_at: string;
+  readonly expires_at: string;
+  readonly resolved_at: string | null;
+  readonly resolved_by_session_id_hash: string | null;
+  readonly applied_revision: number | null;
+  readonly rejection_reason: string | null;
 }
 
 function mapEntryRow(row: RawEntryRow): SavedTimelineEntry {
@@ -530,14 +621,60 @@ function mapRuleRow(row: RawRuleRow): AssignmentRule {
   };
 }
 
-function mapRevisionRow(row: RawRevisionRow): StoredRevisionRecord {
+function mapRevisionSummaryFields(row: Omit<RawRevisionRow, "snapshot_json">): RevisionSummaryV1 {
+  const actorKind: EditActorKindV1 =
+    row.actor_kind === "mcp-approved" ? "mcp-approved" : "ui";
   return {
     revision: Number(row.revision),
     operation: row.operation as EditOperationV1,
     deviceId: row.device_id,
     createdAt: row.created_at,
     undoneByRevision: row.undone_by_revision === null ? null : Number(row.undone_by_revision),
+    actorKind,
+    ...(row.actor_token_id !== undefined && row.actor_token_id !== null
+      ? { actorTokenId: row.actor_token_id }
+      : {}),
+    ...(row.actor_token_label !== undefined && row.actor_token_label !== null
+      ? { actorTokenLabel: row.actor_token_label }
+      : {}),
+    ...(row.proposal_id !== undefined && row.proposal_id !== null
+      ? { proposalId: row.proposal_id }
+      : {}),
+    ...(row.approved_at !== undefined && row.approved_at !== null
+      ? { approvedAt: row.approved_at }
+      : {}),
+  };
+}
+
+function mapRevisionRow(row: RawRevisionRow): StoredRevisionRecord {
+  return {
+    ...mapRevisionSummaryFields(row),
     snapshot: JSON.parse(row.snapshot_json) as RevisionSnapshot,
+  };
+}
+
+function mapProposalRow(row: RawProposalRow): StoredAgentProposalRecord {
+  return {
+    id: row.id,
+    idempotencyKey: row.idempotency_key,
+    tokenId: row.token_id,
+    tokenLabel: row.token_label,
+    domain: row.domain as AgentProposalDomainV1,
+    operation: row.operation as AgentProposalOperationV1,
+    deviceId: row.device_id,
+    baseRevision: Number(row.base_revision),
+    previewHash: row.preview_hash,
+    canonicalCommandHash: row.canonical_command_hash,
+    rationale: row.rationale,
+    command: JSON.parse(row.command_json) as CreateAgentProposalRequestV1,
+    preview: JSON.parse(row.preview_json) as AgentProposalPreviewV1,
+    status: row.status as AgentProposalStatusV1,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    resolvedAt: row.resolved_at,
+    resolvedBySessionIdHash: row.resolved_by_session_id_hash,
+    appliedRevision: row.applied_revision === null ? null : Number(row.applied_revision),
+    rejectionReason: row.rejection_reason,
   };
 }
 
@@ -758,8 +895,10 @@ export async function createSqliteTimelineRepository(
   `);
   const deleteRuleStmt = db.prepare("DELETE FROM assignment_rules WHERE id = ?");
   const appendRevisionStmt = db.prepare(`
-    INSERT INTO revision_log (revision, operation, device_id, created_at, undone_by_revision, snapshot_json)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO revision_log (
+      revision, operation, device_id, created_at, undone_by_revision,
+      actor_kind, actor_token_id, actor_token_label, proposal_id, approved_at, snapshot_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const latestUndoableStmt = db.prepare(`
     SELECT * FROM revision_log
@@ -770,9 +909,95 @@ export async function createSqliteTimelineRepository(
   const markUndoneStmt = db.prepare(
     "UPDATE revision_log SET undone_by_revision = ? WHERE revision = ?",
   );
-  const listRevisionsStmt = db.prepare(
-    "SELECT revision, operation, device_id, created_at, undone_by_revision FROM revision_log ORDER BY revision DESC LIMIT ?",
+  const listRevisionsStmt = db.prepare(`
+    SELECT revision, operation, device_id, created_at, undone_by_revision,
+           actor_kind, actor_token_id, actor_token_label, proposal_id, approved_at
+    FROM revision_log
+    ORDER BY revision DESC
+    LIMIT ?
+  `);
+  const getProposalStmt = db.prepare("SELECT * FROM agent_proposals WHERE id = ?");
+  const findProposalByIdemStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE token_id = ? AND idempotency_key = ? LIMIT 1",
   );
+  const findActivePendingByHashStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE status = 'pending' AND canonical_command_hash = ? AND expires_at > ? LIMIT 1",
+  );
+  const countActivePendingStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE status = 'pending' AND expires_at > ?",
+  );
+  const countTokenActivePendingStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE token_id = ? AND status = 'pending' AND expires_at > ?",
+  );
+  const countAllProposalsStmt = db.prepare("SELECT COUNT(*) AS cnt FROM agent_proposals");
+  const countTokenProposalsStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE token_id = ?",
+  );
+  const countExpiredProposalsStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE status = 'expired' OR (status = 'pending' AND expires_at <= ?)",
+  );
+  const countTokenExpiredProposalsStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE token_id = ? AND (status = 'expired' OR (status = 'pending' AND expires_at <= ?))",
+  );
+  const countByResolvedStatusStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE status = ?",
+  );
+  const countTokenByResolvedStatusStmt = db.prepare(
+    "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE token_id = ? AND status = ?",
+  );
+  const listAllProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listTokenProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE token_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listPendingProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listTokenPendingProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE token_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listExpiredProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE status = 'expired' OR (status = 'pending' AND expires_at <= ?) ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listTokenExpiredProposalsStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE token_id = ? AND (status = 'expired' OR (status = 'pending' AND expires_at <= ?)) ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listByResolvedStatusStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const listTokenByResolvedStatusStmt = db.prepare(
+    "SELECT * FROM agent_proposals WHERE token_id = ? AND status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+  );
+  const insertProposalStmt = db.prepare(`
+    INSERT INTO agent_proposals (
+      id, idempotency_key, token_id, token_label, domain, operation, device_id,
+      base_revision, preview_hash, canonical_command_hash, rationale,
+      command_json, preview_json, status, created_at, expires_at,
+      resolved_at, resolved_by_session_id_hash, applied_revision, rejection_reason
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const updateProposalResolutionStmt = db.prepare(`
+    UPDATE agent_proposals
+    SET status = ?, resolved_at = ?, resolved_by_session_id_hash = ?,
+        applied_revision = ?, rejection_reason = ?
+    WHERE id = ? AND status = 'pending'
+  `);
+  const expireOverdueProposalsStmt = db.prepare(`
+    UPDATE agent_proposals
+    SET status = 'expired', resolved_at = ?
+    WHERE status = 'pending' AND expires_at <= ?
+  `);
+  const pruneOldResolvedProposalsStmt = db.prepare(`
+    DELETE FROM agent_proposals
+    WHERE status != 'pending'
+      AND id NOT IN (
+        SELECT id FROM agent_proposals
+        WHERE status != 'pending'
+        ORDER BY created_at DESC, id DESC
+        LIMIT ?
+      )
+  `);
 
   const backend: MutationBackend = {
     getCurrentRevision(): number {
@@ -933,6 +1158,11 @@ export async function createSqliteTimelineRepository(
         record.deviceId,
         record.createdAt,
         record.undoneByRevision,
+        record.actorKind ?? "ui",
+        record.actorTokenId ?? null,
+        record.actorTokenLabel ?? null,
+        record.proposalId ?? null,
+        record.approvedAt ?? null,
         JSON.stringify(record.snapshot),
       );
     },
@@ -945,6 +1175,151 @@ export async function createSqliteTimelineRepository(
     },
     hasUndoableRevision(): boolean {
       return latestUndoableStmt.get() !== undefined;
+    },
+  };
+
+  const proposalBackend: ProposalBackend = {
+    getProposalById(proposalId: string): StoredAgentProposalRecord | undefined {
+      const row = getProposalStmt.get(proposalId) as RawProposalRow | undefined;
+      return row !== undefined ? mapProposalRow(row) : undefined;
+    },
+    findProposalByIdempotencyKey(
+      tokenId: string,
+      idempotencyKey: string,
+    ): StoredAgentProposalRecord | undefined {
+      const row = findProposalByIdemStmt.get(tokenId, idempotencyKey) as RawProposalRow | undefined;
+      return row !== undefined ? mapProposalRow(row) : undefined;
+    },
+    findActivePendingByCanonicalHash(
+      canonicalCommandHash: string,
+      nowIso: string,
+    ): StoredAgentProposalRecord | undefined {
+      const row = findActivePendingByHashStmt.get(canonicalCommandHash, nowIso) as
+        | RawProposalRow
+        | undefined;
+      return row !== undefined ? mapProposalRow(row) : undefined;
+    },
+    countActivePending(nowIso: string, tokenId?: string): number {
+      const row = (
+        tokenId !== undefined
+          ? countTokenActivePendingStmt.get(tokenId, nowIso)
+          : countActivePendingStmt.get(nowIso)
+      ) as { readonly cnt?: number } | undefined;
+      return Number(row?.cnt ?? 0);
+    },
+    countProposals(opts): number {
+      const nowIso = opts?.nowIso ?? now().toISOString();
+      const status = opts?.status;
+      const tokenId = opts?.tokenId;
+      let row: { readonly cnt?: number } | undefined;
+      if (status === undefined) {
+        row = (
+          tokenId !== undefined ? countTokenProposalsStmt.get(tokenId) : countAllProposalsStmt.get()
+        ) as { readonly cnt?: number } | undefined;
+      } else if (status === "pending") {
+        row = (
+          tokenId !== undefined
+            ? countTokenActivePendingStmt.get(tokenId, nowIso)
+            : countActivePendingStmt.get(nowIso)
+        ) as { readonly cnt?: number } | undefined;
+      } else if (status === "expired") {
+        row = (
+          tokenId !== undefined
+            ? countTokenExpiredProposalsStmt.get(tokenId, nowIso)
+            : countExpiredProposalsStmt.get(nowIso)
+        ) as { readonly cnt?: number } | undefined;
+      } else {
+        row = (
+          tokenId !== undefined
+            ? countTokenByResolvedStatusStmt.get(tokenId, status)
+            : countByResolvedStatusStmt.get(status)
+        ) as { readonly cnt?: number } | undefined;
+      }
+      return Number(row?.cnt ?? 0);
+    },
+    listProposals(opts): StoredAgentProposalRecord[] {
+      const limit = Math.max(0, Math.floor(opts?.limit ?? MCP_DEFAULT_PROPOSAL_LIST_LIMIT));
+      const offset = Math.max(0, Math.floor(opts?.offset ?? 0));
+      if (limit === 0) {
+        return [];
+      }
+      const nowIso = opts?.nowIso ?? now().toISOString();
+      const status = opts?.status;
+      const tokenId = opts?.tokenId;
+      let rows: RawProposalRow[];
+      if (status === undefined) {
+        rows = (
+          tokenId !== undefined
+            ? listTokenProposalsStmt.all(tokenId, limit, offset)
+            : listAllProposalsStmt.all(limit, offset)
+        ) as unknown as RawProposalRow[];
+      } else if (status === "pending") {
+        rows = (
+          tokenId !== undefined
+            ? listTokenPendingProposalsStmt.all(tokenId, nowIso, limit, offset)
+            : listPendingProposalsStmt.all(nowIso, limit, offset)
+        ) as unknown as RawProposalRow[];
+      } else if (status === "expired") {
+        rows = (
+          tokenId !== undefined
+            ? listTokenExpiredProposalsStmt.all(tokenId, nowIso, limit, offset)
+            : listExpiredProposalsStmt.all(nowIso, limit, offset)
+        ) as unknown as RawProposalRow[];
+      } else {
+        rows = (
+          tokenId !== undefined
+            ? listTokenByResolvedStatusStmt.all(tokenId, status, limit, offset)
+            : listByResolvedStatusStmt.all(status, limit, offset)
+        ) as unknown as RawProposalRow[];
+      }
+      return rows.map(mapProposalRow);
+    },
+    insertProposal(record: StoredAgentProposalRecord): void {
+      insertProposalStmt.run(
+        record.id,
+        record.idempotencyKey,
+        record.tokenId,
+        record.tokenLabel,
+        record.domain,
+        record.operation,
+        record.deviceId,
+        record.baseRevision,
+        record.previewHash,
+        record.canonicalCommandHash,
+        record.rationale,
+        JSON.stringify(record.command),
+        JSON.stringify(record.preview),
+        record.status,
+        record.createdAt,
+        record.expiresAt,
+        record.resolvedAt,
+        record.resolvedBySessionIdHash,
+        record.appliedRevision,
+        record.rejectionReason,
+      );
+    },
+    updateProposalResolution(proposalId, update): void {
+      const result = updateProposalResolutionStmt.run(
+        update.status,
+        update.resolvedAt,
+        update.resolvedBySessionIdHash,
+        update.appliedRevision,
+        update.rejectionReason,
+        proposalId,
+      );
+      if (Number(result.changes) !== 1) {
+        const current = getProposalStmt.get(proposalId) as RawProposalRow | undefined;
+        if (current === undefined) {
+          throw new StorageNotFoundError(`Agent proposal "${proposalId}" was not found.`);
+        }
+        throw new StorageProposalAlreadyResolvedError(current.status as AgentProposalStatusV1);
+      }
+    },
+    expireOverdueProposals(nowIso: string): void {
+      expireOverdueProposalsStmt.run(nowIso, nowIso);
+    },
+    pruneOldResolvedProposals(maxRetained: number): void {
+      pruneOldResolvedProposalsStmt.run(Math.max(0, Math.floor(maxRetained)));
     },
   };
 
@@ -1035,20 +1410,11 @@ export async function createSqliteTimelineRepository(
       const rows =
         normalizedLimit === 0
           ? []
-          : (listRevisionsStmt.all(normalizedLimit) as unknown as {
-              readonly revision: number;
-              readonly operation: string;
-              readonly device_id: string | null;
-              readonly created_at: string;
-              readonly undone_by_revision: number | null;
-            }[]);
-      const revisions: RevisionSummaryV1[] = rows.map((row) => ({
-        revision: Number(row.revision),
-        operation: row.operation as EditOperationV1,
-        deviceId: row.device_id,
-        createdAt: row.created_at,
-        undoneByRevision: row.undone_by_revision === null ? null : Number(row.undone_by_revision),
-      }));
+          : (listRevisionsStmt.all(normalizedLimit) as unknown as Omit<
+              RawRevisionRow,
+              "snapshot_json"
+            >[]);
+      const revisions: RevisionSummaryV1[] = rows.map(mapRevisionSummaryFields);
       return {
         currentRevision: backend.getCurrentRevision(),
         canUndo: backend.hasUndoableRevision(),
@@ -1092,6 +1458,7 @@ export async function createSqliteTimelineRepository(
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
+    ...createAgentProposalRepositoryMethods(backend, proposalBackend, runTransaction, now),
     close(): void {
       if (!closed) {
         closed = true;

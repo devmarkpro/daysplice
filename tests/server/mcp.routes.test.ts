@@ -127,7 +127,7 @@ describe("Fastify /api/v1/mcp/* token authentication, scope enforcement, and for
     expect(() =>
       resolveServerConfig(
         { dataDir: emptyDir },
-        { DAYSPLICE_MCP_TOKEN: envToken.token, DAYSPLICE_MCP_SCOPES: "read:devices,write:entries" },
+        { DAYSPLICE_MCP_TOKEN: envToken.token, DAYSPLICE_MCP_SCOPES: "read:devices,admin:all" },
         emptyDir,
       ),
     ).toThrow(/Invalid MCP scope/);

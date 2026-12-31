@@ -6,6 +6,7 @@ import {
   MCP_MAX_REPORT_ROW_LIMIT,
   MCP_MAX_SPAN_LIMIT,
   MCP_SENSITIVE_READ_SCOPES,
+  MCP_WRITE_PROPOSAL_SCOPES,
   mcpGetCapabilitiesToolInputV1Schema,
   mcpGetEditedTimelineToolInputV1Schema,
   mcpGetObservedActivityToolInputV1Schema,
@@ -14,8 +15,11 @@ import {
   parseMcpCapabilitiesResponseV1,
   parseMcpEditedTimelineResponseV1,
   parseMcpObservedActivityResponseV1,
+  parseMcpProposalResponseV1,
+  parseMcpProposalsListResponseV1,
   parseMcpReportSummaryResponseV1,
   parseMcpRulesResponseV1,
+  parseUiAgentProposalsResponseV1,
 } from "../../src/contracts/index.ts";
 
 function readContractFixture(fileName: string): Record<string, unknown> {
@@ -67,10 +71,50 @@ describe("MCP v1 contract fixtures and strict schemas (#23)", () => {
     expect(report.intervals).toHaveLength(1);
   });
 
-  it("keeps default MCP scopes read-only with zero sensitive scopes", () => {
+  it("keeps default MCP scopes read-only with zero sensitive or write scopes", () => {
     for (const sensitive of MCP_SENSITIVE_READ_SCOPES) {
       expect(DEFAULT_MCP_READ_SCOPES).not.toContain(sensitive);
     }
+    for (const writeScope of MCP_WRITE_PROPOSAL_SCOPES) {
+      expect(DEFAULT_MCP_READ_SCOPES).not.toContain(writeScope);
+    }
+  });
+
+  it("parses MCP proposal and UI agent approvals fixtures and enforces noteRedacted and mode invariants (#24)", () => {
+    const proposal = parseMcpProposalResponseV1(readContractFixture("mcp-proposal.v1.json"));
+    expect(proposal.proposal.status).toBe("pending");
+    expect(proposal.proposal.preview.rawActivityWatchImmutable).toBe(true);
+    expect(proposal.proposal.preview.noteRedacted).toBe(true);
+    expect(proposal.proposal.preview.proposedNote).toBeNull();
+
+    const mcpList = parseMcpProposalsListResponseV1(
+      readContractFixture("mcp-proposals-list.v1.json"),
+    );
+    expect(mcpList.proposals).toHaveLength(1);
+    expect(mcpList.proposals[0]?.status).toBe("approved");
+    expect(mcpList.proposals[0]?.preview.noteRedacted).toBe(true);
+    expect(mcpList.proposals[0]?.preview.proposedNote).toBeNull();
+    expect(mcpList.resultBounds.totalCount).toBe(1);
+
+    const uiList = parseUiAgentProposalsResponseV1(
+      readContractFixture("ui-agent-proposals.v1.json"),
+    );
+    expect(uiList.proposals).toHaveLength(1);
+    expect(uiList.proposals[0]?.status).toBe("approved");
+    expect(uiList.proposals[0]?.appliedRevision).toBe(4);
+    expect(uiList.proposals[0]?.preview.noteRedacted).toBe(false);
+
+    // Reject leaked proposedNote when noteRedacted is true
+    const leaked = readContractFixture("mcp-proposal.v1.json");
+    const prop = leaked["proposal"] as Record<string, unknown>;
+    const preview = prop["preview"] as Record<string, unknown>;
+    preview["proposedNote"] = "Should not leak";
+    expect(() => parseMcpProposalResponseV1(leaked)).toThrow(/proposedNote must be null/);
+
+    // Reject inconsistent capabilities mode vs writesEnabled
+    const badCaps = readContractFixture("mcp-capabilities.v1.json");
+    badCaps["writesEnabled"] = true;
+    expect(() => parseMcpCapabilitiesResponseV1(badCaps)).toThrow(/writesEnabled/);
   });
 
   it("rejects forged extra arguments, oversized ranges, and out-of-bounds limits on tool inputs", () => {

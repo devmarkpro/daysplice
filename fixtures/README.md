@@ -28,6 +28,9 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/mcp-edited-timeline.v1.json` | `mcpEditedTimelineResponseV1Schema` | Bounded, default-redacted MCP edited timeline contract (`GET /api/v1/mcp/timeline`, v1.0). |
 | `fixtures/contracts/mcp-rules.v1.json` | `mcpRulesResponseV1Schema` | Bounded, default-redacted MCP assignment rules contract (`GET /api/v1/mcp/rules`, v1.0). |
 | `fixtures/contracts/mcp-report-summary.v1.json` | `mcpReportSummaryResponseV1Schema` | Bounded MCP core report summary and breakdown contract (`GET /api/v1/mcp/reports/summary`, v1.0). |
+| `fixtures/contracts/mcp-proposal.v1.json` | `mcpProposalResponseV1Schema` | Scoped MCP edit proposal and preview contract (`POST /api/v1/mcp/proposals`, v1.0). |
+| `fixtures/contracts/mcp-proposals-list.v1.json` | `mcpProposalsListResponseV1Schema` | Scoped, bounded, default-redacted MCP own-token proposals list contract (`GET /api/v1/mcp/proposals`, v1.0). |
+| `fixtures/contracts/ui-agent-proposals.v1.json` | `uiAgentProposalsResponseV1Schema` | Authenticated Daysplice UI agent approvals and audit list contract (`GET /api/v1/edits/proposals`, v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 

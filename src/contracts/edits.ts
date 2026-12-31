@@ -378,12 +378,19 @@ export const editMutationResponseV1Schema = z.object({
   canUndo: z.boolean(),
 });
 
+export const editActorKindV1Schema = z.enum(["ui", "mcp-approved"]);
+
 export const revisionSummaryV1Schema = z.object({
   revision: z.number().int().positive(),
   operation: editOperationV1Schema,
   deviceId: z.string().min(1).max(256).nullable(),
   createdAt: z.iso.datetime(),
   undoneByRevision: z.number().int().positive().nullable(),
+  actorKind: editActorKindV1Schema.optional(),
+  actorTokenId: z.string().min(1).max(64).nullable().optional(),
+  actorTokenLabel: z.string().min(1).max(120).nullable().optional(),
+  proposalId: z.string().min(1).max(128).nullable().optional(),
+  approvedAt: z.iso.datetime().nullable().optional(),
 });
 
 export const revisionsResponseV1Schema = z.object({
@@ -607,6 +614,7 @@ export type SplitEntryRequestV1 = z.infer<typeof splitEntryRequestV1Schema>;
 export type MergeEntriesRequestV1 = z.infer<typeof mergeEntriesRequestV1Schema>;
 export type UndoRevisionRequestV1 = z.infer<typeof undoRevisionRequestV1Schema>;
 export type EditOperationV1 = z.infer<typeof editOperationV1Schema>;
+export type EditActorKindV1 = z.infer<typeof editActorKindV1Schema>;
 export type EditMutationResponseV1 = z.infer<typeof editMutationResponseV1Schema>;
 export type RevisionSummaryV1 = z.infer<typeof revisionSummaryV1Schema>;
 export type RevisionsResponseV1 = z.infer<typeof revisionsResponseV1Schema>;

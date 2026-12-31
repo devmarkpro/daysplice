@@ -21,6 +21,8 @@ import {
   parseMcpEditedTimelineResponseV1,
   parseMcpObservedActivityResponseV1,
   parseMcpProjectsResponseV1,
+  parseMcpProposalResponseV1,
+  parseMcpProposalsListResponseV1,
   parseMcpReportSummaryResponseV1,
   parseMcpRulesResponseV1,
   parseOrganizationResponseV1,
@@ -28,7 +30,10 @@ import {
   parseRulesResponseV1,
   parseTimelineResponseV1,
   REPORTS_SUMMARY_ENDPOINT_PATH,
+  SESSION_ENDPOINT_PATH,
   TIMELINE_ENDPOINT_PATH,
+  EDIT_PROPOSALS_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
   type McpScopeV1,
 } from "../../src/contracts/index.ts";
 import {
@@ -37,7 +42,11 @@ import {
   createDayspliceMcpServer,
   resolveMcpServerConfig,
 } from "../../src/mcp/index.ts";
-import { generateLocalMcpToken } from "../../src/server/auth/index.ts";
+import {
+  generateLocalMcpToken,
+  UI_BOOTSTRAP_HEADER_NAME,
+  UI_CSRF_HEADER_NAME,
+} from "../../src/server/auth/index.ts";
 import { createDayspliceService } from "../../src/server/service.ts";
 import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
 import {
@@ -92,6 +101,7 @@ async function startSyntheticDayspliceFixture(
   }[],
   options: {
     readonly maxRangeMs?: number;
+    readonly uiBootstrapSecret?: string;
   } = {},
 ) {
   const fakeAw = await harness.createFakeAw({
@@ -254,6 +264,9 @@ async function startSyntheticDayspliceFixture(
         ...(options.maxRangeMs !== undefined
           ? { activityWatch: { maxRangeMs: options.maxRangeMs } }
           : {}),
+        ...(options.uiBootstrapSecret !== undefined
+          ? { uiBootstrapSecret: options.uiBootstrapSecret }
+          : {}),
         mcpTokens: tokens,
       },
       { timelineRepository: repo },
@@ -268,6 +281,7 @@ async function connectInMemoryMcpClient(options: {
   readonly serviceUrl: string;
   readonly token: string;
   readonly maxResponseBytes?: number;
+  readonly allowWriteProposals?: boolean;
 }) {
   const apiClient = createDayspliceMcpApiClient({
     serviceUrl: options.serviceUrl,
@@ -279,6 +293,9 @@ async function connectInMemoryMcpClient(options: {
   const server = createDayspliceMcpServer({
     apiClient,
     serverVersion: "0.1.0",
+    ...(options.allowWriteProposals !== undefined
+      ? { allowWriteProposals: options.allowWriteProposals }
+      : {}),
   });
   const client = new Client({
     name: "daysplice-test-client",
@@ -960,5 +977,260 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     expect(stderrText).toContain("hosted AI model");
     expect(stderrText).toContain("untrusted external data");
     expect(stderrText).not.toContain(token.token);
+  });
+
+  it("supports opt-in MCP edit proposals for entries, projects, and categories with conflict previews, cancellation, distinct UI approval, audit history, and undo (#24)", async () => {
+    const readOnlyToken = generateLocalMcpToken();
+    const writeToken = generateLocalMcpToken();
+    const bootstrapSecret = "mcp-client-ui-approval-bootstrap-123456";
+
+    const { address, repo, atlasId, meetingId } = await startSyntheticDayspliceFixture(
+      [
+        {
+          id: "readonly-agent",
+          label: "Readonly Agent",
+          tokenSha256: readOnlyToken.tokenSha256,
+          scopes: [...DEFAULT_MCP_READ_SCOPES],
+        },
+        {
+          id: "editor-agent",
+          label: "Editor Agent",
+          tokenSha256: writeToken.tokenSha256,
+          scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
+        },
+      ],
+      { uiBootstrapSecret: bootstrapSecret },
+    );
+
+    // 1. Even with allowWriteProposals=true, a read-only token is rejected by Fastify (403 forbidden)
+    const roWriteClient = await connectInMemoryMcpClient({
+      serviceUrl: address.baseUrl,
+      token: readOnlyToken.token,
+      allowWriteProposals: true,
+    });
+    const deniedProposal = await roWriteClient.callTool({
+      name: "daysplice_propose_project_edit",
+      arguments: { operation: "create-project", name: "Unauthorized", color: "teal" },
+    });
+    expect(parseToolErrorEnvelope(deniedProposal).code).toBe("forbidden");
+
+    // 1b. Conversely, with allowWriteProposals=false, even a write-scoped token reports read-only capabilities & 8 tools
+    const writeTokenInReadOnlyProcess = await connectInMemoryMcpClient({
+      serviceUrl: address.baseUrl,
+      token: writeToken.token,
+      allowWriteProposals: false,
+    });
+    const roProcessCaps = parseMcpCapabilitiesResponseV1(
+      (
+        await writeTokenInReadOnlyProcess.callTool({
+          name: "daysplice_get_capabilities",
+          arguments: {},
+        })
+      ).structuredContent,
+    );
+    expect(roProcessCaps.mode).toBe("read-only");
+    expect(roProcessCaps.writesEnabled).toBe(false);
+    expect(roProcessCaps.tools).toHaveLength(8);
+    const roProcessTools = await writeTokenInReadOnlyProcess.listTools();
+    expect(roProcessTools.tools).toHaveLength(8);
+    expect(roProcessTools.tools.some((t) => t.name.includes("propose"))).toBe(false);
+    const blockedInRoProcess = await writeTokenInReadOnlyProcess.callTool({
+      name: "daysplice_propose_project_edit",
+      arguments: { operation: "create-project", name: "Blocked RO Process", color: "teal" },
+    });
+    expect(parseToolErrorEnvelope(blockedInRoProcess).code).toBe("read-only-mode");
+    expect(repo.listAgentProposals().proposals).toHaveLength(0);
+
+    // 2. Authorized write-proposal client registers 13 tools (8 read + 5 proposal tools) and NO approve tool
+    const client = await connectInMemoryMcpClient({
+      serviceUrl: address.baseUrl,
+      token: writeToken.token,
+      allowWriteProposals: true,
+    });
+    const listed = await client.listTools();
+    expect(listed.tools).toHaveLength(13);
+    expect(listed.tools.some((t) => t.name.includes("approve"))).toBe(false);
+
+    const selfApproveAttempt = await client.callTool({
+      name: "daysplice_approve_proposal",
+      arguments: { proposalId: "prop-1" },
+    });
+    expect(parseToolErrorEnvelope(selfApproveAttempt).code).toBe("read-only-mode");
+
+    // 3. Propose an overlapping entry with default reject -> returns structured entry-conflict with conflicts[]
+    const conflictRes = await client.callTool({
+      name: "daysplice_propose_entry_edit",
+      arguments: {
+        operation: "create-entry",
+        deviceId: "work-laptop",
+        label: "Colliding Call",
+        start: "2026-03-09T14:35:00.000Z",
+        end: "2026-03-09T14:55:00.000Z",
+      },
+    });
+    expect(parseToolErrorEnvelope(conflictRes).code).toBe("entry-conflict");
+
+    // 4. Propose valid entry, project, and category edits
+    const entryProp = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_propose_entry_edit",
+          arguments: {
+            operation: "create-entry",
+            deviceId: "work-laptop",
+            label: "MCP Design Review",
+            note: "Secret note redacted without read:notes",
+            start: "2026-03-09T17:00:00.000Z",
+            end: "2026-03-09T17:30:00.000Z",
+            projectId: atlasId,
+            categoryId: meetingId,
+            idempotencyKey: "mcp-design-review-1",
+            rationale: "Capture offline design sync.",
+          },
+        })
+      ).structuredContent,
+    );
+    expect(entryProp.proposal.status).toBe("pending");
+    expect(entryProp.proposal.preview.noteRedacted).toBe(true);
+    expect(entryProp.proposal.preview.proposedNote).toBeNull();
+
+    // Duplicate retry with same idempotencyKey fails with duplicate-proposal
+    const dupRes = await client.callTool({
+      name: "daysplice_propose_entry_edit",
+      arguments: {
+        operation: "create-entry",
+        deviceId: "work-laptop",
+        label: "MCP Design Review",
+        start: "2026-03-09T17:00:00.000Z",
+        end: "2026-03-09T17:30:00.000Z",
+        idempotencyKey: "mcp-design-review-1",
+      },
+    });
+    expect(parseToolErrorEnvelope(dupRes).code).toBe("duplicate-proposal");
+
+    const projProp = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_propose_project_edit",
+          arguments: {
+            operation: "create-project",
+            name: "Orbit",
+            color: "mint",
+          },
+        })
+      ).structuredContent,
+    );
+    const catProp = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_propose_category_edit",
+          arguments: {
+            operation: "create-category",
+            name: "Mentoring",
+            color: "gold",
+          },
+        })
+      ).structuredContent,
+    );
+
+    // 5. Agent cancels category proposal before approval
+    const cancelled = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_cancel_proposal",
+          arguments: { proposalId: catProp.proposal.id },
+        })
+      ).structuredContent,
+    );
+    expect(cancelled.proposal.status).toBe("cancelled");
+
+    // 6. Human approves entry proposal via distinct authenticated UI session
+    const uiSessionRes = await fetch(`${address.baseUrl}${SESSION_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: address.baseUrl,
+        [UI_BOOTSTRAP_HEADER_NAME]: bootstrapSecret,
+      },
+    });
+    expect(uiSessionRes.status).toBe(200);
+    const cookie = (uiSessionRes.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const { csrfToken } = (await uiSessionRes.json()) as { csrfToken: string };
+
+    const approveEntryRes = await fetch(
+      `${address.baseUrl}${EDIT_PROPOSALS_ENDPOINT_PATH}/${entryProp.proposal.id}/approve`,
+      {
+        method: "POST",
+        headers: {
+          origin: address.baseUrl,
+          cookie,
+          [UI_CSRF_HEADER_NAME]: csrfToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          previewHash: entryProp.proposal.previewHash,
+          expectedRevision: entryProp.proposal.baseRevision,
+        }),
+      },
+    );
+    expect(approveEntryRes.status).toBe(200);
+
+    // Approving projProp now fails with 409 revision-conflict because approving entryProp incremented revision!
+    const staleProjApprove = await fetch(
+      `${address.baseUrl}${EDIT_PROPOSALS_ENDPOINT_PATH}/${projProp.proposal.id}/approve`,
+      {
+        method: "POST",
+        headers: {
+          origin: address.baseUrl,
+          cookie,
+          [UI_CSRF_HEADER_NAME]: csrfToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          previewHash: projProp.proposal.previewHash,
+          expectedRevision: projProp.proposal.baseRevision,
+        }),
+      },
+    );
+    expect(staleProjApprove.status).toBe(409);
+
+    // 7. MCP client observes approved status & new timeline entry, then UI Undo reverts it cleanly
+    const listedProposals = parseMcpProposalsListResponseV1(
+      (await client.callTool({ name: "daysplice_list_proposals", arguments: {} }))
+        .structuredContent,
+    );
+    expect(
+      listedProposals.proposals.find((p) => p.id === entryProp.proposal.id)?.status,
+    ).toBe("approved");
+    expect(
+      listedProposals.proposals.find((p) => p.id === catProp.proposal.id)?.status,
+    ).toBe("cancelled");
+
+    const editedAfterApprove = parseMcpEditedTimelineResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_get_edited_timeline",
+          arguments: { deviceId: "work-laptop", date: "2026-03-09" },
+        })
+      ).structuredContent,
+    );
+    expect(editedAfterApprove.edited.entries.some((e) => e.label === "MCP Design Review")).toBe(
+      true,
+    );
+
+    const undoRes = await fetch(`${address.baseUrl}${EDIT_UNDO_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: address.baseUrl,
+        cookie,
+        [UI_CSRF_HEADER_NAME]: csrfToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ expectedRevision: editedAfterApprove.revision }),
+    });
+    expect(undoRes.status).toBe(200);
+    expect(
+      repo.listDeviceState("work-laptop").entries.some((e) => e.label === "MCP Design Review"),
+    ).toBe(false);
+    expect(repo.listRevisions().revisions.some((r) => r.actorKind === "mcp-approved")).toBe(true);
   });
 });
