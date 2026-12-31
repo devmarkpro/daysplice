@@ -22,6 +22,7 @@ import type {
   RejectAgentProposalResponseV1,
   ReplaceRulesRequestV1,
   ReportSummaryResponseV1,
+  RollupSummaryResponseV1,
   RestoreCorrectionRequestV1,
   RevisionsResponseV1,
   RulesPreviewResponseV1,
@@ -35,23 +36,45 @@ import type {
 } from "../../contracts/index.ts";
 import {
   addCalendarDays,
+  addCalendarMonths,
   buildReportRangeQuery,
+  countInclusiveCalendarDays,
   createDefaultGlobalCategories,
   formatLocalDateInTimeZone,
   getLocalWeekRange,
+  getMonthKeyForDate,
+  getQuarterKeyForDate,
+  getYearKeyForDate,
   isValidIsoDate,
+  MAX_LONG_RANGE_DAYS,
   UNASSIGNED_FILTER_VALUE,
+  type LongRangeHorizon,
   type ReportRangePreset,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
-import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
+import {
+  DayspliceApiError,
+  type DayspliceClient,
+  type RollupSummaryQuery,
+} from "../api/index.ts";
 import { parseWorkspaceRoute, type WorkspaceRoute } from "./workspaceRoute.ts";
 import { useWorkspaceHistory } from "./useWorkspaceHistory.ts";
 import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
 
 export type ReviewMode = "live" | "demo";
 export type TimelineViewBasis = "edited" | "observed";
-export type TimelineRangeView = "day" | "week" | "reports";
+export type TimelineRangeView =
+  | "day"
+  | "week"
+  | "month"
+  | "quarter"
+  | "year"
+  | "custom"
+  | "reports";
+
+export function isLongRangeHorizonView(view: TimelineRangeView): view is LongRangeHorizon {
+  return view === "month" || view === "quarter" || view === "year" || view === "custom";
+}
 
 export interface LoadError {
   readonly message: string;
@@ -105,12 +128,17 @@ export interface DayReviewController {
   readonly loadEditorDay: DayspliceClient["getEditedTimeline"];
   readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportSummary: AsyncResource<ReportSummaryResponseV1> | null;
+  readonly rollupSummary: AsyncResource<RollupSummaryResponseV1> | null;
   readonly reportPreset: ReportRangePreset;
   readonly reportCustomStartDate: string;
   readonly reportCustomEndDate: string;
   readonly reportRangeError: string | null;
   readonly setReportPreset: (preset: ReportRangePreset) => void;
   readonly setReportCustomDates: (startDate: string, endDate: string) => void;
+  readonly customStartDate: string;
+  readonly customEndDate: string;
+  readonly customRangeError: string | null;
+  readonly setCustomDates: (startDate: string, endDate: string) => void;
   readonly catalogProjects: readonly ProjectV1[];
   readonly catalogCategories: readonly CategoryV1[];
   readonly selectedDeviceId: string | null;
@@ -126,6 +154,12 @@ export interface DayReviewController {
   readonly goToNextDay: () => void;
   readonly goToPreviousWeek: () => void;
   readonly goToNextWeek: () => void;
+  readonly goToPreviousMonth: () => void;
+  readonly goToNextMonth: () => void;
+  readonly goToPreviousQuarter: () => void;
+  readonly goToNextQuarter: () => void;
+  readonly goToPreviousYear: () => void;
+  readonly goToNextYear: () => void;
   readonly goToToday: () => void;
   readonly retry: () => void;
   readonly refreshTimeline: () => void;
@@ -279,6 +313,29 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     startDate: urlDefaults.reportStart ?? "",
     endDate: urlDefaults.reportEnd ?? "",
   }));
+  const [customHorizonDatesByMode, setCustomHorizonDatesByMode] = useState<
+    Readonly<
+      Record<
+        ReviewMode,
+        {
+          readonly touched: boolean;
+          readonly startDate: string;
+          readonly endDate: string;
+        }
+      >
+    >
+  >(() => {
+    const urlCustom = {
+      touched: urlDefaults.customStart !== null && urlDefaults.customEnd !== null,
+      startDate: urlDefaults.customStart ?? "",
+      endDate: urlDefaults.customEnd ?? "",
+    };
+    const empty = { touched: false, startDate: "", endDate: "" };
+    return {
+      live: urlDefaults.mode !== "demo" ? urlCustom : empty,
+      demo: urlDefaults.mode === "demo" ? urlCustom : empty,
+    };
+  });
   const [attempt, setAttempt] = useState(0);
   const [mutationRefresh, setMutationRefresh] = useState(0);
   const [isMutating, setIsMutating] = useState(false);
@@ -368,6 +425,18 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     readonly baseKey: string;
     readonly refreshVersion: number;
     readonly resource: AsyncResource<ReportSummaryResponseV1>;
+  }>(() => ({
+    client: activeClient,
+    baseKey: "",
+    refreshVersion: -1,
+    resource: { status: "loading" },
+  }));
+
+  const [rollupEntry, setRollupEntry] = useState<{
+    readonly client: DayspliceClient;
+    readonly baseKey: string;
+    readonly refreshVersion: number;
+    readonly resource: AsyncResource<RollupSummaryResponseV1>;
   }>(() => ({
     client: activeClient,
     baseKey: "",
@@ -745,6 +814,140 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     mutationRefresh,
   ]);
 
+  const customHorizonDates = customHorizonDatesByMode[mode];
+  const effectiveCustomStartDate = customHorizonDates.touched
+    ? customHorizonDates.startDate
+    : selectedDate !== null
+      ? addCalendarDays(selectedDate, -29)
+      : "";
+  const effectiveCustomEndDate = customHorizonDates.touched
+    ? customHorizonDates.endDate
+    : (selectedDate ?? "");
+
+  const rollupQueryResolution = useMemo<
+    | { readonly ok: true; readonly query: RollupSummaryQuery }
+    | { readonly ok: false; readonly message: string }
+    | null
+  >(() => {
+    if (
+      !isLongRangeHorizonView(rangeView) ||
+      selectedDeviceId === null ||
+      selectedDate === null ||
+      reportingTimeZone === null
+    ) {
+      return null;
+    }
+    const shared = {
+      deviceId: selectedDeviceId,
+      basis: viewBasis,
+      projectId: organizationFilter.projectId,
+      categoryId: organizationFilter.categoryId,
+    };
+    if (rangeView === "month") {
+      return { ok: true, query: { ...shared, horizon: "month", month: getMonthKeyForDate(selectedDate) } };
+    }
+    if (rangeView === "quarter") {
+      return {
+        ok: true,
+        query: { ...shared, horizon: "quarter", quarter: getQuarterKeyForDate(selectedDate) },
+      };
+    }
+    if (rangeView === "year") {
+      return { ok: true, query: { ...shared, horizon: "year", year: getYearKeyForDate(selectedDate) } };
+    }
+    if (!isValidIsoDate(effectiveCustomStartDate) || !isValidIsoDate(effectiveCustomEndDate)) {
+      return { ok: false, message: "Choose valid start and end dates for the custom range." };
+    }
+    if (effectiveCustomEndDate < effectiveCustomStartDate) {
+      return { ok: false, message: "End date must be on or after start date." };
+    }
+    const dayCount = countInclusiveCalendarDays(effectiveCustomStartDate, effectiveCustomEndDate);
+    if (dayCount > MAX_LONG_RANGE_DAYS) {
+      return {
+        ok: false,
+        message: `Custom range cannot exceed ${String(MAX_LONG_RANGE_DAYS)} calendar days (selected ${String(dayCount)} days).`,
+      };
+    }
+    return {
+      ok: true,
+      query: {
+        ...shared,
+        horizon: "custom",
+        startDate: effectiveCustomStartDate,
+        endDate: effectiveCustomEndDate,
+      },
+    };
+  }, [
+    rangeView,
+    selectedDeviceId,
+    selectedDate,
+    reportingTimeZone,
+    viewBasis,
+    organizationFilter.projectId,
+    organizationFilter.categoryId,
+    effectiveCustomStartDate,
+    effectiveCustomEndDate,
+  ]);
+
+  const customRangeError =
+    rollupQueryResolution !== null && !rollupQueryResolution.ok
+      ? rollupQueryResolution.message
+      : null;
+
+  const rollupBaseKey =
+    rollupQueryResolution !== null && rollupQueryResolution.ok
+      ? `${scopeKey}:${JSON.stringify(rollupQueryResolution.query)}`
+      : "";
+
+  // 3d. Load long-range rollup when in Month, Quarter, Year, or Custom horizon view
+  useEffect(() => {
+    if (
+      !isLongRangeHorizonView(rangeView) ||
+      rollupQueryResolution === null ||
+      !rollupQueryResolution.ok ||
+      rollupBaseKey === ""
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const rollupQuery = rollupQueryResolution.query;
+    const baseKey = rollupBaseKey;
+    const targetRefreshVersion = mutationRefresh;
+
+    async function loadRollup(): Promise<void> {
+      try {
+        const data = await activeClient.getRollupSummary(rollupQuery, controller.signal);
+        if (!controller.signal.aborted) {
+          setRollupEntry({
+            client: activeClient,
+            baseKey,
+            refreshVersion: targetRefreshVersion,
+            resource: { status: "ready", data },
+          });
+        }
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setRollupEntry({
+          client: activeClient,
+          baseKey,
+          refreshVersion: targetRefreshVersion,
+          resource: {
+            status: "error",
+            error: toLoadError(error, "Unable to load long-range activity rollup."),
+          },
+        });
+      }
+    }
+
+    void loadRollup();
+    return () => {
+      controller.abort();
+    };
+  }, [rangeView, activeClient, rollupQueryResolution, rollupBaseKey, mutationRefresh]);
+
   let timeline: AsyncResource<EditedTimelineResponseV1> | null = null;
   let isDayRefreshing = false;
   if (timelineBaseKey !== "") {
@@ -772,16 +975,30 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     isReportRefreshing = matchesBase && reportEntry.refreshVersion !== mutationRefresh;
   }
 
+  let rollupSummary: AsyncResource<RollupSummaryResponseV1> | null = null;
+  let isRollupRefreshing = false;
+  if (rollupBaseKey !== "") {
+    const matchesBase =
+      rollupEntry.client === activeClient && rollupEntry.baseKey === rollupBaseKey;
+    rollupSummary = matchesBase ? rollupEntry.resource : { status: "loading" };
+    isRollupRefreshing = matchesBase && rollupEntry.refreshVersion !== mutationRefresh;
+  }
+
   const isRefreshing =
     rangeView === "reports"
       ? isReportRefreshing
-      : rangeView === "week"
-        ? isWeekRefreshing
-        : isDayRefreshing;
+      : isLongRangeHorizonView(rangeView)
+        ? isRollupRefreshing
+        : rangeView === "week"
+          ? isWeekRefreshing
+          : isDayRefreshing;
   const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
   const fallbackCatalogSource =
     (rangeView === "reports" && reportSummary?.status === "ready" ? reportSummary.data : null) ??
+    (isLongRangeHorizonView(rangeView) && rollupSummary?.status === "ready"
+      ? rollupSummary.data
+      : null) ??
     (activeTimelineResource?.status === "ready" ? activeTimelineResource.data : null) ??
     (timelineEntry.client === activeClient && timelineEntry.resource.status === "ready"
       ? timelineEntry.resource.data
@@ -791,6 +1008,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       : null) ??
     (reportEntry.client === activeClient && reportEntry.resource.status === "ready"
       ? reportEntry.resource.data
+      : null) ??
+    (rollupEntry.client === activeClient && rollupEntry.resource.status === "ready"
+      ? rollupEntry.resource.data
       : null);
 
   const catalogProjects = useMemo(
@@ -806,13 +1026,16 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     if (rangeView === "reports") {
       currentRevisionRef.current =
         reportSummary?.status === "ready" ? reportSummary.data.revision : undefined;
+    } else if (isLongRangeHorizonView(rangeView)) {
+      currentRevisionRef.current =
+        rollupSummary?.status === "ready" ? rollupSummary.data.revision : undefined;
     } else {
       currentRevisionRef.current =
         activeTimelineResource?.status === "ready"
           ? activeTimelineResource.data.revision
           : undefined;
     }
-  }, [rangeView, activeTimelineResource, reportSummary]);
+  }, [rangeView, activeTimelineResource, reportSummary, rollupSummary]);
 
   const announce = useCallback((text: string) => {
     announcementIdRef.current += 1;
@@ -1153,13 +1376,17 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       ? reportSummary?.status === "ready"
         ? reportSummary.data
         : null
-      : rangeView === "week"
-        ? weekTimeline?.status === "ready"
-          ? weekTimeline.data
+      : isLongRangeHorizonView(rangeView)
+        ? rollupSummary?.status === "ready"
+          ? rollupSummary.data
           : null
-        : timeline?.status === "ready"
-          ? timeline.data
-          : null;
+        : rangeView === "week"
+          ? weekTimeline?.status === "ready"
+            ? weekTimeline.data
+            : null
+          : timeline?.status === "ready"
+            ? timeline.data
+            : null;
   const loadedProjects = latestCatalogData?.projects;
   const loadedCategories = latestCatalogData?.categories;
 
@@ -1375,12 +1602,22 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setReportPresetState("custom");
     setReportCustomDatesState({ touched: true, startDate, endDate });
   }, []);
+  const setCustomDates = useCallback(
+    (startDate: string, endDate: string) => {
+      setCustomHorizonDatesByMode((current) => ({
+        ...current,
+        [mode]: { touched: true, startDate, endDate },
+      }));
+    },
+    [mode],
+  );
 
   useWorkspaceHistory({
     mode, rangeView, viewBasis, reportPreset,
     date: dateByMode[mode], device: preferredDeviceByMode[mode],
     projectFilter: organizationFilter.projectId, categoryFilter: organizationFilter.categoryId,
     reportStart: effectiveReportCustomStart, reportEnd: effectiveReportCustomEnd,
+    customStart: effectiveCustomStartDate, customEnd: effectiveCustomEndDate,
   }, selectedDate, (route) => {
     setMode(route.mode);
     setRangeView(route.rangeView);
@@ -1390,6 +1627,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setDateByMode((current) => ({ ...current, [route.mode]: route.date }));
     setReportPreset(route.reportPreset);
     setReportCustomDatesState({ touched: route.reportStart !== null && route.reportEnd !== null, startDate: route.reportStart ?? "", endDate: route.reportEnd ?? "" });
+    setCustomHorizonDatesByMode((current) => ({
+      ...current,
+      [route.mode]: {
+        touched: route.customStart !== null && route.customEnd !== null,
+        startDate: route.customStart ?? "",
+        endDate: route.customEnd ?? "",
+      },
+    }));
     options.onHistoryRestore(route);
   });
 
@@ -1448,6 +1693,60 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setDateByMode((current) => ({ ...current, [mode]: next }));
   }, [mode, selectedDate]);
 
+  const goToPreviousMonth = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const prev = addCalendarMonths(selectedDate, -1);
+    setDateByMode((current) => ({ ...current, [mode]: prev }));
+  }, [mode, selectedDate]);
+
+  const goToNextMonth = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const next = addCalendarMonths(selectedDate, 1);
+    setDateByMode((current) => ({ ...current, [mode]: next }));
+  }, [mode, selectedDate]);
+
+  const goToPreviousQuarter = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const prev = addCalendarMonths(selectedDate, -3);
+    setDateByMode((current) => ({ ...current, [mode]: prev }));
+  }, [mode, selectedDate]);
+
+  const goToNextQuarter = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const next = addCalendarMonths(selectedDate, 3);
+    setDateByMode((current) => ({ ...current, [mode]: next }));
+  }, [mode, selectedDate]);
+
+  const goToPreviousYear = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const prev = addCalendarMonths(selectedDate, -12);
+    setDateByMode((current) => ({ ...current, [mode]: prev }));
+  }, [mode, selectedDate]);
+
+  const goToNextYear = useCallback(() => {
+    if (selectedDate === null) {
+      return;
+    }
+    setMutationError(null);
+    const next = addCalendarMonths(selectedDate, 12);
+    setDateByMode((current) => ({ ...current, [mode]: next }));
+  }, [mode, selectedDate]);
+
   const goToToday = useCallback(() => {
     if (todayDate === null) {
       return;
@@ -1486,6 +1785,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     timeline,
     weekTimeline,
     reportSummary,
+    rollupSummary,
     loadEditorDay,
     loadReportSummary,
     reportPreset,
@@ -1494,6 +1794,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     reportRangeError,
     setReportPreset,
     setReportCustomDates,
+    customStartDate: effectiveCustomStartDate,
+    customEndDate: effectiveCustomEndDate,
+    customRangeError,
+    setCustomDates,
     catalogProjects,
     catalogCategories,
     selectedDeviceId,
@@ -1509,6 +1813,12 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     goToNextDay,
     goToPreviousWeek,
     goToNextWeek,
+    goToPreviousMonth,
+    goToNextMonth,
+    goToPreviousQuarter,
+    goToNextQuarter,
+    goToPreviousYear,
+    goToNextYear,
     goToToday,
     retry,
     refreshTimeline,

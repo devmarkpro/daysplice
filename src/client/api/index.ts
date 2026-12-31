@@ -3,6 +3,7 @@ export {
   DayspliceApiError,
   type DayspliceClient,
   type ReportSummaryQuery,
+  type RollupSummaryQuery,
 } from "./client.ts";
 export { createHttpTransport, type HttpTransportOptions } from "./httpTransport.ts";
 export type {

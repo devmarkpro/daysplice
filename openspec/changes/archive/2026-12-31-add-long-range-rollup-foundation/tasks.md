@@ -1,0 +1,21 @@
+# Tasks: Add long-range rollup foundation and horizon navigation (#64)
+
+- [x] 1. Pure domain horizon bounds and rollup assembly (`src/domain/horizons.ts`, `src/domain/longRangeRollup.ts`, `src/domain/index.ts`)
+  - [x] 1.1 Implement calendar-accurate `Month`, `Quarter`, `Year` (leap-year aware), and `Custom` (`1..366` days) range bounds, ISO week keys, period stepping, formatting, and adaptive granularity in `src/domain/horizons.ts`.
+  - [x] 1.2 Implement privacy-safe `extractDailyRollupFactsFromChunk` and `assembleLongRangeRollup` in `src/domain/longRangeRollup.ts` reusing `resolveSpanAttribution` and organization filter matching with exact millisecond conservation across totals, breakdowns, and day/week/month buckets.
+  - [x] 1.3 Add comprehensive unit tests (`tests/domain/horizons.test.ts`, `tests/domain/longRangeRollup.test.ts`) covering leap years, DST spring-forward/fall-back/midnight transitions (verified against Node 26 `Temporal`), Observed vs Edited parity against `computeActivityReport`, website attribution, filters, top-N + `otherAttribution` conservation, and incomplete/missing coverage.
+- [x] 2. Versioned rollup contract and fixture (`src/contracts/rollups.ts`, `src/contracts/index.ts`, `fixtures/contracts/rollup-summary.v1.json`)
+  - [x] 2.1 Define `REPORTS_ROLLUP_ENDPOINT_PATH`, query schemas, and `rollupSummaryResponseV1Schema` with full `.superRefine` conservation and coverage invariants.
+  - [x] 2.2 Create `fixtures/contracts/rollup-summary.v1.json` and contract tests (`tests/contracts/rollups.contract.test.ts`).
+- [x] 3. Server chunked aggregation and privacy-safe in-memory daily cache (`src/server/config.ts`, `src/server/rollupCache.ts`, `src/server/routes/reports.ts`, `src/server/app.ts`)
+  - [x] 3.1 Add bounded rollup configuration (`maxChunksPerRequest`, `cacheMaxEntries`, `cacheTtlMs`) to `src/server/config.ts` and implement bounded process-local `DailyRollupCache` in `src/server/rollupCache.ts`.
+  - [x] 3.2 Implement `GET /api/v1/reports/rollup` in `src/server/routes/reports.ts` using chunked reads through the single read-only `ActivityWatchAdapter`, single synchronous SQLite read snapshot, abort handling, and explicit chunk-budget partial-coverage reporting while leaving all 14-day caps unchanged.
+  - [x] 3.3 Add server integration tests (`tests/server/rollups.routes.test.ts`) verifying multi-month/year chunked reads, exact Observed/Edited parity with single-day/week routes, cache hits/revision invalidation/today & partial-day bypass, offline/auth detection, chunk-budget partial coverage, zero SQLite writes on GET, 14-day raw caps intact, and API security policy enforcement.
+- [x] 4. Client API, multi-month/year Demo data, shared horizon navigation, URL routes, and foundation summary UI
+  - [x] 4.1 Add `getRollupSummary` to `DayspliceClient` (`src/client/api/client.ts`) and deterministic 2026 synthetic activity + `getRollupSummary` to `demoClient.ts` (`src/client/day-review/demoSyntheticYear.ts`, `src/client/day-review/demoClient.ts`), preserving `dense-week.v1.json` and existing empty dates.
+  - [x] 4.2 Extend `workspaceRoute.ts`, `useWorkspaceHistory.ts`, and `useDayReview.ts` for `day`, `week`, `month`, `quarter`, `year`, `custom`, and `reports` URL state, stepping, custom range validation, and filter/basis/device preservation.
+  - [x] 4.3 Add accessible `HorizonRollupFoundation` (`src/client/horizons/HorizonRollupFoundation.tsx`) and responsive masthead/toolbar integration in `DayReview.tsx` and `DayReview.module.css` with drill-down into Day, Week, and Month views.
+  - [x] 4.4 Add client unit and Playwright E2E tests (`tests/client/workspaceRoute.test.ts`, `tests/client/demoClient.test.ts`, `tests/client/horizons.ui.test.tsx`, `e2e/horizon-navigation.spec.ts`) covering all horizons, Back/Forward, filter preservation, drill-down, Demo mode, and responsive widths (`1440px`, `1024px`, `961px`, `390px`, `195px`).
+- [x] 5. Documentation, verification, review, and archive
+  - [x] 5.1 Update `AGENTS.md`, `README.md`, `docs/ROADMAP.md`, and `docs/DESIGN.md` with the new rollup endpoint, contract fixture, and horizon navigation decisions.
+  - [x] 5.2 Run full `npm run check`, complete independent Air and local CodeRabbit reviews, address validated findings, archive the OpenSpec change, and re-run `npm run check`.

@@ -1,0 +1,389 @@
+{
+  "contractVersion": "1.0",
+  "basis": "edited",
+  "reportingTimeZone": "UTC",
+  "device": {
+    "deviceId": "workstation-alpha",
+    "hostname": "workstation-alpha",
+    "windowBucketId": "aw-watcher-window_workstation-alpha",
+    "afkBucketId": "aw-watcher-afk_workstation-alpha",
+    "webBucketIds": ["aw-watcher-web-chrome_workstation-alpha"],
+    "watchers": {
+      "window": "present",
+      "afk": "present",
+      "web": "present"
+    }
+  },
+  "query": {
+    "horizon": "custom",
+    "startDate": "2026-02-28",
+    "endDate": "2026-03-02"
+  },
+  "range": {
+    "start": "2026-02-28T00:00:00.000Z",
+    "end": "2026-03-03T00:00:00.000Z",
+    "durationMs": 259200000,
+    "startDate": "2026-02-28",
+    "endDate": "2026-03-02",
+    "dayCount": 3
+  },
+  "recommendedGranularity": "day",
+  "state": "ok",
+  "truncated": true,
+  "incompleteRanges": [
+    {
+      "watcher": "window",
+      "bucketId": "aw-watcher-window_workstation-alpha",
+      "start": "2026-03-02T14:00:00.000Z",
+      "end": "2026-03-02T15:00:00.000Z",
+      "reason": "request-budget-exceeded"
+    }
+  ],
+  "coverage": {
+    "totalDays": 3,
+    "completeDays": 1,
+    "partialDays": 1,
+    "emptyDays": 1,
+    "missingWatcherDays": 0,
+    "activeDays": 2,
+    "webIncompleteDays": 0,
+    "truncated": true,
+    "incompleteRangeCount": 1,
+    "webIncompleteRangeCount": 0
+  },
+  "revision": 6,
+  "projects": [
+    {
+      "id": "proj-atlas",
+      "name": "Atlas",
+      "color": "teal",
+      "archivedAt": null,
+      "createdAt": "2026-02-28T00:00:00.000Z",
+      "updatedAt": "2026-02-28T00:00:00.000Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-development",
+      "name": "Development",
+      "color": "teal",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-02-28T00:00:00.000Z",
+      "updatedAt": "2026-02-28T00:00:00.000Z"
+    },
+    {
+      "id": "cat-meeting",
+      "name": "Meeting",
+      "color": "rose",
+      "scope": "global",
+      "projectId": null,
+      "archivedAt": null,
+      "createdAt": "2026-02-28T00:00:00.000Z",
+      "updatedAt": "2026-02-28T00:00:00.000Z"
+    }
+  ],
+  "filter": {
+    "projectId": null,
+    "categoryId": null
+  },
+  "totals": {
+    "rangeDurationMs": 259200000,
+    "totalActiveMs": 8100000,
+    "filteredActiveMs": 8100000,
+    "observedActiveMs": 7200000,
+    "manualEntryMs": 900000,
+    "unassignedAnyMs": 1800000,
+    "unassignedProjectMs": 1800000,
+    "unassignedCategoryMs": 1800000,
+    "unattributedMs": 900000,
+    "idleMs": 2700000,
+    "unknownMs": 1200000,
+    "hiddenMs": 300000
+  },
+  "byCategory": [
+    {
+      "categoryId": "cat-development",
+      "filterValue": "cat-development",
+      "name": "Development",
+      "color": "teal",
+      "archived": false,
+      "durationMs": 5400000,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "activeDays": 2
+    },
+    {
+      "categoryId": null,
+      "filterValue": "__unassigned__",
+      "name": "Unassigned",
+      "color": "slate",
+      "archived": false,
+      "durationMs": 1800000,
+      "shareRatio": 0.2222222222222222,
+      "percent": 22,
+      "activeDays": 1
+    },
+    {
+      "categoryId": "cat-meeting",
+      "filterValue": "cat-meeting",
+      "name": "Meeting",
+      "color": "rose",
+      "archived": false,
+      "durationMs": 900000,
+      "shareRatio": 0.1111111111111111,
+      "percent": 11,
+      "activeDays": 1
+    }
+  ],
+  "byProject": [
+    {
+      "projectId": "proj-atlas",
+      "filterValue": "proj-atlas",
+      "name": "Atlas",
+      "color": "teal",
+      "archived": false,
+      "durationMs": 6300000,
+      "shareRatio": 0.7777777777777778,
+      "percent": 78,
+      "activeDays": 2
+    },
+    {
+      "projectId": null,
+      "filterValue": "__unassigned__",
+      "name": "Unassigned",
+      "color": "slate",
+      "archived": false,
+      "durationMs": 1800000,
+      "shareRatio": 0.2222222222222222,
+      "percent": 22,
+      "activeDays": 1
+    }
+  ],
+  "byAttribution": [
+    {
+      "kind": "app",
+      "key": "app:Code Studio",
+      "label": "Code Studio",
+      "viaApps": [],
+      "durationMs": 5400000,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "activeDays": 2
+    },
+    {
+      "kind": "site",
+      "key": "site:docs.example",
+      "label": "docs.example",
+      "viaApps": ["Chrome"],
+      "durationMs": 1800000,
+      "shareRatio": 0.2222222222222222,
+      "percent": 22,
+      "activeDays": 1
+    },
+    {
+      "kind": "unattributed",
+      "key": "unattributed",
+      "label": "Unattributed",
+      "viaApps": [],
+      "durationMs": 900000,
+      "shareRatio": 0.1111111111111111,
+      "percent": 11,
+      "activeDays": 1
+    }
+  ],
+  "otherAttribution": {
+    "itemCount": 0,
+    "durationMs": 0,
+    "shareRatio": 0,
+    "percent": 0
+  },
+  "byDay": [
+    {
+      "localDate": "2026-02-28",
+      "weekKey": "2026-W09",
+      "monthKey": "2026-02",
+      "rangeDurationMs": 86400000,
+      "filteredActiveMs": 5400000,
+      "totalActiveMs": 5400000,
+      "observedActiveMs": 5400000,
+      "manualEntryMs": 0,
+      "idleMs": 1800000,
+      "unknownMs": 600000,
+      "hiddenMs": 0,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "coverageState": "complete",
+      "incomplete": false,
+      "webIncomplete": false,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 3600000 },
+        { "categoryId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 3600000 },
+        { "projectId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ]
+    },
+    {
+      "localDate": "2026-03-01",
+      "weekKey": "2026-W09",
+      "monthKey": "2026-03",
+      "rangeDurationMs": 86400000,
+      "filteredActiveMs": 0,
+      "totalActiveMs": 0,
+      "observedActiveMs": 0,
+      "manualEntryMs": 0,
+      "idleMs": 0,
+      "unknownMs": 0,
+      "hiddenMs": 0,
+      "shareRatio": 0,
+      "percent": 0,
+      "coverageState": "empty",
+      "incomplete": false,
+      "webIncomplete": false,
+      "byCategory": [],
+      "byProject": []
+    },
+    {
+      "localDate": "2026-03-02",
+      "weekKey": "2026-W10",
+      "monthKey": "2026-03",
+      "rangeDurationMs": 86400000,
+      "filteredActiveMs": 2700000,
+      "totalActiveMs": 2700000,
+      "observedActiveMs": 1800000,
+      "manualEntryMs": 900000,
+      "idleMs": 900000,
+      "unknownMs": 600000,
+      "hiddenMs": 300000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "coverageState": "partial",
+      "incomplete": true,
+      "webIncomplete": false,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 1800000 },
+        { "categoryId": "cat-meeting", "filterValue": "cat-meeting", "durationMs": 900000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 2700000 }
+      ]
+    }
+  ],
+  "byWeek": [
+    {
+      "weekKey": "2026-W09",
+      "weekStartDate": "2026-02-23",
+      "weekEndDate": "2026-03-01",
+      "clippedStartDate": "2026-02-28",
+      "clippedEndDate": "2026-03-01",
+      "dayCount": 2,
+      "activeDays": 1,
+      "partialDays": 0,
+      "missingWatcherDays": 0,
+      "rangeDurationMs": 172800000,
+      "filteredActiveMs": 5400000,
+      "totalActiveMs": 5400000,
+      "observedActiveMs": 5400000,
+      "manualEntryMs": 0,
+      "idleMs": 1800000,
+      "unknownMs": 600000,
+      "hiddenMs": 0,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 3600000 },
+        { "categoryId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 3600000 },
+        { "projectId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ]
+    },
+    {
+      "weekKey": "2026-W10",
+      "weekStartDate": "2026-03-02",
+      "weekEndDate": "2026-03-08",
+      "clippedStartDate": "2026-03-02",
+      "clippedEndDate": "2026-03-02",
+      "dayCount": 1,
+      "activeDays": 1,
+      "partialDays": 1,
+      "missingWatcherDays": 0,
+      "rangeDurationMs": 86400000,
+      "filteredActiveMs": 2700000,
+      "totalActiveMs": 2700000,
+      "observedActiveMs": 1800000,
+      "manualEntryMs": 900000,
+      "idleMs": 900000,
+      "unknownMs": 600000,
+      "hiddenMs": 300000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 1800000 },
+        { "categoryId": "cat-meeting", "filterValue": "cat-meeting", "durationMs": 900000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 2700000 }
+      ]
+    }
+  ],
+  "byMonth": [
+    {
+      "monthKey": "2026-02",
+      "clippedStartDate": "2026-02-28",
+      "clippedEndDate": "2026-02-28",
+      "dayCount": 1,
+      "activeDays": 1,
+      "partialDays": 0,
+      "missingWatcherDays": 0,
+      "rangeDurationMs": 86400000,
+      "filteredActiveMs": 5400000,
+      "totalActiveMs": 5400000,
+      "observedActiveMs": 5400000,
+      "manualEntryMs": 0,
+      "idleMs": 1800000,
+      "unknownMs": 600000,
+      "hiddenMs": 0,
+      "shareRatio": 0.6666666666666666,
+      "percent": 67,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 3600000 },
+        { "categoryId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 3600000 },
+        { "projectId": null, "filterValue": "__unassigned__", "durationMs": 1800000 }
+      ]
+    },
+    {
+      "monthKey": "2026-03",
+      "clippedStartDate": "2026-03-01",
+      "clippedEndDate": "2026-03-02",
+      "dayCount": 2,
+      "activeDays": 1,
+      "partialDays": 1,
+      "missingWatcherDays": 0,
+      "rangeDurationMs": 172800000,
+      "filteredActiveMs": 2700000,
+      "totalActiveMs": 2700000,
+      "observedActiveMs": 1800000,
+      "manualEntryMs": 900000,
+      "idleMs": 900000,
+      "unknownMs": 600000,
+      "hiddenMs": 300000,
+      "shareRatio": 0.3333333333333333,
+      "percent": 33,
+      "byCategory": [
+        { "categoryId": "cat-development", "filterValue": "cat-development", "durationMs": 1800000 },
+        { "categoryId": "cat-meeting", "filterValue": "cat-meeting", "durationMs": 900000 }
+      ],
+      "byProject": [
+        { "projectId": "proj-atlas", "filterValue": "proj-atlas", "durationMs": 2700000 }
+      ]
+    }
+  ]
+}

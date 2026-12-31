@@ -26,7 +26,7 @@ main.container {
   flex: none;
 }
 
-.page:has([data-range-view="reports"]) .masthead {
+.page:has([data-layout="full-width"]) .masthead {
   position: sticky;
   top: 0;
   z-index: 6;
@@ -63,7 +63,7 @@ main.container {
 
 .masthead .container {
   min-height: var(--ds-masthead-height);
-  gap: var(--ds-space-5);
+  gap: var(--ds-space-3);
   flex-wrap: wrap;
 }
 
@@ -78,7 +78,7 @@ main.container {
 
 .brand img { flex: none; width: var(--ds-mark-size); height: var(--ds-mark-size); }
 
-.navigation { align-self: stretch; }
+.navigation { align-self: stretch; gap: var(--ds-space-1); }
 .navigation button,
 .toolButton,
 .quickEdit,
@@ -2601,7 +2601,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   }
 }
 
-.workspace[data-range-view="reports"] {
+.workspace[data-layout="full-width"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -2742,16 +2742,16 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 /* The calendar owns the desktop scroll area, not a fixed-height region inside a longer page. */
 @media (min-width: 961px) and (min-height: 680px) {
-  .page:has(.workspace:not([data-range-view="reports"])):not(:has(.mastheadTools [aria-expanded="true"])) {
+  .page:has(.workspace:not([data-layout="full-width"])):not(:has(.mastheadTools [aria-expanded="true"])) {
     height: 100dvh;
   }
-  .workspace:not([data-range-view="reports"]) {
+  .workspace:not([data-layout="full-width"]) {
     flex: 1;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
   }
-  .workspace:not([data-range-view="reports"]) .timelinePanel,
+  .workspace:not([data-layout="full-width"]) .timelinePanel,
   .weekContainer {
     display: flex;
     flex-direction: column;
@@ -2760,7 +2760,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .timelineViewport, .weekContainer, .weekViewport { flex: 1; }
   .timelineViewport, .weekViewport { min-height: var(--ds-timeline-min-height); }
   .rail { overflow-y: auto; min-height: 0; border-radius: var(--ds-radius-panel); }
-  .page:has(.mastheadTools [aria-expanded="true"]) .workspace:not([data-range-view="reports"]) { flex: none; height: 80dvh; }
+  .page:has(.mastheadTools [aria-expanded="true"]) .workspace:not([data-layout="full-width"]) { flex: none; height: 80dvh; }
 }
 
 @media (max-width: 960px), (max-height: 679px) {
@@ -2903,12 +2903,20 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .swatches button { border-radius: 50%; }
 .swatches button[aria-pressed="true"] { outline: var(--ds-focus-ring); outline-offset: var(--ds-indicator-size); }
 
-@media (max-width: 1330px) {
+@media (max-width: 1520px) {
   .mastheadTools .toolButton > span:not([data-testid]), .toolbarRight .toolButton > span { display: none; }
-  .masthead .container { gap: var(--ds-space-3); }
+  .brand { margin-right: var(--ds-space-1); }
+}
+@media (max-width: 1330px) {
+  .masthead .container { gap: var(--ds-space-2); }
+  .navigation button { padding-inline: var(--ds-space-2); font-size: var(--ds-text-meta-size); }
+  .navigation .icon { display: none; }
   .brand { margin-right: 0; }
 }
 @media (min-width: 961px) and (max-width: 1200px) {
+  .masthead .container { gap: var(--ds-space-2); }
+  .navigation { gap: var(--ds-space-half); }
+  .navigation button { padding-inline: var(--ds-space-2); }
   .workspace[data-range-view="week"][data-focus="false"] {
     grid-template-columns: minmax(0, 1fr) var(--ds-week-rail-compact);
     --ds-week-column-min: var(--ds-week-column-compact);
@@ -2926,7 +2934,8 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 @media (max-width: 960px) {
   .masthead .container { padding-block: var(--ds-space-2); justify-content: space-between; }
-  .navigation { order: 3; }
+  .navigation { order: 3; align-self: auto; flex-wrap: wrap; }
+  .navigation button { height: auto; padding: var(--ds-space-1) var(--ds-space-2); }
   .mastheadTools { order: 4; }
   .sourceTools { margin-left: auto; border: 0; padding: 0; }
   .sidebar { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(var(--ds-summary-column-min), 100%),1fr)); align-items: start; }
@@ -2934,10 +2943,11 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .toolbarRight { margin-left: auto; }
 }
 @media (max-width: 760px) {
-  .masthead .container { display: grid; grid-template-columns: 1fr auto; gap: var(--ds-space-2); padding-bottom: 0; }
+  .masthead .container { display: grid; grid-template-columns: 1fr auto; gap: var(--ds-space-2); padding-bottom: var(--ds-space-2); }
   .sourceTools, .mastheadTools { gap: 0; }
-  .navigation { gap: var(--ds-space-1); }
-  .navigation button { padding: var(--ds-space-2); }
+  .navigation { grid-column: 1 / -1; gap: var(--ds-space-1); flex-wrap: wrap; }
+  .navigation button { padding: var(--ds-space-1) var(--ds-space-2); }
+  .mastheadTools { grid-column: 1 / -1; justify-content: flex-end; }
   .toolbarRight, .dateControls { width: 100%; justify-content: space-between; gap: var(--ds-space-1); }
   .toolbarRight .deviceControl { flex: 1; max-width: var(--ds-picker-width); }
   .toolbarRight .primaryButton { padding-inline: var(--ds-space-3); }
@@ -3022,13 +3032,13 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .weekRulerTick { padding-inline: var(--ds-space-1); }
 .weekBlock { justify-content: flex-start; }
 .weekBlockTitle { letter-spacing: -0.01em; }
-.workspace[data-range-view="reports"] .timelinePanel { background: none; border: none; box-shadow: none; }
-.workspace[data-range-view="reports"] .panelHeader { background: var(--ds-surface-slate); border-radius: var(--ds-radius-panel) var(--ds-radius-panel) 0 0; }
+.workspace[data-layout="full-width"] .timelinePanel { background: none; border: none; box-shadow: none; }
+.workspace[data-layout="full-width"] .panelHeader { background: var(--ds-surface-slate); border-radius: var(--ds-radius-panel) var(--ds-radius-panel) 0 0; }
 @media (min-width: 961px) {
   .workspace[data-focus="true"] .rail { display: none; }
 }
 @media (max-width: 960px) {
   .focusButton { display: none; }
-  .page:has([data-range-view="reports"]) .masthead { position: static; }
+  .page:has([data-layout="full-width"]) .masthead { position: static; }
 
 }

@@ -7,6 +7,7 @@ import {
   parseHealthResponseV1,
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
+  parseRollupSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -32,6 +33,8 @@ import {
   type PreviewRulesRequestV1,
   type ReplaceRulesRequestV1,
   type ReportSummaryResponseV1,
+  type RollupResponseQueryV1,
+  type RollupSummaryResponseV1,
   type RestoreCorrectionRequestV1,
   type RevisionsResponseV1,
   type RevisionSummaryV1,
@@ -47,10 +50,17 @@ import {
   type UpdateProjectRequestV1,
 } from "../../contracts/index.ts";
 import {
+  assembleLongRangeRollup,
   checkMergeCompatibility,
   compareLexicographically,
   computeActivityReport,
   createDefaultGlobalCategories,
+  extractDailyRollupFactsFromChunk,
+  formatLocalDateInTimeZone,
+  getLocalCustomRange,
+  getLocalMonthRange,
+  getLocalQuarterRange,
+  getLocalYearRange,
   MAX_REPORT_RANGE_DAYS,
   MAX_REPORT_RANGE_MS,
   materializeAssignmentRules,
@@ -68,15 +78,26 @@ import {
   validateSplitEntry,
   type AssignmentRule,
   type Category,
+  type DailyRollupFacts,
   type HiddenTimelineSpan,
   type ObservedIdleEventInput,
   type ObservedTimelineQuery,
   type ObservedWindowEventInput,
   type Project,
+  type ResolvedLongRangeBounds,
   type SavedTimelineEntry,
   type SpanFieldOverride,
 } from "../../domain/index.ts";
-import { DayspliceApiError, type DayspliceClient, type ReportSummaryQuery } from "../api/index.ts";
+import {
+  DayspliceApiError,
+  type DayspliceClient,
+  type ReportSummaryQuery,
+  type RollupSummaryQuery,
+} from "../api/index.ts";
+import {
+  enumerateDatesInRange,
+  generateDemoSyntheticYearEventsForDates,
+} from "./demoSyntheticYear.ts";
 
 const parsedDemoDataset = parseSyntheticActivityDatasetV1(denseWeekRaw);
 
@@ -236,6 +257,84 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
   ) : [];
   const undoStack: DemoSnapshot[] = [];
   const revisionLog: RevisionSummaryV1[] = [];
+  const demoDailyFactsCache = new Map<string, DailyRollupFacts>();
+
+  function getEvidenceForLocalDates(
+    device: DiscoveredDeviceV1,
+    dates: readonly string[],
+  ): {
+    readonly windowEvents: readonly ObservedWindowEventInput[];
+    readonly idleEvents: readonly ObservedIdleEventInput[];
+  } {
+    const base = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+    const generated = generateDemoSyntheticYearEventsForDates(
+      device,
+      dates,
+      parsedDemoDataset.reportingTimeZone,
+    );
+    if (generated.windowEvents.length === 0 && generated.idleEvents.length === 0) {
+      return base;
+    }
+    return {
+      windowEvents: [...base.windowEvents, ...generated.windowEvents],
+      idleEvents: [...base.idleEvents, ...generated.idleEvents],
+    };
+  }
+
+  function getOrComputeDemoDailyFacts(
+    device: DiscoveredDeviceV1,
+    localDate: string,
+  ): DailyRollupFacts {
+    const cacheKey = `${device.deviceId}\0${localDate}\0${String(revision)}`;
+    const cached = demoDailyFactsCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const evidence = getEvidenceForLocalDates(device, [localDate]);
+    const observed = reconstructObservedTimeline({
+      query: {
+        kind: "local-day",
+        deviceId: device.deviceId,
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        localDate,
+      },
+      windowEvents: evidence.windowEvents,
+      idleEvents: evidence.idleEvents,
+      ...(rules.length > 0 ? { rules } : {}),
+    });
+    const deviceEntries = entries.filter((item) => item.deviceId === device.deviceId);
+    const deviceHidden = hiddenSpans.filter((item) => item.deviceId === device.deviceId);
+    const deviceOverrides = fieldOverrides.filter((item) => item.deviceId === device.deviceId);
+    const edited = reconstructEditedTimeline({
+      deviceId: device.deviceId,
+      observed,
+      entries: deviceEntries,
+      hiddenSpans: deviceHidden,
+      fieldOverrides: deviceOverrides,
+    });
+    const watcherState: ActivityReadStateV1 =
+      device.watchers.window === "missing"
+        ? "missing-watcher"
+        : observed.spans.length === 0
+          ? "empty"
+          : "ok";
+    const [dayFacts] = extractDailyRollupFactsFromChunk({
+      dates: [localDate],
+      reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+      watcherState,
+      observed,
+      edited,
+      incompleteRanges: [],
+    });
+    if (dayFacts === undefined) {
+      throw new Error(`Failed to compute demo rollup facts for ${localDate}.`);
+    }
+    if (demoDailyFactsCache.size >= 1_200) {
+      demoDailyFactsCache.clear();
+    }
+    demoDailyFactsCache.set(cacheKey, dayFacts);
+    return dayFacts;
+  }
 
   const nextId = (
     prefix: "demo-entry" | "demo-hidden" | "demo-proj" | "demo-cat" | "demo-ovr",
@@ -451,9 +550,19 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       );
     }
 
-    const evidence = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+    const domainQuery = toDomainQuery(query);
+    const resolvedRange = resolveObservedTimelineRange(domainQuery);
+    const startDate = formatLocalDateInTimeZone(
+      resolvedRange.rangeStartMs,
+      parsedDemoDataset.reportingTimeZone,
+    );
+    const endDate = formatLocalDateInTimeZone(
+      Math.max(resolvedRange.rangeStartMs, resolvedRange.rangeEndMs - 1),
+      parsedDemoDataset.reportingTimeZone,
+    );
+    const evidence = getEvidenceForLocalDates(device, enumerateDatesInRange(startDate, endDate));
     const reconstructed = reconstructObservedTimeline({
-      query: toDomainQuery(query),
+      query: domainQuery,
       windowEvents: evidence.windowEvents,
       idleEvents: evidence.idleEvents,
       ...(rules.length > 0 ? { rules } : {}),
@@ -679,6 +788,95 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         byDay: report.byDay,
         intervals: report.intervals,
         coverageSpans: report.coverageSpans,
+      });
+    },
+
+    async getRollupSummary(query: RollupSummaryQuery): Promise<RollupSummaryResponseV1> {
+      const device = deviceMap.get(query.deviceId);
+      if (device === undefined) {
+        throw new DayspliceApiError(
+          "The requested demo device was not found.",
+          404,
+          "device-not-found",
+        );
+      }
+
+      let bounds: ResolvedLongRangeBounds;
+      let responseQuery: RollupResponseQueryV1;
+      try {
+        if (query.horizon === "month") {
+          bounds = getLocalMonthRange(query.month, parsedDemoDataset.reportingTimeZone);
+          responseQuery = { horizon: "month", month: query.month };
+        } else if (query.horizon === "quarter") {
+          bounds = getLocalQuarterRange(query.quarter, parsedDemoDataset.reportingTimeZone);
+          responseQuery = { horizon: "quarter", quarter: query.quarter };
+        } else if (query.horizon === "year") {
+          bounds = getLocalYearRange(query.year, parsedDemoDataset.reportingTimeZone);
+          responseQuery = { horizon: "year", year: query.year };
+        } else {
+          bounds = getLocalCustomRange(
+            query.startDate,
+            query.endDate,
+            parsedDemoDataset.reportingTimeZone,
+          );
+          responseQuery = {
+            horizon: "custom",
+            startDate: query.startDate,
+            endDate: query.endDate,
+          };
+        }
+      } catch (error: unknown) {
+        throw new DayspliceApiError(
+          error instanceof Error ? error.message : "Invalid rollup horizon bounds.",
+          400,
+          "invalid-request",
+        );
+      }
+
+      const dailyFacts = bounds.dates.map((localDate) =>
+        getOrComputeDemoDailyFacts(device, localDate),
+      );
+      const sortedProjects = sortCatalogItems(projects);
+      const sortedCategories = sortCatalogItems(categories);
+
+      const rollup = assembleLongRangeRollup({
+        basis: query.basis ?? "edited",
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        bounds,
+        dailyFacts,
+        deviceWindowWatcher: device.watchers.window,
+        projects: sortedProjects,
+        categories: sortedCategories,
+        filter: {
+          projectId: query.projectId ?? null,
+          categoryId: query.categoryId ?? null,
+        },
+      });
+
+      return parseRollupSummaryResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        basis: rollup.basis,
+        reportingTimeZone: rollup.reportingTimeZone,
+        device,
+        query: responseQuery,
+        range: rollup.range,
+        recommendedGranularity: rollup.recommendedGranularity,
+        state: rollup.state,
+        truncated: rollup.truncated,
+        incompleteRanges: rollup.incompleteRanges,
+        coverage: rollup.coverage,
+        revision,
+        projects: sortedProjects,
+        categories: sortedCategories,
+        filter: rollup.filter,
+        totals: rollup.totals,
+        byCategory: rollup.byCategory,
+        byProject: rollup.byProject,
+        byAttribution: rollup.byAttribution,
+        otherAttribution: rollup.otherAttribution,
+        byDay: rollup.byDay,
+        byWeek: rollup.byWeek,
+        byMonth: rollup.byMonth,
       });
     },
 
@@ -1335,7 +1533,18 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       }
       const domainQuery = toDomainQuery(request.query);
       const resolvedRange = resolveObservedTimelineRange(domainQuery);
-      const evidence = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+      const previewStartDate = formatLocalDateInTimeZone(
+        resolvedRange.rangeStartMs,
+        parsedDemoDataset.reportingTimeZone,
+      );
+      const previewEndDate = formatLocalDateInTimeZone(
+        Math.max(resolvedRange.rangeStartMs, resolvedRange.rangeEndMs - 1),
+        parsedDemoDataset.reportingTimeZone,
+      );
+      const evidence = getEvidenceForLocalDates(
+        device,
+        enumerateDatesInRange(previewStartDate, previewEndDate),
+      );
       const preview = previewAssignmentRuleset({
         query: domainQuery,
         windowEvents: evidence.windowEvents,

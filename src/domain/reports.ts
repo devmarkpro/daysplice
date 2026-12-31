@@ -328,19 +328,14 @@ function buildLocalDayBuckets(
   return buckets;
 }
 
-interface OrgCatalogLike {
+export interface OrgCatalogLike {
   readonly id: string;
   readonly name: string;
   readonly color: OrganizationColor;
   readonly archivedAt: string | null;
 }
 
-function buildOrgBreakdownEntries(
-  agg: ReadonlyMap<string, { readonly durationMs: number; readonly spanCount: number }>,
-  catalogById: ReadonlyMap<string, OrgCatalogLike>,
-  filteredActiveMs: number,
-  missingLabel: string,
-): {
+export interface OrgBreakdownRowBase {
   readonly id: string | null;
   readonly filterValue: string;
   readonly name: string;
@@ -349,37 +344,45 @@ function buildOrgBreakdownEntries(
   readonly durationMs: number;
   readonly shareRatio: number;
   readonly percent: number;
-  readonly spanCount: number;
-}[] {
-  const rows = [...agg.entries()].map(([key, stats]) => {
-    const shareRatio = filteredActiveMs > 0 ? stats.durationMs / filteredActiveMs : 0;
-    const percent = Math.round(shareRatio * 100);
-    if (key === UNASSIGNED_FILTER_VALUE) {
+}
+
+export function buildSharedOrgBreakdownRows<TStats extends { readonly durationMs: number }>(
+  agg: ReadonlyMap<string, TStats>,
+  catalogById: ReadonlyMap<string, OrgCatalogLike>,
+  filteredActiveMs: number,
+  missingLabel: string,
+): (OrgBreakdownRowBase & { readonly stats: TStats })[] {
+  const rows = [...agg.entries()]
+    .filter(([, stats]) => stats.durationMs > 0)
+    .map(([key, stats]) => {
+      const shareRatio = filteredActiveMs > 0 ? stats.durationMs / filteredActiveMs : 0;
+      const percent = Math.round(shareRatio * 100);
+      if (key === UNASSIGNED_FILTER_VALUE) {
+        return {
+          id: null,
+          filterValue: UNASSIGNED_FILTER_VALUE,
+          name: "Unassigned",
+          color: "slate" as OrganizationColor,
+          archived: false,
+          durationMs: stats.durationMs,
+          shareRatio,
+          percent,
+          stats,
+        };
+      }
+      const entity = catalogById.get(key);
       return {
-        id: null,
-        filterValue: UNASSIGNED_FILTER_VALUE,
-        name: "Unassigned",
-        color: "slate" as OrganizationColor,
-        archived: false,
+        id: key,
+        filterValue: key,
+        name: entity?.name ?? missingLabel,
+        color: entity?.color ?? ("slate" as OrganizationColor),
+        archived: entity !== undefined && entity.archivedAt !== null,
         durationMs: stats.durationMs,
         shareRatio,
         percent,
-        spanCount: stats.spanCount,
+        stats,
       };
-    }
-    const entity = catalogById.get(key);
-    return {
-      id: key,
-      filterValue: key,
-      name: entity?.name ?? missingLabel,
-      color: entity?.color ?? ("slate" as OrganizationColor),
-      archived: entity !== undefined && entity.archivedAt !== null,
-      durationMs: stats.durationMs,
-      shareRatio,
-      percent,
-      spanCount: stats.spanCount,
-    };
-  });
+    });
   rows.sort((left, right) => {
     if (right.durationMs !== left.durationMs) {
       return right.durationMs - left.durationMs;
@@ -393,6 +396,36 @@ function buildOrgBreakdownEntries(
     return compareLexicographically(left.name, right.name);
   });
   return rows;
+}
+
+export function compareAttributionRows(
+  left: { readonly kind: ReportAttributionKind; readonly label: string; readonly durationMs: number },
+  right: { readonly kind: ReportAttributionKind; readonly label: string; readonly durationMs: number },
+): number {
+  if (right.durationMs !== left.durationMs) {
+    return right.durationMs - left.durationMs;
+  }
+  if (left.kind === "unattributed" && right.kind !== "unattributed") {
+    return 1;
+  }
+  if (left.kind !== "unattributed" && right.kind === "unattributed") {
+    return -1;
+  }
+  return (
+    compareLexicographically(left.label, right.label) ||
+    compareLexicographically(left.kind, right.kind)
+  );
+}
+
+function buildOrgBreakdownEntries(
+  agg: ReadonlyMap<string, { readonly durationMs: number; readonly spanCount: number }>,
+  catalogById: ReadonlyMap<string, OrgCatalogLike>,
+  filteredActiveMs: number,
+  missingLabel: string,
+): (OrgBreakdownRowBase & { readonly spanCount: number })[] {
+  return buildSharedOrgBreakdownRows(agg, catalogById, filteredActiveMs, missingLabel).map(
+    ({ stats, ...base }) => ({ ...base, spanCount: stats.spanCount }),
+  );
 }
 
 /**
@@ -652,21 +685,7 @@ export function computeActivityReport(input: {
         spanCount: stats.spanCount,
       };
     })
-    .sort((left, right) => {
-      if (right.durationMs !== left.durationMs) {
-        return right.durationMs - left.durationMs;
-      }
-      if (left.kind === "unattributed" && right.kind !== "unattributed") {
-        return 1;
-      }
-      if (left.kind !== "unattributed" && right.kind === "unattributed") {
-        return -1;
-      }
-      return (
-        compareLexicographically(left.label, right.label) ||
-        compareLexicographically(left.kind, right.kind)
-      );
-    });
+    .sort(compareAttributionRows);
 
   const byDay: ReportDailyRow[] = dayBuckets.map((bucket) => {
     const shareRatio = filteredActiveMs > 0 ? bucket.filteredActiveMs / filteredActiveMs : 0;

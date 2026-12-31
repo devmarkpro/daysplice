@@ -6,7 +6,7 @@
 
 ## Workspace links
 
-Open `/day` for today, `/week/2026-03-09` for a specific week or `/reports/custom/2026-03-12/2026-03-14` for a date range.
+Open `/day` for today, `/week/2026-03-09` for a specific week, `/month/2026-03`, `/quarter/2026-Q1`, `/year/2026`, `/custom/2026-02-15/2026-03-20` for long-range rollups, or `/reports/custom/2026-03-12/2026-03-14` for a detailed report range.
 Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
@@ -96,7 +96,7 @@ See [docs/CLI.md](docs/CLI.md) for prebuilt release downloads, checksums, macOS 
 
 To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.
 
-Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, canonical observed timeline reconstruction, and shared activity reports (capped at 14 days / 336 hours) are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`), and `/api/v1/reports/summary?deviceId=...&date=YYYY-MM-DD&basis=edited` (or `start=...&end=...` with optional `projectId` and `categoryId`). Combined Observed/Edited timeline reads, organization catalog reads, assignment rule reads/previews/applies, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/organization`, `/api/v1/edits/projects`, `/api/v1/edits/categories`, `/api/v1/edits/overrides`, `/api/v1/edits/rules`, `/api/v1/edits/rules/preview`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
+Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, canonical observed timeline reconstruction, and shared activity reports (capped at 14 days / 336 hours) are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`), and `/api/v1/reports/summary?deviceId=...&date=YYYY-MM-DD&basis=edited` (or `start=...&end=...` with optional `projectId` and `categoryId`), plus bounded long-range rollups up to 366 calendar days at `/api/v1/reports/rollup?horizon=month&month=YYYY-MM&deviceId=...` (also supporting `quarter=YYYY-Qn`, `year=YYYY`, and `custom` with `startDate` and `endDate`). Combined Observed/Edited timeline reads, organization catalog reads, assignment rule reads/previews/applies, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/organization`, `/api/v1/edits/projects`, `/api/v1/edits/categories`, `/api/v1/edits/overrides`, `/api/v1/edits/rules`, `/api/v1/edits/rules/preview`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
 
 #### Configuration environment variables
 
@@ -126,6 +126,9 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_AW_MAX_REQUESTS` | `64` | Maximum upstream HTTP requests per bucket per read. |
 | `DAYSPLICE_AW_MAX_RANGE_MS` | `1209600000` (14d) | Maximum query range accepted by `/api/v1/activity` and `/api/v1/timeline`. |
 | `DAYSPLICE_AW_TIMEOUT_MS` | `5000` (5s) | Upstream request timeout for ActivityWatch reads. |
+| `DAYSPLICE_ROLLUP_MAX_CHUNKS` | `60` | Maximum `<=7`-day upstream read chunks per `/api/v1/reports/rollup` request (`1`–`366`). |
+| `DAYSPLICE_ROLLUP_CACHE_MAX_ENTRIES` | `800` | Maximum completed past-day aggregate entries kept in process memory for long-range rollups (`0` disables caching; never written to disk or containing private titles/URLs/notes). |
+| `DAYSPLICE_ROLLUP_CACHE_TTL_MS` | `600000` (10m) | In-memory TTL for cached completed past-day rollup facts (`0`–`86400000` ms). |
 | `DAYSPLICE_SERVE_CLIENT` | `true` | Set to `false` when running the API without static client serving. |
 | `DAYSPLICE_UI_BOOTSTRAP_SECRET` | Random per process | Optional shared bootstrap secret for establishing UI sessions via `POST /api/v1/session` (auto-generated by `npm run dev` between Vite proxy and Fastify; never logged). |
 | `DAYSPLICE_LOG` | `false` | Enable Fastify request logging with headers, keys, queries, notes, and payloads redacted. |

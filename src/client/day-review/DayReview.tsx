@@ -17,18 +17,27 @@ import type {
 import {
   computeFilteredActiveDurationMs,
   preferOverview,
+  formatLocalCustomRangeLabel,
   formatLocalDateLabel,
   formatLocalDateTimePreview,
+  formatLocalMonthLabel,
+  formatLocalQuarterLabel,
   formatLocalWeekRangeLabel,
+  formatLocalYearLabel,
   getLocalDateTimeInputParts,
   getLocalWeekDates,
+  getMonthKeyForDate,
+  getQuarterKeyForDate,
   getTimelineSpanSelectionKey,
+  getYearKeyForDate,
   getZonedDateTimeParts,
+  isValidIsoDate,
   sliceWeeklyEditedTimeline,
   type ReportRangePreset,
   type WeeklyGesturePreview,
 } from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
+import { HorizonRollupFoundation } from "../horizons/HorizonRollupFoundation.tsx";
 import {
   ReportsWorkspace,
   type ReportUiSnapshot,
@@ -50,6 +59,7 @@ import { OrganizationPanel } from "./OrganizationPanel.tsx";
 import { RulesPanel } from "./RulesPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import {
+  isLongRangeHorizonView,
   useDayReview,
   type LoadError,
   type ReviewMode,
@@ -131,6 +141,9 @@ function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): stri
   if (review.rangeView === "reports" && review.reportSummary?.status === "ready") {
     return review.reportSummary.data.reportingTimeZone;
   }
+  if (isLongRangeHorizonView(review.rangeView) && review.rollupSummary?.status === "ready") {
+    return review.rollupSummary.data.reportingTimeZone;
+  }
   const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   if (activeTimeline?.status === "ready") {
     return activeTimeline.data.reportingTimeZone;
@@ -151,7 +164,7 @@ function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError 
   if (review.devices.status === "error") {
     return review.devices.error;
   }
-  if (review.rangeView === "reports") {
+  if (review.rangeView === "reports" || isLongRangeHorizonView(review.rangeView)) {
     return null;
   }
   const activeTimeline = review.rangeView === "week" ? review.weekTimeline : review.timeline;
@@ -263,11 +276,17 @@ export function DayReview({
     ...(initialRangeView !== undefined ? { initialRangeView } : {}),
   });
 
+  const isLongRangeView = isLongRangeHorizonView(review.rangeView);
+  const isFullWidthView = review.rangeView === "reports" || isLongRangeView;
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   const readyReport =
     review.rangeView === "reports" && review.reportSummary?.status === "ready"
       ? review.reportSummary.data
+      : null;
+  const readyRollup =
+    isLongRangeView && review.rollupSummary?.status === "ready"
+      ? review.rollupSummary.data
       : null;
 
   const headingLabel = (() => {
@@ -284,8 +303,36 @@ export function DayReview({
       }
       return "Reports · Custom range";
     }
+    if (review.rangeView === "custom") {
+      if (
+        reportingTimeZone !== null &&
+        isValidIsoDate(review.customStartDate) &&
+        isValidIsoDate(review.customEndDate) &&
+        review.customEndDate >= review.customStartDate
+      ) {
+        return formatLocalCustomRangeLabel(
+          review.customStartDate,
+          review.customEndDate,
+          reportingTimeZone,
+        );
+      }
+      return "Custom range";
+    }
     if (review.selectedDate === null || reportingTimeZone === null) {
-      return review.rangeView === "week" ? "Week review" : "Day review";
+      if (review.rangeView === "week") return "Week review";
+      if (review.rangeView === "month") return "Month review";
+      if (review.rangeView === "quarter") return "Quarter review";
+      if (review.rangeView === "year") return "Year review";
+      return "Day review";
+    }
+    if (review.rangeView === "month") {
+      return formatLocalMonthLabel(review.selectedDate, reportingTimeZone);
+    }
+    if (review.rangeView === "quarter") {
+      return formatLocalQuarterLabel(review.selectedDate);
+    }
+    if (review.rangeView === "year") {
+      return formatLocalYearLabel(review.selectedDate);
     }
     if (review.rangeView === "week") {
       const weekDates = getLocalWeekDates(review.selectedDate);
@@ -311,6 +358,7 @@ export function DayReview({
 
   const isDateNavigationReady =
     review.selectedDate !== null &&
+    review.rangeView !== "custom" &&
     !(review.rangeView === "reports" && review.reportPreset === "custom");
   const activeError = resolveActiveError(review);
 
@@ -320,13 +368,15 @@ export function DayReview({
       review.devices.status === "loading" ||
       (review.rangeView === "reports"
         ? review.reportSummary?.status === "loading"
-        : activeTimelineResource?.status === "loading"));
+        : isLongRangeView
+          ? review.rollupSummary?.status === "loading"
+          : activeTimelineResource?.status === "loading"));
 
   const currentWeekStartDate =
     review.selectedDate !== null ? getLocalWeekDates(review.selectedDate)[0] : null;
 
   const readyTimeline =
-    review.rangeView !== "reports" && activeTimelineResource?.status === "ready"
+    !isFullWidthView && activeTimelineResource?.status === "ready"
       ? activeTimelineResource.data
       : null;
 
@@ -338,11 +388,16 @@ export function DayReview({
         ? review.weekTimeline.data
         : null);
 
-  const hasLoadedCatalogContext = fallbackReadyTimeline !== null || readyReport !== null;
+  const hasLoadedCatalogContext =
+    fallbackReadyTimeline !== null || readyReport !== null || readyRollup !== null;
   const catalogProjects = review.catalogProjects;
   const catalogCategories = review.catalogCategories;
   const rulesPanelDeviceId =
-    review.selectedDeviceId ?? fallbackReadyTimeline?.device.deviceId ?? readyReport?.device.deviceId ?? null;
+    review.selectedDeviceId ??
+    fallbackReadyTimeline?.device.deviceId ??
+    readyReport?.device.deviceId ??
+    readyRollup?.device.deviceId ??
+    null;
 
   const slicedWeek = useMemo(() => {
     if (review.rangeView !== "week" || readyTimeline === null || currentWeekStartDate === null) {
@@ -1337,6 +1392,34 @@ export function DayReview({
       );
     }
 
+    if (isLongRangeHorizonView(review.rangeView)) {
+      return (
+        <HorizonRollupFoundation
+          horizon={review.rangeView}
+          rollupResource={review.rollupSummary}
+          customStartDate={review.customStartDate}
+          customEndDate={review.customEndDate}
+          customRangeError={review.customRangeError}
+          onChangeCustomDates={review.setCustomDates}
+          onRetry={review.refreshTimeline}
+          onOpenDay={(localDate) => {
+            dayScrollYRef.current = null;
+            review.setDate(localDate);
+            review.setRangeView("day");
+          }}
+          onOpenWeek={(localDate) => {
+            weekScrollPosRef.current = null;
+            review.setDate(localDate);
+            review.setRangeView("week");
+          }}
+          onOpenMonth={(monthKey) => {
+            review.setDate(`${monthKey}-01`);
+            review.setRangeView("month");
+          }}
+        />
+      );
+    }
+
     if (review.rangeView === "reports") {
       return (
         <ReportEditContext.Provider value={readyReport?.basis === "edited" ? {
@@ -1548,6 +1631,34 @@ export function DayReview({
             </button>
             <button
               type="button"
+              aria-pressed={review.rangeView === "month"}
+              onClick={() => switchRangeView("month")}
+            >
+              Month
+            </button>
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "quarter"}
+              onClick={() => switchRangeView("quarter")}
+            >
+              Quarter
+            </button>
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "year"}
+              onClick={() => switchRangeView("year")}
+            >
+              Year
+            </button>
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "custom"}
+              onClick={() => switchRangeView("custom")}
+            >
+              Custom
+            </button>
+            <button
+              type="button"
               aria-pressed={review.rangeView === "reports"}
               onClick={() => switchRangeView("reports")}
             >
@@ -1676,16 +1787,28 @@ export function DayReview({
               <button
                 type="button"
                 aria-label={
-                  review.rangeView === "week" ||
-                  (review.rangeView === "reports" && review.reportPreset === "week")
-                    ? "Previous week"
-                    : "Previous day"
+                  review.rangeView === "month"
+                    ? "Previous month"
+                    : review.rangeView === "quarter"
+                      ? "Previous quarter"
+                      : review.rangeView === "year"
+                        ? "Previous year"
+                        : review.rangeView === "week" ||
+                            (review.rangeView === "reports" && review.reportPreset === "week")
+                          ? "Previous week"
+                          : "Previous day"
                 }
                 disabled={!isDateNavigationReady}
                 onClick={() => {
                   dayScrollYRef.current = null;
                   weekScrollPosRef.current = null;
-                  if (
+                  if (review.rangeView === "month") {
+                    review.goToPreviousMonth();
+                  } else if (review.rangeView === "quarter") {
+                    review.goToPreviousQuarter();
+                  } else if (review.rangeView === "year") {
+                    review.goToPreviousYear();
+                  } else if (
                     review.rangeView === "week" ||
                     (review.rangeView === "reports" && review.reportPreset === "week")
                   ) {
@@ -1700,7 +1823,20 @@ export function DayReview({
               <button
                 type="button"
                 className={styles.todayButton}
-                disabled={!isDateNavigationReady || review.selectedDate === review.todayDate}
+                disabled={
+                  !isDateNavigationReady ||
+                  review.todayDate === null ||
+                  (review.rangeView === "month"
+                    ? getMonthKeyForDate(review.selectedDate ?? review.todayDate) ===
+                      getMonthKeyForDate(review.todayDate)
+                    : review.rangeView === "quarter"
+                      ? getQuarterKeyForDate(review.selectedDate ?? review.todayDate) ===
+                        getQuarterKeyForDate(review.todayDate)
+                      : review.rangeView === "year"
+                        ? getYearKeyForDate(review.selectedDate ?? review.todayDate) ===
+                          getYearKeyForDate(review.todayDate)
+                        : review.selectedDate === review.todayDate)
+                }
                 onClick={() => {
                   dayScrollYRef.current = null;
                   weekScrollPosRef.current = null;
@@ -1712,16 +1848,28 @@ export function DayReview({
               <button
                 type="button"
                 aria-label={
-                  review.rangeView === "week" ||
-                  (review.rangeView === "reports" && review.reportPreset === "week")
-                    ? "Next week"
-                    : "Next day"
+                  review.rangeView === "month"
+                    ? "Next month"
+                    : review.rangeView === "quarter"
+                      ? "Next quarter"
+                      : review.rangeView === "year"
+                        ? "Next year"
+                        : review.rangeView === "week" ||
+                            (review.rangeView === "reports" && review.reportPreset === "week")
+                          ? "Next week"
+                          : "Next day"
                 }
                 disabled={!isDateNavigationReady}
                 onClick={() => {
                   dayScrollYRef.current = null;
                   weekScrollPosRef.current = null;
-                  if (
+                  if (review.rangeView === "month") {
+                    review.goToNextMonth();
+                  } else if (review.rangeView === "quarter") {
+                    review.goToNextQuarter();
+                  } else if (review.rangeView === "year") {
+                    review.goToNextYear();
+                  } else if (
                     review.rangeView === "week" ||
                     (review.rangeView === "reports" && review.reportPreset === "week")
                   ) {
@@ -1762,7 +1910,7 @@ export function DayReview({
                 </span>
               </label>
             </div>
-            {review.rangeView !== "reports" && (
+            {!isFullWidthView && (
               <>
                 <button
                   ref={undoButtonRef}
@@ -1795,7 +1943,12 @@ export function DayReview({
         </div>
 
         {editorOrErrorContent}
-        <div className={styles.workspace} data-range-view={review.rangeView} data-focus={hideSummary}>
+        <div
+          className={styles.workspace}
+          data-range-view={review.rangeView}
+          data-layout={isFullWidthView ? "full-width" : "timeline"}
+          data-focus={hideSummary}
+        >
           <section
             ref={panelRef}
             className={styles.timelinePanel}
@@ -1805,16 +1958,20 @@ export function DayReview({
                 ? review.viewBasis === "edited"
                   ? "Edited activity reports"
                   : "Observed activity reports"
-                : review.rangeView === "week"
+                : isLongRangeView
                   ? review.viewBasis === "edited"
-                    ? "Edited week activity"
-                    : "Observed week activity"
-                  : review.viewBasis === "edited"
-                    ? "Edited day activity"
-                    : "Observed day activity"
+                    ? `Edited ${review.rangeView} rollup`
+                    : `Observed ${review.rangeView} rollup`
+                  : review.rangeView === "week"
+                    ? review.viewBasis === "edited"
+                      ? "Edited week activity"
+                      : "Observed week activity"
+                    : review.viewBasis === "edited"
+                      ? "Edited day activity"
+                      : "Observed day activity"
             }
           >
-            {review.rangeView !== "reports" && reportReturnContext !== null && (
+            {!isFullWidthView && reportReturnContext !== null && (
               <div
                 className={reportStyles.backToReportBanner}
                 role="region"
@@ -1851,7 +2008,19 @@ export function DayReview({
 
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>
-                <h2>{review.rangeView === "reports" ? "Reports" : "Timeline"}</h2>
+                <h2>
+                  {review.rangeView === "reports"
+                    ? "Reports"
+                    : review.rangeView === "month"
+                      ? "Month rollup"
+                      : review.rangeView === "quarter"
+                        ? "Quarter rollup"
+                        : review.rangeView === "year"
+                          ? "Year rollup"
+                          : review.rangeView === "custom"
+                            ? "Custom rollup"
+                            : "Timeline"}
+                </h2>
                 <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
                   <button
                     type="button"
@@ -1876,7 +2045,7 @@ export function DayReview({
                 <button type="button" aria-pressed={overview} onClick={()=>changeScale(true)}>{review.rangeView==="week"?"Overview":"Sessions"}</button>
                 <button type="button" aria-pressed={!overview} onClick={()=>changeScale(false)}>Intervals</button>
               </div>}
-              {review.rangeView !== "reports" && (
+              {!isFullWidthView && (
                 <label className={styles.colorControl}>
                   Color by
                   <select value={colorBy} onChange={(event) => updateAppearance({
@@ -1887,7 +2056,7 @@ export function DayReview({
                   </select>
                 </label>
               )}
-              {review.rangeView !== "reports" && (
+              {!isFullWidthView && (
                 <details className={styles.help}>
                   <summary><DayReviewIcon name="info" />How to review</summary>
                   <div>
@@ -1899,7 +2068,7 @@ export function DayReview({
                   </div>
                 </details>
               )}
-              {review.rangeView !== "reports" && (
+              {!isFullWidthView && (
                 <button type="button" aria-pressed={hideSummary} aria-label="Full width timeline"
                   title={hideSummary ? "Show summary" : "Full width timeline"}
                   className={styles.focusButton} onClick={() => setHideSummary(!hideSummary)}>
@@ -1920,7 +2089,7 @@ export function DayReview({
                 categories={catalogCategories}
               />
             )}
-            {(readyTimeline !== null || readyReport !== null) && (
+            {(readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
                 projects={catalogProjects}
                 categories={catalogCategories}
@@ -1928,14 +2097,16 @@ export function DayReview({
                 matchingDurationMs={
                   readyReport !== null
                     ? readyReport.totals.filteredActiveMs
-                    : readyTimeline !== null
-                      ? computeFilteredActiveDurationMs(
-                          review.viewBasis === "edited"
-                            ? readyTimeline.edited.spans
-                            : readyTimeline.observed.spans,
-                          review.organizationFilter,
-                        )
-                      : 0
+                    : readyRollup !== null
+                      ? readyRollup.totals.filteredActiveMs
+                      : readyTimeline !== null
+                        ? computeFilteredActiveDurationMs(
+                            review.viewBasis === "edited"
+                              ? readyTimeline.edited.spans
+                              : readyTimeline.observed.spans,
+                            review.organizationFilter,
+                          )
+                        : 0
                 }
                 onChangeProjectFilter={review.setProjectFilter}
                 onChangeCategoryFilter={review.setCategoryFilter}
@@ -1946,12 +2117,12 @@ export function DayReview({
             {renderMainContent()}
           </section>
 
-          {review.rangeView !== "reports" && (
+          {!isFullWidthView && (
             <div ref={railRef} className={styles.rail}>
               <div ref={setInspectorHost} className={styles.inspectorHost} />
               <DaySummarySidebar
                 mode={review.mode}
-                rangeView={review.rangeView}
+                rangeView={review.rangeView === "week" ? "week" : "day"}
                 viewBasis={review.viewBasis}
                 selectedDate={review.selectedDate}
                 reportingTimeZone={reportingTimeZone}
