@@ -370,6 +370,12 @@ export function DayReview({
     review.setRangeView("reports");
   }
 
+  function switchSource(mode: ReviewMode) {
+    setReportReturnContext(null);
+    setRestoredReportSnapshot(null);
+    review.setMode(mode);
+  }
+
   function switchRangeView(nextView: TimelineRangeView): void {
     if (nextView === review.rangeView) {
       return;
@@ -1148,7 +1154,7 @@ export function DayReview({
         <ErrorStatePanel
           error={activeError}
           onRetry={review.retry}
-          onOpenDemo={() => review.setMode("demo")}
+          onOpenDemo={() => switchSource("demo")}
         />
       );
     }
@@ -1170,7 +1176,7 @@ export function DayReview({
             <button
               type="button"
               className={styles.secondaryButton}
-              onClick={() => review.setMode("demo")}
+              onClick={() => switchSource("demo")}
             >
               Open Demo mode
             </button>
@@ -1184,6 +1190,7 @@ export function DayReview({
         <ReportsWorkspace
           key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
           reportResource={review.reportSummary}
+          loadReportSummary={review.loadReportSummary}
           rangeError={review.reportRangeError}
           preset={review.reportPreset}
           customStartDate={review.reportCustomStartDate}
@@ -1336,6 +1343,7 @@ export function DayReview({
             organizationFilter={review.organizationFilter}
             selectedInterval={selectedInterval}
             onSelectInterval={handleSelectInterval}
+            focusOnArrival={reportReturnContext !== null}
             savedScrollTopRef={dayScrollYRef}
             onScrollTopChange={(scrollTop) => {
               dayScrollYRef.current = { page: false, top: scrollTop };
@@ -1469,8 +1477,7 @@ export function DayReview({
                 <span className={styles.demoPill} data-testid="demo-badge">Demo data</span>
                 <button type="button" className={styles.toolButton}
                   onClick={() => {
-                    setReportReturnContext(null);
-                    review.setMode("live");
+                    switchSource("live");
                     headingRef.current?.focus();
                   }}>Exit demo</button>
               </>

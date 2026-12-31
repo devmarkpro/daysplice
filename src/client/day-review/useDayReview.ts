@@ -94,6 +94,7 @@ export interface DayReviewController {
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportSummary: AsyncResource<ReportSummaryResponseV1> | null;
   readonly reportPreset: ReportRangePreset;
   readonly reportCustomStartDate: string;
@@ -366,7 +367,7 @@ function syncFilterParamsToUrl(next: TimelineOrganizationFilter): void {
 }
 
 export function useDayReview(options: UseDayReviewOptions): DayReviewController {
-  const demoClient = useMemo(() => createDemoClient(), []);
+  const demoClient = useMemo(() => createDemoClient({ sampleRules: true }), []);
   const urlDefaults = useMemo(() => readInitialUrlSelection(), []);
 
   const [mode, setModeState] = useState<ReviewMode>(
@@ -401,6 +402,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const [statusAnnouncement, setStatusAnnouncement] = useState<StatusAnnouncement | null>(null);
 
   const activeClient = mode === "demo" ? demoClient : options.liveClient;
+  const loadReportSummary = useCallback<DayspliceClient["getReportSummary"]>(
+    (query, signal) => activeClient.getReportSummary(query, signal), [activeClient],
+  );
   const csrfTokenCacheRef = useRef<WeakMap<DayspliceClient, string>>(new WeakMap());
   const currentRevisionRef = useRef<number | undefined>(undefined);
   const announcementIdRef = useRef(0);
@@ -1657,6 +1661,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     timeline,
     weekTimeline,
     reportSummary,
+    loadReportSummary,
     reportPreset,
     reportCustomStartDate: effectiveReportCustomStart,
     reportCustomEndDate: effectiveReportCustomEnd,

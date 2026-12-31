@@ -189,7 +189,7 @@ interface DemoSnapshot {
  * Pure local synthetic DayspliceClient powered by fixtures/synthetic/dense-week.v1.json
  * and the shared domain reconstruction engine. Never sends any network or ActivityWatch traffic.
  */
-export function createDemoClient(): DayspliceClient {
+export function createDemoClient({ sampleRules = false } = {}): DayspliceClient {
   const discoveredDevices = buildDemoDiscoveredDevices();
   const deviceMap = new Map(discoveredDevices.map((device) => [device.deviceId, device]));
   const evidenceByDevice = new Map(
@@ -220,7 +220,20 @@ export function createDemoClient(): DayspliceClient {
   ];
   let categories: Category[] = createDefaultGlobalCategories(DEMO_NOW_ISO);
   let fieldOverrides: SpanFieldOverride[] = [];
-  let rules: AssignmentRule[] = [];
+  const sampleAssignments = [
+    ["Code Studio", "cat-development", "proj-atlas"],
+    ["Terminal", "cat-development", "proj-atlas"],
+    ["Docs Reader", "cat-research", "proj-orbit"],
+    ["Notebook", "cat-study", "proj-orbit"],
+    ["Video Call", "cat-meeting", null],
+    ["Calendar", "cat-meeting", null],
+  ] as const;
+  let rules: AssignmentRule[] = sampleRules ? materializeAssignmentRules(
+    sampleAssignments.map(([app, categoryId, projectId], priority) => ({
+      id: `demo-rule-${priority}`, name: `Sample: ${app}`, enabled: true, priority, matchMode: "all",
+      conditions: [{ field: "app", operator: "equals", value: app }], categoryId, projectId,
+    })), [], DEMO_NOW_ISO,
+  ) : [];
   const undoStack: DemoSnapshot[] = [];
   const revisionLog: RevisionSummaryV1[] = [];
 

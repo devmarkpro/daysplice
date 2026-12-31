@@ -6,7 +6,7 @@ import type {
   ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
-  computeFocusAnalysis,
+  type FocusAnalysisModel,
   DEFAULT_FOCUS_METRIC_SETTINGS,
   FOCUS_COUNTING_EXAMPLES,
   formatDurationMs,
@@ -30,11 +30,11 @@ const LazyEChartsDailyFocusLines = lazy(() => import("./EChartsDailyFocusLines.t
 
 export interface FocusAnalysisSectionProps {
   readonly report: ReportSummaryResponseV1;
+  readonly focus: FocusAnalysisModel;
   readonly showChart: boolean;
   readonly projectMap: ReadonlyMap<string, ProjectV1>;
   readonly categoryMap: ReadonlyMap<string, CategoryV1>;
   readonly binMinutes: HeatmapBinMinutes;
-  readonly settings: FocusMetricSettings;
   readonly selectedCellKey: string | null;
   readonly selectedDate: string | null;
   readonly onChangeBinMinutes: (next: HeatmapBinMinutes) => void;
@@ -72,11 +72,11 @@ const VISIBLE_TRANSITIONS_LIMIT = 8;
 
 export function FocusAnalysisSection({
   report,
+  focus,
   showChart,
   projectMap,
   categoryMap,
   binMinutes,
-  settings,
   selectedCellKey,
   selectedDate,
   onChangeBinMinutes,
@@ -103,36 +103,6 @@ export function FocusAnalysisSection({
   // intact until blur or reset, while still committing valid values immediately.
   const [thresholdDrafts, setThresholdDrafts] = useState<Partial<Record<NumericThresholdKey, string>>>({});
   const [bandDrafts, setBandDrafts] = useState<Partial<Record<BandLabelKey, string>>>({});
-
-  const focus = useMemo(
-    () =>
-      computeFocusAnalysis({
-        reportingTimeZone: report.reportingTimeZone,
-        rangeStart: report.range.start,
-        rangeEnd: report.range.end,
-        byDay: report.byDay,
-        intervals: report.intervals,
-        ...(report.coverageSpans !== undefined ? { coverageSpans: report.coverageSpans } : {}),
-        incompleteRanges: report.incompleteRanges,
-        categories: report.categories,
-        projects: report.projects,
-        binMinutes,
-        settings,
-      }),
-    [
-      report.reportingTimeZone,
-      report.range.start,
-      report.range.end,
-      report.byDay,
-      report.intervals,
-      report.coverageSpans,
-      report.incompleteRanges,
-      report.categories,
-      report.projects,
-      binMinutes,
-      settings,
-    ],
-  );
 
   const intervalById = useMemo(
     () => new Map(report.intervals.map((item) => [item.id, item])),

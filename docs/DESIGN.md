@@ -129,8 +129,27 @@ The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 
 
 ## Reports
 
-Use the section links below the totals to jump to distribution, weekly patterns, focus, tools, time flow or the breakdown.
+Use the section links below the totals to jump to insights, distribution, weekly patterns, focus, tools, time flow or the breakdown.
 Keep the desktop header available so changing appearance doesn't require scrolling away from a chart.
+
+**Insights** answers three questions about the selected device, filters and basis.
+The [examples](images/report-insights.webp) use the sample rules in `/demo`, not personal activity.
+
+- **Day ribbons:** Which switches did the hourly heatmap hide?
+  Each row covers a local day from midnight to midnight, including 23 or 25 hours when clocks change.
+  A switch needs two adjacent active intervals with different known values for the selected color key.
+  White space can include filtered or hidden activity, so we only label it as missing when neither applies.
+  Select a date to inspect short intervals without hitting a tiny block on a phone.
+- **Focus rhythm:** How did the same time of day compare across days?
+  The solid line connects adjacent medians with at least three scored days each.
+  The band spans the 25th to 75th percentiles, and hollow points represent one or two samples.
+  The dashed line shows one day using the same focus settings and bin size as the heatmap.
+  Missing scores never become zeroes.
+- **Compare periods:** What changed for a project or category?
+  Only opening this view requests the previous equal number of local dates, subject to the same 336-hour limit.
+  Both reads must use the same revision, device, time zone, basis and filters.
+  The paired bars show recorded duration and the lines show how those durations accumulated through each period.
+  No recorded history means no comparison, and a zero baseline has no percentage change.
 
 Start with the selected range and total, then a distribution and a weekly pattern. Give dense treemaps and flow diagrams a full-width view. Let people switch views while keeping filters. Each chart needs a question, units, a readable legend, a keyboard-accessible detail view, a table alternative and a route to the underlying intervals.
 
