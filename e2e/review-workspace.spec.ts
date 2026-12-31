@@ -41,6 +41,28 @@ test("Day and Week grow with the desktop and keep the phone page within its view
   }
 });
 
+test("Week keeps project and category badges inside their own interval", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo/week/2026-03-09`);
+    const grid = page.getByTestId("week-timeline-grid");
+    const badges = grid.getByTestId(/^org-(category|project)-badge$/);
+    for (const width of [1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(grid.getByTestId("org-category-badge").first()).toBeVisible();
+      await expect(grid.getByTestId("org-project-badge").first()).toBeVisible();
+      const overlaps = await badges.evaluateAll((elements) => elements.filter((badge) => {
+        const card = badge.closest("button")?.getBoundingClientRect();
+        const box = badge.getBoundingClientRect();
+        return !card || !box.width || !box.height || box.left < card.left || box.right > card.right;
+      }).map((badge) => badge.textContent));
+      expect(overlaps, `Week badges at ${width}px`).toEqual([]);
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
 test("day map jumps into the list and direct editing preserves position and privacy", async ({ page }) => {
   const server = await startBuiltLoopbackServer();
   try {
@@ -158,13 +180,58 @@ test("failed inline creation cannot submit the draft and Escape cancels just the
   }
 });
 
+test("Glow follows the resolved workspace theme and keeps a local tab icon", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`${server.baseUrl}/demo`);
+    const home = page.getByRole("link", { name: "Daysplice", exact: true });
+    await expect(home).toHaveAttribute("href", "/demo");
+    const mark = home.locator("img");
+    const icon = page.locator('link[rel="icon"]');
+    await expect(icon).toHaveAttribute("href", "/assets/daysplice-favicon.svg");
+    const tabSize = await icon.evaluate(async (link: HTMLLinkElement) => {
+      const image = new Image();
+      image.src = link.href;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    expect(tabSize).toEqual([16, 16]);
+
+    async function expectMark(src: string) {
+      await expect(mark).toHaveAttribute("src", src);
+      await mark.evaluate((image: HTMLImageElement) => image.decode());
+      await expect(mark).toHaveCSS("width", "34px");
+      await expect(mark).toHaveCSS("height", "34px");
+    }
+    await expectMark("/assets/daysplice-dark.svg");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expectMark("/assets/daysplice.svg");
+    await button(page, "Appearance").click();
+    await expect(button(page, "Glow")).toHaveAttribute("aria-pressed", "true");
+    await button(page, "Dark").click();
+    await button(page, "Lagoon").click();
+    await button(page, "Done").click();
+    await button(page, "Week").click();
+    await page.reload();
+    await expectMark("/assets/daysplice-dark.svg");
+    await button(page, "Appearance").click();
+    await expect(button(page, "Lagoon")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Custom accent")).toHaveValue("#008575");
+    await button(page, "Reset appearance").click();
+    await expect(button(page, "Glow")).toHaveAttribute("aria-pressed", "true");
+    await button(page, "Done").click();
+    await expectMark("/assets/daysplice.svg");
+  } finally {
+    await server.stop();
+  }
+});
+
 test("appearance tracks the system, persists custom choices, and resets without leaving reports", async ({ page }) => {
   const server = await startBuiltLoopbackServer();
   try {
     await page.goto(`${server.baseUrl}/demo`);
     const root = page.locator("html");
-    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/assets/daysplice.svg");
-    expect(await page.locator('img[src="/assets/daysplice.svg"]').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await page.emulateMedia({ colorScheme: "light" });
     await expect(root).toHaveAttribute("data-appearance", "light");
     await button(page, "Appearance").click();
@@ -244,7 +311,7 @@ for (const view of ["day", "week"]) {
   });
 }
 
-test("the day strip and coverage chart use contrast-qualified graphic tokens", async ({ page }) => {
+test("the day strip, coverage chart and primary action meet contrast targets", async ({ page }) => {
   const server = await startBuiltLoopbackServer();
   try {
     await page.goto(`${server.baseUrl}/demo`);
@@ -265,13 +332,18 @@ test("the day strip and coverage chart use contrast-qualified graphic tokens", a
               return sum + linear * ([0.2126, 0.7152, 0.0722][i] ?? 0);
             }, 0);
           };
+          const contrast = (a: number, b: number) =>
+            (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
           const results: string[] = [];
+          if (contrast(luminance("accent-apricot"), luminance("accent-ink")) < 4.5) {
+            results.push("primary action text");
+          }
           for (const name of ["tool-teal", "tool-iris", "tool-blue", "tool-marigold", "tool-rose", "tool-leaf", "chart-idle", "edge-strong"]) {
             if (!getComputedStyle(document.documentElement).getPropertyValue(`--ds-${name}`)) results.push(name);
             const fg = luminance(name);
             for (const surface of ["surface-slate", "bg-ink"]) {
               const bg = luminance(surface);
-              if ((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) < 3) results.push(name);
+              if (contrast(fg, bg) < 3) results.push(name);
             }
           }
           probe.remove();

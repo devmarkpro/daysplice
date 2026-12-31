@@ -295,7 +295,7 @@ export function DayReview({
   })();
 
   const deviceList = review.devices.status === "ready" ? review.devices.data.devices : [];
-  const { preference, update: updateAppearance } = useContext(AppearanceContext);
+  const { preference, dark, update: updateAppearance } = useContext(AppearanceContext);
   const { colorBy } = preference;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -1528,7 +1528,8 @@ export function DayReview({
       <header className={styles.masthead}>
         <div className={styles.container}>
           <a href={review.mode === "demo" ? "/demo" : "/"} className={styles.brand}>
-            <img src="/assets/daysplice.svg" alt="" />Daysplice
+            <img src={dark ? "/assets/daysplice-dark.svg" : "/assets/daysplice.svg"} alt="" />
+            Daysplice
           </a>
           <div className={styles.navigation} role="group" aria-label="Calendar range">
             <button

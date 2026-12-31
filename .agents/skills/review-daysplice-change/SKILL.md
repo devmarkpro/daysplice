@@ -21,7 +21,8 @@ If your harness can start a subagent, run steps 1 to 4 in a fresh one with read-
 2. Map each affected OpenSpec scenario to the test that would fail without this change. A scenario without such a test is a finding.
 3. Confirm that each task marked complete in `tasks.md` has its code and test in the branch.
 4. Look for tests, lint rules, permissions or privacy rules that became weaker.
-5. For UI changes, go through the review checklist in `docs/DESIGN.md` and ask for synthetic screenshots when they are missing.
+5. For UI, brand asset or theme startup changes, apply the Daybreak review guidance and checklist in `docs/DESIGN.md`.
+   Ask for missing synthetic screenshots by view, theme and width.
 6. Confirm that `README.md` and `AGENTS.md` still describe the commands and boundaries.
 
 Verify each finding in the current code before you report it. Skip style that ESLint or TypeScript already covers.
@@ -33,6 +34,8 @@ Run `npm run check`. Report the first failure with its output. Never report a ch
 ## 4. Get a CodeRabbit review
 
 Follow the `coderabbit-review` skill with the same base. For example, `coderabbit review --agent --base <base>` covers committed and tracked changes, and `--include-untracked` adds new files.
+For visual changes, append `--config docs/DESIGN.md` to that same invocation so CodeRabbit also sees the Daybreak criteria for changes outside `src/client/`.
+Keep evidence-backed regressions separate from optional design suggestions in the report.
 
 The plan allows three CLI reviews per hour, so finish your own review first. If the CLI is missing, signed out or rate limited, continue and record that CodeRabbit did not run. A skipped review is not a clean review.
 

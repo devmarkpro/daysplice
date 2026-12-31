@@ -163,29 +163,38 @@
 :root[data-appearance] {
   --ds-font-serif: var(--ds-font-sans);
   --ds-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --ds-radius-panel: 16px;
-  --ds-radius-block: 9px;
+  --ds-radius-panel: 18px;
+  --ds-radius-block: 10px;
   --ds-text-page-size: clamp(22px, 2vw, 32px);
   --ds-text-section-size: 17px;
   --ds-text-section-line: 24px;
   --ds-text-body-size: 14px;
   --ds-text-body-line: 20px;
-  --ds-text-total-size: 30px;
-  --ds-text-total-line: 36px;
+  --ds-text-total-size: 34px;
+  --ds-text-total-line: 40px;
   --ds-page-gutter: clamp(12px, 2.2vw, 52px);
   --ds-panel-gap: clamp(14px, 1.4vw, 28px);
   --ds-week-ruler-width: 92px;
   --ds-week-column-min: 100px;
-  --ds-soft-accent: color-mix(in srgb, var(--ds-accent-apricot) 10%, var(--ds-surface-slate));
-  --ds-shadow-panel: 0 2px 5px rgb(15 35 39 / 4%);
-  --ds-shadow-lifted: 0 20px 80px rgb(8 26 31 / 25%);
-  --ds-scrim: rgb(7 21 26 / 42%);
+  /* The header is the horizon. Keep its light off the data surfaces. */
+  --ds-horizon: radial-gradient(ellipse 32rem 7rem at 6% 100%,
+    var(--ds-sunrise), var(--ds-afterglow) 48%, transparent);
+  --ds-reflection: radial-gradient(ellipse 36rem 8rem at 6% 0%,
+    var(--ds-sunrise), var(--ds-afterglow) 48%, transparent);
+  --ds-soft-accent: color-mix(in srgb, var(--ds-accent-apricot) 8%, var(--ds-surface-slate));
+  --ds-accent-edge: color-mix(in srgb, var(--ds-accent-apricot) 26%, var(--ds-divider-quiet));
+  --ds-summary-surface: radial-gradient(ellipse 100% 9rem at 90% 0%,
+    var(--ds-soft-accent), transparent), var(--ds-surface-slate);
+  --ds-shadow-panel: 0 2px 3px rgb(22 18 33 / 3%), 0 10px 32px rgb(22 18 33 / 4%);
+  --ds-shadow-lifted: 0 24px 80px rgb(16 12 24 / 26%);
+  --ds-scrim: rgb(18 14 24 / 44%);
   --ds-row-size: 54px;
   --ds-week-header-scroll-padding: 79px;
   --ds-ruler-width-compact: 56px;
   --ds-ruler-width: 68px;
   --ds-mark-size: 34px;
   --ds-insight-plot-height: clamp(140px, 17vw, 220px);
+  --ds-preset-lagoon: #008575;
   --ds-preset-cobalt: #3467df;
   --ds-preset-iris: #8653df;
   --ds-preset-berry: #d14474;
@@ -195,7 +204,7 @@
   --ds-radius-small: 6px;
   --ds-radius-segment: 7px;
   --ds-radius-icon: 10px;
-  --ds-shadow-control: 0 1px 4px rgb(10 28 39 / 14%);
+  --ds-shadow-control: 0 1px 3px rgb(19 16 28 / 14%);
   --ds-shadow-divider: 0 1px var(--ds-divider-quiet);
   --ds-backdrop-blur: 3px;
   --ds-report-jump-offset: calc(var(--ds-masthead-height) + 80px);
@@ -216,7 +225,7 @@
   --ds-wordmark-size: 21px;
   --ds-small-icon: 15px;
   --ds-masthead-height: 68px;
-  --ds-coverage-size: 72px;
+  --ds-coverage-size: 68px;
   --ds-indicator-size: 3px;
   --ds-timeline-min-height: 280px;
   --ds-editor-width: 660px;
@@ -234,13 +243,15 @@
 
 :root[data-appearance="light"] {
   color-scheme: light;
-  --ds-bg-ink: #f4f6f7;
+  --ds-bg-ink: #f5f5f8;
   --ds-surface-slate: #fff;
-  --ds-divider-quiet: #dfe5e7;
-  --ds-edge-strong: #738189;
+  --ds-sunrise: rgb(255 155 49 / 16%);
+  --ds-afterglow: rgb(255 68 100 / 6%);
+  --ds-divider-quiet: #e4e3e9;
+  --ds-edge-strong: #797784;
   --ds-chart-idle: #807579;
-  --ds-text-primary: #142731;
-  --ds-text-secondary: #495d68;
+  --ds-text-primary: #1c1b23;
+  --ds-text-secondary: #595866;
   --ds-accent-ink: #fff;
   --ds-status-ok: #006354;
   --ds-status-error: #ac2544;
@@ -268,10 +279,12 @@
 
 :root[data-appearance="dark"] {
   color-scheme: dark;
-  --ds-bg-ink: #10161c;
-  --ds-surface-slate: #192128;
-  --ds-divider-quiet: #303c47;
-  --ds-edge-strong: #879cac;
+  --ds-bg-ink: #101014;
+  --ds-surface-slate: #1a1a20;
+  --ds-sunrise: rgb(255 102 22 / 18%);
+  --ds-afterglow: rgb(189 42 130 / 10%);
+  --ds-divider-quiet: #34333d;
+  --ds-edge-strong: #9493a2;
   --ds-chart-idle: #a49992;
   --ds-tool-teal: #40baab;
   --ds-tool-iris: #a694f7;
@@ -279,9 +292,9 @@
   --ds-tool-marigold: #e5a257;
   --ds-tool-rose: #f086a1;
   --ds-tool-leaf: #97bf67;
-  --ds-text-primary: #f3f7fa;
-  --ds-text-secondary: #b7c6d3;
-  --ds-accent-ink: #0c1b20;
+  --ds-text-primary: #f7f6fb;
+  --ds-text-secondary: #bcbac9;
+  --ds-accent-ink: #201412;
   --ds-category-unassigned: #9fb4c9;
   --ds-fill-unassigned: #25313e;
 }

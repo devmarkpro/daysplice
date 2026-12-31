@@ -12,7 +12,7 @@ export const appearanceSchema = z.object({
 export type Appearance = z.infer<typeof appearanceSchema>;
 export const defaultAppearance: Appearance = {
   mode: "system",
-  accent: "#008575",
+  accent: "#ff501c",
   surface: "cool",
   density: "comfortable",
   colorBy: "tool",
@@ -43,6 +43,7 @@ export function readableAccent(hex: string, dark: boolean): string {
 
 export const AppearanceContext = createContext({
   preference: defaultAppearance,
+  dark: false,
   update: (_next: Appearance): void => { throw new Error("Missing AppearanceProvider"); },
   palette: "",
 });

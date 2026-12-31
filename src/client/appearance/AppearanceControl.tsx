@@ -8,7 +8,8 @@ import styles from "../day-review/DayReview.module.css";
 // Resolve preset values when opening the picker. Persist colors, not CSS expressions.
 function readPresets() {
   return {
-    Lagoon: defaultAppearance.accent,
+    Glow: defaultAppearance.accent,
+    Lagoon: readCssToken("--ds-preset-lagoon"),
     Cobalt: readCssToken("--ds-preset-cobalt"),
     Iris: readCssToken("--ds-preset-iris"),
     Berry: readCssToken("--ds-preset-berry"),

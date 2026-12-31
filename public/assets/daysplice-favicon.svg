@@ -1,0 +1,23 @@
+<svg role="img" aria-label="Daysplice: Glow" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 100 100">
+<defs>
+<radialGradient id="dsFfaviconsky" cx="0.5" cy="1" r="0.5">
+<stop offset="0" stop-color="#FFF9D2" stop-opacity="1"/>
+<stop offset="0.12" stop-color="#FFE45E" stop-opacity="1"/>
+<stop offset="0.33" stop-color="#FF8C15" stop-opacity="1"/>
+<stop offset="0.55" stop-color="#FF3B0A" stop-opacity="1"/>
+<stop offset="0.73" stop-color="#FB165A" stop-opacity="0.76"/>
+<stop offset="0.89" stop-color="#9914EF" stop-opacity="0.22"/>
+<stop offset="1" stop-color="#9914EF" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="dsFfaviconwater" cx="0.5" cy="0" r="0.5">
+<stop offset="0" stop-color="#FFE45E" stop-opacity="1"/>
+<stop offset="0.17" stop-color="#FF8C15" stop-opacity="1"/>
+<stop offset="0.4" stop-color="#FF3B0A" stop-opacity="0.95"/>
+<stop offset="0.66" stop-color="#FB165A" stop-opacity="0.6"/>
+<stop offset="0.93" stop-color="#9914EF" stop-opacity="0.09"/>
+<stop offset="1" stop-color="#9914EF" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<rect x="0" y="-34" width="100" height="96.5" fill="url(#dsFfaviconsky)"/>
+<rect x="0" y="68.75" width="100" height="42" fill="url(#dsFfaviconwater)"/>
+</svg>

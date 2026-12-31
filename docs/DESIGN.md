@@ -1,10 +1,56 @@
 # Daysplice design principles
 
-**Time is the main visual element.** A person should see the shape of the day, find a questionable interval and correct it without losing their place. Keep this document and the shared tokens in sync. Review it before changing any screen.
+**Time is the main visual element.**
+A person should see the shape of the day, find a questionable interval and correct it without losing their place.
+Keep this document and the [shared tokens](../src/client/styles/tokens.css) in sync.
+
+## Daybreak
+
+**Shape your time.**
+The Glow mark shows the first light of day split by a sharp horizon.
+Use the same contrast in the workspace: soft light around the navigation and precise edges wherever the person reads time.
+
+- **Give the light a purpose.**
+  Keep the sunrise and its reflection at the header boundary.
+  Use a quiet tint for the current total and a solid accent for actions and selection.
+  A second glow behind a timeline block could look like more time than the person actually spent there.
+- **Keep the data literal.**
+  A gap in a strip means a gap in coverage.
+  Keep category and tool colors stable, pair them with labels and reserve hatching for unknown coverage.
+  The Week overview fill, coverage ring and focus scale encode data, so they don't follow the decorative gradient.
+- **Make the next decision easy to find.**
+  Give the date and active duration more weight than the controls around them.
+  Use system sans, tabular digits and quiet row dividers.
+  Reuse the same inset switch for mutually exclusive choices in Day, Week and Reports.
+  Keep category dots and project squares beside their names.
+  A long label in Week must fit its own column, with the full name available on inspection.
+- **Respect the person's settings.**
+  Glow is the default accent on first use and after reset.
+  Keep existing choices, including Lagoon and custom colors, across view and theme changes.
+  Read the resolved appearance from the provider, not a second system preference check.
+  Use the working app's tokens under `:root[data-appearance]` so the fixed `/design` references stay comparable.
+
+Use the local [light](../public/assets/daysplice.svg) and [dark](../public/assets/daysplice-dark.svg) marks at 34 px beside the name.
+The [16 px favicon](../public/assets/daysplice-favicon.svg) has a wider gap so the horizon survives at tab size.
+Keep the artwork independent of the accent picker.
+The adjacent wordmark already names the home link, so the image has empty alt text.
+
+### Design review for CodeRabbit and contributors
+
+Review the changed view against these principles and the [review checklist](#review-checklist).
+Flag regressions with the changed line, affected state, visible consequence and smallest correction.
+For example, a badge spilling into Tuesday can make Monday's work look like a Tuesday assignment.
+Check saved accents, focus, selection and narrow layouts when the change affects them.
+If the diff alone can't establish the result, request the specific synthetic screenshot or browser check instead of claiming a failure.
+
+Label a useful refinement **Optional design suggestion** and explain which task it would make easier.
+For example, if several controls compete with the active duration, suggest which secondary action to de-emphasize.
+Skip taste-only comments and keep suggestions separate from blockers.
 
 ## Review workspace
 
 The [desktop](images/review-workspace.webp) and [mobile](images/review-mobile.webp) screenshots use the synthetic demo.
+Older task examples below show the interaction, not the current palette.
 
 Daysplice helps you find a stretch of time and correct it without losing your place.
 On the old desktop layout the timeline stopped growing at 620 px high, even if there was another screen of activity to review.
@@ -19,9 +65,7 @@ The regular workspace has no data source switch.
 When ActivityWatch is unavailable or there are no watchers, **Open Demo mode** takes you to `/demo`.
 The header identifies sample data on every screen size and **Exit demo** returns to the local workspace.
 
-The sliced D in the header and browser tab comes from the same local SVG.
 Each cut in the day strip marks an actual interval boundary.
-Use the system sans with tabular digits, quiet dividers between rows and the accent for the main action and selection.
 Keep a visible focus ring even when a block is selected.
 
 **Appearance** follows the system by default and applies the saved surface before the app renders.
@@ -280,6 +324,8 @@ It does not measure initial loading or ActivityWatch response time.
 
 ## Review checklist
 
+- [ ] Check the header and tab at actual size in both themes.
+  Switch to a saved accent and confirm you can still distinguish the selected range, keyboard focus, category colors and unknown time.
 - [ ] Compare the same synthetic day and week at 1440, 1024 and 390 px widths. Include dense, sparse and missing data, long labels and a midnight crossing.
 - [ ] Verify keyboard focus, non-drag editing, screen-reader names, reduced motion and zoom at 200%. Check contrast of normal text at 4.5:1 and critical graphic boundaries at 3:1 or better.
 - [ ] Compare dates, totals, colors and selected intervals across views. Check an empty and an offline state.

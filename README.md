@@ -40,6 +40,8 @@ Daysplice selects it for you and keeps it in the catalog even if you cancel the 
 Undo reverses one change at a time.
 
 Open **Appearance** in the header to follow the system or choose light or dark mode.
+The [Daybreak design](docs/DESIGN.md#daybreak) uses the Glow accent by default.
+Choose **Lagoon** for the previous teal or keep your saved color.
 Pick the surface tone, accent color and day spacing you prefer.
 The browser remembers these settings locally.
 
