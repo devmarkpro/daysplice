@@ -101,16 +101,25 @@ describe("long-range rollup v1 contract", () => {
       }).success,
     ).toBe(false);
 
-    // Boundary years 0000 and 9999 rejected at query validation (matching exclusive-end & ISO week limits),
-    // while bucket key schema still allows any valid YYYY-MM key.
+    // Boundary years 0000, 0001, and 9999 rejected at query validation (matching ICU year-0,
+    // exclusive-end, and ISO week limits), while 0002 and 9998 pass and bucket key schemas stay general.
     expect(isoMonthKeyV1Schema.safeParse("9999-12").success).toBe(true);
+    for (const validBoundaryQuery of [
+      { horizon: "year", year: "0002", deviceId: "workstation-alpha" },
+      { horizon: "year", year: "9998", deviceId: "workstation-alpha" },
+      { horizon: "custom", startDate: "0002-01-01", endDate: "0002-01-01", deviceId: "workstation-alpha" },
+      { horizon: "custom", startDate: "9998-12-31", endDate: "9998-12-31", deviceId: "workstation-alpha" },
+    ]) {
+      expect(rollupSummaryHttpQueryV1Schema.safeParse(validBoundaryQuery).success).toBe(true);
+    }
     for (const invalidQuery of [
       { horizon: "year", year: "9999", deviceId: "workstation-alpha" },
+      { horizon: "year", year: "0001", deviceId: "workstation-alpha" },
       { horizon: "year", year: "0000", deviceId: "workstation-alpha" },
       { horizon: "month", month: "9999-12", deviceId: "workstation-alpha" },
       { horizon: "quarter", quarter: "9999-Q4", deviceId: "workstation-alpha" },
       { horizon: "custom", startDate: "9999-12-27", endDate: "9999-12-27", deviceId: "workstation-alpha" },
-      { horizon: "custom", startDate: "0000-01-01", endDate: "0000-01-02", deviceId: "workstation-alpha" },
+      { horizon: "custom", startDate: "0001-01-01", endDate: "0001-01-02", deviceId: "workstation-alpha" },
     ]) {
       expect(rollupSummaryHttpQueryV1Schema.safeParse(invalidQuery).success).toBe(false);
     }

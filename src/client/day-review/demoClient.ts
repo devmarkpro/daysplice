@@ -7,8 +7,8 @@ import {
   parseHealthResponseV1,
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
-  parseRollupSummaryHttpQueryV1,
   parseRollupSummaryResponseV1,
+  rollupSummaryHttpQueryV1Schema,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -802,18 +802,26 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         );
       }
 
+      const parsedQuery = rollupSummaryHttpQueryV1Schema.safeParse({
+        ...query,
+        ...(query.projectId === null || query.projectId === undefined
+          ? { projectId: undefined }
+          : { projectId: query.projectId }),
+        ...(query.categoryId === null || query.categoryId === undefined
+          ? { categoryId: undefined }
+          : { categoryId: query.categoryId }),
+      });
+      if (!parsedQuery.success) {
+        throw new DayspliceApiError(
+          "Invalid rollup horizon, date range, basis, or filter parameters.",
+          400,
+          "invalid-request",
+        );
+      }
+
       let bounds: ResolvedLongRangeBounds;
       let responseQuery: RollupResponseQueryV1;
       try {
-        parseRollupSummaryHttpQueryV1({
-          ...query,
-          ...(query.projectId === null || query.projectId === undefined
-            ? { projectId: undefined }
-            : { projectId: query.projectId }),
-          ...(query.categoryId === null || query.categoryId === undefined
-            ? { categoryId: undefined }
-            : { categoryId: query.categoryId }),
-        });
         if (query.horizon === "month") {
           bounds = getLocalMonthRange(query.month, parsedDemoDataset.reportingTimeZone);
           responseQuery = { horizon: "month", month: query.month };

@@ -32,14 +32,14 @@ const ISO_QUARTER_KEY_REGEX = /^\d{4}-Q[1-4]$/;
 const ISO_YEAR_KEY_REGEX = /^\d{4}$/;
 const ISO_WEEK_KEY_REGEX = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
 
-// Keep rollup queries inside 0001..9998 so exclusive next-day bounds and ISO Monday-Sunday
-// week metadata never overflow into year -1 or year 10000.
-const MIN_SAFE_ROLLUP_YEAR = 1;
-const MAX_SAFE_ROLLUP_YEAR = 9998;
+// Keep rollup queries inside 0002..9998 so exclusive next-day bounds, ICU/V8 year-0
+// formatting (0000-12-31 formats as year 1 BC), and ISO week metadata stay exact.
+export const ROLLUP_MIN_SAFE_YEAR = 2 as const;
+export const ROLLUP_MAX_SAFE_YEAR = 9998 as const;
 
 function hasSafeRollupQueryYear(keyOrDate: string): boolean {
   const year = Number(keyOrDate.slice(0, 4));
-  return Number.isInteger(year) && year >= MIN_SAFE_ROLLUP_YEAR && year <= MAX_SAFE_ROLLUP_YEAR;
+  return Number.isInteger(year) && year >= ROLLUP_MIN_SAFE_YEAR && year <= ROLLUP_MAX_SAFE_YEAR;
 }
 
 function countContractCalendarDays(startDate: string, endDate: string): number {
@@ -82,22 +82,22 @@ export const isoWeekKeyV1Schema = z
 
 const safeRollupMonthQueryKeySchema = isoMonthKeyV1Schema.refine(
   hasSafeRollupQueryYear,
-  "Rollup query year must be between 0001 and 9998.",
+  "Rollup query year must be between 0002 and 9998.",
 );
 
 const safeRollupQuarterQueryKeySchema = isoQuarterKeyV1Schema.refine(
   hasSafeRollupQueryYear,
-  "Rollup query year must be between 0001 and 9998.",
+  "Rollup query year must be between 0002 and 9998.",
 );
 
 const safeRollupYearQueryKeySchema = isoYearKeyV1Schema.refine(
   hasSafeRollupQueryYear,
-  "Rollup query year must be between 0001 and 9998.",
+  "Rollup query year must be between 0002 and 9998.",
 );
 
 const safeRollupDateQuerySchema = isoCalendarDateV1Schema.refine(
   hasSafeRollupQueryYear,
-  "Rollup query date year must be between 0001 and 9998.",
+  "Rollup query date year must be between 0002 and 9998.",
 );
 
 export const rollupHorizonV1Schema = z.enum(["month", "quarter", "year", "custom"]);

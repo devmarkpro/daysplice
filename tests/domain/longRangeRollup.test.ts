@@ -302,7 +302,20 @@ describe("long-range rollup extraction and assembly", () => {
               reason: "request-budget-exceeded",
             },
           ],
-          webIncompleteRanges: [],
+          webIncompleteRanges: [
+            {
+              bucketId: "b-web",
+              start: "2026-03-01T10:00:00.000Z",
+              end: "2026-03-01T10:30:00.000Z",
+              reason: "limit-saturated",
+            },
+            {
+              bucketId: "b-web",
+              start: "2026-03-01T10:30:00.000Z",
+              end: "2026-03-01T11:00:00.000Z",
+              reason: "limit-saturated",
+            },
+          ],
           observed: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells: cells.slice(0, 8) },
           edited: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells },
         },
@@ -323,6 +336,14 @@ describe("long-range rollup extraction and assembly", () => {
     expect(rollup.truncated).toBe(true);
     expect(rollup.coverage.partialDays).toBe(1);
     expect(rollup.byDay[0]?.coverageState).toBe("partial");
+    expect(rollup.webIncompleteRanges).toEqual([
+      {
+        bucketId: "b-web",
+        start: "2026-03-01T10:00:00.000Z",
+        end: "2026-03-01T11:00:00.000Z",
+        reason: "limit-saturated",
+      },
+    ]);
   });
 
   it("matches computeActivityReport across fall-back 25h DST, hidden spans, field overrides, __unassigned__ project filter, and missing-watcher / unconfirmed-only coverage", () => {

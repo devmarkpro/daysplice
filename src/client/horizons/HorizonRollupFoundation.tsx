@@ -209,7 +209,9 @@ export function HorizonRollupFoundation({
   const [showTailNoteScope, setShowTailNoteScope] = useState<string | null>(null);
 
   const rollup = rollupResource?.status === "ready" ? rollupResource.data : null;
-  const scope = rollup ? `${horizon}:${rollup.range.startDate}:${rollup.range.endDate}` : horizon;
+  const scope = rollup
+    ? `${horizon}:${rollup.range.startDate}:${rollup.range.endDate}:${rollup.basis}:${rollup.filter.projectId ?? ""}:${rollup.filter.categoryId ?? ""}`
+    : horizon;
   const otherRowsExpanded = expandedOtherScope === scope;
   const showTailNote = showTailNoteScope === scope;
   const isPending =
@@ -313,6 +315,7 @@ export function HorizonRollupFoundation({
         <>
           {(rollup.truncated ||
             rollup.coverage.partialDays > 0 ||
+            rollup.coverage.missingWatcherDays > 0 ||
             rollup.state === "missing-watcher" ||
             (rollup.webIncompleteRanges?.length ?? 0) > 0 ||
             rollup.coverage.emptyDays > 0) && (
@@ -614,7 +617,7 @@ export function HorizonRollupFoundation({
                           </tr>
                         ),
                       )}
-                      {otherRowsExpanded && rollup.byAttribution.length > 10 && (
+                      {otherRowsExpanded && rollup.byAttribution.length > 11 && (
                         <tr>
                           <td colSpan={4}>
                             <button

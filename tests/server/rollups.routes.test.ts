@@ -692,13 +692,15 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
       // 2) Sub-day activityWatch.maxRangeMs (6h) computes a full 24h day cleanly:
       //    - distinct anonymous (null-id) events across separate 6h slices never collide
       //    - named event crossing the 06:00 slice boundary (05:30-06:30) stitches cleanly
+      //    - anonymous event crossing the 12:00 slice boundary (11:30-12:30) keeps both halves
       const anonAw = await startFakeActivityWatch({
         clipEventsToQueryRange: true,
         buckets: createStandardWebBuckets("work-mac"),
         eventsByBucket: buildActiveWindowAndAfkEvents([
           { id: null, timestamp: "2026-01-09T01:00:00.000Z", duration: 3600, app: "Code Studio", title: "Early anon" },
           { id: 42, timestamp: "2026-01-09T05:30:00.000Z", duration: 3600, app: "Terminal", title: "Cross-slice named" },
-          { id: null, timestamp: "2026-01-09T13:00:00.000Z", duration: 3600, app: "Code Studio", title: "Afternoon anon" },
+          { id: null, timestamp: "2026-01-09T11:30:00.000Z", duration: 3600, app: "Notes", title: "Cross-slice anon" },
+          { id: null, timestamp: "2026-01-09T15:00:00.000Z", duration: 3600, app: "Code Studio", title: "Afternoon anon" },
         ]),
       });
       try {
@@ -717,7 +719,7 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
           deviceId: "work-mac",
         });
         expect(subDayRollup.truncated).toBe(false);
-        expect(subDayRollup.totals.filteredActiveMs).toBe(10800 * 1000); // 1h anon + 1h cross-slice + 1h anon = 3h!
+        expect(subDayRollup.totals.filteredActiveMs).toBe(14400 * 1000); // 4 x 1h = 4h exact!
       } finally {
         await anonAw.close();
       }

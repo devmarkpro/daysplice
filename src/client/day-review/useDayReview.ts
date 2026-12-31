@@ -818,9 +818,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const defaultCustomStartDate = (() => {
     if (selectedDate === null) return "";
     try {
-      return addCalendarDays(selectedDate, -29);
+      const candidate = addCalendarDays(selectedDate, -29);
+      return candidate < "0002-01-01" ? "0002-01-01" : candidate;
     } catch {
-      return "0000-01-01";
+      return "0002-01-01";
     }
   })();
   const effectiveCustomStartDate = customHorizonDates.touched
@@ -843,12 +844,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     ) {
       return null;
     }
+    const isSafeRollupYear = (isoDateOrKey: string): boolean => {
+      const year = Number(isoDateOrKey.slice(0, 4));
+      return Number.isInteger(year) && year >= 2 && year <= 9998;
+    };
     const shared = {
       deviceId: selectedDeviceId,
       basis: viewBasis,
       projectId: organizationFilter.projectId,
       categoryId: organizationFilter.categoryId,
     };
+    if (rangeView !== "custom" && !isSafeRollupYear(selectedDate)) {
+      return { ok: false, message: "Long-range rollups support years 0002 through 9998." };
+    }
     if (rangeView === "month") {
       return { ok: true, query: { ...shared, horizon: "month", month: getMonthKeyForDate(selectedDate) } };
     }
@@ -863,6 +871,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     }
     if (!isValidIsoDate(effectiveCustomStartDate) || !isValidIsoDate(effectiveCustomEndDate)) {
       return { ok: false, message: "Choose valid start and end dates for the custom range." };
+    }
+    if (!isSafeRollupYear(effectiveCustomStartDate) || !isSafeRollupYear(effectiveCustomEndDate)) {
+      return { ok: false, message: "Custom rollup dates must fall between years 0002 and 9998." };
     }
     if (effectiveCustomEndDate < effectiveCustomStartDate) {
       return { ok: false, message: "End date must be on or after start date." };
