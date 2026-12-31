@@ -115,6 +115,23 @@ function findPackageRoot(): string {
 
 const PACKAGE_ROOT = findPackageRoot();
 
+export function getPackageRoot(): string {
+  return PACKAGE_ROOT;
+}
+
+const RESOLVED_SERVER_CONFIG_TAG = Symbol("daysplice.resolvedServerConfig");
+
+export function isResolvedServerConfig(
+  value: ServerConfig | ServerConfigOverrides,
+): value is ServerConfig {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    RESOLVED_SERVER_CONFIG_TAG in value &&
+    (value as Record<symbol, unknown>)[RESOLVED_SERVER_CONFIG_TAG] === true
+  );
+}
+
 function readPackageVersion(): string {
   try {
     const raw = fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8");
@@ -135,6 +152,10 @@ function readPackageVersion(): string {
 }
 
 const PACKAGE_VERSION = readPackageVersion();
+
+export function getPackageVersion(): string {
+  return PACKAGE_VERSION;
+}
 
 export function normalizeHost(host: string): string {
   return host.trim().toLowerCase().replace(/^\[|\]$/g, "");
@@ -711,7 +732,7 @@ export function resolveServerConfig(
   const logger = overrides.logger ?? parseBoolean(env["DAYSPLICE_LOG"], false);
   const now = overrides.now ?? (() => new Date());
 
-  return {
+  const resolved: ServerConfig = {
     host,
     port,
     dataDir,
@@ -728,4 +749,11 @@ export function resolveServerConfig(
     logger,
     now,
   };
+  Object.defineProperty(resolved, RESOLVED_SERVER_CONFIG_TAG, {
+    value: true,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+  return resolved;
 }

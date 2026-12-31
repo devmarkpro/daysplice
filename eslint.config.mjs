@@ -119,6 +119,10 @@ const SERVER_RESTRICTED_IMPORTS = {
       message: "Server modules cannot import from src/mcp.",
     },
     {
+      group: ["../cli", "../cli/*", "../cli/**", "../../cli", "../../cli/*", "../../cli/**", "**/src/cli", "**/cli/**"],
+      message: "Server modules cannot import from src/cli.",
+    },
+    {
       group: ["@modelcontextprotocol/*"],
       message: "MCP SDK imports belong strictly in src/mcp/.",
     },
@@ -178,6 +182,79 @@ const MCP_RESTRICTED_IMPORTS = {
       ],
       message: "MCP modules cannot import from src/client.",
     },
+    {
+      group: [
+        "../cli",
+        "../cli/*",
+        "../cli/**",
+        "../../cli",
+        "../../cli/*",
+        "../../cli/**",
+        "**/src/cli",
+        "**/src/cli/**",
+      ],
+      message: "MCP modules cannot import from src/cli.",
+    },
+  ],
+};
+
+const CLI_DOM_RESTRICTED_GLOBALS = [
+  { name: "window", message: "DOM globals are forbidden in CLI modules." },
+  { name: "document", message: "DOM globals are forbidden in CLI modules." },
+  { name: "localStorage", message: "Browser storage is forbidden in CLI modules." },
+];
+
+const CLI_DYNAMIC_IMPORT_RESTRICTIONS = [
+  {
+    selector: "CallExpression[callee.property.name='getBuiltinModule']",
+    message: "Dynamic built-in module loading is forbidden in CLI modules.",
+  },
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: "Dynamic non-literal import() is forbidden in CLI modules.",
+  },
+  {
+    selector:
+      "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+client(?:$|\\/))/]",
+    message: "CLI modules cannot dynamically import SQLite, React, or src/client.",
+  },
+];
+
+const CLI_RESTRICTED_IMPORTS = {
+  paths: [
+    { name: "react", message: "CLI modules cannot import React." },
+    { name: "react-dom", message: "CLI modules cannot import React DOM." },
+    { name: "http", message: "Use fetch strictly inside src/cli/httpClient.ts." },
+    { name: "https", message: "Use fetch strictly inside src/cli/httpClient.ts." },
+    { name: "node:http", message: "Use fetch strictly inside src/cli/httpClient.ts." },
+    { name: "node:https", message: "Use fetch strictly inside src/cli/httpClient.ts." },
+    ...SERVER_STORAGE_RESTRICTED_PATHS.map((entry) => ({
+      name: entry.name,
+      message: "CLI modules must never open SQLite directly; SQLite belongs strictly in src/server/storage/.",
+    })),
+  ],
+  patterns: [
+    {
+      group: ["react/*", "react-dom/*"],
+      message: "CLI modules cannot import React packages.",
+    },
+    {
+      group: ["drizzle-orm/*"],
+      message: "CLI modules must never open SQLite or database drivers.",
+    },
+    {
+      group: [
+        "../client",
+        "../client/*",
+        "../client/**",
+        "../../client",
+        "../../client/*",
+        "../../client/**",
+        "**/src/client",
+        "**/src/client/**",
+      ],
+      message: "CLI modules cannot import from src/client.",
+    },
   ],
 };
 
@@ -191,9 +268,13 @@ const CROSS_LAYER_UI_OR_SERVER_PATTERNS = [
   "../mcp",
   "../mcp/*",
   "../mcp/**",
+  "../cli",
+  "../cli/*",
+  "../cli/**",
   "**/server/**",
   "**/client/**",
   "**/mcp/**",
+  "**/cli/**",
 ];
 
 function createPureLayerConfig({
@@ -310,6 +391,10 @@ export default tseslint.config(
           message:
             "Use DayspliceClient and its Transport interface instead of calling fetch through window/globalThis/self.",
         },
+        {
+          selector: "ImportExpression[source.value=/(?:\\.\\.\\/)+cli(?:$|\\/)/]",
+          message: "Client modules cannot dynamically import CLI code.",
+        },
       ],
       "no-restricted-imports": [
         "error",
@@ -349,6 +434,19 @@ export default tseslint.config(
                 "@modelcontextprotocol/*",
               ],
               message: "Client modules cannot import MCP server code or SDK packages.",
+            },
+            {
+              group: [
+                "../cli",
+                "../cli/*",
+                "../cli/**",
+                "../../cli",
+                "../../cli/*",
+                "../../cli/**",
+                "**/src/cli",
+                "**/cli/**",
+              ],
+              message: "Client modules cannot import CLI code.",
             },
           ],
         },
@@ -398,9 +496,13 @@ export default tseslint.config(
         "error",
         {
           selector:
-            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|self)$/]",
+            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|global|self)$/]",
           message:
             "Keep outbound HTTP reads inside src/server/activitywatch/adapter.ts.",
+        },
+        {
+          selector: "ImportExpression[source.value=/(?:\\.\\.\\/)+cli(?:$|\\/)/]",
+          message: "Server modules cannot dynamically import src/cli.",
         },
       ],
       "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
@@ -528,6 +630,49 @@ export default tseslint.config(
             "MCP modules cannot dynamically import SQLite, Fastify, React, src/server, or src/client.",
         },
       ],
+    },
+  },
+  // Standalone CLI orchestration boundary: Node only, no React/DOM/client/SQLite direct imports, fetch restricted to src/cli/httpClient.ts
+  {
+    files: ["src/cli/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.node,
+      },
+    },
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...CLI_DOM_RESTRICTED_GLOBALS,
+        {
+          name: "fetch",
+          message: "Keep loopback HTTP calls strictly inside src/cli/httpClient.ts.",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|global|self)$/]",
+          message: "Keep loopback HTTP calls strictly inside src/cli/httpClient.ts.",
+        },
+        {
+          selector:
+            "MemberExpression[computed=true][object.name=/^(globalThis|global|self)$/]",
+          message: "Avoid dynamic global lookups in CLI modules; keep HTTP inside src/cli/httpClient.ts.",
+        },
+        ...CLI_DYNAMIC_IMPORT_RESTRICTIONS,
+      ],
+      "no-restricted-imports": ["error", CLI_RESTRICTED_IMPORTS],
+    },
+  },
+  // Allow fetch strictly inside the single CLI loopback HTTP client
+  {
+    files: ["src/cli/httpClient.ts"],
+    rules: {
+      "no-restricted-globals": ["error", ...CLI_DOM_RESTRICTED_GLOBALS],
+      "no-restricted-syntax": ["error", ...CLI_DYNAMIC_IMPORT_RESTRICTIONS],
     },
   },
   // Scripts and config files

@@ -58,6 +58,13 @@ reviews:
         - Accepts tokens via CLI arguments, skips owner-only permission checks on token files, or permits non-loopback or redirected Fastify URLs.
         - Allows agent arguments to bypass server-side user-granted scopes, expand sensitive fields, exceed 14-day / 336-hour range or item/byte caps, or make arbitrary upstream ActivityWatch requests.
         - Omits untrusted-data framing or hosted-model forwarding warnings, exposes write tools when `allowWriteProposals` is false, or allows MCP to approve or directly commit writes without a distinct authenticated UI session.
+    - path: "src/cli/**"
+      instructions: |
+        This is the `daysplice` CLI orchestration layer. ESLint already blocks SQLite, React, src/client, and fetch outside src/cli/httpClient.ts.
+        Flag code that:
+        - Hardcodes subcommands or flags outside the declarative registry (`src/cli/registry.ts`), breaking help or completion synchronization.
+        - Prints API keys, bootstrap secrets, or MCP token secrets/hashes in `config show`, `status`, or error messages.
+        - Allows non-loopback URLs for `--url`, `--aw-url`, or `--open`, spawns a browser via a shell (`shell: true`), or skips symlink / `0600` permission checks on `config.json`.
     - path: "src/client/**"
       instructions: |
         Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.

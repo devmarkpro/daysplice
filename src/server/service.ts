@@ -2,9 +2,11 @@ import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
 import { createApp, type CreateAppOptions } from "./app.ts";
 import {
+  isResolvedServerConfig,
   resolveServerConfig,
   toPublicServerConfig,
   type PublicServerConfig,
+  type ServerConfig,
   type ServerConfigOverrides,
 } from "./config.ts";
 
@@ -43,10 +45,12 @@ function extractAddress(app: FastifyInstance, fallbackHost: string): ServiceAddr
 }
 
 export function createDayspliceService(
-  configOrOverrides: ServerConfigOverrides = {},
+  configOrOverrides: ServerConfig | ServerConfigOverrides = {},
   appOptions: CreateAppOptions = {},
 ): DayspliceService {
-  const config = resolveServerConfig(configOrOverrides);
+  const config = isResolvedServerConfig(configOrOverrides)
+    ? configOrOverrides
+    : resolveServerConfig(configOrOverrides);
   let activeApp: FastifyInstance | null = null;
   let activeAddress: ServiceAddress | null = null;
   let operationQueue: Promise<void> = Promise.resolve();

@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "daysplice": "./dist/cli/cli/main.js"
+  },
   "engines": {
     "node": ">=26.15.0 <27",
     "npm": ">=11.21.3 <12"
@@ -12,14 +15,15 @@
     "dev": "node scripts/dev.mjs",
     "dev:server": "node --watch src/server/main.ts --no-serve-client",
     "dev:client": "vite",
-    "build": "npm run build:client && npm run build:server && npm run build:mcp",
+    "build": "npm run build:client && npm run build:server && npm run build:mcp && npm run build:cli",
     "build:client": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
     "build:mcp": "tsc -p tsconfig.mcp.json",
+    "build:cli": "tsc -p tsconfig.cli.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli/cli/main.js', 0o755))\"",
     "start": "node dist/server/server/main.js",
     "mcp": "node dist/mcp/mcp/main.js",
     "mcp:token": "node dist/server/server/auth/mcpTokenCli.js",
-    "typecheck": "tsc -p tsconfig.domain.json --noEmit && tsc -p tsconfig.contracts.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.mcp.json --noEmit && tsc -p tsconfig.tools.json --noEmit",
+    "typecheck": "tsc -p tsconfig.domain.json --noEmit && tsc -p tsconfig.contracts.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.mcp.json --noEmit && tsc -p tsconfig.cli.json --noEmit && tsc -p tsconfig.tools.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
