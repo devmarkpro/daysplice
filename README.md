@@ -16,6 +16,7 @@ Existing `?view=` bookmarks still work.
 Open `/demo/reports` to explore sample activity without connecting to ActivityWatch.
 Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
 The demo has one week of data, so the comparison offers a three-day example within that week.
+In **Edited**, choose **Edit** in the Week inspector or beside a supporting interval in Reports to make a correction without leaving your view.
 
 ## Project status
 

@@ -60,7 +60,7 @@ export function PeriodComparison({
     return <p role="status">Choose a shorter range. The preceding period must fit in 336 hours.</p>;
   if (result?.source !== report)
     return (
-      <p role="status">
+      <p role="status" data-comparison-loading>
         Loading {dayLabel(period.start)} to {dayLabel(period.end)}…
       </p>
     );

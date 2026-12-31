@@ -636,6 +636,49 @@ function WeekSelectionInspector({
         <span className={styles.durationBadge}>{exactDuration}</span>
       </div>
 
+      <div className={styles.cardActionRow}>
+        {editHandlers && savedEntry && (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              data-week-edit="true" aria-haspopup="dialog"
+              disabled={editHandlers.isMutating}
+              onClick={(event) =>
+                editHandlers.onEditEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: !detailsOpen })
+              }
+            >
+              <DayReviewIcon name="manual" />
+              Edit
+            </button>
+        )}
+        {editHandlers && span.kind === "active" && (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              data-week-edit="true" aria-haspopup="dialog"
+              disabled={editHandlers.isMutating}
+              onClick={(event) =>
+                editHandlers.onCorrectCaptured(event.currentTarget, {
+                  originLabel: `Captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
+                  suggestedLabel: label,
+                  anchorStart: capturedOverrideTarget?.startIso ?? span.start,
+                  anchorEnd: capturedOverrideTarget?.endIso ?? span.end,
+                  projectId: org.projectId,
+                  categoryId: org.categoryId,
+                  sourceAnchors:
+                    capturedOverrideTarget?.sourceAnchors ?? toMinimalSourceAnchors(span.sources),
+                })
+              }
+            >
+              <DayReviewIcon name="manual" />
+              Edit
+            </button>
+        )}
+        <button type="button" className={styles.cardActionButton} onClick={onOpenInDay}>
+          Open in Day view
+        </button>
+      </div>
+
       {overnightSummary !== null && (
         <p className={styles.cardContinuation} data-testid="week-inspector-continuation">
           {overnightSummary}
@@ -778,23 +821,8 @@ function WeekSelectionInspector({
       )}
 
       <div className={styles.cardActionRow} role="group" aria-label={`Actions for ${label}`}>
-        <button type="button" className={styles.primaryButton} onClick={onOpenInDay}>
-          Open in Day view
-        </button>
-
         {editHandlers !== undefined && span.kind === "manual-entry" && savedEntry !== undefined && (
           <>
-            <button
-              type="button"
-              className={styles.cardActionButton}
-              disabled={editHandlers.isMutating}
-              onClick={(event) =>
-                editHandlers.onEditEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: !detailsOpen })
-              }
-            >
-              <DayReviewIcon name="manual" />
-              Edit
-            </button>
             {canSplit && (
               <button
                 type="button"
@@ -859,26 +887,6 @@ function WeekSelectionInspector({
             >
               <DayReviewIcon name="plus" />
               Create entry
-            </button>
-            <button
-              type="button"
-              className={styles.cardActionButton}
-              disabled={editHandlers.isMutating}
-              onClick={(event) =>
-                editHandlers.onCorrectCaptured(event.currentTarget, {
-                  originLabel: `Captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
-                  suggestedLabel: label,
-                  anchorStart: capturedOverrideTarget?.startIso ?? span.start,
-                  anchorEnd: capturedOverrideTarget?.endIso ?? span.end,
-                  projectId: org.projectId,
-                  categoryId: org.categoryId,
-                  sourceAnchors:
-                    capturedOverrideTarget?.sourceAnchors ?? toMinimalSourceAnchors(span.sources),
-                })
-              }
-            >
-              <DayReviewIcon name="manual" />
-              Move / adjust
             </button>
             <button
               type="button"

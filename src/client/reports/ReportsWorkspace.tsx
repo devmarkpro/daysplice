@@ -1147,6 +1147,7 @@ export function ReportsWorkspace({
                 </p>
               ) : (
                 <ReportIntervalsTable
+                  editScope="breakdown"
                   ariaLabel={`Supporting intervals for ${activeDrilldown.label}`}
                   intervals={drilldownIntervals}
                   reportingTimeZone={report.reportingTimeZone}
