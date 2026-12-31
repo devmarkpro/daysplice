@@ -559,14 +559,20 @@ test("returning from Week restores the mobile Day page position", async ({ page 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${server.baseUrl}/demo`);
     await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, 1300));
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1300);
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
     // Activate the view directly without Playwright scrolling the header into view first.
     await button(page, "Week").evaluate((el: HTMLButtonElement) => el.click());
     await expect(page.getByRole("region", { name: "Week timeline" })).toBeVisible();
     await button(page, "Day").click();
     await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1300);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
+    const laterRow = page.locator("button[aria-expanded]").filter({ hasText: "Docs Reader" }).last();
+    await laterRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await laterRow.click();
+    await expect(laterRow).toHaveAttribute("aria-expanded", "true");
+    await expect(laterRow).toBeInViewport();
   } finally {
     await server.stop();
   }

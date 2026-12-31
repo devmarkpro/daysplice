@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type {
   ActiveTimelineSpanV1,
@@ -129,7 +130,7 @@ export interface TimelineCardListProps {
   readonly organizationFilter?: TimelineOrganizationFilter;
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
-  readonly savedScrollTopRef?: { readonly current: { page: boolean; top: number } | null };
+  readonly savedScrollTopRef?: RefObject<{ page: boolean; top: number } | null>;
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
 }
@@ -1646,9 +1647,14 @@ export function TimelineCardList({
       return;
     }
     const savedTop = savedScrollTopRef?.current ?? null;
-    if (savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
-      if (savedTop.page) window.scrollTo(0, savedTop.top);
-      else container.scrollTop = savedTop.top;
+    if (savedScrollTopRef && savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
+      if (savedTop.page) {
+        // Unlike the desktop list, this is a one-time snapshot taken when leaving Day.
+        savedScrollTopRef.current = null;
+        window.scrollTo(0, savedTop.top);
+      } else {
+        container.scrollTop = savedTop.top;
+      }
       return;
     }
     if (selectedInterval === null || selectedInterval === undefined) {
