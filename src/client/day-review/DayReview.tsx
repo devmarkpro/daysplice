@@ -1,7 +1,8 @@
+import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
 import { DayMap } from "./DayMap.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CategoryV1,
   ProjectV1,
@@ -249,7 +250,9 @@ export function DayReview({
   })();
 
   const deviceList = review.devices.status === "ready" ? review.devices.data.devices : [];
-  const [colorBy, setColorBy] = useState<"category" | "tool">("tool");
+  const { preference, update: updateAppearance } = useContext(AppearanceContext);
+  const { colorBy } = preference;
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const [hideSummary, setHideSummary] = useState(false);
@@ -1328,7 +1331,7 @@ export function DayReview({
       <header className={styles.masthead}>
         <div className={styles.container}>
           <a href={review.mode === "demo" ? "/demo" : "/"} className={styles.brand}>
-            <img src="/assets/daysplice.svg" width="34" height="34" alt="" />Daysplice
+            <img src="/assets/daysplice.svg" alt="" />Daysplice
           </a>
           <div className={styles.navigation} role="group" aria-label="Calendar range">
             <button
@@ -1447,6 +1450,7 @@ export function DayReview({
                   onClick={() => {
                     setReportReturnContext(null);
                     review.setMode("live");
+                    headingRef.current?.focus();
                   }}>Exit demo</button>
               </>
             )}
@@ -1458,7 +1462,7 @@ export function DayReview({
         <div className={styles.toolbar}>
           <div className={styles.dateControls}>
             <div className={styles.dateHeading}>
-              <h1 className={styles.pageTitle}>{headingLabel}</h1>
+              <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle}>{headingLabel}</h1>
               <label className={styles.datePicker} title="Select date">
                 <DayReviewIcon name="down" />
                 <input
@@ -1674,7 +1678,9 @@ export function DayReview({
               {review.rangeView !== "reports" && (
                 <label className={styles.colorControl}>
                   Color by
-                  <select value={colorBy} onChange={(event) => setColorBy(event.target.value === "category" ? "category" : "tool")}>
+                  <select value={colorBy} onChange={(event) => updateAppearance({
+                    ...preference, colorBy: event.target.value === "category" ? "category" : "tool",
+                  })}>
                     <option value="category">Category</option>
                     <option value="tool">Tool</option>
                   </select>

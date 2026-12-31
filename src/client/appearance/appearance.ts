@@ -6,6 +6,7 @@ export const appearanceSchema = z.object({
   mode: z.enum(["system", "light", "dark"]),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
   surface: z.enum(["cool", "neutral", "warm"]).default("cool"),
+  colorBy: z.enum(["tool", "category"]).default("tool"),
   density: z.enum(["comfortable", "compact"]),
 });
 export type Appearance = z.infer<typeof appearanceSchema>;
@@ -14,6 +15,7 @@ export const defaultAppearance: Appearance = {
   accent: "#008575",
   surface: "cool",
   density: "comfortable",
+  colorBy: "tool",
 };
 export const storageKey = "daysplice.appearance.v1";
 

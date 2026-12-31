@@ -48,7 +48,7 @@ test("day map jumps into the list and direct editing preserves position and priv
     const viewport = page.getByRole("region", { name: "Day timeline" });
     await page.getByRole("group", { name: "Jump to time" }).getByRole("button").last().press("Enter");
     await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    const edit = button(page, "Adjust interval at 09:00");
+    const edit = button(page, "Edit captured interval at 09:00");
     await button(page, "Jump to 09:30").press("Enter");
     await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
     await expect(edit).toBeInViewport();
@@ -132,6 +132,8 @@ test("failed inline creation cannot submit the draft and Escape cancels just the
     await button(page, "Cancel").click();
     await expect(button(page, "Keep editing")).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Discard changes?" })).toHaveCount(0);
+    await expect(button(page, "Cancel")).toBeFocused();
     await expect(panel.getByLabel("Label")).toHaveValue("Draft remains");
     await panel.getByLabel("Label").press("Escape");
     await button(page, "Discard changes").click();
@@ -462,10 +464,60 @@ test("tool and category colors agree across the strip, rows and Week", async ({ 
     await expect(card).toHaveCSS("border-left-color", category);
     await button(page, "Week").click();
     await expect(selector).toHaveValue("category");
+    await page.reload();
+    await expect(selector).toHaveValue("category");
     const calendar = page.getByTestId("week-timeline-grid").getByRole("button", { name: /Calendar/ }).first();
     await expect(calendar).toHaveCSS("border-left-color", category);
     await selector.selectOption("tool");
     await expect(calendar).toHaveCSS("border-left-color", tool);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("leaving Demo keeps shared filters on reload but drops the demo device and date", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+  try {
+    await page.goto(`${server.baseUrl}/demo?date=2026-03-09&device=workstation-alpha&basis=observed&category=__unassigned__`);
+    await button(page, "Exit demo").click();
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.has("device")).toBe(false);
+    expect(url.searchParams.has("date")).toBe(false);
+    await page.reload();
+    await expect(button(page, "Observed")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Filter by category")).toHaveValue("__unassigned__");
+  } finally {
+    await server.stop();
+    await fake.close();
+  }
+});
+
+test("keyboard emphasis survives a heatmap theme redraw", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(`${server.baseUrl}/demo?view=reports`);
+    await button(page, "Show focus tables").click();
+    const bin = page.getByTestId("focus-bins-table").getByRole("button").first();
+    const chart = page.getByTestId("focus-heatmap-canvas");
+    const pixels = () => chart.evaluate(async (el) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return Array.from(el.querySelectorAll("canvas"), (layer) => layer.toDataURL()).join("");
+    });
+    await bin.focus();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
+    const afterSwitch = await pixels();
+    await bin.blur();
+    const blurred = await pixels();
+    await bin.focus();
+    const focused = await pixels();
+    expect(focused !== blurred).toBe(true);
+    expect(afterSwitch === focused).toBe(true);
   } finally {
     await server.stop();
   }

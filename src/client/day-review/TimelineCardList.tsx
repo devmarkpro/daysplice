@@ -1225,7 +1225,7 @@ function ActiveSpanRow({
           </span>
         </DraggableCardTrigger>
         {!isExpanded && editHandlers && (
-          <button type="button" className={styles.quickEdit} aria-label={`Adjust interval at ${startTime}`}
+          <button type="button" className={styles.quickEdit} aria-label={`Edit captured interval at ${startTime}`}
             disabled={editHandlers.isMutating} title="Edit captured interval" onClick={correctInterval}>
             <DayReviewIcon name="manual" /><span>Edit</span>
           </button>

@@ -41,6 +41,8 @@ export function WorkspaceDialog({ label, children, onDismiss, busy = false, comp
       data-compact={compact}
       aria-label={label}
       onCancel={(event) => {
+        // React bubbles the inner confirmation's cancel to the editor.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (!busy) onDismiss();
       }}

@@ -1509,7 +1509,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setStatusAnnouncement(null);
     // A reload must not silently switch a demo session back to a real device.
     try {
-      window.history.replaceState(null, "", nextMode === "demo" ? "/demo" : "/");
+      const url = new URL(window.location.href);
+      url.pathname = nextMode === "demo" ? "/demo" : "/";
+      for (const key of ["mode", "device", "date"]) url.searchParams.delete(key);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     } catch {
       // Restricted webviews can still switch the in-memory client.
     }

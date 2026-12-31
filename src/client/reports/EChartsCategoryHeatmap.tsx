@@ -9,6 +9,7 @@ import {
   buildHeatmapTooltipShell,
   buildSharedHeatmapOption,
   buildUnknownDecal,
+  useHeatmapHighlight,
   useManagedHeatmap,
 } from "./echartsHeatmapShared.ts";
 import {
@@ -38,7 +39,6 @@ export default function EChartsCategoryHeatmap({
 }: EChartsCategoryHeatmapProps) {
   const { hostRef, chartRef, renderFailed, markRenderFailed, isNarrowHost } = useManagedHeatmap({
     cells: model.cells,
-    highlightedCellKey,
     onSelectCell,
   });
 
@@ -147,6 +147,10 @@ export default function EChartsCategoryHeatmap({
       markRenderFailed();
     }
   }, [palette, model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
+
+  useHeatmapHighlight({
+    chartRef, cells: model.cells, highlightedCellKey, renderFailed, palette, selectedCellKey, isNarrowHost,
+  });
 
   if (renderFailed) {
     return (

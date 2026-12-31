@@ -12,7 +12,8 @@ Day and Week now use the remaining desktop height and keep independent scroll po
 The summary scrolls separately so a long list of applications doesn't push the calendar off screen.
 Use **Full width timeline** to give the calendar the whole row.
 On phones, Day scrolls with the page and the time strip stays in reach above the rows.
-The summary follows the calendar and Week dates scroll behind a fixed ruler.
+The summary follows the calendar.
+Week keeps its own scroll area so the date headers and time ruler stay visible when you move through the grid.
 
 The regular workspace has no data source switch.
 When ActivityWatch is unavailable or there are no watchers, **Open Demo mode** takes you to `/demo`.
@@ -25,7 +26,7 @@ Keep a visible focus ring even when a block is selected.
 
 **Appearance** follows the system by default and applies the saved surface before the app renders.
 Choose light or dark, a cool, neutral or warm surface, a preset or custom accent and comfortable or compact day rows.
-Only these choices go into `daysplice.appearance.v1` in local browser storage.
+These choices and the timeline color key go into `daysplice.appearance.v1` in local browser storage.
 We adjust the accent for contrast when rendering and keep the original value so switching themes doesn't change the person's choice.
 Charts read the same tokens again when the palette changes.
 Categories keep their assigned color families and text labels across views.

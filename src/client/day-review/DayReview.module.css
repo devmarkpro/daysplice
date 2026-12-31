@@ -75,6 +75,8 @@ main.container {
   margin-right: var(--ds-space-4);
 }
 
+.brand img { width: var(--ds-mark-size); height: var(--ds-mark-size); }
+
 .navigation { align-self: stretch; }
 .navigation button,
 .toolButton,
@@ -2709,12 +2711,15 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .weekViewport { max-height: max(var(--ds-short-calendar-min), 80dvh); }
   .timelineViewport { overflow: visible; }
   .dayMap {
+    margin-inline: 0;
+    padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-1);
     position: sticky;
     top: 0;
     z-index: 5;
     background: var(--ds-surface-slate);
     box-shadow: var(--ds-shadow-divider);
   }
+  .dayMap svg { top: var(--ds-space-2); left: var(--ds-space-3); width: calc(100% - 2 * var(--ds-space-3)); }
   .timelineRow { scroll-margin-block-start: var(--ds-masthead-height); }
 }
 
@@ -2883,7 +2888,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .panelZone { display: none; }
   .panelHeader { padding: var(--ds-space-3); gap: var(--ds-space-1); }
   .help summary { font-size: 0; gap: 0; width: var(--ds-space-8); }
-  .dayMap { margin: var(--ds-space-1) var(--ds-space-3); }
+  .dayMap { margin-block: var(--ds-space-1); }
   .dayMap button:nth-of-type(even) span { visibility: hidden; }
   .filterBar { padding-inline: var(--ds-space-3); gap: var(--ds-space-2); }
   .filterControlGroup { flex: 1; }

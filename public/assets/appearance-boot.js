@@ -8,6 +8,7 @@
     const saved = JSON.parse(localStorage.getItem("daysplice.appearance.v1") ?? "null");
     if (saved && ["light", "dark", "system"].includes(saved.mode) &&
         ["comfortable", "compact"].includes(saved.density) &&
+        (saved.colorBy === undefined || ["tool", "category"].includes(saved.colorBy)) &&
         (saved.surface === undefined || ["neutral", "warm", "cool"].includes(saved.surface)) &&
         typeof saved.accent === "string" && /^#[0-9a-f]{6}$/i.test(saved.accent)) {
       preference = saved;
