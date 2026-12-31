@@ -148,6 +148,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createProject: (
     request: Omit<CreateProjectRequestV1, "expectedRevision">,
+    onCreated?: (id: string) => void,
   ) => Promise<boolean>;
   readonly updateProject: (
     projectId: string,
@@ -155,6 +156,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createCategory: (
     request: Omit<CreateCategoryRequestV1, "expectedRevision">,
+    onCreated?: (id: string) => void,
   ) => Promise<boolean>;
   readonly updateCategory: (
     categoryId: string,
@@ -1137,16 +1139,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createProject = useCallback(
-    (request: Omit<CreateProjectRequestV1, "expectedRevision">) =>
+    (request: Omit<CreateProjectRequestV1, "expectedRevision">, onCreated?: (id: string) => void) =>
       runMutation(
-        (csrf, expectedRevision) =>
-          activeClient.createProject(
+        async (csrf, expectedRevision) => {
+          const result = await activeClient.createProject(
             {
               ...request,
               ...(expectedRevision !== undefined ? { expectedRevision } : {}),
             },
             csrf,
-          ),
+          );
+          if (result.project) onCreated?.(result.project.id);
+          return result;
+        },
         `Created project "${request.name.trim()}".`,
         "Could not create this project. Please retry.",
       ),
@@ -1176,16 +1181,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createCategory = useCallback(
-    (request: Omit<CreateCategoryRequestV1, "expectedRevision">) =>
+    (request: Omit<CreateCategoryRequestV1, "expectedRevision">, onCreated?: (id: string) => void) =>
       runMutation(
-        (csrf, expectedRevision) =>
-          activeClient.createCategory(
+        async (csrf, expectedRevision) => {
+          const result = await activeClient.createCategory(
             {
               ...request,
               ...(expectedRevision !== undefined ? { expectedRevision } : {}),
             },
             csrf,
-          ),
+          );
+          if (result.category) onCreated?.(result.category.id);
+          return result;
+        },
         `Created global category "${request.name.trim()}".`,
         "Could not create this category. Please retry.",
       ),

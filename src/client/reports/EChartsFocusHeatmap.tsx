@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import type { FocusAnalysisModel, FocusHeatmapCell } from "../../domain/index.ts";
 import {
@@ -35,6 +36,7 @@ export default function EChartsFocusHeatmap({
     onSelectCell,
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -140,7 +142,7 @@ export default function EChartsFocusHeatmap({
     } catch {
       markRenderFailed();
     }
-  }, [model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
+  }, [palette, model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
 
   if (renderFailed) {
     return (

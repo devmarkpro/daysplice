@@ -105,7 +105,6 @@
   --ds-week-header-scroll-padding: 60px;
   --ds-week-column-min: 108px;
   --ds-week-minute-height: 1.5px;
-  --ds-week-viewport-max-height: 620px;
   --ds-duration-min-width: 52px;
   --ds-rule-cond-field-min: 110px;
   --ds-rule-cond-op-min: 120px;
@@ -156,4 +155,154 @@
   :root {
     --ds-transition-fast: 0ms;
   }
+}
+
+/* Only the working app opts in. /design retains its reference palette. */
+:root[data-appearance] {
+  --ds-font-serif: var(--ds-font-sans);
+  --ds-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ds-radius-panel: 16px;
+  --ds-radius-block: 9px;
+  --ds-text-page-size: clamp(22px, 2vw, 32px);
+  --ds-text-section-size: 17px;
+  --ds-text-section-line: 24px;
+  --ds-text-body-size: 14px;
+  --ds-text-body-line: 20px;
+  --ds-text-total-size: 30px;
+  --ds-text-total-line: 36px;
+  --ds-page-gutter: clamp(12px, 2.2vw, 52px);
+  --ds-panel-gap: clamp(14px, 1.4vw, 28px);
+  --ds-week-ruler-width: 78px;
+  --ds-week-column-min: 100px;
+  --ds-soft-accent: color-mix(in srgb, var(--ds-accent-apricot) 10%, var(--ds-surface-slate));
+  --ds-shadow-panel: 0 2px 5px rgb(15 35 39 / 4%);
+  --ds-shadow-lifted: 0 20px 80px rgb(8 26 31 / 25%);
+  --ds-scrim: rgb(7 21 26 / 42%);
+  --ds-row-size: 54px;
+  --ds-week-header-scroll-padding: 79px;
+  --ds-ruler-width-compact: 56px;
+  --ds-ruler-width: 68px;
+  --ds-mark-size: 34px;
+  --ds-preset-cobalt: #3467df;
+  --ds-preset-iris: #8653df;
+  --ds-preset-berry: #d14474;
+  --ds-preset-clay: #dd6633;
+  --ds-preset-moss: #648f32;
+  --ds-space-tight: 6px;
+  --ds-radius-small: 6px;
+  --ds-radius-segment: 7px;
+  --ds-radius-icon: 10px;
+  --ds-shadow-control: 0 1px 4px rgb(10 28 39 / 14%);
+  --ds-shadow-divider: 0 1px var(--ds-divider-quiet);
+  --ds-backdrop-blur: 3px;
+  --ds-report-jump-offset: calc(var(--ds-masthead-height) + 80px);
+  --ds-strip-mask: repeating-linear-gradient(90deg, black 0 6px, transparent 6px 8px);
+  --ds-rail-width: clamp(306px, 24vw, 440px);
+  --ds-week-rail-compact: clamp(224px, 24vw, 280px);
+  --ds-week-column-compact: 80px;
+  --ds-summary-column-min: 300px;
+  --ds-picker-width: 240px;
+  --ds-picker-compact: 185px;
+  --ds-help-width: 320px;
+  --ds-range-min: 104px;
+  --ds-gap-actions-min: 82px;
+  --ds-nudge-min: 115px;
+  --ds-short-calendar-min: 420px;
+  --ds-dialog-padding: clamp(16px, 3vw, 28px);
+  --ds-dialog-title: 22px;
+  --ds-dialog-line: 28px;
+  --ds-wordmark-size: 21px;
+  --ds-small-icon: 15px;
+  --ds-masthead-height: 68px;
+  --ds-coverage-size: 72px;
+  --ds-indicator-size: 3px;
+  --ds-timeline-min-height: 280px;
+  --ds-editor-width: 660px;
+  --ds-theme-width: 432px;
+  --ds-focus-ring: 2px solid var(--ds-accent-apricot);
+  --ds-tool-teal: #148979;
+  --ds-tool-iris: #8872dc;
+  --ds-tool-blue: #4c88dc;
+  --ds-tool-marigold: #b46b18;
+  --ds-tool-rose: #cf6480;
+  --ds-tool-leaf: #5b893d;
+}
+
+:root[data-density="compact"] { --ds-row-size: 44px; }
+
+:root[data-appearance="light"] {
+  color-scheme: light;
+  --ds-bg-ink: #f4f6f7;
+  --ds-surface-slate: #fff;
+  --ds-divider-quiet: #dfe5e7;
+  --ds-edge-strong: #738189;
+  --ds-chart-idle: #807579;
+  --ds-text-primary: #142731;
+  --ds-text-secondary: #495d68;
+  --ds-accent-ink: #fff;
+  --ds-status-ok: #006354;
+  --ds-status-error: #ac2544;
+  --ds-category-development: #00665b;
+  --ds-category-research: #6541ae;
+  --ds-category-review: #205a9a;
+  --ds-category-meeting: #a73158;
+  --ds-category-study: #835109;
+  --ds-category-unassigned: #5f707e;
+  --ds-fill-development: #e0f5ee;
+  --ds-fill-research: #f0eafa;
+  --ds-fill-review: #e4f1ff;
+  --ds-fill-meeting: #ffe9f0;
+  --ds-fill-study: #fff2d9;
+  --ds-fill-unassigned: #edf1f5;
+  --ds-color-mint: #33672a;
+  --ds-fill-mint: #e6f5dd;
+  --ds-color-indigo: #454da4;
+  --ds-fill-indigo: #eaecff;
+  --ds-color-amber: #8c4605;
+  --ds-fill-amber: #ffecdd;
+  --ds-focus-line-context: #235dad;
+  --ds-focus-line-distraction: #a2356a;
+}
+
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --ds-bg-ink: #10161c;
+  --ds-surface-slate: #192128;
+  --ds-divider-quiet: #303c47;
+  --ds-edge-strong: #879cac;
+  --ds-chart-idle: #a49992;
+  --ds-tool-teal: #40baab;
+  --ds-tool-iris: #a694f7;
+  --ds-tool-blue: #70aaf5;
+  --ds-tool-marigold: #e5a257;
+  --ds-tool-rose: #f086a1;
+  --ds-tool-leaf: #97bf67;
+  --ds-text-primary: #f3f7fa;
+  --ds-text-secondary: #b7c6d3;
+  --ds-accent-ink: #0c1b20;
+  --ds-category-unassigned: #9fb4c9;
+  --ds-fill-unassigned: #25313e;
+}
+
+:root[data-appearance="light"][data-surface="neutral"] {
+  --ds-bg-ink: #f5f5f5;
+  --ds-divider-quiet: #e2e2e2;
+  --ds-text-primary: #212121;
+}
+:root[data-appearance="light"][data-surface="warm"] {
+  --ds-bg-ink: #f6f3ec;
+  --ds-surface-slate: #fffdf9;
+  --ds-divider-quiet: #e6e0d7;
+  --ds-text-primary: #302b26;
+}
+:root[data-appearance="dark"][data-surface="neutral"] {
+  --ds-bg-ink: #121212;
+  --ds-surface-slate: #202020;
+  --ds-divider-quiet: #383838;
+}
+:root[data-appearance="dark"][data-surface="warm"] {
+  --ds-bg-ink: #191613;
+  --ds-surface-slate: #26221f;
+  --ds-divider-quiet: #403b36;
+  --ds-text-primary: #fff9f2;
 }

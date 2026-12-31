@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import { TreemapChart, type TreemapSeriesOption } from "echarts/charts";
 import { TooltipComponent, type TooltipComponentOption } from "echarts/components";
@@ -107,6 +108,7 @@ export default function EChartsCategoryTreemap({
     }
   }, [renderFailed, onRenderFailed]);
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -286,7 +288,7 @@ export default function EChartsCategoryTreemap({
     } catch {
       markRenderFailed();
     }
-  }, [model, selectedTileKey, renderFailed, chartRef, markRenderFailed]);
+  }, [palette, model, selectedTileKey, renderFailed, chartRef, markRenderFailed]);
 
   if (renderFailed) {
     return (

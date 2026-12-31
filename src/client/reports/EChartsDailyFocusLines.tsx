@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import { LineChart, type LineSeriesOption } from "echarts/charts";
 import {
@@ -84,6 +85,7 @@ export default function EChartsDailyFocusLines({
     },
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -201,7 +203,7 @@ export default function EChartsDailyFocusLines({
     } catch {
       markRenderFailed();
     }
-  }, [model, renderFailed, chartRef, hostRef, markRenderFailed]);
+  }, [palette, model, renderFailed, chartRef, hostRef, markRenderFailed]);
 
   useEffect(() => {
     const chart = chartRef.current;

@@ -24,6 +24,7 @@ import {
   type DstDisambiguation,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
+import { InlineAssignment, type AssignmentKind, type CreateAssignment } from "./InlineAssignment.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import type { MutationError } from "./useDayReview.ts";
 
@@ -93,6 +94,9 @@ export interface EntryEditorPanelProps {
   readonly mutationError: MutationError | null;
   readonly onCancel: () => void;
   readonly onReload: () => void;
+  readonly createProject: CreateAssignment;
+  readonly createCategory: CreateAssignment;
+  readonly clearError: () => void;
   readonly onCreate: (payload: {
     readonly deviceId: string;
     readonly label: string;
@@ -165,7 +169,7 @@ function FailedSaveBanner({
     <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
       <div className={styles.failedSaveHeader}>
         <DayReviewIcon name="alert" />
-        <strong>Save failed — your pending edit was kept</strong>
+        <strong>Save failed. Your draft is still here.</strong>
       </div>
       <p className={styles.failedSaveCopy}>
         {error.message}
@@ -238,6 +242,9 @@ function CreateOrEditForm({
   savedEntries,
   projects,
   categories,
+  createProject,
+  createCategory,
+  clearError,
   isMutating,
   mutationError,
   onCancel,
@@ -256,6 +263,9 @@ function CreateOrEditForm({
   readonly mutationError: MutationError | null;
   readonly onCancel: () => void;
   readonly onReload: () => void;
+  readonly createProject: CreateAssignment;
+  readonly createCategory: CreateAssignment;
+  readonly clearError: () => void;
   readonly onCreate: EntryEditorPanelProps["onCreate"];
   readonly onUpdate: EntryEditorPanelProps["onUpdate"];
   readonly onCorrect: EntryEditorPanelProps["onCorrect"];
@@ -270,6 +280,24 @@ function CreateOrEditForm({
   const endDateId = useId();
   const endTimeId = useId();
   const endDstId = useId();
+  const [creating, setCreating] = useState<AssignmentKind | null>(null);
+  const projectSelect = useRef<HTMLSelectElement>(null);
+  const categorySelect = useRef<HTMLSelectElement>(null);
+  const restoreSelect = useRef<AssignmentKind | null>(null);
+  useEffect(() => {
+    if (creating === null && !isMutating && restoreSelect.current) {
+      const target = restoreSelect.current === "project" ? projectSelect : categorySelect;
+      target.current?.focus();
+      restoreSelect.current = null;
+    }
+  }, [creating, isMutating]);
+
+  function closeCreation() {
+    clearError();
+    restoreSelect.current = creating;
+    setCreating(null);
+  }
+
   const projectIdField = useId();
   const categoryIdField = useId();
   const noteId = useId();
@@ -433,9 +461,10 @@ function CreateOrEditForm({
   const trimmedLabel = label.trim();
   const hasBlockingConflict = conflictPlan !== null && !conflictPlan.ok;
   const canSubmit =
-    !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
+    creating === null && !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
 
   async function submitWithStrategy(strategyOverride?: ConflictResolutionStrategyV1): Promise<void> {
+    if (creating !== null || isMutating) return;
     setSubmittedOnce(true);
     const chosenStrategy = strategyOverride ?? conflictResolution;
     if (strategyOverride !== undefined) {
@@ -525,13 +554,13 @@ function CreateOrEditForm({
   let title = "New manual entry";
   let subtitle: string;
   if (session.mode === "create") {
-    subtitle = `${session.originLabel} · Times in ${reportingTimeZone}.`;
+    subtitle = `Times in ${reportingTimeZone}. This replaces covered time in Edited only.`;
   } else if (session.mode === "edit") {
     title = "Edit entry";
     subtitle = `Editing saved ${session.entry.kind === "correction" ? "correction" : "manual entry"} in ${reportingTimeZone}.`;
   } else {
     title = "Move or adjust captured interval";
-    subtitle = `${session.originLabel} · Original interval stays anchored as a marked gap in Edited.`;
+    subtitle = `${session.originLabel} · ${reportingTimeZone}. Only Edited changes. You can restore the original interval.`;
   }
 
   return (
@@ -542,7 +571,9 @@ function CreateOrEditForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (isMutating) return;
+          if (creating !== null) closeCreation();
+          else onCancel();
         }
       }}
     >
@@ -560,7 +591,7 @@ function CreateOrEditForm({
         )}
       </div>
 
-      {mutationError !== null && (
+      {creating === null && mutationError !== null && (
         <FailedSaveBanner
           error={mutationError}
           reportingTimeZone={reportingTimeZone}
@@ -594,11 +625,11 @@ function CreateOrEditForm({
             value={label}
             maxLength={200}
             required
-            aria-invalid={trimmedLabel.length === 0}
-            aria-describedby={trimmedLabel.length === 0 ? labelErrorId : undefined}
+            aria-invalid={submittedOnce && trimmedLabel.length === 0}
+            aria-describedby={submittedOnce && trimmedLabel.length === 0 ? labelErrorId : undefined}
             onChange={(event) => setLabel(event.target.value)}
           />
-          {trimmedLabel.length === 0 && (
+          {submittedOnce && trimmedLabel.length === 0 && (
             <p
               id={labelErrorId}
               className={submittedOnce ? styles.inlineError : styles.editorSubtitle}
@@ -791,10 +822,15 @@ function CreateOrEditForm({
 
         <div className={styles.orgEditorGrid}>
           <div className={styles.fieldGroup}>
-            <label htmlFor={projectIdField} className={styles.fieldLabel}>
-              Project
-            </label>
+            <div className={styles.assignmentHeading}>
+              <label htmlFor={projectIdField} className={styles.fieldLabel}>Project</label>
+              <button type="button" className={styles.addAssignment}
+                disabled={creating !== null} onClick={() => { clearError(); setCreating("project"); }}>
+                <DayReviewIcon name="plus" />New project
+              </button>
+            </div>
             <select
+              ref={projectSelect}
               id={projectIdField}
               className={styles.selectInput}
               value={projectId ?? ""}
@@ -813,10 +849,15 @@ function CreateOrEditForm({
             </select>
           </div>
           <div className={styles.fieldGroup}>
-            <label htmlFor={categoryIdField} className={styles.fieldLabel}>
-              Category
-            </label>
+            <div className={styles.assignmentHeading}>
+              <label htmlFor={categoryIdField} className={styles.fieldLabel}>Category</label>
+              <button type="button" className={styles.addAssignment}
+                disabled={creating !== null} onClick={() => { clearError(); setCreating("category"); }}>
+                <DayReviewIcon name="plus" />New category
+              </button>
+            </div>
             <select
+              ref={categorySelect}
               id={categoryIdField}
               className={styles.selectInput}
               value={categoryId ?? ""}
@@ -835,6 +876,21 @@ function CreateOrEditForm({
             </select>
           </div>
         </div>
+
+        {creating !== null && (
+          <InlineAssignment
+            kind={creating}
+            busy={isMutating}
+            error={mutationError?.message}
+            create={creating === "project" ? createProject : createCategory}
+            onSelect={(id) => {
+              if (creating === "project") setProjectId(id);
+              else setCategoryId(id);
+              closeCreation();
+            }}
+            onCancel={closeCreation}
+          />
+        )}
 
         <div className={styles.fieldGroup}>
           {noteRevealed ? (
@@ -988,7 +1044,7 @@ function SplitEntryForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (!isMutating) onCancel();
         }
       }}
     >
@@ -1240,7 +1296,7 @@ function MergeEntriesForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (!isMutating) onCancel();
         }
       }}
     >
@@ -1396,6 +1452,9 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
       mutationError={props.mutationError}
       onCancel={props.onCancel}
       onReload={props.onReload}
+      createProject={props.createProject}
+      createCategory={props.createCategory}
+      clearError={props.clearError}
       onCreate={props.onCreate}
       onUpdate={props.onUpdate}
       onCorrect={props.onCorrect}

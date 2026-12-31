@@ -1,3 +1,5 @@
+import { toolIdentity } from "./toolIdentity.ts";
+import { createPortal } from "react-dom";
 import {
   useLayoutEffect,
   useMemo,
@@ -67,6 +69,7 @@ export interface WeekScrollPosition {
 }
 
 export interface WeekTimelineGridProps {
+  readonly inspectorHost?: HTMLElement | null;
   readonly deviceId: string;
   readonly slicedWeek: WeeklyTimelineSliceResult;
   readonly viewBasis: TimelineViewBasis;
@@ -961,6 +964,7 @@ export function WeekTimelineGrid({
   categories = [],
   organizationFilter = EMPTY_ORGANIZATION_FILTER,
   missingWindowWatcher,
+  inspectorHost,
   savedScrollPositionRef,
   onScrollPositionChange,
   onSelectDate,
@@ -1097,17 +1101,40 @@ export function WeekTimelineGrid({
     selectedInterval?.continuationGroupId ??
     null;
 
+  const hourStops = useMemo(() => grid.slots.flatMap((slot, index) => {
+    const previous = grid.slots[index - 1];
+    if (slot.hour >= 24 || (previous?.hour === slot.hour && previous.dstPass === slot.dstPass)) {
+      return [];
+    }
+    return [{ index, label: slot.label }];
+  }), [grid.slots]);
+
+  const inspector = selectedPlacement !== null && (
+    <WeekSelectionInspector
+      key={`${selectedPlacement.localDate}:${selectedPlacement.sliced.selectionKey}`}
+      placement={selectedPlacement}
+      dayRangeEndIso={selectedDayRangeEnd}
+      reportingTimeZone={reportingTimeZone}
+      savedEntries={savedEntries}
+      projects={projects}
+      categories={categories}
+      projectById={projectById}
+      categoryById={categoryById}
+      editHandlers={editHandlers}
+      gestureTarget={inspectorGestureTarget}
+      gesture={gesture}
+      onOpenInDay={() =>
+        onOpenInDay(selectedPlacement.localDate, {
+          localDate: selectedPlacement.localDate,
+          selectionKey: selectedPlacement.sliced.selectionKey,
+          continuationGroupId: selectedPlacement.sliced.continuationGroupId,
+        })
+      }
+    />
+  );
+
   return (
     <div className={styles.weekContainer}>
-      <div className={styles.privacyHint}>
-        <DayReviewIcon name="lock" />
-        <span>
-          {editHandlers !== undefined
-            ? "Window titles and notes stay hidden until expanded below. Drag a block across dates to move or drag its top/bottom edge to resize across midnight (or use Alt+Arrows / Alt+[ ] / Alt+- =)."
-            : "Window titles and entry notes stay hidden until you expand them in the selected interval details below."}
-        </span>
-      </div>
-
       {grid.hasRepeatedDstHour && (
         <div className={styles.noticeBanner} role="status" data-testid="week-dst-notice">
           <DayReviewIcon name="info" />
@@ -1139,6 +1166,25 @@ export function WeekTimelineGrid({
           data-testid="week-timeline-grid"
           data-has-repeated-dst={grid.hasRepeatedDstHour}
         >
+          <div className={styles.weekJump}>
+            <select
+              aria-label="Jump to time in week"
+              value=""
+              disabled={hourStops.length === 0}
+              onChange={(event) => {
+                const index = Number(event.target.value);
+                const viewport = viewportRef.current;
+                const target = viewport?.querySelectorAll<HTMLElement>("[data-week-slot-ms]")[index];
+                const header = viewport?.querySelector<HTMLElement>("[data-week-col-date]");
+                if (target && viewport && header) {
+                  viewport.scrollTop += target.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+                }
+              }}
+            >
+              <option value="" disabled>Jump</option>
+              {hourStops.map((stop) => <option key={stop.index} value={stop.index}>{stop.label}</option>)}
+            </select>
+          </div>
           {slicedWeek.days.map((day, index) => {
             const { shortLabel, dstBadge } = getColumnHeaderParts(day, reportingTimeZone);
             const activeMs =
@@ -1165,6 +1211,9 @@ export function WeekTimelineGrid({
                 onClick={() => onSelectDate(day.localDate)}
               >
                 <span className={styles.weekHeaderDate}>{shortLabel}</span>
+                <span className={styles.dayActivity} aria-hidden="true">
+                  <span style={{ width: `${100 * activeMs / day.range.durationMs}%` }} />
+                </span>
                 <span className={styles.weekHeaderMeta}>
                   <span data-testid={`week-col-total-${day.localDate}`}>
                     {formatDurationMs(activeMs)}
@@ -1330,6 +1379,7 @@ export function WeekTimelineGrid({
                 gridColumn: columnIndex + 2,
                 gridRow: `${String(startRow)} / ${String(endRow)}`,
                 "--week-block-minutes": minutes,
+                ...(span.kind === "active" ? { "--tool-tone": toolIdentity(label, span.site !== undefined).tone } : {}),
                 ...getOrganizationColorStyle(assignedCategory?.color ?? null),
               } as CSSProperties;
 
@@ -1468,29 +1518,7 @@ export function WeekTimelineGrid({
         />
       )}
 
-      {selectedPlacement !== null && (
-        <WeekSelectionInspector
-          key={`${selectedPlacement.localDate}:${selectedPlacement.sliced.selectionKey}`}
-          placement={selectedPlacement}
-          dayRangeEndIso={selectedDayRangeEnd}
-          reportingTimeZone={reportingTimeZone}
-          savedEntries={savedEntries}
-          projects={projects}
-          categories={categories}
-          projectById={projectById}
-          categoryById={categoryById}
-          editHandlers={editHandlers}
-          gestureTarget={inspectorGestureTarget}
-          gesture={gesture}
-          onOpenInDay={() =>
-            onOpenInDay(selectedPlacement.localDate, {
-              localDate: selectedPlacement.localDate,
-              selectionKey: selectedPlacement.sliced.selectionKey,
-              continuationGroupId: selectedPlacement.sliced.continuationGroupId,
-            })
-          }
-        />
-      )}
+      {inspectorHost ? createPortal(inspector, inspectorHost) : inspector}
     </div>
   );
 }

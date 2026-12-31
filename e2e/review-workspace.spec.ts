@@ -1,0 +1,283 @@
+import { expect, test, type Page } from "@playwright/test";
+import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
+import { startBuiltLoopbackServer } from "./server.ts";
+
+function button(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+test("Day and Week grow with the desktop and keep the phone page within its viewport", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    for (const view of ["Day", "Week"]) {
+      await page.setViewportSize({ width: 1920, height: 1200 });
+      await button(page, view).click();
+      const viewport = page.getByRole("region", { name: `${view} timeline`, exact: true });
+      await expect(viewport).toBeVisible();
+      expect(await viewport.evaluate((el) => el.clientWidth)).toBeGreaterThan(1250);
+      expect(await viewport.evaluate((el) => el.clientHeight)).toBeGreaterThan(760);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(1200);
+      await button(page, "Full width timeline").click();
+      expect(await viewport.evaluate((el) => el.clientWidth)).toBeGreaterThan(1700);
+      await button(page, "Full width timeline").click();
+      if (view === "Week") {
+        await page.getByLabel("Jump to time in week").selectOption({ index: 5 });
+        expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      }
+      for (const width of [1024, 390, 195]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        if (width === 1024) expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+test("day map jumps into the list and direct editing preserves position and privacy", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    const viewport = page.getByRole("region", { name: "Day timeline" });
+    await page.getByRole("group", { name: "Jump to time" }).getByRole("button").last().press("Enter");
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    const edit = button(page, "Adjust interval at 09:00");
+    await button(page, "Jump to 09:30").press("Enter");
+    await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
+    await expect(edit).toBeInViewport();
+    const before = await viewport.boundingBox();
+    const offset = await viewport.evaluate((el) => el.scrollTop);
+    await edit.click();
+    await expect(page.getByRole("dialog", { name: "Entry editor" })).toBeVisible();
+    await expect(page.getByLabel("Label", { exact: true })).toHaveValue("Code Studio");
+    await expect(page.locator("body")).not.toContainText("interval-partitioner.ts");
+    expect(await viewport.boundingBox()).toEqual(before);
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(offset);
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeFocused();
+  } finally {
+    await server.stop();
+  }
+});
+
+test("new project and category survive saving, reload and private-note-safe editing", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+  try {
+    await page.goto(`${server.baseUrl}/?date=2026-03-09&device=workstation-alpha&view=week`);
+    await button(page, "New entry").click();
+    const panel = page.getByTestId("entry-editor-panel");
+    await panel.getByLabel("Label").fill("Quarterly planning");
+    await panel.getByLabel("Start time").fill("07:00");
+    await panel.getByLabel("End time").fill("07:25");
+    await panel.getByLabel(/Notes/).fill("Invented planning note");
+    for (const [kind, name] of [["project", "Compass"], ["category", "Planning"]] as const) {
+      await button(page, `New ${kind}`).click();
+      await panel.getByLabel(`New ${kind} name`).fill(name);
+      await button(page, `Create ${kind}`).click();
+      await expect(panel.getByRole("combobox", { name: kind, exact: false }).locator("option:checked")).toHaveText(name);
+    }
+    await expect(panel.getByLabel("Label")).toHaveValue("Quarterly planning");
+    await expect(panel.getByLabel(/Notes/)).toHaveValue("Invented planning note");
+    await expect(panel.getByTestId("editor-duration-preview")).toContainText("25m");
+    await button(page, "Save entry").click();
+    await expect(panel).toHaveCount(0);
+    await page.reload();
+    await button(page, "Day").click();
+    const saved = page.getByRole("button", { name: /Quarterly planning.*Planning.*Compass.*25m/ });
+    await expect(saved).toBeVisible();
+    await button(page, "Edit saved entry at 07:00").click();
+    await expect(page.locator("body")).not.toContainText("Invented planning note");
+    await button(page, "New category").click();
+    await panel.getByLabel("New category name").fill("Review session");
+    await panel.getByLabel("New category name").press("Enter");
+    await expect(panel.getByLabel("Category", { exact: true }).locator("option:checked")).toHaveText("Review session");
+    await button(page, "Save changes").click();
+    await page.getByRole("button", { name: /Quarterly planning.*Review session.*Compass.*25m/ }).click();
+    await expect(page.getByText("Invented planning note")).toBeVisible();
+  } finally {
+    await server.stop();
+    await fake.close();
+  }
+});
+
+test("failed inline creation cannot submit the draft and Escape cancels just the assignment", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo`);
+    await button(page, "New entry").click();
+    const panel = page.getByTestId("entry-editor-panel");
+    await panel.getByLabel("Label").fill("Draft remains");
+    await button(page, "New project").click();
+    await panel.getByLabel("New project name").fill("Atlas");
+    await button(page, "Create project").click();
+    await expect(panel.getByRole("alert")).toContainText("already exists");
+    await expect(button(page, "Save entry")).toBeDisabled();
+    await expect(panel.getByLabel("New project name")).toHaveValue("Atlas");
+    await panel.getByLabel("New project name").press("Escape");
+    await expect(panel.getByLabel("Label")).toHaveValue("Draft remains");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(button(page, "Save entry")).toBeEnabled();
+    await button(page, "Cancel").click();
+    await expect(button(page, "Undo last edit")).toBeDisabled();
+  } finally {
+    await server.stop();
+  }
+});
+
+test("appearance tracks the system, persists custom choices, and resets without leaving reports", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    const root = page.locator("html");
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/assets/daysplice.svg");
+    expect(await page.locator('img[src="/assets/daysplice.svg"]').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(root).toHaveAttribute("data-appearance", "light");
+    await button(page, "Appearance").click();
+    await button(page, "Dark").click();
+    await button(page, "Compact").click();
+    await button(page, "Warm").click();
+    await button(page, "Iris").click();
+    await expect(button(page, "Iris")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Custom accent")).toHaveValue("#8653df");
+    await page.getByLabel("Custom accent").fill("#182137");
+    await button(page, "Done").click();
+    await page.reload();
+    await expect(root).toHaveAttribute("data-appearance", "dark");
+    await expect(root).toHaveAttribute("data-density", "compact");
+    await expect(root).toHaveAttribute("data-surface", "warm");
+    await button(page, "Reports").click();
+    await expect(page.getByTestId("reports-workspace")).toBeVisible();
+    await page.getByRole("link", { name: "Time flow" }).click();
+    await expect(page.getByTestId("report-sankey-section")).toBeInViewport();
+    await button(page, "Appearance").click();
+    await expect(page.getByLabel("Custom accent")).toHaveValue("#182137");
+    await button(page, "Reset appearance").click();
+    await button(page, "Done").click();
+    await expect(root).toHaveAttribute("data-appearance", "light");
+    await expect(root).toHaveAttribute("data-density", "comfortable");
+    await expect(page.getByTestId("report-sankey-canvas")).toBeVisible();
+    await expect(page.getByTestId("report-sankey-section")).toBeInViewport();
+  } finally {
+    await server.stop();
+  }
+});
+
+for (const view of ["day", "week"]) {
+  test(`keep the ${view} editor mounted when refreshing a saved catalog item fails`, async ({ page }) => {
+    const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+    try {
+      await page.goto(`${server.baseUrl}/?date=2026-03-09&device=workstation-alpha&view=${view}`);
+      await button(page, "New entry").click();
+      const panel = page.getByTestId("entry-editor-panel");
+      await panel.getByLabel("Label").fill("Keep this draft");
+      await panel.getByLabel(/Notes/).fill("Sample private text");
+      await panel.getByLabel("Start time").fill("08:13");
+      let writes = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/edits/projects")) writes++;
+      });
+      await page.route("**/api/v1/edits/timeline?*", (route) => route.abort(), { times: 1 });
+      await button(page, "New project").click();
+      await panel.getByLabel("New project name").fill("Book club");
+      await button(page, "Create project").click();
+      await expect(button(page, "Retry refresh")).toBeVisible({ timeout: 2500 });
+      await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
+      await expect(button(page, "Save entry")).toBeDisabled();
+      await button(page, "Retry refresh").click();
+      await expect(button(page, "Save entry")).toBeEnabled();
+      await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
+      await expect(panel.getByLabel(/Notes/)).toHaveValue("Sample private text");
+      await expect(panel.getByLabel("Start time")).toHaveValue(/^08:13/);
+      await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
+      expect(writes).toBe(1);
+    } finally {
+      await server.stop();
+      await fake.close();
+    }
+  });
+}
+
+test("the day strip and coverage chart use contrast-qualified graphic tokens", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    await button(page, "Appearance").click();
+    for (const mode of ["Light", "Dark"]) {
+      await button(page, mode).click();
+      for (const tone of ["Warm", "Neutral", "Cool"]) {
+        await button(page, tone).click();
+        const failures = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          document.body.appendChild(probe);
+          const luminance = (name: string) => {
+            probe.style.color = `var(--ds-${name})`;
+            const rgb = getComputedStyle(probe).color.match(/\d+/g) ?? [];
+            return rgb.reduce((sum, part, i) => {
+              const c = Number(part) / 255;
+              const linear = c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              return sum + linear * ([0.2126, 0.7152, 0.0722][i] ?? 0);
+            }, 0);
+          };
+          const results: string[] = [];
+          for (const name of ["tool-teal", "tool-iris", "tool-blue", "tool-marigold", "tool-rose", "tool-leaf", "chart-idle", "edge-strong"]) {
+            if (!getComputedStyle(document.documentElement).getPropertyValue(`--ds-${name}`)) results.push(name);
+            const fg = luminance(name);
+            for (const surface of ["surface-slate", "bg-ink"]) {
+              const bg = luminance(surface);
+              if ((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) < 3) results.push(name);
+            }
+          }
+          probe.remove();
+          return results;
+        });
+        expect(failures, `${mode} / ${tone}`).toEqual([]);
+      }
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+test("Escape cannot discard a rule draft while Apply is in flight", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+  const response = Promise.withResolvers<undefined>();
+  try {
+    await page.goto(`${server.baseUrl}/?date=2026-03-09&device=workstation-alpha`);
+    await button(page, "Rules").click();
+    const panel = page.getByTestId("rules-editor-panel");
+    await button(page, "+ Add rule").click();
+    const card = panel.getByTestId("rule-card-0");
+    await card.getByLabel("Rule name").fill("Review work");
+    await card.getByLabel(/Condition 1 field/).selectOption("app");
+    await card.getByLabel(/Condition 1 pattern/).fill("Code Studio");
+    await card.getByLabel("Assign category").selectOption({ label: "Development" });
+    await button(page, "Run dry-run preview").click();
+    await expect(panel.getByTestId("rules-preview-results")).toBeVisible();
+    await page.route("**/api/v1/edits/rules", async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      await response.promise;
+      await route.abort();
+    });
+    const request = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/edits/rules"));
+    await button(page, "Apply ruleset to all history").click();
+    await request;
+    await panel.dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await expect(panel).toBeVisible();
+    await expect(button(page, "Close")).toBeDisabled();
+    response.resolve(undefined);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(card.getByLabel("Rule name")).toHaveValue("Review work");
+    await expect(button(page, "Close")).toBeEnabled();
+  } finally {
+    response.resolve(undefined);
+    await server.stop();
+    await fake.close();
+  }
+});

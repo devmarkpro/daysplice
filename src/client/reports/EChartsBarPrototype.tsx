@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import { BarChart, type BarSeriesOption } from "echarts/charts";
 import {
@@ -71,6 +72,7 @@ export default function EChartsBarPrototype({
     },
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -183,7 +185,7 @@ export default function EChartsBarPrototype({
     } catch {
       markRenderFailed();
     }
-  }, [items, selectedKey, renderFailed, chartRef, hostRef, markRenderFailed]);
+  }, [palette, items, selectedKey, renderFailed, chartRef, hostRef, markRenderFailed]);
 
   useEffect(() => {
     const chart = chartRef.current;

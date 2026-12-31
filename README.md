@@ -10,6 +10,20 @@ Day, week, rules, visual reports, CSV export, read-only local MCP reads, and UI-
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
+## Review your time
+
+Start in Day, choose a point on the time strip and select **Edit** beside an interval.
+In Week, use **Jump** to skip to an hour and select a block to see its details.
+Choose **Full width timeline** to hide the summary on desktop.
+
+You can create a project or category while editing an entry.
+Daysplice selects it for you and keeps it in the catalog even if you cancel the entry.
+Undo reverses one change at a time.
+
+Open **Appearance** in the header to follow the system or choose light or dark mode.
+Pick the surface tone, accent color and day spacing you prefer.
+The browser remembers these settings locally.
+
 ## Start here
 
 Requires Node.js 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) and npm 11 (`11.21.3`).

@@ -40,3 +40,18 @@ Organization and field-override writes SHALL enforce authenticated UI session an
 #### Scenario: Failed organization or override write preserves state and pending edits without exposing private details
 - **WHEN** an unauthenticated, invalid, duplicate, or stale-revision project, category, or field-override write fails, or a person opens Week Edit or Split while a saved note is collapsed
 - **THEN** persisted catalog, entry, and override state remains unchanged, failed UI writes surface an actionable alert while retaining pending drafts for retry without leaking private window titles or notes, collapsed saved notes remain hidden until explicitly revealed, and Undo atomically restores the previous revision while reconciling any deleted filter selection
+
+### Requirement: Create assignments from the entry editor
+Daysplice SHALL support creating and selecting a project or global category without leaving a new or existing entry draft.
+
+#### Scenario: Create both assignments
+- **WHEN** a person adds a project and a category in the editor and saves the entry
+- **THEN** both returned identifiers are selected independently and the saved entry keeps the chosen assignments, time, label and note
+
+#### Scenario: Recover without losing the draft
+- **WHEN** creating an assignment fails or the person cancels creation
+- **THEN** the draft remains editable and no entry is saved by the catalog action
+
+#### Scenario: Refresh fails after creating an assignment
+- **WHEN** creating an item succeeds but the following Day or Week refresh fails
+- **THEN** the editor keeps the draft, blocks stale saves and lets the person retry the read without creating the item again

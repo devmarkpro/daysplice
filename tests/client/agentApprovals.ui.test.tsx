@@ -120,7 +120,11 @@ describe("Agent approvals & audit UI workflow (#24)", () => {
     });
 
     // 6. Undo latest edit reverts the MCP-approved entry and marks audit row Undone
-    fireEvent.click(within(panel).getByRole("button", { name: "Undo latest edit" }));
+    const undoButton = within(panel).getByRole("button", { name: "Undo latest edit" });
+    await waitFor(() => {
+      expect(undoButton).toBeEnabled();
+    });
+    fireEvent.click(undoButton);
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: /MCP Approved Standup/i }),

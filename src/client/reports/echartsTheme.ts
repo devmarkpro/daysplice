@@ -1,3 +1,4 @@
+import { readCssToken } from "../styles/readCssToken.ts";
 import type { OrganizationColorV1 } from "../../contracts/index.ts";
 
 export interface ReportChartThemeTokens {
@@ -31,14 +32,7 @@ export interface ReportChartThemeTokens {
   readonly reducedMotion: boolean;
 }
 
-export function readCssToken(name: string, fallback = ""): string {
-  try {
-    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return value.length > 0 ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
+export { readCssToken };
 
 export function readCssPxToken(name: string, fallbackPx: number): number {
   const parsed = Number.parseFloat(readCssToken(name, ""));

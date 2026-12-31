@@ -53,6 +53,7 @@ export function CategoryDistributionRing({
 
   return (
     <section
+      id="distribution"
       className={styles.sectionPanel}
       aria-labelledby={headingId}
       data-testid="category-distribution-section"
@@ -93,7 +94,7 @@ export function CategoryDistributionRing({
           {showChart && (
             <Suspense
               fallback={
-                <p className={styles.metaText} role="status">
+                <p className={`${styles.loadingChart} ${styles.ringStage}`} role="status">
                   Loading distribution ring…
                 </p>
               }

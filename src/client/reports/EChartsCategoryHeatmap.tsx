@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import {
   formatDurationMs,
@@ -40,6 +41,7 @@ export default function EChartsCategoryHeatmap({
     onSelectCell,
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -143,7 +145,7 @@ export default function EChartsCategoryHeatmap({
     } catch {
       markRenderFailed();
     }
-  }, [model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
+  }, [palette, model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
 
   if (renderFailed) {
     return (

@@ -4,6 +4,7 @@ import {
   createHttpTransport,
   type DayspliceClient,
 } from "./api/index.ts";
+import { AppearanceProvider } from "./appearance/AppearanceProvider.tsx";
 import { DayReview } from "./day-review/DayReview.tsx";
 import type { ReviewMode, TimelineRangeView } from "./day-review/useDayReview.ts";
 
@@ -28,12 +29,14 @@ export function App({
   );
 
   return (
-    <DayReview
-      liveClient={activeClient}
-      {...(initialMode !== undefined ? { initialMode } : {})}
-      {...(initialDate !== undefined ? { initialDate } : {})}
-      {...(initialDeviceId !== undefined ? { initialDeviceId } : {})}
-      {...(initialRangeView !== undefined ? { initialRangeView } : {})}
-    />
+    <AppearanceProvider>
+      <DayReview
+        liveClient={activeClient}
+        {...(initialMode !== undefined ? { initialMode } : {})}
+        {...(initialDate !== undefined ? { initialDate } : {})}
+        {...(initialDeviceId !== undefined ? { initialDeviceId } : {})}
+        {...(initialRangeView !== undefined ? { initialRangeView } : {})}
+      />
+    </AppearanceProvider>
   );
 }

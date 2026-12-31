@@ -108,6 +108,7 @@ export function WeeklyCategoryHeatmap({
 
   return (
     <section
+      id="patterns"
       className={styles.sectionPanel}
       aria-labelledby={headingId}
       data-testid="weekly-category-heatmap-section"
@@ -197,7 +198,7 @@ export function WeeklyCategoryHeatmap({
           {showChart && (
             <Suspense
               fallback={
-                <p className={styles.metaText} role="status">
+                <p className={`${styles.loadingChart} ${styles.heatmapCanvasHost}`} role="status">
                   Loading weekly category heatmap…
                 </p>
               }
