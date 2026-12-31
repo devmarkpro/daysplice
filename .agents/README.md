@@ -42,7 +42,7 @@ npx skills@1.13.1 add coderabbitai/skills#v1.3.0 --project --agent claude-code c
 
 ## UI/UX Pro Max skill
 
-`ui-ux-pro-max` comes from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) and is pinned in `skills-lock.json`. Don't edit it here, because the next update overwrites the change. Its search script uses `python3` (standard library only, no network calls or extra packages).
+`ui-ux-pro-max` comes from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT; see [the upstream license](licenses/ui-ux-pro-max.txt)) and is pinned in `skills-lock.json`. Don't edit it here, because the next update overwrites the change. Its search script uses `python3` (standard library only, no extra packages). Searches themselves make no network calls, though HTML files generated with `--preview` can include Google Fonts links (`fonts.googleapis.com` and `fonts.gstatic.com`).
 
 We pin a commit after `v2.15.0` because `v2.15.0` hardcoded `${CLAUDE_PLUGIN_ROOT}/.claude/skills/...` in `SKILL.md`, whereas later commits resolve `scripts/search.py` relative to the skill directory so OpenCode, Claude Code and Codex all work from one copy. To update, replace the commit SHA or tag and review the diff:
 
