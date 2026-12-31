@@ -274,8 +274,11 @@ function collectAuthorizationTokenCandidates(
       if (trimmed.length === 0) {
         continue;
       }
-      const match = /^bearer\s+(.+)$/i.exec(trimmed);
-      const tokenPart = (match?.[1] ?? trimmed).trim();
+      const lower = trimmed.toLowerCase();
+      const tokenPart =
+        lower.startsWith("bearer") && trimmed.length > 6 && /\s/.test(trimmed[6] ?? "")
+          ? trimmed.slice(6).trim()
+          : trimmed;
       if (tokenPart.length > 0) {
         candidates.push(tokenPart);
       }
