@@ -18,6 +18,7 @@ export const apiErrorCodeV1Schema = z.enum([
   "entry-conflict",
   "revision-conflict",
   "device-not-found",
+  "response-too-large",
   "activitywatch-unavailable",
   "activitywatch-auth-required",
   "activitywatch-invalid-response",

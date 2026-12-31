@@ -8,21 +8,12 @@ import {
   timelineHttpQueryV1Schema,
   type ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
-import {
-  computeActivityReport,
-  createDefaultGlobalCategories,
-  MAX_REPORT_RANGE_DAYS,
-  MAX_REPORT_RANGE_MS,
-  reconstructEditedTimeline,
-  reconstructObservedTimeline,
-  resolveObservedTimelineRange,
-  type ObservedTimelineQuery,
-} from "../../domain/index.ts";
+import { MAX_REPORT_RANGE_MS } from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { TimelineStorageRepository } from "../storage/index.ts";
 import {
   getOptionalWebIncompleteRangesField,
-  readObservedEvidenceForQuery,
+  readReportSummaryForQuery,
   sendInvalidRequest,
 } from "./routeHelpers.ts";
 
@@ -69,121 +60,49 @@ export function registerReportRoutes(
         );
       }
 
-      const timelineQuery = parsedTimelineQuery.data;
-      const domainQuery: ObservedTimelineQuery =
-        timelineQuery.kind === "local-day"
-          ? {
-              kind: "local-day",
-              deviceId: timelineQuery.deviceId,
-              reportingTimeZone: options.reportingTimeZone,
-              localDate: timelineQuery.localDate,
-            }
-          : {
-              kind: "half-open-range",
-              deviceId: timelineQuery.deviceId,
-              reportingTimeZone: options.reportingTimeZone,
-              start: timelineQuery.start,
-              end: timelineQuery.end,
-            };
-
-      let resolvedRange;
-      try {
-        resolvedRange = resolveObservedTimelineRange(domainQuery);
-      } catch {
-        return sendInvalidRequest(reply, "Invalid report date or range parameters.");
-      }
-
-      if (resolvedRange.rangeDurationMs > MAX_REPORT_RANGE_MS) {
-        return sendInvalidRequest(
-          reply,
-          `Report range cannot exceed ${String(MAX_REPORT_RANGE_DAYS)} days (336 hours).`,
-        );
-      }
-
-      const evidenceRead = await readObservedEvidenceForQuery(timelineQuery, reply, options);
-      if (!evidenceRead.ok) {
-        return evidenceRead.reply;
-      }
-
-      const repo = options.getRepositoryForRead();
-      const activeRules = repo?.listRules().rules ?? [];
-
-      const observed = reconstructObservedTimeline({
-        query: evidenceRead.domainQuery,
-        windowEvents: evidenceRead.evidence.windowEvents,
-        idleEvents: evidenceRead.evidence.idleEvents,
-        ...(evidenceRead.evidence.webEvents !== undefined
-          ? { webEvents: evidenceRead.evidence.webEvents }
-          : {}),
-        ...(activeRules.length > 0 ? { rules: activeRules } : {}),
-        uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
-      });
-
-      const deviceState =
-        repo !== null
-          ? repo.listDeviceState(evidenceRead.deviceId, {
-              start: observed.rangeStart,
-              end: observed.rangeEnd,
-            })
-          : {
-              revision: 0,
-              canUndo: false,
-              entries: [],
-              hiddenSpans: [],
-              fieldOverrides: [],
-              projects: [],
-              categories: createDefaultGlobalCategories(),
-            };
-
-      const edited = reconstructEditedTimeline({
-        deviceId: evidenceRead.deviceId,
-        observed,
-        entries: deviceState.entries,
-        hiddenSpans: deviceState.hiddenSpans,
-        fieldOverrides: deviceState.fieldOverrides,
-      });
-
       const basis = parsedFilters.data.basis ?? "edited";
       const filter = {
         projectId: parsedFilters.data.projectId ?? null,
         categoryId: parsedFilters.data.categoryId ?? null,
       };
 
-      const report = computeActivityReport({
-        basis,
-        reportingTimeZone: options.reportingTimeZone,
-        rangeStart: observed.rangeStart,
-        rangeEnd: observed.rangeEnd,
-        rangeDurationMs: observed.rangeDurationMs,
-        observed,
-        edited,
-        projects: deviceState.projects,
-        categories: deviceState.categories,
-        filter,
-      });
+      const read = await readReportSummaryForQuery(
+        parsedTimelineQuery.data,
+        { basis, filter },
+        reply,
+        {
+          reportingTimeZone: options.reportingTimeZone,
+          activityWatchAdapter: options.activityWatchAdapter,
+          getRepositoryForRead: options.getRepositoryForRead,
+          maxRangeMs: MAX_REPORT_RANGE_MS,
+        },
+      );
+      if (!read.ok) {
+        return read.reply;
+      }
 
       return parseReportSummaryResponseV1({
         contractVersion: CONTRACT_VERSION,
-        basis: report.basis,
-        reportingTimeZone: report.reportingTimeZone,
-        device: evidenceRead.evidence.device,
-        query: evidenceRead.responseQuery,
-        range: report.range,
-        state: evidenceRead.evidence.state,
-        truncated: evidenceRead.evidence.truncated,
-        incompleteRanges: evidenceRead.evidence.incompleteRanges,
-        ...getOptionalWebIncompleteRangesField(evidenceRead.evidence),
-        revision: deviceState.revision,
-        projects: deviceState.projects,
-        categories: deviceState.categories,
-        filter: report.filter,
-        totals: report.totals,
-        byCategory: report.byCategory,
-        byProject: report.byProject,
-        byAttribution: report.byAttribution,
-        byDay: report.byDay,
-        intervals: report.intervals,
-        coverageSpans: report.coverageSpans,
+        basis: read.report.basis,
+        reportingTimeZone: read.report.reportingTimeZone,
+        device: read.evidence.device,
+        query: read.responseQuery,
+        range: read.report.range,
+        state: read.evidence.state,
+        truncated: read.evidence.truncated,
+        incompleteRanges: read.evidence.incompleteRanges,
+        ...getOptionalWebIncompleteRangesField(read.evidence),
+        revision: read.deviceState.revision,
+        projects: read.deviceState.projects,
+        categories: read.deviceState.categories,
+        filter: read.report.filter,
+        totals: read.report.totals,
+        byCategory: read.report.byCategory,
+        byProject: read.report.byProject,
+        byAttribution: read.report.byAttribution,
+        byDay: read.report.byDay,
+        intervals: read.report.intervals,
+        coverageSpans: read.report.coverageSpans,
       });
     },
   );

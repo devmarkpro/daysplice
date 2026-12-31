@@ -8,17 +8,26 @@ import {
   type TimelineResponseQueryV1,
 } from "../../contracts/index.ts";
 import {
+  computeActivityReport,
+  createDefaultGlobalCategories,
+  MAX_REPORT_RANGE_DAYS,
+  MAX_REPORT_RANGE_MS,
+  reconstructEditedTimeline,
   reconstructObservedTimeline,
   resolveObservedTimelineRange,
+  type ActivityReport,
   type ObservedTimelineQuery,
+  type ReconstructedEditedTimeline,
   type ReconstructedObservedTimeline,
+  type ReportBasis,
+  type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import {
   ActivityWatchAdapterError,
   type ActivityWatchAdapter,
   type DeviceActivityEvidence,
 } from "../activitywatch/index.ts";
-import type { TimelineStorageRepository } from "../storage/index.ts";
+import type { DeviceEditState, TimelineStorageRepository } from "../storage/index.ts";
 
 export function getOptionalWebIncompleteRangesField(
   evidence: DeviceActivityEvidence,
@@ -124,6 +133,8 @@ export async function readObservedEvidenceForQuery(
   options: {
     readonly reportingTimeZone: string;
     readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly maxRangeMs?: number;
+    readonly maxRangeErrorMessage?: string;
   },
 ): Promise<ObservedEvidenceReadResult> {
   const domainQuery = toDomainTimelineQuery(query, options.reportingTimeZone);
@@ -134,6 +145,17 @@ export async function readObservedEvidenceForQuery(
     return {
       ok: false,
       reply: sendInvalidRequest(reply, "Invalid timeline date or range parameters."),
+    };
+  }
+
+  if (options.maxRangeMs !== undefined && resolvedRange.rangeDurationMs > options.maxRangeMs) {
+    return {
+      ok: false,
+      reply: sendInvalidRequest(
+        reply,
+        options.maxRangeErrorMessage ??
+          `Query range cannot exceed ${String(MAX_REPORT_RANGE_DAYS)} days (336 hours).`,
+      ),
     };
   }
 
@@ -197,24 +219,18 @@ export type ObservedTimelineReadResult =
       readonly observed: ReconstructedObservedTimeline;
     };
 
-export async function readObservedTimelineForRequest(
-  request: FastifyRequest,
+export async function readObservedTimelineForQuery(
+  query: TimelineQueryV1,
   reply: FastifyReply,
   options: {
     readonly reportingTimeZone: string;
     readonly activityWatchAdapter: ActivityWatchAdapter;
     readonly getRepositoryForRead?: () => TimelineStorageRepository | null;
+    readonly maxRangeMs?: number;
+    readonly maxRangeErrorMessage?: string;
   },
 ): Promise<ObservedTimelineReadResult> {
-  const parsedQuery = timelineHttpQueryV1Schema.safeParse(request.query);
-  if (!parsedQuery.success) {
-    return {
-      ok: false,
-      reply: sendInvalidRequest(reply, "Invalid timeline query parameters."),
-    };
-  }
-
-  const evidenceRead = await readObservedEvidenceForQuery(parsedQuery.data, reply, options);
+  const evidenceRead = await readObservedEvidenceForQuery(query, reply, options);
   if (!evidenceRead.ok) {
     return evidenceRead;
   }
@@ -237,5 +253,169 @@ export async function readObservedTimelineForRequest(
     responseQuery: evidenceRead.responseQuery,
     evidence: evidenceRead.evidence,
     observed,
+  };
+}
+
+export async function readObservedTimelineForRequest(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly getRepositoryForRead?: () => TimelineStorageRepository | null;
+  },
+): Promise<ObservedTimelineReadResult> {
+  const parsedQuery = timelineHttpQueryV1Schema.safeParse(request.query);
+  if (!parsedQuery.success) {
+    return {
+      ok: false,
+      reply: sendInvalidRequest(reply, "Invalid timeline query parameters."),
+    };
+  }
+
+  return readObservedTimelineForQuery(parsedQuery.data, reply, options);
+}
+
+export function readDeviceEditStateForRange(
+  repo: TimelineStorageRepository | null,
+  deviceId: string,
+  range: { readonly start: string; readonly end: string },
+): DeviceEditState {
+  if (repo !== null) {
+    return repo.listDeviceState(deviceId, range);
+  }
+  return {
+    revision: 0,
+    canUndo: false,
+    entries: [],
+    hiddenSpans: [],
+    fieldOverrides: [],
+    projects: [],
+    categories: createDefaultGlobalCategories(),
+  };
+}
+
+export type EditedTimelineReadResult =
+  | { readonly ok: false; readonly reply: FastifyReply }
+  | {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly responseQuery: TimelineResponseQueryV1;
+      readonly evidence: DeviceActivityEvidence;
+      readonly observed: ReconstructedObservedTimeline;
+      readonly deviceState: DeviceEditState;
+      readonly edited: ReconstructedEditedTimeline;
+    };
+
+export async function readEditedTimelineForQuery(
+  query: TimelineQueryV1,
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+    readonly maxRangeMs?: number;
+    readonly maxRangeErrorMessage?: string;
+  },
+): Promise<EditedTimelineReadResult> {
+  const evidenceRead = await readObservedEvidenceForQuery(query, reply, options);
+  if (!evidenceRead.ok) {
+    return evidenceRead;
+  }
+
+  // Read rules and device state synchronously back-to-back with no intervening await
+  // so rule-based assignments and revision metadata always describe one repository snapshot.
+  const repo = options.getRepositoryForRead();
+  const activeRules = repo?.listRules().rules ?? [];
+  const deviceState = readDeviceEditStateForRange(repo, evidenceRead.deviceId, {
+    start: evidenceRead.resolvedRange.rangeStart,
+    end: evidenceRead.resolvedRange.rangeEnd,
+  });
+
+  const observed = reconstructObservedTimeline({
+    query: evidenceRead.domainQuery,
+    windowEvents: evidenceRead.evidence.windowEvents,
+    idleEvents: evidenceRead.evidence.idleEvents,
+    ...(evidenceRead.evidence.webEvents !== undefined
+      ? { webEvents: evidenceRead.evidence.webEvents }
+      : {}),
+    ...(activeRules.length > 0 ? { rules: activeRules } : {}),
+    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
+  });
+
+  const edited = reconstructEditedTimeline({
+    deviceId: evidenceRead.deviceId,
+    observed,
+    entries: deviceState.entries,
+    hiddenSpans: deviceState.hiddenSpans,
+    fieldOverrides: deviceState.fieldOverrides,
+  });
+
+  return {
+    ok: true,
+    deviceId: evidenceRead.deviceId,
+    responseQuery: evidenceRead.responseQuery,
+    evidence: evidenceRead.evidence,
+    observed,
+    deviceState,
+    edited,
+  };
+}
+
+export type ReportSummaryReadResult =
+  | { readonly ok: false; readonly reply: FastifyReply }
+  | {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly responseQuery: TimelineResponseQueryV1;
+      readonly evidence: DeviceActivityEvidence;
+      readonly deviceState: DeviceEditState;
+      readonly report: ActivityReport;
+    };
+
+export async function readReportSummaryForQuery(
+  query: TimelineQueryV1,
+  filterInput: {
+    readonly basis: ReportBasis;
+    readonly filter: TimelineOrganizationFilter;
+  },
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+    readonly maxRangeMs?: number;
+  },
+): Promise<ReportSummaryReadResult> {
+  const effectiveMaxRangeMs = options.maxRangeMs ?? MAX_REPORT_RANGE_MS;
+  const read = await readEditedTimelineForQuery(query, reply, {
+    ...options,
+    maxRangeMs: effectiveMaxRangeMs,
+    maxRangeErrorMessage: `Report range cannot exceed ${String(MAX_REPORT_RANGE_DAYS)} days (336 hours).`,
+  });
+  if (!read.ok) {
+    return read;
+  }
+
+  const report = computeActivityReport({
+    basis: filterInput.basis,
+    reportingTimeZone: options.reportingTimeZone,
+    rangeStart: read.observed.rangeStart,
+    rangeEnd: read.observed.rangeEnd,
+    rangeDurationMs: read.observed.rangeDurationMs,
+    observed: read.observed,
+    edited: read.edited,
+    projects: read.deviceState.projects,
+    categories: read.deviceState.categories,
+    filter: filterInput.filter,
+  });
+
+  return {
+    ok: true,
+    deviceId: read.deviceId,
+    responseQuery: read.responseQuery,
+    evidence: read.evidence,
+    deviceState: read.deviceState,
+    report,
   };
 }

@@ -22,6 +22,12 @@ All files under `fixtures/` use invented, deterministic data in plain versioned 
 | `fixtures/contracts/organization.v1.json` | `organizationResponseV1Schema` | Flat projects and reusable global categories catalog contract (`GET /api/v1/edits/organization`, v1.0). |
 | `fixtures/contracts/rules.v1.json` | `rulesResponseV1Schema` | Ordered deterministic assignment ruleset contract (`GET`/`PUT /api/v1/edits/rules`, v1.0). |
 | `fixtures/contracts/rules-preview.v1.json` | `rulesPreviewResponseV1Schema` | Read-only ruleset dry-run diff and match explanation contract (`POST /api/v1/edits/rules/preview`, v1.0). |
+| `fixtures/contracts/report-summary.v1.json` | `reportSummaryResponseV1Schema` | Shared activity report totals, breakdowns, and drill-down intervals contract (`GET /api/v1/reports/summary`, v1.0). |
+| `fixtures/contracts/mcp-capabilities.v1.json` | `mcpCapabilitiesResponseV1Schema` | Read-only local MCP capability, scope, bound, and privacy-warning contract (`GET /api/v1/mcp/capabilities`, v1.0). |
+| `fixtures/contracts/mcp-observed-activity.v1.json` | `mcpObservedActivityResponseV1Schema` | Bounded, default-redacted MCP observed activity contract (`GET /api/v1/mcp/activity`, v1.0). |
+| `fixtures/contracts/mcp-edited-timeline.v1.json` | `mcpEditedTimelineResponseV1Schema` | Bounded, default-redacted MCP edited timeline contract (`GET /api/v1/mcp/timeline`, v1.0). |
+| `fixtures/contracts/mcp-rules.v1.json` | `mcpRulesResponseV1Schema` | Bounded, default-redacted MCP assignment rules contract (`GET /api/v1/mcp/rules`, v1.0). |
+| `fixtures/contracts/mcp-report-summary.v1.json` | `mcpReportSummaryResponseV1Schema` | Bounded MCP core report summary and breakdown contract (`GET /api/v1/mcp/reports/summary`, v1.0). |
 | `fixtures/contracts/interval-vectors.v1.json` | `intervalVectorSuiteV1Schema` | Runtime-independent inputs and expected outputs for half-open interval clipping, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, arbitrary ranges, and multi-device isolation. |
 | `fixtures/synthetic/dense-week.v1.json` | `syntheticActivityDatasetV1Schema` | Deterministic 7-day synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) across three invented devices for fake-upstream testing, design system states, and demo mode. |
 

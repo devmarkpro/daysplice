@@ -37,6 +37,7 @@ import {
   restoreCorrectionRequestV1Schema,
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
+  timelineHttpQueryV1Schema,
   undoRevisionRequestV1Schema,
   updateCategoryRequestV1Schema,
   updateManualEntryRequestV1Schema,
@@ -51,7 +52,6 @@ import {
 import {
   createDefaultGlobalCategories,
   previewAssignmentRuleset,
-  reconstructEditedTimeline,
 } from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
@@ -65,8 +65,9 @@ import {
 } from "../storage/index.ts";
 import {
   getOptionalWebIncompleteRangesField,
+  readDeviceEditStateForRange,
+  readEditedTimelineForQuery,
   readObservedEvidenceForQuery,
-  readObservedTimelineForRequest,
   sendInvalidRequest,
 } from "./routeHelpers.ts";
 
@@ -157,35 +158,15 @@ async function handleGetEditedTimeline(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<EditedTimelineResponseV1 | FastifyReply> {
-  const read = await readObservedTimelineForRequest(request, reply, options);
+  const parsedQuery = timelineHttpQueryV1Schema.safeParse(request.query);
+  if (!parsedQuery.success) {
+    return sendInvalidRequest(reply, "Invalid timeline query parameters.");
+  }
+
+  const read = await readEditedTimelineForQuery(parsedQuery.data, reply, options);
   if (!read.ok) {
     return read.reply;
   }
-
-  const repo = options.getRepositoryForRead();
-  const deviceState =
-    repo !== null
-      ? repo.listDeviceState(read.deviceId, {
-          start: read.observed.rangeStart,
-          end: read.observed.rangeEnd,
-        })
-      : {
-          revision: 0,
-          canUndo: false,
-          entries: [],
-          hiddenSpans: [],
-          fieldOverrides: [],
-          projects: [],
-          categories: createDefaultGlobalCategories(),
-        };
-
-  const edited = reconstructEditedTimeline({
-    deviceId: read.deviceId,
-    observed: read.observed,
-    entries: deviceState.entries,
-    hiddenSpans: deviceState.hiddenSpans,
-    fieldOverrides: deviceState.fieldOverrides,
-  });
 
   return parseEditedTimelineResponseV1({
     contractVersion: CONTRACT_VERSION,
@@ -201,10 +182,10 @@ async function handleGetEditedTimeline(
     truncated: read.evidence.truncated,
     incompleteRanges: read.evidence.incompleteRanges,
     ...getOptionalWebIncompleteRangesField(read.evidence),
-    revision: deviceState.revision,
-    canUndo: deviceState.canUndo,
-    projects: deviceState.projects,
-    categories: deviceState.categories,
+    revision: read.deviceState.revision,
+    canUndo: read.deviceState.canUndo,
+    projects: read.deviceState.projects,
+    categories: read.deviceState.categories,
     observed: {
       basis: "observed",
       spans: read.observed.spans,
@@ -212,11 +193,11 @@ async function handleGetEditedTimeline(
     },
     edited: {
       basis: "edited",
-      spans: edited.spans,
-      totals: edited.totals,
-      entries: deviceState.entries,
-      hiddenSpans: deviceState.hiddenSpans,
-      fieldOverrides: deviceState.fieldOverrides,
+      spans: read.edited.spans,
+      totals: read.edited.totals,
+      entries: read.deviceState.entries,
+      hiddenSpans: read.deviceState.hiddenSpans,
+      fieldOverrides: read.deviceState.fieldOverrides,
     },
   });
 }
@@ -297,21 +278,10 @@ async function handlePreviewRules(
 
   // Strictly read-only: NEVER calls getRepositoryForWrite() or modifies storage.
   const repo = options.getRepositoryForRead();
-  const deviceState =
-    repo !== null
-      ? repo.listDeviceState(evidenceRead.deviceId, {
-          start: evidenceRead.resolvedRange.rangeStart,
-          end: evidenceRead.resolvedRange.rangeEnd,
-        })
-      : {
-          revision: 0,
-          canUndo: false,
-          entries: [],
-          hiddenSpans: [],
-          fieldOverrides: [],
-          projects: [],
-          categories: createDefaultGlobalCategories(),
-        };
+  const deviceState = readDeviceEditStateForRange(repo, evidenceRead.deviceId, {
+    start: evidenceRead.resolvedRange.rangeStart,
+    end: evidenceRead.resolvedRange.rangeEnd,
+  });
   const currentRules = repo !== null ? repo.listRules().rules : [];
 
   const preview = previewAssignmentRuleset({

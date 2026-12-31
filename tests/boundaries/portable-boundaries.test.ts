@@ -153,4 +153,46 @@ describe("portable architecture ESLint boundaries", () => {
     );
     expect(storageMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(0);
   });
+
+  it("isolates src/mcp from SQLite, Fastify, React, src/server, src/client, and restricts fetch strictly to src/mcp/apiClient.ts", async () => {
+    const mcpViolationMessages = await lintSnippet(
+      "src/mcp/violation.ts",
+      [
+        'import { DatabaseSync } from "node:sqlite";',
+        'import Database from "better-sqlite3";',
+        'import Fastify from "fastify";',
+        'import React from "react";',
+        'import { createApp } from "../server/app.ts";',
+        'import { App } from "../client/App.tsx";',
+        'import http from "node:http";',
+        'export const dyn = () => import("node:sqlite");',
+        'export const bad = () => [DatabaseSync, Database, Fastify, React, createApp, App, http, fetch("http://127.0.0.1:43110"), globalThis.fetch("http://127.0.0.1:43110")];',
+      ].join("\n"),
+    );
+
+    const ruleIds = mcpViolationMessages.map((m) => m.ruleId);
+    expect(ruleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(7);
+    expect(ruleIds.filter((id) => id === "no-restricted-globals")).toHaveLength(1);
+    expect(ruleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(2);
+
+    const apiClientMessages = await lintSnippet(
+      "src/mcp/apiClient.ts",
+      [
+        'export const ok = () => fetch("http://127.0.0.1:43110/api/v1/mcp/capabilities");',
+      ].join("\n"),
+    );
+    expect(apiClientMessages.filter((m) => m.ruleId === "no-restricted-globals")).toHaveLength(0);
+
+    const serverMcpMessages = await lintSnippet(
+      "src/server/routes/violation.ts",
+      [
+        'import { createDayspliceMcpServer } from "../../mcp/server.ts";',
+        'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
+        "export const bad = [createDayspliceMcpServer, McpServer];",
+      ].join("\n"),
+    );
+    expect(
+      serverMcpMessages.filter((m) => m.ruleId === "no-restricted-imports"),
+    ).toHaveLength(2);
+  });
 });
