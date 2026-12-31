@@ -13,6 +13,7 @@
   "include": [
     "src/cli/**/*.ts",
     "src/server/**/*.ts",
+    "src/mcp/**/*.ts",
     "src/contracts/**/*.ts",
     "src/domain/**/*.ts"
   ]

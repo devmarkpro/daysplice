@@ -154,7 +154,7 @@ describe("portable architecture ESLint boundaries", () => {
     expect(storageMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(0);
   });
 
-  it("isolates src/mcp from SQLite, Fastify, React, src/server, src/client, and restricts fetch strictly to src/mcp/apiClient.ts", async () => {
+  it("isolates src/mcp from SQLite, Fastify, React, src/server, src/client, src/cli, and restricts fetch strictly to src/mcp/apiClient.ts", async () => {
     const mcpViolationMessages = await lintSnippet(
       "src/mcp/violation.ts",
       [
@@ -164,14 +164,15 @@ describe("portable architecture ESLint boundaries", () => {
         'import React from "react";',
         'import { createApp } from "../server/app.ts";',
         'import { App } from "../client/App.tsx";',
+        'import { runCli } from "../cli/run.ts";',
         'import http from "node:http";',
         'export const dyn = () => import("node:sqlite");',
-        'export const bad = () => [DatabaseSync, Database, Fastify, React, createApp, App, http, fetch("http://127.0.0.1:43110"), globalThis.fetch("http://127.0.0.1:43110")];',
+        'export const bad = () => [DatabaseSync, Database, Fastify, React, createApp, App, runCli, http, fetch("http://127.0.0.1:43110"), globalThis.fetch("http://127.0.0.1:43110")];',
       ].join("\n"),
     );
 
     const ruleIds = mcpViolationMessages.map((m) => m.ruleId);
-    expect(ruleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(7);
+    expect(ruleIds.filter((id) => id === "no-restricted-imports")).toHaveLength(8);
     expect(ruleIds.filter((id) => id === "no-restricted-globals")).toHaveLength(1);
     expect(ruleIds.filter((id) => id === "no-restricted-syntax")).toHaveLength(2);
 

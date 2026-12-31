@@ -1,6 +1,8 @@
+import { MCP_ALL_SCOPES } from "../contracts/index.ts";
+
 export type CliOptionValueType = "boolean" | "string" | "int";
 
-export type CliHandlerId = "serve" | "status" | "config.show";
+export type CliHandlerId = "serve" | "status" | "config.show" | "mcp.serve" | "mcp.token.create";
 
 export interface CliOptionSpec {
   readonly long: string;
@@ -8,6 +10,7 @@ export interface CliOptionSpec {
   readonly type: CliOptionValueType;
   readonly valueHint?: string;
   readonly enumValues?: readonly string[];
+  readonly commaSeparated?: boolean;
   readonly pathHint?: "file" | "dir";
   readonly envVar?: string;
   readonly defaultLabel?: string;
@@ -81,6 +84,8 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
     "daysplice serve --port 43110 --aw-url http://127.0.0.1:5600",
     "daysplice status --json",
     "daysplice config show",
+    "daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register",
+    "daysplice mcp serve --token-file ~/.config/daysplice/mcp.token",
   ],
   subcommands: [
     {
@@ -221,6 +226,141 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
         },
       ],
       examples: ["daysplice config show", "daysplice config show --json"],
+    },
+    {
+      name: "mcp",
+      summary: "Run the local stdio MCP server or provision scoped MCP tokens.",
+      description:
+        "Expose read-only or UI-approved write-proposal MCP access over stdio and manage scoped local MCP tokens without exposing secrets on the command line.",
+      options: [],
+      subcommands: [
+        {
+          name: "serve",
+          handlerId: "mcp.serve",
+          summary: "Start the local read-only stdio MCP server targeting loopback Fastify.",
+          description:
+            "Starts the standalone stdio Model Context Protocol (MCP) server calling the local loopback Daysplice Fastify service over HTTP (never opens SQLite). Defaults to read-only mode; stdout carries exclusively MCP JSON-RPC frames.",
+          options: [
+            {
+              long: "url",
+              type: "string",
+              valueHint: "url",
+              envVar: "DAYSPLICE_URL",
+              defaultLabel: "http://127.0.0.1:43110",
+              description: "Loopback http:// origin of the running Daysplice Fastify service.",
+            },
+            {
+              long: "token-file",
+              type: "string",
+              valueHint: "path",
+              pathHint: "file",
+              envVar: "DAYSPLICE_MCP_TOKEN_FILE",
+              description:
+                "Owner-only (chmod 600) file containing the scoped local MCP Bearer token.",
+            },
+            {
+              long: "timeout",
+              type: "int",
+              valueHint: "ms",
+              min: 500,
+              max: 60_000,
+              envVar: "DAYSPLICE_MCP_TIMEOUT_MS",
+              defaultLabel: "10000",
+              description: "Request timeout in milliseconds for loopback Fastify calls.",
+            },
+            {
+              long: "allow-write-proposals",
+              type: "boolean",
+              envVar: "DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true",
+              defaultLabel: "false",
+              description:
+                "Opt in to UI-approved edit/organization/rule proposal tools (still requires matching server token scopes and human UI approval).",
+            },
+          ],
+          examples: [
+            "daysplice mcp serve --token-file ~/.config/daysplice/mcp.token",
+            "daysplice mcp serve --url http://127.0.0.1:43110 --token-file ~/.config/daysplice/mcp.token --allow-write-proposals",
+          ],
+        },
+        {
+          name: "token",
+          summary: "Provision scoped local MCP tokens.",
+          description:
+            "Generate 256-bit scoped local MCP tokens, save them to owner-only 0600 files, and atomically register SHA-256 hashes in config.json.",
+          options: [],
+          subcommands: [
+            {
+              name: "create",
+              handlerId: "mcp.token.create",
+              summary: "Generate a scoped local MCP token (read-only defaults).",
+              description:
+                "Generates a 256-bit dsp_mcp_... token defaulting strictly to safe base read scopes (all sensitive fields redacted and writes disabled unless explicitly requested). Optionally writes the secret to a new 0600 file and/or atomically registers only its tokenSha256 in owner-only config.json.",
+              options: [
+                {
+                  long: "id",
+                  type: "string",
+                  valueHint: "id",
+                  defaultLabel: "local-agent-readonly",
+                  description:
+                    "Unique token identifier matching /^[a-zA-Z0-9_-]{1,64}$/ (used in config.json and audit provenance).",
+                },
+                {
+                  long: "label",
+                  type: "string",
+                  valueHint: "text",
+                  defaultLabel: "Local MCP Client (read-only)",
+                  description: "Human-readable client label shown in Agent approvals and audit history.",
+                },
+                {
+                  long: "scopes",
+                  type: "string",
+                  valueHint: "list",
+                  enumValues: MCP_ALL_SCOPES,
+                  commaSeparated: true,
+                  defaultLabel: "base read-only scopes",
+                  description:
+                    "Comma-separated MCP scopes to grant (sensitive and write:* scopes stay OFF unless explicitly listed).",
+                },
+                {
+                  long: "expires",
+                  type: "string",
+                  valueHint: "iso",
+                  description:
+                    "Optional future ISO-8601 expiry timestamp with timezone offset (e.g. 2027-01-31T23:59:59Z).",
+                },
+                {
+                  long: "write-token-file",
+                  type: "string",
+                  valueHint: "path",
+                  pathHint: "file",
+                  description:
+                    "Create a new owner-only (0600) token secret file (rejects existing files and symlinks; omits plaintext token from stdout).",
+                },
+                {
+                  long: "register",
+                  type: "boolean",
+                  defaultLabel: "false",
+                  description:
+                    "Atomically merge only the tokenSha256 entry into owner-only config.json (preserves existing settings; rejects duplicates).",
+                },
+              ],
+              examples: [
+                "daysplice mcp token create",
+                "daysplice mcp token create --id claude-readonly --label \"Claude Desktop\" --write-token-file ~/.config/daysplice/mcp.token --register",
+                "daysplice mcp token create --id claude-propose --scopes read:devices,read:activity,read:timeline,read:organization,read:rules,read:reports,write:entries --register --json",
+              ],
+            },
+          ],
+          examples: [
+            "daysplice mcp token create",
+            "daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register",
+          ],
+        },
+      ],
+      examples: [
+        "daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register",
+        "daysplice mcp serve --token-file ~/.config/daysplice/mcp.token",
+      ],
     },
   ],
 };

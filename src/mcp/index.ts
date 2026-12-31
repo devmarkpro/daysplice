@@ -15,3 +15,4 @@ export {
   createDayspliceMcpServer,
   type CreateDayspliceMcpServerOptions,
 } from "./server.ts";
+export { runMcpStdioServer, type RunMcpStdioOptions } from "./stdio.ts";

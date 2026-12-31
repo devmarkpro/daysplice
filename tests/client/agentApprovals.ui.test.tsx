@@ -274,7 +274,11 @@ describe("Agent approvals & audit UI workflow (#24)", () => {
     );
 
     // Undo rollback restores 0 rules while keeping the manual Orbit override intact
-    fireEvent.click(within(panel).getByRole("button", { name: "Undo latest edit" }));
+    const undoButton = within(panel).getByRole("button", { name: "Undo latest edit" });
+    await waitFor(() => {
+      expect(undoButton).toBeEnabled();
+    });
+    fireEvent.click(undoButton);
     await waitFor(() => {
       expect(harness.repo.listRules().rules).toHaveLength(0);
     });
