@@ -577,3 +577,27 @@ test("returning from Week restores the mobile Day page position", async ({ page 
     await server.stop();
   }
 });
+
+test("saving an afternoon correction keeps focus on its mobile Day row", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo`);
+    const saved = button(page, "Edit saved entry at 14:30");
+    const panel = page.getByTestId("entry-editor-panel");
+    for (const [trigger, category, action] of [
+      [button(page, "Edit captured interval at 14:30"), "Research", "Save entry"],
+      [saved, "Meeting", "Save changes"],
+    ] as const) {
+      await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await trigger.click();
+      await panel.getByLabel("Category", { exact: true }).selectOption({ label: category });
+      await button(page, action).click();
+      await expect(panel).toHaveCount(0);
+      await expect(saved).toBeFocused();
+      await expect(saved).toBeInViewport();
+    }
+  } finally {
+    await server.stop();
+  }
+});

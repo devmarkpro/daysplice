@@ -659,9 +659,23 @@ export function DayReview({
       pending instanceof HTMLButtonElement && pending.disabled;
     if (pending.isConnected && !isDisabledButton) {
       pending.focus();
-    } else {
-      newEntryButtonRef.current?.focus();
+      return;
     }
+
+    // Saving can replace the trigger. A capture becomes a correction at the same
+    // instant; a saved entry keeps its ID even when its start time changes.
+    const { editEntry, editStart } = pending.dataset;
+    if (editStart) {
+      const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
+      const replacement = Array.from(buttons ?? []).find(({ dataset }) =>
+        editEntry ? dataset["editEntry"] === editEntry : dataset["editStart"] === editStart,
+      );
+      if (replacement) {
+        replacement.focus();
+        return;
+      }
+    }
+    newEntryButtonRef.current?.focus({ preventScroll: true });
   }, [
     activeEditorSession,
     organizationPanelOpen,

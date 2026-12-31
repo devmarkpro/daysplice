@@ -855,6 +855,7 @@ function ManualEntrySpanRow({
         </DraggableCardTrigger>
         {!isExpanded && editHandlers && savedEntry && (
           <button type="button" className={styles.quickEdit} aria-label={`Edit saved entry at ${startTime}`}
+            data-edit-entry={savedEntry.id} data-edit-start={span.start}
             aria-description={span.label}
             disabled={editHandlers.isMutating} title="Edit entry"
             onClick={() => editHandlers.onEditEntry(savedEntry, { hideNoteUntilRevealed: true })}>
@@ -914,6 +915,7 @@ function ManualEntrySpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   aria-label={`Edit ${span.label}`}
+                  data-edit-entry={savedEntry.id} data-edit-start={span.start}
                   disabled={editHandlers.isMutating}
                   onClick={() => editHandlers.onEditEntry(savedEntry)}
                 >
@@ -1227,6 +1229,7 @@ function ActiveSpanRow({
         </DraggableCardTrigger>
         {!isExpanded && editHandlers && (
           <button type="button" className={styles.quickEdit} aria-label={`Edit captured interval at ${startTime}`}
+            data-edit-start={span.start}
             disabled={editHandlers.isMutating} title="Edit captured interval" onClick={correctInterval}>
             <DayReviewIcon name="manual" /><span>Edit</span>
           </button>
@@ -1313,6 +1316,7 @@ function ActiveSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
+                  data-edit-start={span.start}
                   onClick={correctInterval}
                 >
                   <DayReviewIcon name="manual" />
