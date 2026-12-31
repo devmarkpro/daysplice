@@ -1,0 +1,790 @@
+.controlsMetaGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  min-width: 0;
+}
+
+.controlsSwitchGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.monthPickerLabel {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 500;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.monthPickerInput {
+  min-height: var(--ds-select-compact-height);
+  min-width: 0;
+  padding: var(--ds-space-1) var(--ds-space-2);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-block);
+  font: inherit;
+  font-size: var(--ds-text-meta-size);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.dstChip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.rhythmPills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rhythmButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-compact-size);
+  cursor: pointer;
+}
+
+.rhythmButton:hover {
+  border-color: var(--ds-edge-strong);
+}
+
+.rhythmStat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+}
+
+.rhythmStat strong,
+.rhythmButton strong {
+  color: var(--ds-text-primary);
+  font-weight: 600;
+}
+
+/* Desktop Monday-Sunday calendar + right-hand Week total rail */
+.calendarHeaderRow,
+.calendarWeekRow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(var(--ds-month-week-rail-min), 1.35fr);
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.calendarHeaderRow {
+  padding-bottom: var(--ds-space-1);
+  border-bottom: 1px solid var(--ds-divider-quiet);
+}
+
+.weekdayHeader {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 var(--ds-space-1);
+}
+
+.weekdayShort {
+  display: none;
+}
+
+.weekRailHeader {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 var(--ds-space-2);
+}
+
+.calendarGridBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.calendarWeekRow > [role="gridcell"] {
+  min-width: 0;
+}
+
+.padCell {
+  min-height: var(--ds-month-cell-min-height);
+  border-radius: var(--ds-radius-block);
+  border: 1px dashed var(--ds-divider-quiet);
+  background: transparent;
+  opacity: 0.45;
+}
+
+.dayCell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--ds-space-1);
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--ds-month-cell-min-height);
+  min-width: 0;
+  padding: var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  text-align: left;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dayCell:hover {
+  border-color: var(--ds-edge-strong);
+}
+
+.dayCell[data-weekend="true"] {
+  background-color: var(--ds-surface-slate);
+}
+
+.dayCell[data-coverage="partial"],
+.dayCell[data-coverage="missing-watcher"] {
+  border-style: dashed;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent var(--ds-space-tight),
+    color-mix(in srgb, var(--ds-divider-quiet) 45%, transparent) var(--ds-space-tight),
+    color-mix(in srgb, var(--ds-divider-quiet) 45%, transparent) var(--ds-space-2)
+  );
+}
+
+.dayCell[data-selected="true"] {
+  background-color: var(--ds-soft-accent);
+  border: var(--ds-selection);
+  padding: calc(var(--ds-space-2) - 1px);
+}
+
+.dayCell:focus-visible,
+.trendBarButton:focus-visible,
+.rhythmButton:focus-visible {
+  outline: var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset);
+}
+
+.dayTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.dayNumber {
+  font-size: var(--ds-text-meta-size);
+  line-height: 1.2;
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.dayBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.microTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ds-space-1);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-micro-size);
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.microTagPartial {
+  border-color: var(--ds-accent-apricot);
+  color: var(--ds-accent-apricot);
+}
+
+.dayDuration {
+  font-size: var(--ds-text-body-size);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dayDurationEmpty {
+  color: var(--ds-text-secondary);
+  font-weight: 400;
+}
+
+.cellBarTrack {
+  width: 100%;
+  height: var(--ds-month-cell-bar-height);
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-divider-quiet);
+  overflow: hidden;
+}
+
+.cellBarFill {
+  display: flex;
+  height: 100%;
+  border-radius: var(--ds-radius-pill);
+  overflow: hidden;
+}
+
+.stackedSegment {
+  display: block;
+  height: 100%;
+  min-width: var(--ds-space-half);
+}
+
+/* Right-hand Weekly Subtotal Rail */
+.weekRailCell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.weekRailTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+}
+
+.weekKeyLabel {
+  font-size: var(--ds-text-compact-size);
+  font-weight: 650;
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.weekSpanInline {
+  display: none;
+  font-weight: 450;
+}
+
+.weekActiveRatio {
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+}
+
+.weekRailValueRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.weekRailDuration {
+  font-size: var(--ds-text-body-size);
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.weekRailFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  margin-top: var(--ds-space-half);
+}
+
+.weekOpenButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ds-month-week-button-height);
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.weekOpenButton:hover {
+  background: var(--ds-divider-quiet);
+}
+
+/* Inline Selected Day Inspector */
+.dayInspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: 1px solid var(--ds-accent-edge);
+  background: var(--ds-bg-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.inspectorHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+}
+
+.inspectorTitleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.inspectorTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.inspectorTitle {
+  margin: 0;
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.inspectorActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.primaryActionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ds-select-compact-height);
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-accent-apricot);
+  background: var(--ds-accent-apricot);
+  color: var(--ds-accent-ink);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.primaryActionButton:hover {
+  filter: brightness(1.06);
+}
+
+.inspectorMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-5);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.inspectorMetric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inspectorMetricLabel {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+}
+
+.inspectorMetricValue {
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+  font-weight: 600;
+}
+
+.inspectorBreakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-4);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.inspectorList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspectorListTitle {
+  margin: 0 0 var(--ds-space-1) 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.inspectorListItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-primary);
+}
+
+/* Daily Stacked Breakdown Trend Chart */
+.trendLegend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.legendHatchSwatch {
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px dashed var(--ds-accent-apricot);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ds-surface-slate),
+    var(--ds-surface-slate) 2px,
+    var(--ds-bg-ink) 2px,
+    var(--ds-bg-ink) 4px
+  );
+  flex: none;
+}
+
+.trendChartWrap {
+  display: grid;
+  grid-template-columns: var(--ds-month-trend-axis-width) minmax(0, 1fr);
+  gap: var(--ds-space-2);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.trendYAxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: var(--ds-text-body-line);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.trendPlotArea {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.trendGridLines {
+  position: relative;
+  height: var(--ds-month-trend-height);
+  border-bottom: 1px solid var(--ds-edge-strong);
+  background-image:
+    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px);
+  background-size: 100% 50%, 100% 100%;
+  background-repeat: repeat-y, no-repeat;
+}
+
+.trendBarsGrid {
+  display: grid;
+  height: 100%;
+  gap: var(--ds-radius-swatch);
+  align-items: end;
+  padding: 0 var(--ds-space-half);
+}
+
+.trendBarButton {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  height: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-swatch) var(--ds-radius-swatch) 0 0;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.trendBarButton:hover {
+  background: var(--ds-divider-quiet);
+}
+
+.trendBarButton[data-selected="true"] {
+  border-color: var(--ds-accent-apricot);
+  background-color: var(--ds-soft-accent);
+}
+
+.trendUnknownCap {
+  width: 100%;
+  height: var(--ds-space-tight);
+  margin-bottom: var(--ds-space-half);
+  border-radius: var(--ds-space-half);
+  border: 1px dashed var(--ds-accent-apricot);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ds-surface-slate),
+    var(--ds-surface-slate) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-1)
+  );
+  flex: none;
+}
+
+.trendStackColumn {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  border-radius: var(--ds-space-half) var(--ds-space-half) 0 0;
+  overflow: hidden;
+}
+
+.trendSegment {
+  width: 100%;
+  min-height: var(--ds-space-half);
+}
+
+.trendXAxis {
+  display: grid;
+  gap: var(--ds-radius-swatch);
+  padding: var(--ds-space-1) var(--ds-space-half) 0 var(--ds-space-half);
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.trendXTick {
+  min-width: 0;
+  overflow: visible;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.trendXTickSelected {
+  color: var(--ds-accent-apricot);
+  font-weight: 700;
+}
+
+/* Responsive tablet / phone (< 760px) */
+@media (max-width: 760px) {
+  .calendarHeaderRow,
+  .calendarWeekRow {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--ds-space-1);
+  }
+
+  .weekRailHeader,
+  .weekdayFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .weekRailCell {
+    grid-column: 1 / -1;
+    padding: var(--ds-space-2);
+  }
+
+  .weekSpanInline {
+    display: inline;
+  }
+
+  .weekdayShort {
+    display: inline;
+  }
+
+  .weekdayHeader {
+    text-align: center;
+    padding: 0;
+  }
+
+  .padCell,
+  .dayCell {
+    min-height: var(--ds-month-cell-min-height-mobile);
+    padding: var(--ds-space-1) var(--ds-space-half);
+  }
+
+  .dayCell[data-selected="true"] {
+    padding: calc(var(--ds-space-1) - 1px) calc(var(--ds-space-half) - 1px);
+  }
+
+  .dayDuration {
+    font-size: var(--ds-month-compact-duration-size);
+    letter-spacing: -0.03em;
+  }
+
+  .dayBadges {
+    display: none;
+  }
+
+  .inspectorBreakdowns {
+    grid-template-columns: 1fr;
+  }
+
+  .trendGridLines {
+    height: var(--ds-month-trend-height-mobile);
+  }
+
+  .trendBarsGrid,
+  .trendXAxis {
+    gap: 1px;
+  }
+
+  .trendXTickMinor {
+    visibility: hidden;
+  }
+}
+
+/* 200% zoom on 390px phone (~195px viewport) */
+@media (max-width: 280px) {
+  .calendarHeaderRow,
+  .calendarWeekRow {
+    gap: var(--ds-space-half);
+  }
+
+  .dayDuration {
+    display: none;
+  }
+
+  .padCell,
+  .dayCell {
+    min-height: var(--ds-month-cell-min-height-zoom);
+    padding: var(--ds-space-half);
+  }
+
+  .dayNumber {
+    font-size: var(--ds-text-compact-size);
+  }
+
+  .monthPickerInput {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .primaryActionButton,
+  .weekOpenButton,
+  .rhythmButton,
+  .rhythmStat {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
+
+  .dayInspector {
+    padding: var(--ds-space-2);
+  }
+
+  .trendChartWrap {
+    grid-template-columns: var(--ds-month-trend-axis-width-zoom) minmax(0, 1fr);
+    gap: var(--ds-space-1);
+  }
+
+  .trendBarsGrid,
+  .trendXAxis {
+    gap: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .trendBarButton {
+    border-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryActionButton:hover {
+    filter: none;
+  }
+}

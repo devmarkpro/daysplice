@@ -231,9 +231,14 @@
 
 .breakdownGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(var(--ds-summary-column-min), 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--ds-horizon-breakdown-min), 100%), 1fr));
   gap: var(--ds-space-4);
   min-width: 0;
+}
+
+.breakdownGrid .dataTable th,
+.breakdownGrid .dataTable td {
+  padding: var(--ds-space-2);
 }
 
 .tableWrap {
@@ -273,6 +278,28 @@
   align-items: center;
   gap: var(--ds-space-2);
   min-width: 0;
+}
+
+.nameCellStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.shareBarTrack {
+  width: 100%;
+  max-width: var(--ds-share-bar-max-width);
+  height: var(--ds-share-bar-height);
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-bg-ink);
+  overflow: hidden;
+}
+
+.shareBarFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--ds-radius-pill);
 }
 
 .categoryDot {
@@ -321,7 +348,8 @@
   white-space: nowrap;
 }
 
-.statusBadge[data-coverage="partial"] {
+.statusBadge[data-coverage="partial"],
+.statusBadge[data-coverage="missing-watcher"] {
   border-color: var(--ds-accent-apricot);
   color: var(--ds-accent-apricot);
 }
@@ -346,5 +374,13 @@
   .dataTable th,
   .dataTable td {
     padding: var(--ds-space-1) var(--ds-space-2);
+  }
+}
+
+@media (max-width: 280px) {
+  .compactButton {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
   }
 }

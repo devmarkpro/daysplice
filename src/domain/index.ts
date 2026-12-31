@@ -398,6 +398,25 @@ export {
   type TimelineHorizon,
 } from "./horizons.ts";
 export {
+  MONTH_WEEKDAY_LABELS,
+  MONTH_WEEKDAY_SHORT_LABELS,
+  buildMonthCalendarModel,
+  buildStackedRollupSegments,
+  computeNiceDurationAxis,
+  type BuildMonthCalendarModelInput,
+  type DurationAxisScale,
+  type MonthCalendarDayCell,
+  type MonthCalendarEmptySlot,
+  type MonthCalendarModel,
+  type MonthCalendarSlot,
+  type MonthCalendarWeekRow,
+  type MonthCatalogItemLike,
+  type MonthDstTransitionDay,
+  type MonthLegendItem,
+  type RollupColorBy,
+  type StackedRollupSegment,
+} from "./monthView.ts";
+export {
   DEFAULT_ROLLUP_MAX_ATTRIBUTION_ROWS,
   DEFAULT_ROLLUP_MAX_INCOMPLETE_RANGES,
   assembleLongRangeRollup,
