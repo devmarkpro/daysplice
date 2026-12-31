@@ -32,6 +32,7 @@ import {
   getYearKeyForDate,
   getZonedDateTimeParts,
   isValidIsoDate,
+  parseIsoQuarterKey,
   sliceWeeklyEditedTimeline,
   type ReportRangePreset,
   type WeeklyGesturePreview,
@@ -1481,6 +1482,13 @@ export function DayReview({
             setHorizonReturnContext(null);
             review.setDate(`${monthKey}-01`);
             review.setRangeView("month");
+          }}
+          onOpenQuarter={(quarterKey) => {
+            setHorizonReturnContext(null);
+            const { year, quarter } = parseIsoQuarterKey(quarterKey);
+            const startMonth = String((quarter - 1) * 3 + 1).padStart(2, "0");
+            review.setDate(`${String(year).padStart(4, "0")}-${startMonth}-01`);
+            review.setRangeView("quarter");
           }}
         />
       );

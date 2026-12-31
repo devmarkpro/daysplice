@@ -278,28 +278,6 @@
   font-weight: 400;
 }
 
-.cellBarTrack {
-  width: 100%;
-  height: var(--ds-month-cell-bar-height);
-  border-radius: var(--ds-radius-pill);
-  background: var(--ds-divider-quiet);
-  overflow: hidden;
-}
-
-.cellBarFill {
-  display: flex;
-  height: 100%;
-  min-width: var(--ds-space-1);
-  border-radius: var(--ds-radius-pill);
-  overflow: hidden;
-}
-
-.stackedSegment {
-  display: block;
-  height: 100%;
-  min-width: var(--ds-space-half);
-}
-
 /* Right-hand Weekly Subtotal Rail */
 .weekRailCell {
   display: flex;
@@ -453,98 +431,7 @@
   filter: brightness(1.06);
 }
 
-.inspectorMetrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ds-space-2) var(--ds-space-5);
-  padding-top: var(--ds-space-2);
-  border-top: 1px solid var(--ds-divider-quiet);
-}
-
-.inspectorMetric {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.inspectorMetricLabel {
-  color: var(--ds-text-secondary);
-  font-size: var(--ds-text-compact-size);
-}
-
-.inspectorMetricValue {
-  color: var(--ds-text-primary);
-  font-size: var(--ds-text-body-size);
-  font-weight: 600;
-}
-
-.inspectorBreakdowns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ds-space-4);
-  padding-top: var(--ds-space-2);
-  border-top: 1px solid var(--ds-divider-quiet);
-}
-
-.inspectorList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.inspectorListTitle {
-  margin: 0 0 var(--ds-space-1) 0;
-  color: var(--ds-text-secondary);
-  font-size: var(--ds-text-compact-size);
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.inspectorListItem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ds-space-2);
-  font-size: var(--ds-text-meta-size);
-  color: var(--ds-text-primary);
-}
-
 /* Daily Stacked Breakdown Trend Chart */
-.trendLegend {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ds-space-2) var(--ds-space-4);
-  font-size: var(--ds-text-compact-size);
-  color: var(--ds-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.legendItem {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ds-space-1);
-}
-
-.legendHatchSwatch {
-  width: var(--ds-space-2);
-  height: var(--ds-space-2);
-  border-radius: var(--ds-radius-swatch);
-  border: 1px dashed var(--ds-accent-apricot);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--ds-surface-slate),
-    var(--ds-surface-slate) 2px,
-    var(--ds-bg-ink) 2px,
-    var(--ds-bg-ink) 4px
-  );
-  flex: none;
-}
-
 .trendChartWrap {
   display: grid;
   grid-template-columns: var(--ds-month-trend-axis-width) minmax(0, 1fr);

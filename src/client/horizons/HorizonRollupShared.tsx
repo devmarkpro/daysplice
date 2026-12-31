@@ -9,9 +9,200 @@ import {
   formatLocalMonthLabel,
   formatShortLocalDateLabel,
   groupDenseReportItems,
+  type MonthLegendItem,
+  type RollupColorBy,
+  type StackedRollupSegment,
 } from "../../domain/index.ts";
 import { getOrganizationToneVar } from "../day-review/organizationColors.ts";
 import styles from "./HorizonRollupFoundation.module.css";
+
+export function segmentColorVar(segment: {
+  readonly isUnassigned: boolean;
+  readonly color: OrganizationColorV1;
+}): string {
+  return segment.isUnassigned ? "var(--ds-category-unassigned)" : getOrganizationToneVar(segment.color);
+}
+
+export function HorizonStackedStrip({
+  segments,
+  intensityRatio,
+}: {
+  readonly segments: readonly StackedRollupSegment[];
+  readonly intensityRatio: number;
+}) {
+  const widthPct = segments.length > 0 ? Math.min(100, intensityRatio * 100) : 0;
+  return (
+    <div className={styles.stackedBarTrack} aria-hidden="true">
+      {segments.length > 0 && (
+        <div className={styles.stackedBarFill} style={{ width: `${String(widthPct)}%` }}>
+          {segments.map((segment) => (
+            <span
+              key={segment.key}
+              className={styles.stackedSegment}
+              style={{
+                flexGrow: segment.durationMs,
+                backgroundColor: segmentColorVar(segment),
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function HorizonSegmentList({
+  title,
+  kind,
+  segments,
+  maxItems,
+}: {
+  readonly title?: string;
+  readonly kind: RollupColorBy;
+  readonly segments: readonly StackedRollupSegment[];
+  readonly maxItems?: number;
+}) {
+  const visible = maxItems !== undefined ? segments.slice(0, maxItems) : segments;
+  const swatchClass = kind === "category" ? styles.categoryDot : styles.projectSquare;
+  return (
+    <div>
+      {title !== undefined && <h4 className={styles.segmentListTitle}>{title}</h4>}
+      <ul className={styles.segmentList}>
+        {visible.map((seg) => (
+          <li key={seg.key} className={styles.segmentListItem}>
+            <span className={styles.nameCell}>
+              <span
+                className={swatchClass}
+                style={{ backgroundColor: segmentColorVar(seg) }}
+                aria-hidden="true"
+              />
+              <span>{seg.name}</span>
+            </span>
+            <span>
+              {formatDurationMs(seg.durationMs)} ({String(seg.percent)}%)
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function HorizonColorLegend({
+  legend,
+  colorBy,
+  showCoverageGapKey,
+}: {
+  readonly legend: readonly MonthLegendItem[];
+  readonly colorBy: RollupColorBy;
+  readonly showCoverageGapKey: boolean;
+}) {
+  if (legend.length === 0 && !showCoverageGapKey) {
+    return null;
+  }
+  const swatchClass = colorBy === "category" ? styles.categoryDot : styles.projectSquare;
+  return (
+    <div className={styles.colorLegend} aria-label="Trend color legend">
+      {legend.map((item) => (
+        <span key={item.key} className={styles.legendItem}>
+          <span
+            className={swatchClass}
+            style={{ backgroundColor: segmentColorVar(item) }}
+            aria-hidden="true"
+          />
+          <span>
+            {item.name} ({formatDurationMs(item.durationMs)})
+          </span>
+        </span>
+      ))}
+      {showCoverageGapKey && (
+        <span className={styles.legendItem}>
+          <span className={styles.legendHatchSwatch} aria-hidden="true" />
+          <span>Partial / unknown coverage</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function formatCoverageGapLabel(params: {
+  readonly partialDays: number;
+  readonly missingWatcherDays: number;
+  readonly unknownMs: number;
+}): string | null {
+  if (params.partialDays > 0) {
+    return `${String(params.partialDays)} partial`;
+  }
+  if (params.missingWatcherDays > 0) {
+    return `${String(params.missingWatcherDays)} no watcher`;
+  }
+  if (params.unknownMs > 0) {
+    return `${formatDurationMs(params.unknownMs)} unknown`;
+  }
+  return null;
+}
+
+export function HorizonInspectorMetricsAndBreakdowns({
+  basis,
+  filteredActiveMs,
+  idleMs,
+  unknownMs,
+  manualEntryMs,
+  hiddenMs,
+  categorySegments,
+  projectSegments,
+}: {
+  readonly basis: "edited" | "observed";
+  readonly filteredActiveMs: number;
+  readonly idleMs: number;
+  readonly unknownMs: number;
+  readonly manualEntryMs: number;
+  readonly hiddenMs: number;
+  readonly categorySegments: readonly StackedRollupSegment[];
+  readonly projectSegments: readonly StackedRollupSegment[];
+}) {
+  return (
+    <>
+      <div className={styles.inspectorMetrics}>
+        <div className={styles.inspectorMetric}>
+          <span className={styles.inspectorMetricLabel}>Active</span>
+          <strong className={styles.inspectorMetricValue}>
+            {formatDurationMs(filteredActiveMs)}
+          </strong>
+        </div>
+        <div className={styles.inspectorMetric}>
+          <span className={styles.inspectorMetricLabel}>Idle</span>
+          <strong className={styles.inspectorMetricValue}>{formatDurationMs(idleMs)}</strong>
+        </div>
+        <div className={styles.inspectorMetric}>
+          <span className={styles.inspectorMetricLabel}>Unknown</span>
+          <strong className={styles.inspectorMetricValue}>{formatDurationMs(unknownMs)}</strong>
+        </div>
+        {basis === "edited" && manualEntryMs > 0 && (
+          <div className={styles.inspectorMetric}>
+            <span className={styles.inspectorMetricLabel}>Manual</span>
+            <strong className={styles.inspectorMetricValue}>
+              {formatDurationMs(manualEntryMs)}
+            </strong>
+          </div>
+        )}
+        {basis === "edited" && hiddenMs > 0 && (
+          <div className={styles.inspectorMetric}>
+            <span className={styles.inspectorMetricLabel}>Hidden</span>
+            <strong className={styles.inspectorMetricValue}>{formatDurationMs(hiddenMs)}</strong>
+          </div>
+        )}
+      </div>
+
+      {filteredActiveMs > 0 && (
+        <div className={styles.inspectorBreakdowns}>
+          <HorizonSegmentList title="Categories" kind="category" segments={categorySegments} />
+          <HorizonSegmentList title="Projects" kind="project" segments={projectSegments} />
+        </div>
+      )}
+    </>
+  );
+}
 
 export function formatCoverageStateLabel(
   state: "complete" | "partial" | "empty" | "missing-watcher",
@@ -189,9 +380,9 @@ export function HorizonDailyTable({
       <tbody>
         {days.map((row) => (
           <tr key={row.localDate}>
-            <td>
+            <th scope="row">
               {formatShortLocalDateLabel(row.localDate, reportingTimeZone)} ({row.localDate})
-            </td>
+            </th>
             <td className={styles.numericCell}>{formatDurationMs(row.filteredActiveMs)}</td>
             <td className={styles.numericCell}>{String(row.percent)}%</td>
             <td className={styles.numericCell}>{formatDurationMs(row.idleMs)}</td>
@@ -260,7 +451,7 @@ export function HorizonGroupedPeriodTable({
       <tbody>
         {rows.map((row) => (
           <tr key={row.key}>
-            <td>{row.primaryLabel}</td>
+            <th scope="row">{row.primaryLabel}</th>
             <td>{row.spanText}</td>
             <td className={styles.numericCell}>{formatDurationMs(row.filteredActiveMs)}</td>
             <td className={styles.numericCell}>{String(row.percent)}%</td>
@@ -286,19 +477,20 @@ export function buildWeeklyTableRows(
   rollup: RollupSummaryResponseV1,
   onOpenWeek: (localDate: string) => void,
 ): GroupedPeriodRow[] {
-  return rollup.byWeek.map((row) => ({
-    key: row.weekKey,
-    primaryLabel: row.weekKey,
-    spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${
-      row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""
-    }`,
-    filteredActiveMs: row.filteredActiveMs,
-    percent: row.percent,
-    activeDaysText: `${String(row.activeDays)} / ${String(row.dayCount)}`,
-    actionText: "Open week",
-    actionAriaLabel: `Open week ${row.weekKey} (${row.clippedStartDate} to ${row.clippedEndDate})`,
-    onOpen: () => onOpenWeek(row.clippedStartDate),
-  }));
+  return rollup.byWeek.map((row) => {
+    const gap = formatCoverageGapLabel(row);
+    return {
+      key: row.weekKey,
+      primaryLabel: row.weekKey,
+      spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${gap !== null ? ` (${gap})` : ""}`,
+      filteredActiveMs: row.filteredActiveMs,
+      percent: row.percent,
+      activeDaysText: `${String(row.activeDays)} / ${String(row.dayCount)}`,
+      actionText: "Open week",
+      actionAriaLabel: `Open week ${row.weekKey} (${row.clippedStartDate} to ${row.clippedEndDate})`,
+      onOpen: () => onOpenWeek(row.clippedStartDate),
+    };
+  });
 }
 
 export function buildMonthlyTableRows(
@@ -307,12 +499,11 @@ export function buildMonthlyTableRows(
 ): GroupedPeriodRow[] {
   return rollup.byMonth.map((row) => {
     const monthLabel = formatLocalMonthLabel(row.monthKey, rollup.reportingTimeZone);
+    const gap = formatCoverageGapLabel(row);
     return {
       key: row.monthKey,
       primaryLabel: monthLabel,
-      spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${
-        row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""
-      }`,
+      spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${gap !== null ? ` (${gap})` : ""}`,
       filteredActiveMs: row.filteredActiveMs,
       percent: row.percent,
       activeDaysText: `${String(row.activeDays)} / ${String(row.dayCount)}`,
@@ -373,7 +564,7 @@ function OrgBreakdownCard({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.filterValue}>
-                  <td>
+                  <th scope="row">
                     <div className={styles.nameCellStack}>
                       <span className={styles.nameCell}>
                         <span
@@ -393,7 +584,7 @@ function OrgBreakdownCard({
                         />
                       </span>
                     </div>
-                  </td>
+                  </th>
                   <td className={styles.numericCell}>{formatDurationMs(row.durationMs)}</td>
                   <td className={styles.numericCell}>{String(row.percent)}%</td>
                   <td className={styles.numericCell}>{String(row.activeDays)}</td>

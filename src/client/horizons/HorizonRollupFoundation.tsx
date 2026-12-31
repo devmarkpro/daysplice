@@ -20,6 +20,11 @@ import {
   type MonthDisplayMode,
   type MonthTableTab,
 } from "./MonthHorizonView.tsx";
+import {
+  QuarterHorizonView,
+  type QuarterDisplayMode,
+  type QuarterTableTab,
+} from "./QuarterHorizonView.tsx";
 
 export interface HorizonRollupFoundationProps {
   readonly horizon: LongRangeHorizon;
@@ -32,6 +37,7 @@ export interface HorizonRollupFoundationProps {
   readonly onOpenDay: (localDate: string) => void;
   readonly onOpenWeek: (localDate: string) => void;
   readonly onOpenMonth: (monthKey: string) => void;
+  readonly onOpenQuarter: (quarterKey: string) => void;
 }
 
 function defaultGranularityForHorizon(
@@ -55,16 +61,20 @@ export function HorizonRollupFoundation({
   onOpenDay,
   onOpenWeek,
   onOpenMonth,
+  onOpenQuarter,
 }: HorizonRollupFoundationProps) {
   const [granularityOverride, setGranularityOverride] = useState<{
     readonly scope: string;
     readonly value: RollupGranularityV1;
   } | null>(null);
-  // Keep Month presentation choices above loading boundaries so changing month/filter/basis
-  // never resets Color by, Calendar + trend vs Table only, or Daily vs Weekly table tabs.
+  // Keep Month and Quarter presentation choices above loading boundaries so changing
+  // period/filter/basis never resets Color by, display mode, or table tab selections.
   const [monthColorBy, setMonthColorBy] = useState<RollupColorBy>("category");
   const [monthDisplayMode, setMonthDisplayMode] = useState<MonthDisplayMode>("visual");
   const [monthTableTab, setMonthTableTab] = useState<MonthTableTab>("day");
+  const [quarterColorBy, setQuarterColorBy] = useState<RollupColorBy>("category");
+  const [quarterDisplayMode, setQuarterDisplayMode] = useState<QuarterDisplayMode>("visual");
+  const [quarterTableTab, setQuarterTableTab] = useState<QuarterTableTab>("week");
 
   const rollup = rollupResource?.status === "ready" ? rollupResource.data : null;
   const scope = rollup
@@ -83,9 +93,11 @@ export function HorizonRollupFoundation({
             ? "week"
             : "month";
 
+  const hasSpecializedView = (horizon === "month" || horizon === "quarter") && rollup !== null;
+
   return (
     <div className={styles.workspace} data-testid="horizon-rollup-workspace" data-horizon={horizon}>
-      {!(horizon === "month" && rollup !== null) && (
+      {!hasSpecializedView && (
         <div className={styles.controlsPanel}>
           <div className={styles.controlsRow}>
             {horizon === "custom" ? (
@@ -177,7 +189,24 @@ export function HorizonRollupFoundation({
         />
       )}
 
-      {rollup !== null && horizon !== "month" && (
+      {rollup !== null && horizon === "quarter" && (
+        <QuarterHorizonView
+          rollup={rollup}
+          colorBy={quarterColorBy}
+          displayMode={quarterDisplayMode}
+          tableTab={quarterTableTab}
+          onChangeColorBy={setQuarterColorBy}
+          onChangeDisplayMode={setQuarterDisplayMode}
+          onChangeTableTab={setQuarterTableTab}
+          onRetry={onRetry}
+          onOpenDay={onOpenDay}
+          onOpenWeek={onOpenWeek}
+          onOpenMonth={onOpenMonth}
+          onOpenQuarter={onOpenQuarter}
+        />
+      )}
+
+      {rollup !== null && horizon !== "month" && horizon !== "quarter" && (
         <>
           <HorizonCoverageBanner rollup={rollup} onRetry={onRetry} />
           <HorizonSummaryStrip rollup={rollup} />

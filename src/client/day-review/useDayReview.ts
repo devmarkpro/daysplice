@@ -1710,59 +1710,55 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setDateByMode((current) => ({ ...current, [mode]: next }));
   }, [mode, selectedDate]);
 
-  const goToPreviousMonth = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const prev = addCalendarMonths(selectedDate, -1);
-    setDateByMode((current) => ({ ...current, [mode]: prev }));
-  }, [mode, selectedDate]);
+  const stepMonthsWithinSafeBounds = useCallback(
+    (deltaMonths: number) => {
+      if (selectedDate === null) {
+        return;
+      }
+      setMutationError(null);
+      try {
+        const next = addCalendarMonths(selectedDate, deltaMonths);
+        const nextYear = Number(next.slice(0, 4));
+        if (nextYear < 2 || nextYear > 9998) {
+          return;
+        }
+        setDateByMode((current) => ({ ...current, [mode]: next }));
+      } catch {
+        // Already at supported boundary year
+      }
+    },
+    [mode, selectedDate],
+  );
 
-  const goToNextMonth = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const next = addCalendarMonths(selectedDate, 1);
-    setDateByMode((current) => ({ ...current, [mode]: next }));
-  }, [mode, selectedDate]);
+  const goToPreviousMonth = useCallback(
+    () => stepMonthsWithinSafeBounds(-1),
+    [stepMonthsWithinSafeBounds],
+  );
 
-  const goToPreviousQuarter = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const prev = addCalendarMonths(selectedDate, -3);
-    setDateByMode((current) => ({ ...current, [mode]: prev }));
-  }, [mode, selectedDate]);
+  const goToNextMonth = useCallback(
+    () => stepMonthsWithinSafeBounds(1),
+    [stepMonthsWithinSafeBounds],
+  );
 
-  const goToNextQuarter = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const next = addCalendarMonths(selectedDate, 3);
-    setDateByMode((current) => ({ ...current, [mode]: next }));
-  }, [mode, selectedDate]);
+  const goToPreviousQuarter = useCallback(
+    () => stepMonthsWithinSafeBounds(-3),
+    [stepMonthsWithinSafeBounds],
+  );
 
-  const goToPreviousYear = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const prev = addCalendarMonths(selectedDate, -12);
-    setDateByMode((current) => ({ ...current, [mode]: prev }));
-  }, [mode, selectedDate]);
+  const goToNextQuarter = useCallback(
+    () => stepMonthsWithinSafeBounds(3),
+    [stepMonthsWithinSafeBounds],
+  );
 
-  const goToNextYear = useCallback(() => {
-    if (selectedDate === null) {
-      return;
-    }
-    setMutationError(null);
-    const next = addCalendarMonths(selectedDate, 12);
-    setDateByMode((current) => ({ ...current, [mode]: next }));
-  }, [mode, selectedDate]);
+  const goToPreviousYear = useCallback(
+    () => stepMonthsWithinSafeBounds(-12),
+    [stepMonthsWithinSafeBounds],
+  );
+
+  const goToNextYear = useCallback(
+    () => stepMonthsWithinSafeBounds(12),
+    [stepMonthsWithinSafeBounds],
+  );
 
   const goToToday = useCallback(() => {
     if (todayDate === null) {

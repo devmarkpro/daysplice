@@ -401,8 +401,10 @@ export {
   MONTH_WEEKDAY_LABELS,
   MONTH_WEEKDAY_SHORT_LABELS,
   buildMonthCalendarModel,
+  buildSortedRollupLegend,
   buildStackedRollupSegments,
   computeNiceDurationAxis,
+  detectDstTransitionDays,
   type BuildMonthCalendarModelInput,
   type DurationAxisScale,
   type MonthCalendarDayCell,
@@ -416,6 +418,15 @@ export {
   type RollupColorBy,
   type StackedRollupSegment,
 } from "./monthView.ts";
+export {
+  buildQuarterViewModel,
+  type BuildQuarterViewModelInput,
+  type QuarterAllocationMonthCell,
+  type QuarterAllocationShiftRow,
+  type QuarterMonthCardModel,
+  type QuarterViewModel,
+  type QuarterWeekColumnModel,
+} from "./quarterView.ts";
 export {
   DEFAULT_ROLLUP_MAX_ATTRIBUTION_ROWS,
   DEFAULT_ROLLUP_MAX_INCOMPLETE_RANGES,

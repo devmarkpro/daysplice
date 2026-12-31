@@ -262,10 +262,15 @@
   vertical-align: middle;
 }
 
-.dataTable th {
+.dataTable thead th {
   color: var(--ds-text-secondary);
   font-weight: 600;
   white-space: nowrap;
+}
+
+.dataTable tbody th {
+  color: var(--ds-text-primary);
+  font-weight: 500;
 }
 
 .numericCell {
@@ -300,6 +305,159 @@
   display: block;
   height: 100%;
   border-radius: var(--ds-radius-pill);
+}
+
+.stackedBarTrack {
+  width: 100%;
+  height: var(--ds-month-cell-bar-height);
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-divider-quiet);
+  overflow: hidden;
+}
+
+.stackedBarFill {
+  display: flex;
+  height: 100%;
+  min-width: var(--ds-space-1);
+  border-radius: var(--ds-radius-pill);
+  overflow: hidden;
+}
+
+.stackedSegment {
+  display: block;
+  height: 100%;
+  min-width: var(--ds-space-half);
+}
+
+.colorLegend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.legendHatchSwatch {
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px dashed var(--ds-accent-apricot);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ds-surface-slate),
+    var(--ds-surface-slate) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-1)
+  );
+  flex: none;
+}
+
+.segmentListTitle {
+  margin: 0 0 var(--ds-space-1) 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.segmentList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.segmentListItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dstChip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.primaryActionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ds-select-compact-height);
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-accent-apricot);
+  background: var(--ds-accent-apricot);
+  color: var(--ds-accent-ink);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.primaryActionButton:hover {
+  filter: brightness(1.06);
+}
+
+.inspectorMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-5);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.inspectorMetric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-half);
+}
+
+.inspectorMetricLabel {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+}
+
+.inspectorMetricValue {
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+  font-weight: 600;
+}
+
+.inspectorBreakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-4);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+@media (max-width: 760px) {
+  .inspectorBreakdowns {
+    grid-template-columns: 1fr;
+  }
 }
 
 .categoryDot {
@@ -378,9 +536,16 @@
 }
 
 @media (max-width: 280px) {
-  .compactButton {
+  .compactButton,
+  .primaryActionButton {
     white-space: normal;
     text-align: center;
     max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryActionButton:hover {
+    filter: none;
   }
 }

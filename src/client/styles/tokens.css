@@ -150,6 +150,9 @@
   --ds-month-trend-axis-width: 44px;
   --ds-month-trend-axis-width-zoom: 28px;
   --ds-month-compact-duration-size: 10px;
+  --ds-quarter-year-input-width: 76px;
+  --ds-quarter-trend-height: 176px;
+  --ds-quarter-shift-bar-max: 84px;
 
   /* Radii and lifted shadows */
   --ds-badge-size: 18px;
