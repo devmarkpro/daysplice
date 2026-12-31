@@ -34,10 +34,12 @@ import {
 import { ActivityWatchAdapterError } from "./errors.ts";
 import {
   awAfkEventsArrayRawSchema,
-  awBucketsMapRawSchema,
+  awBucketRawSchema,
+  awBucketsRawContainerSchema,
   awWebEventsArrayRawSchema,
   awWindowEventsArrayRawSchema,
   isSafeBucketId,
+  SUPPORTED_AW_BUCKET_TYPES,
   type AwAfkEventRaw,
   type AwBucketRaw,
   type AwWebEventRaw,
@@ -558,6 +560,52 @@ function collectActiveForegroundBrowserFamilies(
   return families;
 }
 
+const ALLOWED_DIAGNOSTIC_FIELD_NAMES = new Set([
+  "id",
+  "type",
+  "client",
+  "hostname",
+  "created",
+  "timestamp",
+  "duration",
+  "data",
+  "app",
+  "title",
+  "status",
+  "url",
+  "incognito",
+]);
+
+function formatSafeSchemaIssueSummary(
+  error: z.ZodError,
+  kind: "events" | "bucket" | "buckets-map",
+): string {
+  const first = error.issues[0];
+  if (first === undefined) {
+    return "unknown";
+  }
+  const pathSegments = first.path.map((segment, index) => {
+    if (kind === "buckets-map" && index === 0) {
+      return "buckets[*]";
+    }
+    if (typeof segment === "number") {
+      return index === 0 && kind === "events"
+        ? `events[${String(segment)}]`
+        : `[${String(segment)}]`;
+    }
+    const label = ALLOWED_DIAGNOSTIC_FIELD_NAMES.has(String(segment))
+      ? String(segment)
+      : "<field>";
+    if (index === 0) {
+      return kind === "bucket" ? `buckets[*].${label}` : label;
+    }
+    return `.${label}`;
+  });
+  const pathLabel =
+    pathSegments.length > 0 ? pathSegments.join("") : kind === "bucket" ? "buckets[*]" : "root";
+  return `${pathLabel}: ${first.code}`;
+}
+
 interface BucketReadSession<TRaw> {
   readonly watcher: "window" | "afk" | "web";
   readonly bucketId: string;
@@ -755,10 +803,11 @@ export function createActivityWatchAdapter(
       const rawJson = await fetchJson(url, signal);
       const parsed = session.schema.safeParse(rawJson);
       if (!parsed.success) {
+        const summary = formatSafeSchemaIssueSummary(parsed.error, "events");
         throw new ActivityWatchAdapterError(
           "activitywatch-invalid-response",
           502,
-          "ActivityWatch returned events that failed schema validation.",
+          `ActivityWatch returned ${session.watcher} events that failed schema validation (${summary}).`,
         );
       }
 
@@ -1042,12 +1091,13 @@ export function createActivityWatchAdapter(
     readonly webBucketsByDeviceId: ReadonlyMap<string, readonly AwBucketRaw[]>;
   }> {
     const rawJson = await fetchJson(buildBucketsUrl(), signal);
-    const parsed = awBucketsMapRawSchema.safeParse(rawJson);
-    if (!parsed.success) {
+    const parsedContainer = awBucketsRawContainerSchema.safeParse(rawJson);
+    if (!parsedContainer.success) {
+      const summary = formatSafeSchemaIssueSummary(parsedContainer.error, "buckets-map");
       throw new ActivityWatchAdapterError(
         "activitywatch-invalid-response",
         502,
-        "ActivityWatch returned buckets that failed schema validation.",
+        `ActivityWatch returned buckets that failed schema validation (${summary}).`,
       );
     }
 
@@ -1056,13 +1106,29 @@ export function createActivityWatchAdapter(
       { window?: AwBucketRaw; afk?: AwBucketRaw; web: AwBucketRaw[] }
     >();
 
-    for (const bucket of Object.values(parsed.data)) {
-      if (
-        bucket.type !== "currentwindow" &&
-        bucket.type !== "afkstatus" &&
-        bucket.type !== "web.tab.current"
-      ) {
+    for (const [key, rawBucket] of Object.entries(parsedContainer.data)) {
+      // Ignore unrelated third-party/custom buckets before strict validation so
+      // non-Daysplice watchers (e.g. stopwatch, mobile sync) never break device discovery.
+      if (typeof rawBucket["type"] !== "string" || !SUPPORTED_AW_BUCKET_TYPES.has(rawBucket["type"])) {
         continue;
+      }
+
+      const parsedBucket = awBucketRawSchema.safeParse(rawBucket);
+      if (!parsedBucket.success) {
+        const summary = formatSafeSchemaIssueSummary(parsedBucket.error, "bucket");
+        throw new ActivityWatchAdapterError(
+          "activitywatch-invalid-response",
+          502,
+          `ActivityWatch returned buckets that failed schema validation (${summary}).`,
+        );
+      }
+      const bucket = parsedBucket.data;
+      if (bucket.id !== key) {
+        throw new ActivityWatchAdapterError(
+          "activitywatch-invalid-response",
+          502,
+          "ActivityWatch returned buckets that failed schema validation (buckets[*].id: custom).",
+        );
       }
 
       if (!isSafeBucketId(bucket.id)) {
