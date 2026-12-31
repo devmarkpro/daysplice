@@ -4,6 +4,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import {
+  MCP_DEFAULT_PROPOSAL_TTL_MS,
+  MCP_MAX_PROPOSAL_TTL_MS,
+  MCP_MIN_PROPOSAL_TTL_MS,
+} from "../contracts/index.ts";
 import { assertValidReportingTimeZone } from "../domain/index.ts";
 import {
   mcpTokenConfigEntrySchema,
@@ -59,6 +64,7 @@ export interface ServerConfig {
   readonly activityWatchApiKey?: string;
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens: readonly NormalizedMcpTokenRecord[];
+  readonly mcpProposalTtlMs: number;
   readonly activityWatch: ActivityWatchAdapterConfig;
   readonly appVersion: string;
   readonly logger: boolean;
@@ -84,6 +90,7 @@ export interface ServerConfigOverrides {
   readonly activityWatchApiKey?: string;
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
+  readonly mcpProposalTtlMs?: number;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly localConfigPath?: string;
   readonly appVersion?: string;
@@ -686,6 +693,19 @@ export function resolveServerConfig(
     "UI bootstrap secret",
   );
   const mcpTokens = resolveMcpTokenConfigs(overrides.mcpTokens, localConfig.mcpTokens, env);
+  const mcpProposalTtlMs = assertIntInRange(
+    overrides.mcpProposalTtlMs ??
+      parsePositiveInt(
+        env["DAYSPLICE_MCP_PROPOSAL_TTL_MS"],
+        MCP_DEFAULT_PROPOSAL_TTL_MS,
+        "DAYSPLICE_MCP_PROPOSAL_TTL_MS",
+        MCP_MIN_PROPOSAL_TTL_MS,
+        MCP_MAX_PROPOSAL_TTL_MS,
+      ),
+    "mcpProposalTtlMs",
+    MCP_MIN_PROPOSAL_TTL_MS,
+    MCP_MAX_PROPOSAL_TTL_MS,
+  );
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
   const logger = overrides.logger ?? parseBoolean(env["DAYSPLICE_LOG"], false);
@@ -702,6 +722,7 @@ export function resolveServerConfig(
     ...(activityWatchApiKey !== undefined ? { activityWatchApiKey } : {}),
     ...(uiBootstrapSecret !== undefined ? { uiBootstrapSecret } : {}),
     mcpTokens,
+    mcpProposalTtlMs,
     activityWatch,
     appVersion,
     logger,

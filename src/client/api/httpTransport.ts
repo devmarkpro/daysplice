@@ -9,6 +9,7 @@ import {
   EDIT_ORGANIZATION_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_PROPOSALS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_RULES_ENDPOINT_PATH,
@@ -44,6 +45,7 @@ const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
   [EDIT_PROJECTS_ENDPOINT_PATH, EDIT_PROJECTS_ENDPOINT_PATH],
   [EDIT_CATEGORIES_ENDPOINT_PATH, EDIT_CATEGORIES_ENDPOINT_PATH],
   [EDIT_OVERRIDES_ENDPOINT_PATH, EDIT_OVERRIDES_ENDPOINT_PATH],
+  [EDIT_PROPOSALS_ENDPOINT_PATH, EDIT_PROPOSALS_ENDPOINT_PATH],
   [EDIT_RULES_ENDPOINT_PATH, EDIT_RULES_ENDPOINT_PATH],
   [EDIT_RULES_PREVIEW_ENDPOINT_PATH, EDIT_RULES_PREVIEW_ENDPOINT_PATH],
   [EDIT_UNDO_ENDPOINT_PATH, EDIT_UNDO_ENDPOINT_PATH],
@@ -90,6 +92,19 @@ function resolveAllowedPathname(rawPath: string): string {
       const idPart = remainder.slice(0, -"/split".length);
       if (SAFE_RESOURCE_ID_RE.test(idPart)) {
         return `${EDIT_ENTRIES_ENDPOINT_PATH}/${idPart}/split`;
+      }
+    }
+  }
+
+  if (rawPath.startsWith(`${EDIT_PROPOSALS_ENDPOINT_PATH}/`)) {
+    const remainder = rawPath.slice(EDIT_PROPOSALS_ENDPOINT_PATH.length + 1);
+    for (const action of ["approve", "reject"] as const) {
+      const suffix = `/${action}`;
+      if (remainder.endsWith(suffix)) {
+        const idPart = remainder.slice(0, -suffix.length);
+        if (SAFE_RESOURCE_ID_RE.test(idPart)) {
+          return `${EDIT_PROPOSALS_ENDPOINT_PATH}/${idPart}/${action}`;
+        }
       }
     }
   }

@@ -207,5 +207,28 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
     expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(mergeFixture)))).toEqual(
       mergeFixture,
     );
+
+    // Additive optional audit actor provenance on RevisionSummaryV1 (#24)
+    const withActor = parseRevisionsResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      currentRevision: 4,
+      canUndo: true,
+      revisions: [
+        {
+          revision: 4,
+          operation: "create-entry",
+          deviceId: "workstation-alpha",
+          createdAt: "2026-03-09T14:05:00.000Z",
+          undoneByRevision: null,
+          actorKind: "mcp-approved",
+          actorTokenId: "claude-desktop",
+          actorTokenLabel: "Claude Desktop",
+          proposalId: "prop-001",
+          approvedAt: "2026-03-09T14:05:00.000Z",
+        },
+      ],
+    });
+    expect(withActor.revisions[0]?.actorKind).toBe("mcp-approved");
+    expect(withActor.revisions[0]?.proposalId).toBe("prop-001");
   });
 });

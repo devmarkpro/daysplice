@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import {
   apiErrorResponseV1Schema,
+  approveAgentProposalRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
@@ -18,6 +19,7 @@ import {
   EDIT_ORGANIZATION_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_PROPOSALS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_RULES_ENDPOINT_PATH,
@@ -28,19 +30,23 @@ import {
   HEALTH_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
   mergeEntriesRequestV1Schema,
+  parseApproveAgentProposalResponseV1,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseHealthResponseV1,
   parseOrganizationResponseV1,
+  parseRejectAgentProposalResponseV1,
   parseReportSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
   parseTimelineResponseV1,
+  parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
   previewRulesRequestV1Schema,
+  rejectAgentProposalRequestV1Schema,
   replaceRulesRequestV1Schema,
   REPORTS_SUMMARY_ENDPOINT_PATH,
   restoreCorrectionRequestV1Schema,
@@ -54,6 +60,8 @@ import {
   updateManualEntryRequestV1Schema,
   updateProjectRequestV1Schema,
   type ApiErrorCodeV1,
+  type ApproveAgentProposalRequestV1,
+  type ApproveAgentProposalResponseV1,
   type CorrectCapturedSpanRequestV1,
   type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
@@ -71,6 +79,8 @@ import {
   type MergeEntriesRequestV1,
   type OrganizationResponseV1,
   type PreviewRulesRequestV1,
+  type RejectAgentProposalRequestV1,
+  type RejectAgentProposalResponseV1,
   type ReplaceRulesRequestV1,
   type ReportBasisV1,
   type ReportSummaryResponseV1,
@@ -82,6 +92,7 @@ import {
   type SplitEntryRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
+  type UiAgentProposalsResponseV1,
   type UiSessionResponseV1,
   type UndoRevisionRequestV1,
   type UpdateCategoryRequestV1,
@@ -232,6 +243,19 @@ export interface DayspliceClient {
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
+  listAgentProposals(signal?: AbortSignal): Promise<UiAgentProposalsResponseV1>;
+  approveAgentProposal(
+    proposalId: string,
+    request: ApproveAgentProposalRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<ApproveAgentProposalResponseV1>;
+  rejectAgentProposal(
+    proposalId: string,
+    request: RejectAgentProposalRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<RejectAgentProposalResponseV1>;
 }
 
 function toApiError(body: unknown, status: number, fallbackMessage: string): DayspliceApiError {
@@ -821,6 +845,78 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         invalidMessage: "Invalid undo payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    listAgentProposals(signal?: AbortSignal): Promise<UiAgentProposalsResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: EDIT_PROPOSALS_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseUiAgentProposalsResponseV1,
+        failurePrefix: "Agent proposals request failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected agent proposals response.",
+      });
+    },
+
+    approveAgentProposal(
+      proposalId: string,
+      request: ApproveAgentProposalRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<ApproveAgentProposalResponseV1> {
+      const trimmedId = proposalId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid proposal identifier.", 400, "invalid-request"),
+        );
+      }
+      const validated = validateInput(
+        approveAgentProposalRequestV1Schema,
+        request,
+        "Invalid approval confirmation payload.",
+      );
+      return requestAndParse({
+        method: "POST",
+        path: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}/approve`,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseApproveAgentProposalResponseV1,
+        failurePrefix: "Proposal approval failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected proposal approval response.",
+      });
+    },
+
+    rejectAgentProposal(
+      proposalId: string,
+      request: RejectAgentProposalRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<RejectAgentProposalResponseV1> {
+      const trimmedId = proposalId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Invalid proposal identifier.", 400, "invalid-request"),
+        );
+      }
+      const validated = validateInput(
+        rejectAgentProposalRequestV1Schema,
+        request,
+        "Invalid proposal rejection payload.",
+      );
+      return requestAndParse({
+        method: "POST",
+        path: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}/reject`,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseRejectAgentProposalResponseV1,
+        failurePrefix: "Proposal rejection failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected proposal rejection response.",
       });
     },
   };

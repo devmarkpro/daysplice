@@ -2,7 +2,9 @@ import { Buffer } from "node:buffer";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
+  agentProposalStatusV1Schema,
   CONTRACT_VERSION,
+  createAgentProposalRequestV1Schema,
   MCP_ACTIVITY_ENDPOINT_PATH,
   MCP_CAPABILITIES_ENDPOINT_PATH,
   MCP_CATEGORIES_ENDPOINT_PATH,
@@ -24,11 +26,15 @@ import {
   MCP_MAX_SOURCES_PER_SPAN,
   MCP_MAX_SPAN_LIMIT,
   MCP_PROJECTS_ENDPOINT_PATH,
+  MCP_PROPOSAL_UI_APPROVAL_NOTICE,
+  MCP_PROPOSALS_ENDPOINT_PATH,
   MCP_READ_TOOL_DEFINITIONS,
   MCP_REPORT_SUMMARY_ENDPOINT_PATH,
   MCP_RULES_ENDPOINT_PATH,
   MCP_TIMELINE_ENDPOINT_PATH,
   MCP_UNTRUSTED_DATA_WARNING,
+  MCP_WRITE_PROPOSAL_SCOPES,
+  MCP_WRITE_PROPOSAL_TOOL_DEFINITIONS,
   parseApiErrorResponseV1,
   parseMcpCapabilitiesResponseV1,
   parseMcpCategoriesResponseV1,
@@ -36,6 +42,8 @@ import {
   parseMcpEditedTimelineResponseV1,
   parseMcpObservedActivityResponseV1,
   parseMcpProjectsResponseV1,
+  parseMcpProposalResponseV1,
+  parseMcpProposalsListResponseV1,
   parseMcpReportSummaryResponseV1,
   parseMcpRulesResponseV1,
   reportBasisV1Schema,
@@ -47,6 +55,8 @@ import {
   type McpObservedActivityResponseV1,
   type McpPrivacyNoticeV1,
   type McpProjectsResponseV1,
+  type McpProposalResponseV1,
+  type McpProposalsListResponseV1,
   type McpReportSummaryResponseV1,
   type McpRulesResponseV1,
   type McpScopeV1,
@@ -66,7 +76,13 @@ import {
   type ActivityWatchAdapter,
 } from "../activitywatch/index.ts";
 import type { McpTokenManager, VerifiedMcpPrincipal } from "../auth/index.ts";
-import type { OrganizationState, TimelineStorageRepository } from "../storage/index.ts";
+import {
+  getRequiredReadScopeForOperation,
+  getRequiredWriteScopeForOperation,
+  redactAgentProposalForMcp,
+  type OrganizationState,
+  type TimelineStorageRepository,
+} from "../storage/index.ts";
 import {
   createResponseAbortSignal,
   getOptionalWebIncompleteRangesField,
@@ -75,15 +91,18 @@ import {
   readReportSummaryForQuery,
   sendAdapterError,
   sendInvalidRequest,
+  sendStorageError,
 } from "./routeHelpers.ts";
 
 export interface McpRouteOptions {
   readonly appVersion: string;
   readonly reportingTimeZone: string;
   readonly maxRangeMs: number;
+  readonly mcpProposalTtlMs: number;
   readonly activityWatchAdapter: ActivityWatchAdapter;
   readonly mcpTokens: McpTokenManager;
   readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+  readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
 }
 
 const STRICT_NON_NEGATIVE_INT_RE = /^(?:0|[1-9]\d{0,7})$/;
@@ -127,6 +146,34 @@ const timelinePaginationQuerySchema = z.strictObject({
   offset: createStrictQueryIntSchema(0, MCP_MAX_OFFSET).optional(),
   maxSourcesPerSpan: createStrictQueryIntSchema(1, MCP_MAX_SOURCES_PER_SPAN).optional(),
 });
+
+const proposalsListQuerySchema = z.strictObject({
+  status: agentProposalStatusV1Schema.optional(),
+  limit: createStrictQueryIntSchema(1, MCP_MAX_CATALOG_LIMIT).optional(),
+  offset: createStrictQueryIntSchema(0, MCP_MAX_OFFSET).optional(),
+});
+
+const SAFE_PROPOSAL_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+const PROPOSAL_UNTRUSTED_FIELDS = [
+  "proposal.rationale",
+  "proposal.preview.summary",
+  "proposal.preview.targetLabel",
+  "proposal.preview.changes[].before",
+  "proposal.preview.changes[].after",
+  "proposal.preview.proposedNote",
+  "proposal.preview.conflicts[].label",
+] as const;
+
+const PROPOSALS_LIST_UNTRUSTED_FIELDS = [
+  "proposals[].rationale",
+  "proposals[].preview.summary",
+  "proposals[].preview.targetLabel",
+  "proposals[].preview.changes[].before",
+  "proposals[].preview.changes[].after",
+  "proposals[].preview.proposedNote",
+  "proposals[].preview.conflicts[].label",
+] as const;
 
 const reportSummaryExtraQuerySchema = z.strictObject({
   basis: reportBasisV1Schema.optional(),
@@ -315,12 +362,31 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
           return sendInvalidRequest(reply, "Capabilities endpoint does not accept query parameters.");
         }
 
+        const hasWriteProposalScope = MCP_WRITE_PROPOSAL_SCOPES.some((scope) =>
+          auth.principal.scopeSet.has(scope),
+        );
+        const tools = [
+          ...MCP_READ_TOOL_DEFINITIONS.map((tool) => ({
+            name: tool.name,
+            requiredScope: tool.requiredScope,
+            readOnly: true,
+          })),
+          ...(hasWriteProposalScope
+            ? MCP_WRITE_PROPOSAL_TOOL_DEFINITIONS.map((tool) => ({
+                name: tool.name,
+                requiredScope: tool.requiredScope,
+                readOnly: tool.readOnly,
+              }))
+            : []),
+        ];
+
         return parseMcpCapabilitiesResponseV1({
           contractVersion: CONTRACT_VERSION,
           serviceVersion: options.appVersion,
           reportingTimeZone: options.reportingTimeZone,
-          mode: "read-only",
-          writesEnabled: false,
+          mode: hasWriteProposalScope ? "propose-writes" : "read-only",
+          writesEnabled: hasWriteProposalScope,
+          ...(hasWriteProposalScope ? { approvalRequiredInUi: true as const } : {}),
           tokenId: auth.principal.id,
           tokenLabel: auth.principal.label,
           grantedScopes: [...auth.principal.scopes],
@@ -339,11 +405,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             maxCatalogLimit: MCP_MAX_CATALOG_LIMIT,
             maxResponseBytes: MCP_MAX_RESPONSE_BYTES,
           },
-          tools: MCP_READ_TOOL_DEFINITIONS.map((tool) => ({
-            name: tool.name,
-            requiredScope: tool.requiredScope,
-            readOnly: true as const,
-          })),
+          tools,
           privacyNotice: buildPrivacyNotice(auth.principal, []),
         });
       },
@@ -749,6 +811,222 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             "intervals[].viaApp",
           ]),
         });
+      },
+    );
+
+    async function rejectWithoutAnyWriteScopePreParsing(
+      request: FastifyRequest,
+      reply: FastifyReply,
+      payload: unknown,
+    ): Promise<unknown> {
+      const auth = authorizeMcpRoute(options, request, reply);
+      if (!auth.ok) {
+        return auth.reply;
+      }
+      const hasAnyWriteScope = MCP_WRITE_PROPOSAL_SCOPES.some((scope) =>
+        auth.principal.scopeSet.has(scope),
+      );
+      if (!hasAnyWriteScope) {
+        return reply.code(403).send(
+          parseApiErrorResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            code: "forbidden",
+            message:
+              'Local MCP token lacks a write-proposal scope ("write:entries" or "write:organization").',
+          }),
+        );
+      }
+      return payload;
+    }
+
+    mcpApp.post(
+      MCP_PROPOSALS_ENDPOINT_PATH,
+      { preParsing: rejectWithoutAnyWriteScopePreParsing },
+      async (request, reply): Promise<McpProposalResponseV1 | FastifyReply> => {
+        const baseAuth = authorizeMcpRoute(options, request, reply);
+        if (!baseAuth.ok) {
+          return baseAuth.reply;
+        }
+
+        const parsedBody = createAgentProposalRequestV1Schema.safeParse(request.body);
+        if (!parsedBody.success) {
+          return sendInvalidRequest(reply, "Invalid MCP edit proposal payload.");
+        }
+
+        const requiredWriteScope = getRequiredWriteScopeForOperation(parsedBody.data.operation);
+        const writeAuth = authorizeMcpRoute(options, request, reply, requiredWriteScope);
+        if (!writeAuth.ok) {
+          return writeAuth.reply;
+        }
+
+        const requiredReadScope = getRequiredReadScopeForOperation(parsedBody.data.operation);
+        const auth = authorizeMcpRoute(options, request, reply, requiredReadScope);
+        if (!auth.ok) {
+          return auth.reply;
+        }
+
+        try {
+          const repo = await options.getRepositoryForWrite();
+          const created = repo.createAgentProposal({
+            tokenId: auth.principal.id,
+            tokenLabel: auth.principal.label,
+            request: parsedBody.data,
+            ttlMs: options.mcpProposalTtlMs,
+          });
+          const redacted = redactAgentProposalForMcp(
+            created,
+            auth.principal.redactionPolicy.allowNotes,
+          );
+          return reply.code(201).send(
+            parseMcpProposalResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              proposal: redacted,
+              approvalNotice: MCP_PROPOSAL_UI_APPROVAL_NOTICE,
+              privacyNotice: buildPrivacyNotice(auth.principal, PROPOSAL_UNTRUSTED_FIELDS),
+            }),
+          );
+        } catch (error: unknown) {
+          return sendStorageError(reply, error);
+        }
+      },
+    );
+
+    mcpApp.get(
+      MCP_PROPOSALS_ENDPOINT_PATH,
+      async (request, reply): Promise<McpProposalsListResponseV1 | FastifyReply> => {
+        const auth = authorizeMcpRoute(options, request, reply);
+        if (!auth.ok) {
+          return auth.reply;
+        }
+
+        const parsedQuery = proposalsListQuerySchema.safeParse(getRawQueryRecord(request));
+        if (!parsedQuery.success) {
+          return sendInvalidRequest(reply, "Invalid MCP proposals query parameters.");
+        }
+
+        const limit = parsedQuery.data.limit ?? MCP_DEFAULT_CATALOG_LIMIT;
+        const offset = parsedQuery.data.offset ?? MCP_DEFAULT_OFFSET;
+        const repo = options.getRepositoryForRead();
+        if (repo === null) {
+          const emptySlice = sliceWithMcpBounds([], offset, limit);
+          return parseMcpProposalsListResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            currentRevision: 0,
+            proposals: [],
+            resultBounds: emptySlice.bounds,
+            privacyNotice: buildPrivacyNotice(auth.principal, PROPOSALS_LIST_UNTRUSTED_FIELDS),
+          });
+        }
+
+        const state = repo.listAgentProposals({
+          tokenId: auth.principal.id,
+          ...(parsedQuery.data.status !== undefined ? { status: parsedQuery.data.status } : {}),
+          limit,
+          offset,
+        });
+        const returnedCount = state.proposals.length;
+        const truncated = offset + returnedCount < state.totalCount;
+        const redactedItems = state.proposals.map((item) =>
+          redactAgentProposalForMcp(item, auth.principal.redactionPolicy.allowNotes),
+        );
+
+        return parseMcpProposalsListResponseV1({
+          contractVersion: CONTRACT_VERSION,
+          currentRevision: state.currentRevision,
+          proposals: redactedItems,
+          resultBounds: {
+            limit,
+            offset,
+            returnedCount,
+            totalCount: state.totalCount,
+            truncated,
+          },
+          privacyNotice: buildPrivacyNotice(auth.principal, PROPOSALS_LIST_UNTRUSTED_FIELDS),
+        });
+      },
+    );
+
+    mcpApp.get<{ Params: { readonly proposalId: string } }>(
+      `${MCP_PROPOSALS_ENDPOINT_PATH}/:proposalId`,
+      async (request, reply): Promise<McpProposalResponseV1 | FastifyReply> => {
+        const auth = authorizeMcpRoute(options, request, reply);
+        if (!auth.ok) {
+          return auth.reply;
+        }
+        const proposalId = request.params.proposalId.trim();
+        if (!SAFE_PROPOSAL_ID_RE.test(proposalId)) {
+          return sendInvalidRequest(reply, "Invalid proposal identifier.");
+        }
+
+        const repo = options.getRepositoryForRead();
+        const found = repo?.getAgentProposal(proposalId) ?? null;
+        if (found === null || found.tokenId !== auth.principal.id) {
+          return reply.code(404).send(
+            parseApiErrorResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              code: "not-found",
+              message: `Agent proposal "${proposalId}" was not found.`,
+            }),
+          );
+        }
+
+        return parseMcpProposalResponseV1({
+          contractVersion: CONTRACT_VERSION,
+          proposal: redactAgentProposalForMcp(found, auth.principal.redactionPolicy.allowNotes),
+          approvalNotice: MCP_PROPOSAL_UI_APPROVAL_NOTICE,
+          privacyNotice: buildPrivacyNotice(auth.principal, PROPOSAL_UNTRUSTED_FIELDS),
+        });
+      },
+    );
+
+    mcpApp.post<{ Params: { readonly proposalId: string } }>(
+      `${MCP_PROPOSALS_ENDPOINT_PATH}/:proposalId/cancel`,
+      { preParsing: rejectWithoutAnyWriteScopePreParsing },
+      async (request, reply): Promise<McpProposalResponseV1 | FastifyReply> => {
+        const auth = authorizeMcpRoute(options, request, reply);
+        if (!auth.ok) {
+          return auth.reply;
+        }
+        const proposalId = request.params.proposalId.trim();
+        if (!SAFE_PROPOSAL_ID_RE.test(proposalId)) {
+          return sendInvalidRequest(reply, "Invalid proposal identifier.");
+        }
+
+        const readRepo = options.getRepositoryForRead();
+        const existing = readRepo?.getAgentProposal(proposalId) ?? null;
+        if (existing === null || existing.tokenId !== auth.principal.id) {
+          return reply.code(404).send(
+            parseApiErrorResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              code: "not-found",
+              message: `Agent proposal "${proposalId}" was not found.`,
+            }),
+          );
+        }
+
+        const requiredScope = getRequiredWriteScopeForOperation(existing.operation);
+        const scopeAuth = authorizeMcpRoute(options, request, reply, requiredScope);
+        if (!scopeAuth.ok) {
+          return scopeAuth.reply;
+        }
+
+        try {
+          const repo = await options.getRepositoryForWrite();
+          const cancelled = repo.cancelAgentProposal(proposalId, {
+            tokenId: auth.principal.id,
+          });
+          return parseMcpProposalResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            proposal: redactAgentProposalForMcp(
+              cancelled,
+              auth.principal.redactionPolicy.allowNotes,
+            ),
+            approvalNotice: "Proposal cancelled before human approval; no saved data was modified.",
+            privacyNotice: buildPrivacyNotice(auth.principal, PROPOSAL_UNTRUSTED_FIELDS),
+          });
+        } catch (error: unknown) {
+          return sendStorageError(reply, error);
+        }
       },
     );
   });

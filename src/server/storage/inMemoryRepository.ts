@@ -1,4 +1,9 @@
 import {
+  MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
+  type AgentProposalRecordV1,
+  type RevisionSummaryV1,
+} from "../../contracts/index.ts";
+import {
   compareLexicographically,
   createDefaultGlobalCategories,
   sortAssignmentRules,
@@ -30,12 +35,25 @@ import {
   type MutationBackend,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
-import type {
-  DeviceEditState,
-  OrganizationState,
-  RepositoryRevisionsState,
-  RulesState,
-  TimelineStorageRepository,
+import {
+  executeApproveAgentProposal,
+  executeCancelAgentProposal,
+  executeCreateAgentProposal,
+  executeRejectAgentProposal,
+  toPublicProposalRecord,
+  type ProposalBackend,
+  type StoredAgentProposalRecord,
+} from "./proposalEngine.ts";
+import {
+  StorageNotFoundError,
+  StorageProposalAlreadyResolvedError,
+  StorageProposalExpiredError,
+  type AgentProposalsListState,
+  type DeviceEditState,
+  type OrganizationState,
+  type RepositoryRevisionsState,
+  type RulesState,
+  type TimelineStorageRepository,
 } from "./repository.ts";
 
 export interface InMemoryRepositoryOptions {
@@ -78,6 +96,7 @@ export function createInMemoryTimelineRepository(
   let fieldOverrides = new Map<string, SpanFieldOverride>();
   let rules = new Map<string, AssignmentRule>();
   let revisions: StoredRevisionRecord[] = [];
+  let proposals = new Map<string, StoredAgentProposalRecord>();
 
   const backend: MutationBackend = {
     getCurrentRevision: () => currentRevision,
@@ -158,6 +177,135 @@ export function createInMemoryTimelineRepository(
     hasUndoableRevision: () => backend.findLatestUndoableRevision() !== undefined,
   };
 
+  const proposalBackend: ProposalBackend = {
+    getProposalById: (id) => proposals.get(id),
+    findProposalByIdempotencyKey: (tokenId, key) => {
+      for (const item of proposals.values()) {
+        if (item.tokenId === tokenId && item.idempotencyKey === key) {
+          return item;
+        }
+      }
+      return undefined;
+    },
+    findActivePendingByCanonicalHash: (canonicalHash, nowIso) => {
+      const nowMs = Date.parse(nowIso);
+      for (const item of proposals.values()) {
+        if (
+          item.status === "pending" &&
+          item.canonicalCommandHash === canonicalHash &&
+          Date.parse(item.expiresAt) > nowMs
+        ) {
+          return item;
+        }
+      }
+      return undefined;
+    },
+    countActivePending: (nowIso, tokenId) => {
+      const nowMs = Date.parse(nowIso);
+      let count = 0;
+      for (const item of proposals.values()) {
+        if (tokenId !== undefined && item.tokenId !== tokenId) {
+          continue;
+        }
+        if (item.status === "pending" && Date.parse(item.expiresAt) > nowMs) {
+          count += 1;
+        }
+      }
+      return count;
+    },
+    countProposals: (opts) => {
+      const nowMs = Date.parse(opts?.nowIso ?? now().toISOString());
+      let count = 0;
+      for (const item of proposals.values()) {
+        if (opts?.tokenId !== undefined && item.tokenId !== opts.tokenId) {
+          continue;
+        }
+        if (opts?.status !== undefined) {
+          const effectiveStatus =
+            item.status === "pending" && Date.parse(item.expiresAt) <= nowMs
+              ? "expired"
+              : item.status;
+          if (effectiveStatus !== opts.status) {
+            continue;
+          }
+        }
+        count += 1;
+      }
+      return count;
+    },
+    listProposals: (opts) => {
+      const nowMs = Date.parse(opts?.nowIso ?? now().toISOString());
+      const all = [...proposals.values()]
+        .filter((item) => (opts?.tokenId !== undefined ? item.tokenId === opts.tokenId : true))
+        .filter((item) => {
+          if (opts?.status === undefined) {
+            return true;
+          }
+          const effectiveStatus =
+            item.status === "pending" && Date.parse(item.expiresAt) <= nowMs
+              ? "expired"
+              : item.status;
+          return effectiveStatus === opts.status;
+        })
+        .sort(
+          (left, right) =>
+            Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
+            compareLexicographically(right.id, left.id),
+        );
+      const offset = Math.max(0, Math.floor(opts?.offset ?? 0));
+      if (opts?.limit !== undefined) {
+        const limit = Math.max(0, Math.floor(opts.limit));
+        return all.slice(offset, offset + limit);
+      }
+      return offset > 0 ? all.slice(offset) : all;
+    },
+    insertProposal: (record) => {
+      proposals.set(record.id, record);
+    },
+    updateProposalResolution: (proposalId, update) => {
+      const existing = proposals.get(proposalId);
+      if (existing === undefined) {
+        throw new StorageNotFoundError(`Agent proposal "${proposalId}" was not found.`);
+      }
+      if (existing.status !== "pending") {
+        throw new StorageProposalAlreadyResolvedError(existing.status);
+      }
+      proposals.set(proposalId, {
+        ...existing,
+        status: update.status,
+        resolvedAt: update.resolvedAt,
+        resolvedBySessionIdHash: update.resolvedBySessionIdHash,
+        appliedRevision: update.appliedRevision,
+        rejectionReason: update.rejectionReason,
+      });
+    },
+    expireOverdueProposals: (nowIso) => {
+      const nowMs = Date.parse(nowIso);
+      for (const [id, item] of proposals.entries()) {
+        if (item.status === "pending" && Date.parse(item.expiresAt) <= nowMs) {
+          proposals.set(id, {
+            ...item,
+            status: "expired",
+            resolvedAt: nowIso,
+          });
+        }
+      }
+    },
+    pruneOldResolvedProposals: (maxRetained) => {
+      const limit = Math.max(0, Math.floor(maxRetained));
+      const resolved = [...proposals.values()]
+        .filter((item) => item.status !== "pending")
+        .sort(
+          (left, right) =>
+            Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
+            compareLexicographically(right.id, left.id),
+        );
+      for (const stale of resolved.slice(limit)) {
+        proposals.delete(stale.id);
+      }
+    },
+  };
+
   function runTransaction<T>(fn: () => T): T {
     const savedRevision = currentRevision;
     const savedEntries = new Map(entries);
@@ -167,6 +315,7 @@ export function createInMemoryTimelineRepository(
     const savedOverrides = new Map(fieldOverrides);
     const savedRules = new Map(rules);
     const savedRevisions = [...revisions];
+    const savedProposals = new Map(proposals);
     try {
       return fn();
     } catch (error) {
@@ -178,6 +327,7 @@ export function createInMemoryTimelineRepository(
       fieldOverrides = savedOverrides;
       rules = savedRules;
       revisions = savedRevisions;
+      proposals = savedProposals;
       throw error;
     }
   }
@@ -240,19 +390,37 @@ export function createInMemoryTimelineRepository(
 
     listRevisions(limit = 50): RepositoryRevisionsState {
       const normalizedLimit = Math.max(0, Math.floor(limit));
-      const slice =
+      const slice: RevisionSummaryV1[] =
         normalizedLimit === 0
           ? []
           : revisions
               .slice(-normalizedLimit)
               .reverse()
-              .map(({ revision, operation, deviceId, createdAt, undoneByRevision }) => ({
-                revision,
-                operation,
-                deviceId,
-                createdAt,
-                undoneByRevision,
-              }));
+              .map(
+                ({
+                  revision,
+                  operation,
+                  deviceId,
+                  createdAt,
+                  undoneByRevision,
+                  actorKind,
+                  actorTokenId,
+                  actorTokenLabel,
+                  proposalId,
+                  approvedAt,
+                }) => ({
+                  revision,
+                  operation,
+                  deviceId,
+                  createdAt,
+                  undoneByRevision,
+                  ...(actorKind !== undefined ? { actorKind } : { actorKind: "ui" as const }),
+                  ...(actorTokenId !== undefined ? { actorTokenId } : {}),
+                  ...(actorTokenLabel !== undefined ? { actorTokenLabel } : {}),
+                  ...(proposalId !== undefined ? { proposalId } : {}),
+                  ...(approvedAt !== undefined ? { approvedAt } : {}),
+                }),
+              );
       return {
         currentRevision,
         canUndo: backend.hasUndoableRevision(),
@@ -296,6 +464,68 @@ export function createInMemoryTimelineRepository(
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
+    createAgentProposal: (command) =>
+      runTransaction(() => executeCreateAgentProposal(backend, proposalBackend, command, now())),
+    listAgentProposals(opts): AgentProposalsListState {
+      const nowDate = now();
+      const nowMs = nowDate.getTime();
+      const nowIso = nowDate.toISOString();
+      const limit = Math.max(0, Math.floor(opts?.limit ?? MCP_DEFAULT_PROPOSAL_LIST_LIMIT));
+      const offset = Math.max(0, Math.floor(opts?.offset ?? 0));
+      const pendingCount = proposalBackend.countActivePending(nowIso, opts?.tokenId);
+      const totalCount = proposalBackend.countProposals({
+        ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
+        ...(opts?.status !== undefined ? { status: opts.status } : {}),
+        nowIso,
+      });
+      const list = proposalBackend
+        .listProposals({
+          ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
+          ...(opts?.status !== undefined ? { status: opts.status } : {}),
+          nowIso,
+          limit,
+          offset,
+        })
+        .map((item) => toPublicProposalRecord(item, nowMs));
+      return {
+        currentRevision,
+        canUndo: backend.hasUndoableRevision(),
+        pendingCount,
+        totalCount,
+        proposals: list,
+      };
+    },
+    getAgentProposal(proposalId): AgentProposalRecordV1 | null {
+      const found = proposalBackend.getProposalById(proposalId);
+      return found !== undefined ? toPublicProposalRecord(found, now().getTime()) : null;
+    },
+    approveAgentProposal(proposalId, command) {
+      const outcome = runTransaction(() =>
+        executeApproveAgentProposal(backend, proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.result;
+    },
+    rejectAgentProposal(proposalId, command) {
+      const outcome = runTransaction(() =>
+        executeRejectAgentProposal(proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.proposal;
+    },
+    cancelAgentProposal(proposalId, command) {
+      const outcome = runTransaction(() =>
+        executeCancelAgentProposal(proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.proposal;
+    },
     close() {
       // Nothing to close for in-memory adapter
     },

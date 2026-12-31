@@ -1,11 +1,13 @@
 import {
   apiErrorResponseV1Schema,
+  entryConflictResponseV1Schema,
   MCP_ACTIVITY_ENDPOINT_PATH,
   MCP_CAPABILITIES_ENDPOINT_PATH,
   MCP_CATEGORIES_ENDPOINT_PATH,
   MCP_DEVICES_ENDPOINT_PATH,
   MCP_MAX_RESPONSE_BYTES,
   MCP_PROJECTS_ENDPOINT_PATH,
+  MCP_PROPOSALS_ENDPOINT_PATH,
   MCP_REPORT_SUMMARY_ENDPOINT_PATH,
   MCP_RULES_ENDPOINT_PATH,
   MCP_TIMELINE_ENDPOINT_PATH,
@@ -15,9 +17,13 @@ import {
   parseMcpEditedTimelineResponseV1,
   parseMcpObservedActivityResponseV1,
   parseMcpProjectsResponseV1,
+  parseMcpProposalResponseV1,
+  parseMcpProposalsListResponseV1,
   parseMcpReportSummaryResponseV1,
   parseMcpRulesResponseV1,
   type ApiErrorCodeV1,
+  type CreateAgentProposalRequestV1,
+  type EntryConflictSummaryV1,
   type McpCapabilitiesResponseV1,
   type McpCategoriesResponseV1,
   type McpDevicesResponseV1,
@@ -28,9 +34,12 @@ import {
   type McpGetReportSummaryToolInputV1,
   type McpListDevicesToolInputV1,
   type McpListOrganizationCatalogToolInputV1,
+  type McpListProposalsToolInputV1,
   type McpListRulesToolInputV1,
   type McpObservedActivityResponseV1,
   type McpProjectsResponseV1,
+  type McpProposalResponseV1,
+  type McpProposalsListResponseV1,
   type McpReportSummaryResponseV1,
   type McpRulesResponseV1,
 } from "../contracts/index.ts";
@@ -46,12 +55,19 @@ export interface McpApiClientOptions {
 export class McpApiClientError extends Error {
   readonly code: McpErrorCodeV1;
   readonly httpStatus: number | undefined;
+  readonly conflicts: readonly EntryConflictSummaryV1[] | undefined;
 
-  constructor(code: McpErrorCodeV1, message: string, httpStatus?: number) {
+  constructor(
+    code: McpErrorCodeV1,
+    message: string,
+    httpStatus?: number,
+    conflicts?: readonly EntryConflictSummaryV1[],
+  ) {
     super(message);
     this.name = "McpApiClientError";
     this.code = code;
     this.httpStatus = httpStatus;
+    this.conflicts = conflicts;
   }
 }
 
@@ -82,7 +98,19 @@ export interface DayspliceMcpApiClient {
     input: McpGetReportSummaryToolInputV1,
     signal?: AbortSignal,
   ): Promise<McpReportSummaryResponseV1>;
+  createProposal(
+    request: CreateAgentProposalRequestV1,
+    signal?: AbortSignal,
+  ): Promise<McpProposalResponseV1>;
+  listProposals(
+    input: McpListProposalsToolInputV1,
+    signal?: AbortSignal,
+  ): Promise<McpProposalsListResponseV1>;
+  getProposal(proposalId: string, signal?: AbortSignal): Promise<McpProposalResponseV1>;
+  cancelProposal(proposalId: string, signal?: AbortSignal): Promise<McpProposalResponseV1>;
 }
+
+const SAFE_PROPOSAL_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const ALLOWED_MCP_PATHS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [MCP_CAPABILITIES_ENDPOINT_PATH, new Set()],
@@ -113,6 +141,7 @@ const ALLOWED_MCP_PATHS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
       "intervalOffset",
     ]),
   ],
+  [MCP_PROPOSALS_ENDPOINT_PATH, new Set(["status", "limit", "offset"])],
 ]);
 
 function mapApiErrorCodeToMcpCode(code: ApiErrorCodeV1): McpErrorCodeV1 {
@@ -121,6 +150,12 @@ function mapApiErrorCodeToMcpCode(code: ApiErrorCodeV1): McpErrorCodeV1 {
     case "unauthorized":
     case "forbidden":
     case "not-found":
+    case "entry-conflict":
+    case "revision-conflict":
+    case "duplicate-proposal":
+    case "proposal-expired":
+    case "proposal-already-resolved":
+    case "proposal-queue-full":
     case "device-not-found":
     case "response-too-large":
     case "activitywatch-unavailable":
@@ -130,9 +165,6 @@ function mapApiErrorCodeToMcpCode(code: ApiErrorCodeV1): McpErrorCodeV1 {
       return code;
     case "method-not-allowed":
       return "read-only-mode";
-    case "entry-conflict":
-    case "revision-conflict":
-      return "invalid-request";
   }
 }
 
@@ -149,22 +181,48 @@ function mapHttpStatusFallbackCode(status: number): McpErrorCodeV1 {
   return "internal-error";
 }
 
+function resolveAllowedMcpPath(endpointPath: string): {
+  readonly safePath: string;
+  readonly allowedQueryKeys: ReadonlySet<string>;
+} {
+  const staticAllowed = ALLOWED_MCP_PATHS.get(endpointPath);
+  if (staticAllowed !== undefined) {
+    return { safePath: endpointPath, allowedQueryKeys: staticAllowed };
+  }
+  if (endpointPath.startsWith(`${MCP_PROPOSALS_ENDPOINT_PATH}/`)) {
+    const remainder = endpointPath.slice(MCP_PROPOSALS_ENDPOINT_PATH.length + 1);
+    if (SAFE_PROPOSAL_ID_RE.test(remainder)) {
+      return {
+        safePath: `${MCP_PROPOSALS_ENDPOINT_PATH}/${remainder}`,
+        allowedQueryKeys: new Set(),
+      };
+    }
+    if (remainder.endsWith("/cancel")) {
+      const idPart = remainder.slice(0, -"/cancel".length);
+      if (SAFE_PROPOSAL_ID_RE.test(idPart)) {
+        return {
+          safePath: `${MCP_PROPOSALS_ENDPOINT_PATH}/${idPart}/cancel`,
+          allowedQueryKeys: new Set(),
+        };
+      }
+    }
+  }
+  throw new McpApiClientError("invalid-request", "Blocked unlisted MCP API endpoint path.");
+}
+
 function buildValidatedMcpUrl(
   baseOrigin: string,
   endpointPath: string,
   queryEntries: Readonly<Record<string, string | number | boolean | undefined>>,
 ): string {
-  const allowedKeys = ALLOWED_MCP_PATHS.get(endpointPath);
-  if (allowedKeys === undefined) {
-    throw new McpApiClientError("invalid-request", "Blocked unlisted MCP API endpoint path.");
-  }
+  const { safePath, allowedQueryKeys } = resolveAllowedMcpPath(endpointPath);
 
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(queryEntries)) {
     if (value === undefined) {
       continue;
     }
-    if (!allowedKeys.has(key)) {
+    if (!allowedQueryKeys.has(key)) {
       throw new McpApiClientError(
         "invalid-request",
         `Blocked unexpected MCP API query parameter "${key}".`,
@@ -175,8 +233,8 @@ function buildValidatedMcpUrl(
 
   const querySuffix = params.size > 0 ? `?${params.toString()}` : "";
   const parsedBase = new URL(`${baseOrigin}/`);
-  const resolved = new URL(`${endpointPath}${querySuffix}`, parsedBase.origin);
-  if (resolved.origin !== parsedBase.origin || resolved.pathname !== endpointPath) {
+  const resolved = new URL(`${safePath}${querySuffix}`, parsedBase.origin);
+  if (resolved.origin !== parsedBase.origin || resolved.pathname !== safePath) {
     throw new McpApiClientError("invalid-request", "Blocked cross-origin MCP API request.");
   }
   return resolved.toString();
@@ -245,10 +303,12 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
   const maxResponseBytes = options.maxResponseBytes ?? MCP_MAX_RESPONSE_BYTES;
   const authorizationHeader = `Bearer ${options.token}`;
 
-  async function getJson<T>(
+  async function requestJson<T>(
+    method: "GET" | "POST",
     endpointPath: string,
     query: Readonly<Record<string, string | number | boolean | undefined>>,
     parse: (raw: unknown) => T,
+    body?: unknown,
     callerSignal?: AbortSignal,
   ): Promise<T> {
     const url = buildValidatedMcpUrl(baseOrigin, endpointPath, query);
@@ -258,17 +318,24 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
         ? AbortSignal.any([callerSignal, timeoutSignal])
         : timeoutSignal;
 
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      Authorization: authorizationHeader,
+    };
+    const hasBody = body !== undefined;
+    if (hasBody) {
+      headers["Content-Type"] = "application/json";
+    }
+
     let response: Response;
     let rawText: string;
     try {
       response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: authorizationHeader,
-        },
+        method,
+        headers,
         redirect: "error",
         cache: "no-store",
+        ...(hasBody ? { body: JSON.stringify(body) } : {}),
         signal,
       });
       rawText = await readBoundedTextResponse(response, maxResponseBytes);
@@ -301,6 +368,15 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
     }
 
     if (response.status < 200 || response.status >= 300) {
+      const conflictErr = entryConflictResponseV1Schema.safeParse(parsedJson);
+      if (conflictErr.success) {
+        throw new McpApiClientError(
+          "entry-conflict",
+          conflictErr.data.message,
+          response.status,
+          conflictErr.data.conflicts,
+        );
+      }
       const apiErr = apiErrorResponseV1Schema.safeParse(parsedJson);
       if (apiErr.success) {
         throw new McpApiClientError(
@@ -325,6 +401,15 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
         response.status,
       );
     }
+  }
+
+  function getJson<T>(
+    endpointPath: string,
+    query: Readonly<Record<string, string | number | boolean | undefined>>,
+    parse: (raw: unknown) => T,
+    callerSignal?: AbortSignal,
+  ): Promise<T> {
+    return requestJson("GET", endpointPath, query, parse, undefined, callerSignal);
   }
 
   return {
@@ -433,6 +518,60 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
           intervalOffset: input.intervalOffset,
         },
         parseMcpReportSummaryResponseV1,
+        signal,
+      );
+    },
+
+    createProposal(request, signal) {
+      return requestJson(
+        "POST",
+        MCP_PROPOSALS_ENDPOINT_PATH,
+        {},
+        parseMcpProposalResponseV1,
+        request,
+        signal,
+      );
+    },
+
+    listProposals(input, signal) {
+      return getJson(
+        MCP_PROPOSALS_ENDPOINT_PATH,
+        {
+          status: input.status,
+          limit: input.limit,
+          offset: input.offset,
+        },
+        parseMcpProposalsListResponseV1,
+        signal,
+      );
+    },
+
+    getProposal(proposalId, signal) {
+      if (!SAFE_PROPOSAL_ID_RE.test(proposalId)) {
+        return Promise.reject(
+          new McpApiClientError("invalid-request", "Invalid proposal identifier."),
+        );
+      }
+      return getJson(
+        `${MCP_PROPOSALS_ENDPOINT_PATH}/${proposalId}`,
+        {},
+        parseMcpProposalResponseV1,
+        signal,
+      );
+    },
+
+    cancelProposal(proposalId, signal) {
+      if (!SAFE_PROPOSAL_ID_RE.test(proposalId)) {
+        return Promise.reject(
+          new McpApiClientError("invalid-request", "Invalid proposal identifier."),
+        );
+      }
+      return requestJson(
+        "POST",
+        `${MCP_PROPOSALS_ENDPOINT_PATH}/${proposalId}/cancel`,
+        {},
+        parseMcpProposalResponseV1,
+        {},
         signal,
       );
     },

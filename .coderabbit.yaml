@@ -57,7 +57,7 @@ reviews:
         - Writes anything other than MCP JSON-RPC frames to stdout, or logs tokens, titles, URLs, notes, or rule patterns to stderr.
         - Accepts tokens via CLI arguments, skips owner-only permission checks on token files, or permits non-loopback or redirected Fastify URLs.
         - Allows agent arguments to bypass server-side user-granted scopes, expand sensitive fields, exceed 14-day / 336-hour range or item/byte caps, or make arbitrary upstream ActivityWatch requests.
-        - Omits untrusted-data framing or hosted-model forwarding warnings, or exposes write capabilities in read-only mode.
+        - Omits untrusted-data framing or hosted-model forwarding warnings, exposes write tools when `allowWriteProposals` is false, or allows MCP to approve or directly commit writes without a distinct authenticated UI session.
     - path: "src/client/**"
       instructions: |
         Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.

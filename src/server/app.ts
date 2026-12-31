@@ -16,11 +16,13 @@ import {
   EDIT_HIDE_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_PROPOSALS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_RULES_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
   MCP_ENDPOINT_PREFIX,
+  MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
   SESSION_ENDPOINT_PATH,
   type ApiErrorCodeV1,
@@ -220,6 +222,33 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
       return ["DELETE"];
     }
   }
+  if (pathname === EDIT_PROPOSALS_ENDPOINT_PATH) {
+    return ["GET", "HEAD"];
+  }
+  if (pathname.startsWith(`${EDIT_PROPOSALS_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(EDIT_PROPOSALS_ENDPOINT_PATH.length + 1);
+    const segments = remainder.split("/");
+    if (
+      segments.length === 2 &&
+      (segments[0]?.length ?? 0) > 0 &&
+      (segments[1] === "approve" || segments[1] === "reject")
+    ) {
+      return ["POST"];
+    }
+  }
+  if (pathname === MCP_PROPOSALS_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "POST"];
+  }
+  if (pathname.startsWith(`${MCP_PROPOSALS_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(MCP_PROPOSALS_ENDPOINT_PATH.length + 1);
+    const segments = remainder.split("/");
+    if (segments.length === 1 && (segments[0]?.length ?? 0) > 0) {
+      return ["GET", "HEAD"];
+    }
+    if (segments.length === 2 && (segments[0]?.length ?? 0) > 0 && segments[1] === "cancel") {
+      return ["POST"];
+    }
+  }
   return ["GET", "HEAD"];
 }
 
@@ -270,7 +299,11 @@ function enforceApiPolicy(
     );
   }
 
-  if (STATE_CHANGING_METHODS.has(request.method) && typeof originHeader !== "string") {
+  if (
+    STATE_CHANGING_METHODS.has(request.method) &&
+    !isMcpPathname(pathname) &&
+    typeof originHeader !== "string"
+  ) {
     return sendApiError(
       reply,
       403,
@@ -392,12 +425,20 @@ export async function createApp(
             "*.tokenSha256",
             "*.csrfToken",
             "*.sessionId",
+            "*.uiSessionId",
             "*.title",
             "*.label",
             "*.conflicts",
             "*.url",
             "*.note",
             "*.notes",
+            "*.secondNote",
+            "*.proposedNote",
+            "*.rationale",
+            "*.rejectionReason",
+            "*.proposals",
+            "*.command",
+            "*.preview",
             "*.pattern",
             "*.patterns",
             "*.conditions",
@@ -601,6 +642,7 @@ export async function createApp(
       appVersion: config.appVersion,
       reportingTimeZone: config.reportingTimeZone,
       maxRangeMs: config.activityWatch.maxRangeMs,
+      mcpProposalTtlMs: config.mcpProposalTtlMs,
       now: config.now,
       activityWatchAdapter,
       uiSessions,

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import {
+  approveAgentProposalRequestV1Schema,
   CONTRACT_VERSION,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
@@ -16,6 +17,7 @@ import {
   EDIT_ORGANIZATION_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_PROPOSALS_ENDPOINT_PATH,
   EDIT_RESTORE_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
   EDIT_RULES_ENDPOINT_PATH,
@@ -23,16 +25,22 @@ import {
   EDIT_UNDO_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
+  MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
+  MCP_MAX_CATALOG_LIMIT,
+  MCP_MAX_PENDING_PROPOSALS,
   mergeEntriesRequestV1Schema,
   parseApiErrorResponseV1,
+  parseApproveAgentProposalResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
-  parseEntryConflictResponseV1,
   parseOrganizationResponseV1,
+  parseRejectAgentProposalResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
+  parseUiAgentProposalsResponseV1,
   previewRulesRequestV1Schema,
+  rejectAgentProposalRequestV1Schema,
   replaceRulesRequestV1Schema,
   restoreCorrectionRequestV1Schema,
   setSpanFieldOverrideRequestV1Schema,
@@ -48,20 +56,17 @@ import {
   type RevisionsResponseV1,
   type RulesPreviewResponseV1,
   type RulesResponseV1,
+  type UiAgentProposalsResponseV1,
 } from "../../contracts/index.ts";
 import {
   createDefaultGlobalCategories,
   previewAssignmentRuleset,
 } from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
-import type { UiSessionManager } from "../auth/index.ts";
-import {
-  StorageConflictError,
-  StorageNotFoundError,
-  StorageNothingToUndoError,
-  StorageRevisionConflictError,
-  type RepositoryMutationResult,
-  type TimelineStorageRepository,
+import type { McpTokenManager, UiSessionManager } from "../auth/index.ts";
+import type {
+  RepositoryMutationResult,
+  TimelineStorageRepository,
 } from "../storage/index.ts";
 import {
   getOptionalWebIncompleteRangesField,
@@ -69,14 +74,26 @@ import {
   readEditedTimelineForQuery,
   readObservedEvidenceForQuery,
   sendInvalidRequest,
+  sendStorageError,
 } from "./routeHelpers.ts";
 
 export interface EditRouteOptions {
   readonly reportingTimeZone: string;
   readonly activityWatchAdapter: ActivityWatchAdapter;
   readonly uiSessions: UiSessionManager;
+  readonly mcpTokens?: McpTokenManager;
   readonly getRepositoryForRead: () => TimelineStorageRepository | null;
   readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
+}
+
+const SAFE_PROPOSAL_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function extractValidProposalId(rawId: string | undefined): string | null {
+  if (typeof rawId !== "string") {
+    return null;
+  }
+  const trimmed = rawId.trim();
+  return SAFE_PROPOSAL_ID_RE.test(trimmed) ? trimmed : null;
 }
 
 function formatMutationPayload(result: RepositoryMutationResult): EditMutationResponseV1 {
@@ -93,41 +110,6 @@ function formatMutationPayload(result: RepositoryMutationResult): EditMutationRe
     affectedHiddenSpanIds: [...result.affectedHiddenSpanIds],
     canUndo: result.canUndo,
   });
-}
-
-function sendStorageError(reply: FastifyReply, error: unknown): FastifyReply {
-  if (error instanceof StorageConflictError) {
-    return reply.code(409).send(
-      parseEntryConflictResponseV1({
-        contractVersion: CONTRACT_VERSION,
-        code: "entry-conflict",
-        message: error.message,
-        conflicts: [...error.conflicts],
-      }),
-    );
-  }
-  if (error instanceof StorageRevisionConflictError || error instanceof StorageNothingToUndoError) {
-    return reply.code(409).send(
-      parseApiErrorResponseV1({
-        contractVersion: CONTRACT_VERSION,
-        code: "revision-conflict",
-        message: error.message,
-      }),
-    );
-  }
-  if (error instanceof StorageNotFoundError) {
-    return reply.code(404).send(
-      parseApiErrorResponseV1({
-        contractVersion: CONTRACT_VERSION,
-        code: "not-found",
-        message: error.message,
-      }),
-    );
-  }
-  if (error instanceof RangeError) {
-    return sendInvalidRequest(reply, error.message);
-  }
-  throw error;
 }
 
 async function runValidatedMutation<TBody>(
@@ -333,6 +315,74 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
   app.get(EDIT_ORGANIZATION_ENDPOINT_PATH, async () => handleGetOrganization(options));
 
   app.get(EDIT_RULES_ENDPOINT_PATH, async () => handleGetRules(options));
+
+  // Reading pending agent proposals and their preview hashes requires an authenticated UI session
+  // and rejects Bearer/MCP tokens and anonymous callers.
+  app.get(
+    EDIT_PROPOSALS_ENDPOINT_PATH,
+    async (request, reply): Promise<UiAgentProposalsResponseV1 | FastifyReply> => {
+      if (request.headers.authorization !== undefined) {
+        return reply.code(403).send(
+          parseApiErrorResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            code: "forbidden",
+            message: "Bearer and MCP tokens are not permitted on UI approval routes.",
+          }),
+        );
+      }
+
+      const session = options.uiSessions.getSessionFromRequest(request);
+      if (session === null) {
+        return reply.code(401).send(
+          parseApiErrorResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            code: "unauthorized",
+            message: "An authenticated UI session is required to review agent proposals.",
+          }),
+        );
+      }
+
+      const repo = options.getRepositoryForRead();
+      if (repo === null) {
+        return parseUiAgentProposalsResponseV1({
+          contractVersion: CONTRACT_VERSION,
+          currentRevision: 0,
+          canUndo: false,
+          pendingCount: 0,
+          proposals: [],
+        });
+      }
+
+      // Fetch active pending proposals separately from recent history so create+cancel floods
+      // can never shadow older pending proposals from the UI approval panel.
+      const pendingState = repo.listAgentProposals({
+        status: "pending",
+        limit: MCP_MAX_PENDING_PROPOSALS,
+      });
+      const recentState = repo.listAgentProposals({
+        limit: MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
+      });
+      const seenIds = new Set<string>();
+      const mergedProposals = [];
+      for (const item of [...pendingState.proposals, ...recentState.proposals]) {
+        if (seenIds.has(item.id)) {
+          continue;
+        }
+        seenIds.add(item.id);
+        mergedProposals.push(item);
+        if (mergedProposals.length >= MCP_MAX_CATALOG_LIMIT) {
+          break;
+        }
+      }
+      return parseUiAgentProposalsResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        currentRevision: pendingState.currentRevision,
+        canUndo: pendingState.canUndo,
+        pendingCount: pendingState.pendingCount,
+        proposals: mergedProposals,
+      });
+    },
+  );
 
   // Encapsulate all mutation endpoints so UI session and MCP rejection run in preParsing
   // before Fastify parses any JSON request body
@@ -738,6 +788,106 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
           }),
         request.body ?? {},
       ),
+    );
+
+    mutationApp.post<{ Params: { readonly proposalId: string } }>(
+      `${EDIT_PROPOSALS_ENDPOINT_PATH}/:proposalId/approve`,
+      async (request, reply) => {
+        const proposalId = extractValidProposalId(request.params.proposalId);
+        if (proposalId === null) {
+          return sendInvalidRequest(reply, "Invalid proposal identifier.");
+        }
+        const parsed = approveAgentProposalRequestV1Schema.safeParse(request.body);
+        if (!parsed.success) {
+          return sendInvalidRequest(
+            reply,
+            "Invalid approval confirmation: previewHash and expectedRevision are required.",
+          );
+        }
+        const session = options.uiSessions.getSessionFromRequest(request);
+        if (session === null) {
+          return reply.code(401).send(
+            parseApiErrorResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              code: "unauthorized",
+              message: "An authenticated UI session is required to approve agent proposals.",
+            }),
+          );
+        }
+        try {
+          const repo = await options.getRepositoryForWrite();
+          const existing = repo.getAgentProposal(proposalId);
+          if (
+            existing !== null &&
+            existing.status === "pending" &&
+            options.mcpTokens !== undefined &&
+            options.mcpTokens.getTokenCount() > 0 &&
+            !options.mcpTokens.isTokenActive(existing.tokenId)
+          ) {
+            return reply.code(403).send(
+              parseApiErrorResponseV1({
+                contractVersion: CONTRACT_VERSION,
+                code: "forbidden",
+                message:
+                  "The MCP token that created this proposal has been revoked or expired. Reject the proposal instead.",
+              }),
+            );
+          }
+          const result = repo.approveAgentProposal(proposalId, {
+            previewHash: parsed.data.previewHash,
+            expectedRevision: parsed.data.expectedRevision,
+            uiSessionId: session.sessionId,
+          });
+          return reply.code(200).send(
+            parseApproveAgentProposalResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              proposal: result.proposal,
+              mutation: formatMutationPayload(result.mutation),
+            }),
+          );
+        } catch (error: unknown) {
+          return sendStorageError(reply, error);
+        }
+      },
+    );
+
+    mutationApp.post<{ Params: { readonly proposalId: string } }>(
+      `${EDIT_PROPOSALS_ENDPOINT_PATH}/:proposalId/reject`,
+      async (request, reply) => {
+        const proposalId = extractValidProposalId(request.params.proposalId);
+        if (proposalId === null) {
+          return sendInvalidRequest(reply, "Invalid proposal identifier.");
+        }
+        const parsed = rejectAgentProposalRequestV1Schema.safeParse(request.body ?? {});
+        if (!parsed.success) {
+          return sendInvalidRequest(reply, "Invalid proposal rejection payload.");
+        }
+        const session = options.uiSessions.getSessionFromRequest(request);
+        if (session === null) {
+          return reply.code(401).send(
+            parseApiErrorResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              code: "unauthorized",
+              message: "An authenticated UI session is required to reject agent proposals.",
+            }),
+          );
+        }
+        try {
+          const repo = await options.getRepositoryForWrite();
+          const proposal = repo.rejectAgentProposal(proposalId, {
+            ...(parsed.data.reason !== undefined ? { reason: parsed.data.reason } : {}),
+            uiSessionId: session.sessionId,
+          });
+          return reply.code(200).send(
+            parseRejectAgentProposalResponseV1({
+              contractVersion: CONTRACT_VERSION,
+              proposal,
+            }),
+          );
+        } catch (error: unknown) {
+          return sendStorageError(reply, error);
+        }
+      },
     );
   });
 }

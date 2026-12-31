@@ -1,4 +1,7 @@
 import type {
+  AgentProposalRecordV1,
+  AgentProposalStatusV1,
+  CreateAgentProposalRequestV1,
   EditOperationV1,
   FieldOverrideActionV1,
   RevisionSummaryV1,
@@ -53,6 +56,39 @@ export class StorageNothingToUndoError extends Error {
   constructor() {
     super("There are no edits available to undo.");
     this.name = "StorageNothingToUndoError";
+  }
+}
+
+export class StorageDuplicateProposalError extends Error {
+  constructor(message = "An identical pending proposal or idempotency key already exists.") {
+    super(message);
+    this.name = "StorageDuplicateProposalError";
+  }
+}
+
+export class StorageProposalExpiredError extends Error {
+  constructor(message = "This proposal has expired and can no longer be approved or modified.") {
+    super(message);
+    this.name = "StorageProposalExpiredError";
+  }
+}
+
+export class StorageProposalAlreadyResolvedError extends Error {
+  readonly status: AgentProposalStatusV1;
+
+  constructor(status: AgentProposalStatusV1) {
+    super(`Proposal has already been resolved with status "${status}".`);
+    this.name = "StorageProposalAlreadyResolvedError";
+    this.status = status;
+  }
+}
+
+export class StorageProposalQueueFullError extends Error {
+  constructor(maxPending: number) {
+    super(
+      `Pending agent proposal queue is full (${String(maxPending)}). Approve, reject, or cancel existing proposals first.`,
+    );
+    this.name = "StorageProposalQueueFullError";
   }
 }
 
@@ -220,6 +256,48 @@ export interface RepositoryRevisionsState {
   readonly revisions: readonly RevisionSummaryV1[];
 }
 
+export interface CreateAgentProposalCommand {
+  readonly tokenId: string;
+  readonly tokenLabel: string;
+  readonly request: CreateAgentProposalRequestV1;
+  readonly ttlMs?: number;
+}
+
+export interface ListAgentProposalsOptions {
+  readonly tokenId?: string;
+  readonly status?: AgentProposalStatusV1;
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+export interface AgentProposalsListState {
+  readonly currentRevision: number;
+  readonly canUndo: boolean;
+  readonly pendingCount: number;
+  readonly totalCount: number;
+  readonly proposals: readonly AgentProposalRecordV1[];
+}
+
+export interface ApproveAgentProposalCommand {
+  readonly previewHash: string;
+  readonly expectedRevision: number;
+  readonly uiSessionId: string;
+}
+
+export interface ApproveAgentProposalResult {
+  readonly proposal: AgentProposalRecordV1;
+  readonly mutation: RepositoryMutationResult;
+}
+
+export interface RejectAgentProposalCommand {
+  readonly reason?: string;
+  readonly uiSessionId: string;
+}
+
+export interface CancelAgentProposalCommand {
+  readonly tokenId: string;
+}
+
 export interface TimelineStorageRepository {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
   listOrganization(): OrganizationState;
@@ -248,5 +326,20 @@ export interface TimelineStorageRepository {
   ): RepositoryMutationResult;
   replaceRules(command: ReplaceRulesCommand): RepositoryMutationResult;
   undoLatest(command?: UndoRevisionCommand): RepositoryMutationResult;
+  createAgentProposal(command: CreateAgentProposalCommand): AgentProposalRecordV1;
+  listAgentProposals(options?: ListAgentProposalsOptions): AgentProposalsListState;
+  getAgentProposal(proposalId: string): AgentProposalRecordV1 | null;
+  approveAgentProposal(
+    proposalId: string,
+    command: ApproveAgentProposalCommand,
+  ): ApproveAgentProposalResult;
+  rejectAgentProposal(
+    proposalId: string,
+    command: RejectAgentProposalCommand,
+  ): AgentProposalRecordV1;
+  cancelAgentProposal(
+    proposalId: string,
+    command: CancelAgentProposalCommand,
+  ): AgentProposalRecordV1;
   close(): void;
 }

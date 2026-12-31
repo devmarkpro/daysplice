@@ -1,7 +1,9 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   CONTRACT_VERSION,
+  MCP_MAX_PREVIEW_CONFLICTS,
   parseApiErrorResponseV1,
+  parseEntryConflictResponseV1,
   timelineHttpQueryV1Schema,
   type ApiErrorResponseV1,
   type TimelineQueryV1,
@@ -27,7 +29,18 @@ import {
   type ActivityWatchAdapter,
   type DeviceActivityEvidence,
 } from "../activitywatch/index.ts";
-import type { DeviceEditState, TimelineStorageRepository } from "../storage/index.ts";
+import {
+  StorageConflictError,
+  StorageDuplicateProposalError,
+  StorageNotFoundError,
+  StorageNothingToUndoError,
+  StorageProposalAlreadyResolvedError,
+  StorageProposalExpiredError,
+  StorageProposalQueueFullError,
+  StorageRevisionConflictError,
+  type DeviceEditState,
+  type TimelineStorageRepository,
+} from "../storage/index.ts";
 
 export function getOptionalWebIncompleteRangesField(
   evidence: DeviceActivityEvidence,
@@ -76,6 +89,77 @@ export function sendInvalidRequest(reply: FastifyReply, message: string): Fastif
       message,
     }),
   );
+}
+
+export function sendStorageError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof StorageConflictError) {
+    return reply.code(409).send(
+      parseEntryConflictResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "entry-conflict",
+        message: error.message,
+        conflicts: error.conflicts.slice(0, MCP_MAX_PREVIEW_CONFLICTS),
+      }),
+    );
+  }
+  if (error instanceof StorageRevisionConflictError || error instanceof StorageNothingToUndoError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "revision-conflict",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageDuplicateProposalError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "duplicate-proposal",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageProposalExpiredError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "proposal-expired",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageProposalAlreadyResolvedError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "proposal-already-resolved",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageProposalQueueFullError) {
+    return reply.code(409).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "proposal-queue-full",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageNotFoundError) {
+    return reply.code(404).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "not-found",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof RangeError) {
+    return sendInvalidRequest(reply, error.message);
+  }
+  throw error;
 }
 
 function toDomainTimelineQuery(
