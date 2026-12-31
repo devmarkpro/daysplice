@@ -643,53 +643,37 @@ describe("MCP edit proposal storage, v3->v4 migration backup, binding, audit pro
       expect(repo.listAgentProposals({ status: "pending" }).pendingCount).toBe(0);
 
       // 9. Per-token cap (15) isolates tokens, while global cap (25) still bounds total active pending
-      for (let i = 0; i < MCP_MAX_PENDING_PROPOSALS_PER_TOKEN; i += 1) {
+      const queueProjectProposal = (
+        tokenId: string,
+        tokenLabel: string,
+        name: string,
+        color: "slate" | "teal",
+      ) =>
         repo.createAgentProposal({
-          tokenId: "agent-1",
-          tokenLabel: "Agent 1",
+          tokenId,
+          tokenLabel,
           request: {
             operation: "create-project",
-            payload: { name: `QueueProjA ${String(i)}`, color: "slate" },
+            payload: { name, color },
           },
           ttlMs: 60_000,
         });
+
+      for (let i = 0; i < MCP_MAX_PENDING_PROPOSALS_PER_TOKEN; i += 1) {
+        queueProjectProposal("agent-1", "Agent 1", `QueueProjA ${String(i)}`, "slate");
       }
-      expect(() =>
-        repo.createAgentProposal({
-          tokenId: "agent-1",
-          tokenLabel: "Agent 1",
-          request: {
-            operation: "create-project",
-            payload: { name: "OverflowProjA", color: "slate" },
-          },
-          ttlMs: 60_000,
-        }),
-      ).toThrow(StorageProposalQueueFullError);
+      expect(() => queueProjectProposal("agent-1", "Agent 1", "OverflowProjA", "slate")).toThrow(
+        StorageProposalQueueFullError,
+      );
 
       // Second token is NOT starved when agent-1 hits its per-token cap, up to global cap (25)
       const remainingGlobal = MCP_MAX_PENDING_PROPOSALS - MCP_MAX_PENDING_PROPOSALS_PER_TOKEN;
       for (let i = 0; i < remainingGlobal; i += 1) {
-        repo.createAgentProposal({
-          tokenId: "agent-2",
-          tokenLabel: "Agent 2",
-          request: {
-            operation: "create-project",
-            payload: { name: `QueueProjB ${String(i)}`, color: "teal" },
-          },
-          ttlMs: 60_000,
-        });
+        queueProjectProposal("agent-2", "Agent 2", `QueueProjB ${String(i)}`, "teal");
       }
-      expect(() =>
-        repo.createAgentProposal({
-          tokenId: "agent-2",
-          tokenLabel: "Agent 2",
-          request: {
-            operation: "create-project",
-            payload: { name: "OverflowGlobal", color: "teal" },
-          },
-          ttlMs: 60_000,
-        }),
-      ).toThrow(StorageProposalQueueFullError);
+      expect(() => queueProjectProposal("agent-2", "Agent 2", "OverflowGlobal", "teal")).toThrow(
+        StorageProposalQueueFullError,
+      );
 
       // 10. >64 overlapping entries rejected BEFORE insert without poisoning listAgentProposals
       const busyRepo =

@@ -1,8 +1,4 @@
-import {
-  MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
-  type AgentProposalRecordV1,
-  type RevisionSummaryV1,
-} from "../../contracts/index.ts";
+import { type RevisionSummaryV1 } from "../../contracts/index.ts";
 import {
   compareLexicographically,
   createDefaultGlobalCategories,
@@ -36,19 +32,13 @@ import {
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
 import {
-  executeApproveAgentProposal,
-  executeCancelAgentProposal,
-  executeCreateAgentProposal,
-  executeRejectAgentProposal,
-  toPublicProposalRecord,
+  createAgentProposalRepositoryMethods,
   type ProposalBackend,
   type StoredAgentProposalRecord,
 } from "./proposalEngine.ts";
 import {
   StorageNotFoundError,
   StorageProposalAlreadyResolvedError,
-  StorageProposalExpiredError,
-  type AgentProposalsListState,
   type DeviceEditState,
   type OrganizationState,
   type RepositoryRevisionsState,
@@ -464,68 +454,7 @@ export function createInMemoryTimelineRepository(
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
       runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
-    createAgentProposal: (command) =>
-      runTransaction(() => executeCreateAgentProposal(backend, proposalBackend, command, now())),
-    listAgentProposals(opts): AgentProposalsListState {
-      const nowDate = now();
-      const nowMs = nowDate.getTime();
-      const nowIso = nowDate.toISOString();
-      const limit = Math.max(0, Math.floor(opts?.limit ?? MCP_DEFAULT_PROPOSAL_LIST_LIMIT));
-      const offset = Math.max(0, Math.floor(opts?.offset ?? 0));
-      const pendingCount = proposalBackend.countActivePending(nowIso, opts?.tokenId);
-      const totalCount = proposalBackend.countProposals({
-        ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
-        ...(opts?.status !== undefined ? { status: opts.status } : {}),
-        nowIso,
-      });
-      const list = proposalBackend
-        .listProposals({
-          ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
-          ...(opts?.status !== undefined ? { status: opts.status } : {}),
-          nowIso,
-          limit,
-          offset,
-        })
-        .map((item) => toPublicProposalRecord(item, nowMs));
-      return {
-        currentRevision,
-        canUndo: backend.hasUndoableRevision(),
-        pendingCount,
-        totalCount,
-        proposals: list,
-      };
-    },
-    getAgentProposal(proposalId): AgentProposalRecordV1 | null {
-      const found = proposalBackend.getProposalById(proposalId);
-      return found !== undefined ? toPublicProposalRecord(found, now().getTime()) : null;
-    },
-    approveAgentProposal(proposalId, command) {
-      const outcome = runTransaction(() =>
-        executeApproveAgentProposal(backend, proposalBackend, proposalId, command, now()),
-      );
-      if (!outcome.ok) {
-        throw new StorageProposalExpiredError();
-      }
-      return outcome.result;
-    },
-    rejectAgentProposal(proposalId, command) {
-      const outcome = runTransaction(() =>
-        executeRejectAgentProposal(proposalBackend, proposalId, command, now()),
-      );
-      if (!outcome.ok) {
-        throw new StorageProposalExpiredError();
-      }
-      return outcome.proposal;
-    },
-    cancelAgentProposal(proposalId, command) {
-      const outcome = runTransaction(() =>
-        executeCancelAgentProposal(proposalBackend, proposalId, command, now()),
-      );
-      if (!outcome.ok) {
-        throw new StorageProposalExpiredError();
-      }
-      return outcome.proposal;
-    },
+    ...createAgentProposalRepositoryMethods(backend, proposalBackend, runTransaction, now),
     close() {
       // Nothing to close for in-memory adapter
     },

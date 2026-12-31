@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   agentProposalPreviewV1Schema,
+  MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   MCP_MAX_PENDING_PROPOSALS,
   MCP_MAX_PENDING_PROPOSALS_PER_TOKEN,
@@ -57,10 +58,12 @@ import {
   StorageProposalExpiredError,
   StorageProposalQueueFullError,
   StorageRevisionConflictError,
+  type AgentProposalsListState,
   type ApproveAgentProposalCommand,
   type ApproveAgentProposalResult,
   type CancelAgentProposalCommand,
   type CreateAgentProposalCommand,
+  type ListAgentProposalsOptions,
   type RejectAgentProposalCommand,
   type RepositoryMutationResult,
 } from "./repository.ts";
@@ -775,6 +778,32 @@ function describePriorFieldOverride(
   return labels.length === 1 ? (labels[0] ?? "Existing override") : `Mixed (${labels.join(", ")})`;
 }
 
+function appendCatalogUpdateChanges(
+  changes: AgentProposalPreviewFieldV1[],
+  before: { readonly name: string; readonly color: string; readonly archivedAt: string | null } | undefined,
+  after:
+    | { readonly name: string; readonly color: string; readonly archivedAt: string | null }
+    | null
+    | undefined,
+): void {
+  if (before === undefined || after === undefined || after === null) {
+    return;
+  }
+  if (before.name !== after.name) {
+    changes.push({ field: "name", before: before.name, after: after.name });
+  }
+  if (before.color !== after.color) {
+    changes.push({ field: "color", before: before.color, after: after.color });
+  }
+  if ((before.archivedAt !== null) !== (after.archivedAt !== null)) {
+    changes.push({
+      field: "archived",
+      before: before.archivedAt !== null ? "Archived" : "Active",
+      after: after.archivedAt !== null ? "Archived" : "Active",
+    });
+  }
+}
+
 function buildProposalPreview(
   source: MutationBackend,
   request: CreateAgentProposalRequestV1,
@@ -1137,21 +1166,7 @@ function buildProposalPreview(
       const after = dryRunResult.project;
       targetId = request.projectId;
       targetLabel = after?.name ?? before?.name ?? request.projectId;
-      if (before !== undefined && after !== undefined && after !== null) {
-        if (before.name !== after.name) {
-          changes.push({ field: "name", before: before.name, after: after.name });
-        }
-        if (before.color !== after.color) {
-          changes.push({ field: "color", before: before.color, after: after.color });
-        }
-        if ((before.archivedAt !== null) !== (after.archivedAt !== null)) {
-          changes.push({
-            field: "archived",
-            before: before.archivedAt !== null ? "Archived" : "Active",
-            after: after.archivedAt !== null ? "Archived" : "Active",
-          });
-        }
-      }
+      appendCatalogUpdateChanges(changes, before, after);
       summary = `Update project "${targetLabel}"`;
       break;
     }
@@ -1170,21 +1185,7 @@ function buildProposalPreview(
       const after = dryRunResult.category;
       targetId = request.categoryId;
       targetLabel = after?.name ?? before?.name ?? request.categoryId;
-      if (before !== undefined && after !== undefined && after !== null) {
-        if (before.name !== after.name) {
-          changes.push({ field: "name", before: before.name, after: after.name });
-        }
-        if (before.color !== after.color) {
-          changes.push({ field: "color", before: before.color, after: after.color });
-        }
-        if ((before.archivedAt !== null) !== (after.archivedAt !== null)) {
-          changes.push({
-            field: "archived",
-            before: before.archivedAt !== null ? "Archived" : "Active",
-            after: after.archivedAt !== null ? "Archived" : "Active",
-          });
-        }
-      }
+      appendCatalogUpdateChanges(changes, before, after);
       summary = `Update global category "${targetLabel}"`;
       break;
     }
@@ -1358,28 +1359,30 @@ export type ApprovalTransactionOutcome =
   | { readonly ok: true; readonly result: ApproveAgentProposalResult }
   | { readonly ok: false; readonly expired: true };
 
-export function executeApproveAgentProposal(
-  mutationBackend: MutationBackend,
+type PendingProposalLookup =
+  | { readonly ok: true; readonly stored: StoredAgentProposalRecord }
+  | { readonly ok: false; readonly expired: true };
+
+function loadActivePendingOrExpire(
   proposalBackend: ProposalBackend,
   proposalId: string,
-  command: ApproveAgentProposalCommand,
-  nowDate: Date,
-): ApprovalTransactionOutcome {
-  const nowMs = nowDate.getTime();
-  const nowIso = nowDate.toISOString();
-
+  nowMs: number,
+  nowIso: string,
+  requiredTokenId?: string,
+): PendingProposalLookup {
   const stored = proposalBackend.getProposalById(proposalId);
-  if (stored === undefined) {
+  if (
+    stored === undefined ||
+    (requiredTokenId !== undefined && stored.tokenId !== requiredTokenId)
+  ) {
     throw new StorageNotFoundError(`Agent proposal "${proposalId}" was not found.`);
   }
-
   if (stored.status === "expired") {
     throw new StorageProposalExpiredError();
   }
   if (stored.status !== "pending") {
     throw new StorageProposalAlreadyResolvedError(stored.status);
   }
-
   if (Date.parse(stored.expiresAt) <= nowMs) {
     proposalBackend.updateProposalResolution(proposalId, {
       status: "expired",
@@ -1390,6 +1393,24 @@ export function executeApproveAgentProposal(
     });
     return { ok: false, expired: true };
   }
+  return { ok: true, stored };
+}
+
+export function executeApproveAgentProposal(
+  mutationBackend: MutationBackend,
+  proposalBackend: ProposalBackend,
+  proposalId: string,
+  command: ApproveAgentProposalCommand,
+  nowDate: Date,
+): ApprovalTransactionOutcome {
+  const nowMs = nowDate.getTime();
+  const nowIso = nowDate.toISOString();
+
+  const lookup = loadActivePendingOrExpire(proposalBackend, proposalId, nowMs, nowIso);
+  if (!lookup.ok) {
+    return lookup;
+  }
+  const { stored } = lookup;
 
   if (!constantTimeHexEqual(command.previewHash, stored.previewHash)) {
     throw new StorageRevisionConflictError(command.expectedRevision, stored.baseRevision);
@@ -1453,26 +1474,11 @@ export function executeRejectAgentProposal(
   const nowMs = nowDate.getTime();
   const nowIso = nowDate.toISOString();
 
-  const stored = proposalBackend.getProposalById(proposalId);
-  if (stored === undefined) {
-    throw new StorageNotFoundError(`Agent proposal "${proposalId}" was not found.`);
+  const lookup = loadActivePendingOrExpire(proposalBackend, proposalId, nowMs, nowIso);
+  if (!lookup.ok) {
+    return lookup;
   }
-  if (stored.status === "expired") {
-    throw new StorageProposalExpiredError();
-  }
-  if (stored.status !== "pending") {
-    throw new StorageProposalAlreadyResolvedError(stored.status);
-  }
-  if (Date.parse(stored.expiresAt) <= nowMs) {
-    proposalBackend.updateProposalResolution(proposalId, {
-      status: "expired",
-      resolvedAt: nowIso,
-      resolvedBySessionIdHash: null,
-      appliedRevision: null,
-      rejectionReason: null,
-    });
-    return { ok: false, expired: true };
-  }
+  const { stored } = lookup;
 
   const sessionIdHash = sha256Hex(command.uiSessionId);
   const reason = command.reason?.trim() ?? null;
@@ -1509,27 +1515,17 @@ export function executeCancelAgentProposal(
   const nowMs = nowDate.getTime();
   const nowIso = nowDate.toISOString();
 
-  const stored = proposalBackend.getProposalById(proposalId);
-  if (stored === undefined || stored.tokenId !== command.tokenId) {
-    // Hide proposals belonging to other tokens (per-token isolation)
-    throw new StorageNotFoundError(`Agent proposal "${proposalId}" was not found.`);
+  const lookup = loadActivePendingOrExpire(
+    proposalBackend,
+    proposalId,
+    nowMs,
+    nowIso,
+    command.tokenId,
+  );
+  if (!lookup.ok) {
+    return lookup;
   }
-  if (stored.status === "expired") {
-    throw new StorageProposalExpiredError();
-  }
-  if (stored.status !== "pending") {
-    throw new StorageProposalAlreadyResolvedError(stored.status);
-  }
-  if (Date.parse(stored.expiresAt) <= nowMs) {
-    proposalBackend.updateProposalResolution(proposalId, {
-      status: "expired",
-      resolvedAt: nowIso,
-      resolvedBySessionIdHash: null,
-      appliedRevision: null,
-      rejectionReason: null,
-    });
-    return { ok: false, expired: true };
-  }
+  const { stored } = lookup;
 
   proposalBackend.updateProposalResolution(proposalId, {
     status: "cancelled",
@@ -1551,5 +1547,86 @@ export function executeCancelAgentProposal(
       },
       nowMs,
     ),
+  };
+}
+
+export function createAgentProposalRepositoryMethods(
+  backend: MutationBackend,
+  proposalBackend: ProposalBackend,
+  runTransaction: <T>(fn: () => T) => T,
+  now: () => Date,
+) {
+  return {
+    createAgentProposal: (command: CreateAgentProposalCommand): AgentProposalRecordV1 =>
+      runTransaction(() => executeCreateAgentProposal(backend, proposalBackend, command, now())),
+    listAgentProposals(opts?: ListAgentProposalsOptions): AgentProposalsListState {
+      const nowDate = now();
+      const nowMs = nowDate.getTime();
+      const nowIso = nowDate.toISOString();
+      const limit = Math.max(0, Math.floor(opts?.limit ?? MCP_DEFAULT_PROPOSAL_LIST_LIMIT));
+      const offset = Math.max(0, Math.floor(opts?.offset ?? 0));
+      const pendingCount = proposalBackend.countActivePending(nowIso, opts?.tokenId);
+      const totalCount = proposalBackend.countProposals({
+        ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
+        ...(opts?.status !== undefined ? { status: opts.status } : {}),
+        nowIso,
+      });
+      const proposals = proposalBackend
+        .listProposals({
+          ...(opts?.tokenId !== undefined ? { tokenId: opts.tokenId } : {}),
+          ...(opts?.status !== undefined ? { status: opts.status } : {}),
+          nowIso,
+          limit,
+          offset,
+        })
+        .map((item) => toPublicProposalRecord(item, nowMs));
+      return {
+        currentRevision: backend.getCurrentRevision(),
+        canUndo: backend.hasUndoableRevision(),
+        pendingCount,
+        totalCount,
+        proposals,
+      };
+    },
+    getAgentProposal(proposalId: string): AgentProposalRecordV1 | null {
+      const found = proposalBackend.getProposalById(proposalId);
+      return found !== undefined ? toPublicProposalRecord(found, now().getTime()) : null;
+    },
+    approveAgentProposal(
+      proposalId: string,
+      command: ApproveAgentProposalCommand,
+    ): ApproveAgentProposalResult {
+      const outcome = runTransaction(() =>
+        executeApproveAgentProposal(backend, proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.result;
+    },
+    rejectAgentProposal(
+      proposalId: string,
+      command: RejectAgentProposalCommand,
+    ): AgentProposalRecordV1 {
+      const outcome = runTransaction(() =>
+        executeRejectAgentProposal(proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.proposal;
+    },
+    cancelAgentProposal(
+      proposalId: string,
+      command: CancelAgentProposalCommand,
+    ): AgentProposalRecordV1 {
+      const outcome = runTransaction(() =>
+        executeCancelAgentProposal(proposalBackend, proposalId, command, now()),
+      );
+      if (!outcome.ok) {
+        throw new StorageProposalExpiredError();
+      }
+      return outcome.proposal;
+    },
   };
 }
