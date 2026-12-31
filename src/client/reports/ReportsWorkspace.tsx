@@ -225,7 +225,8 @@ function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
   // Filter changes replace the current URL. Keep jumps in that same history
   // entry so Back cannot restore older filters without updating the report.
   event.preventDefault();
-  window.location.replace(event.currentTarget.href);
+  window.history.replaceState(window.history.state, "", event.currentTarget.href);
+  document.getElementById(event.currentTarget.hash.slice(1))?.scrollIntoView();
 }
 
 export function ReportsWorkspace({
