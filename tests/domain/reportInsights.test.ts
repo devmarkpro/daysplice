@@ -46,7 +46,10 @@ describe("report insights", () => {
     const [row, spring] = dayRibbons({
       reportingTimeZone: "America/New_York",
       byDay: [day(item.localDate), day("2026-03-08")],
-      intervals: [second, item],
+      intervals: [second, item, {
+        ...item, id: "spring", localDate: "2026-03-08",
+        start: "2026-03-08T06:00:00.000Z", end: "2026-03-08T07:00:00.000Z",
+      }],
       coverageSpans: [
         { ...item, kind: "unknown", start: "2026-11-01T08:00:00.000Z", end: "2026-11-01T09:00:00.000Z" },
         { ...item, kind: "idle", start: second.end, end: "2026-11-01T08:00:00.000Z" },
@@ -54,6 +57,8 @@ describe("report insights", () => {
     });
     expect(row?.hours).toBe(25);
     expect(spring?.hours).toBe(23);
+    expect(spring?.segments[0]).toMatchObject({ from: 1 / 23, width: 1 / 23 });
+    expect(row?.segments.map((segment) => segment.width)).toEqual(Array(4).fill(1 / 25));
     expect(row?.segments.map((segment) => [segment.from, segment.span.kind])).toEqual([
       [1 / 25, "active"],
       [2 / 25, "active"],

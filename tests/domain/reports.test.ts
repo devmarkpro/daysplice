@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildReportRangeQuery,
   computeActivityReport,
+  dayRibbons,
   createDefaultGlobalCategories,
   filterReportIntervals,
   getLocalWeekRange,
@@ -175,6 +176,11 @@ describe("domain report calculation, attribution without double counting, conser
 
     // Total active stays 75m (4_500_000 ms): 15m Code Studio + 15m manual Standup + 30m docs.example.test + 15m Chrome fallback
     expect(editedReport.totals.totalActiveMs).toBe(75 * 60_000);
+    const activeSegments = dayRibbons(editedReport)[0]?.segments.filter(({ span }) => "id" in span) ?? [];
+    expect(activeSegments.reduce((sum, segment) => sum + segment.width, 0)).toBeCloseTo(75 / 1440, 10);
+    expect(activeSegments.filter(({ span }) => span.kind === "manual-entry")).toMatchObject([
+      { width: 15 / 1440 },
+    ]);
     expect(editedReport.totals.filteredActiveMs).toBe(75 * 60_000);
     expect(editedReport.totals.observedActiveMs).toBe(60 * 60_000);
     expect(editedReport.totals.manualEntryMs).toBe(15 * 60_000);
@@ -335,6 +341,13 @@ describe("domain report calculation, attribution without double counting, conser
     expect(report.intervals.reduce((s, r) => s + r.durationMs, 0)).toBe(edited.totals.activeMs);
 
     // Overnight manual entry is split cleanly into Mon 30m + Tue 30m drill-down intervals with matching selectionKey
+    const overnightRibbons = dayRibbons(report).flatMap((row) => row.segments
+      .filter(({ span }) => "entryId" in span && span.entryId === "entry-overnight")
+      .map(({ from, width }) => [row.localDate, from, width]));
+    expect(overnightRibbons).toEqual([
+      ["2026-03-09", 47 / 48, 1 / 48],
+      ["2026-03-10", 0, 1 / 48],
+    ]);
     const overnightSegments = report.intervals.filter((i) => i.entryId === "entry-overnight");
     expect(overnightSegments.map((s) => [s.localDate, s.durationMs, s.selectionKey])).toEqual([
       ["2026-03-09", 30 * 60_000, "entry:entry-overnight"],
