@@ -795,61 +795,41 @@ describe("Fastify MCP proposal and UI-authenticated approval route security (#24
     ).toBe(403);
 
     // 2. Blind-oracle defense: title rule requires read:titles and url rule requires read:urls (403 without sensitive read scope!)
-    expect(
-      (
-        await app.inject({
-          method: "POST",
-          url: MCP_PROPOSALS_ENDPOINT_PATH,
-          headers: { host, authorization: `Bearer ${rulesToken.token}` },
+    const oracleProbes = [
+      { id: "oracle-title-rule", name: "Probe title", field: "title" as const, value: "salary" },
+      {
+        id: "oracle-url-rule",
+        name: "Probe url",
+        field: "url" as const,
+        value: "https://example.com/private",
+      },
+    ];
+    for (const probe of oracleProbes) {
+      const probeRes = await app.inject({
+        method: "POST",
+        url: MCP_PROPOSALS_ENDPOINT_PATH,
+        headers: { host, authorization: `Bearer ${rulesToken.token}` },
+        payload: {
+          operation: "replace-rules",
           payload: {
-            operation: "replace-rules",
-            payload: {
-              query: sampleQuery,
-              rules: [
-                {
-                  id: "oracle-title-rule",
-                  name: "Probe title",
-                  enabled: true,
-                  priority: 0,
-                  matchMode: "all",
-                  conditions: [{ field: "title", operator: "contains", value: "salary" }],
-                  projectId: atlas?.id ?? null,
-                  categoryId: null,
-                },
-              ],
-            },
+            query: sampleQuery,
+            rules: [
+              {
+                id: probe.id,
+                name: probe.name,
+                enabled: true,
+                priority: 0,
+                matchMode: "all",
+                conditions: [{ field: probe.field, operator: "contains", value: probe.value }],
+                projectId: atlas?.id ?? null,
+                categoryId: null,
+              },
+            ],
           },
-        })
-      ).statusCode,
-    ).toBe(403);
-
-    expect(
-      (
-        await app.inject({
-          method: "POST",
-          url: MCP_PROPOSALS_ENDPOINT_PATH,
-          headers: { host, authorization: `Bearer ${rulesToken.token}` },
-          payload: {
-            operation: "replace-rules",
-            payload: {
-              query: sampleQuery,
-              rules: [
-                {
-                  id: "oracle-url-rule",
-                  name: "Probe url",
-                  enabled: true,
-                  priority: 0,
-                  matchMode: "all",
-                  conditions: [{ field: "url", operator: "contains", value: "https://example.com/private" }],
-                  projectId: atlas?.id ?? null,
-                  categoryId: null,
-                },
-              ],
-            },
-          },
-        })
-      ).statusCode,
-    ).toBe(403);
+        },
+      });
+      expect(probeRes.statusCode).toBe(403);
+    }
 
     // 2b. Invalid candidate rules (URL query string) fail fast with 400 without queuing any proposal
     const invalidRes = await app.inject({

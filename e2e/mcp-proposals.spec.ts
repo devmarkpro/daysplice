@@ -15,41 +15,57 @@ import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { makeStandardAwBuckets } from "../tests/helpers/serverTestUtils.ts";
 import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
+function prepareMcpProposalTempConfig(options: {
+  readonly prefix: string;
+  readonly tokenId: string;
+  readonly tokenLabel: string;
+  readonly scopes: readonly string[];
+}): {
+  readonly builtMcpEntry: string;
+  readonly tempDir: string;
+  readonly dataDir: string;
+  readonly tokenFile: string;
+} {
+  const builtMcpEntry = path.resolve(process.cwd(), "dist/mcp/mcp/main.js");
+  expect(fs.existsSync(builtMcpEntry)).toBe(true);
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), options.prefix));
+  const dataDir = path.join(tempDir, "data");
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const token = generateLocalMcpToken();
+  fs.writeFileSync(
+    path.join(dataDir, "config.json"),
+    JSON.stringify({
+      reportingTimeZone: "UTC",
+      mcpTokens: [
+        {
+          id: options.tokenId,
+          label: options.tokenLabel,
+          tokenSha256: token.tokenSha256,
+          scopes: [...options.scopes],
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+  const tokenFile = path.join(tempDir, "mcp.token");
+  fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
+  return { builtMcpEntry, tempDir, dataDir, tokenFile };
+}
+
 test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audit history, undo, UI refresh, and responsive layout (#24)", async ({
   page,
 }) => {
-  const builtMcpEntry = path.resolve(process.cwd(), "dist/mcp/mcp/main.js");
-  expect(fs.existsSync(builtMcpEntry)).toBe(true);
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-e2e-mcp-proposals-"));
+  const { builtMcpEntry, tempDir, dataDir, tokenFile } = prepareMcpProposalTempConfig({
+    prefix: "daysplice-e2e-mcp-proposals-",
+    tokenId: "e2e-editor-agent",
+    tokenLabel: "E2E Editor Agent",
+    scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
+  });
   let fakeAw: Awaited<ReturnType<typeof startFakeActivityWatch>> | null = null;
   let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | null = null;
   let mcpClient: Client | null = null;
 
   try {
-    const token = generateLocalMcpToken();
-    const dataDir = path.join(tempDir, "data");
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
-    fs.writeFileSync(
-      path.join(dataDir, "config.json"),
-      JSON.stringify({
-        reportingTimeZone: "UTC",
-        mcpTokens: [
-          {
-            id: "e2e-editor-agent",
-            label: "E2E Editor Agent",
-            tokenSha256: token.tokenSha256,
-            scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
-          },
-        ],
-      }),
-      { mode: 0o600 },
-    );
-
-    const tokenFile = path.join(tempDir, "mcp.token");
-    fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
-
     fakeAw = await startFakeActivityWatch({
       buckets: makeStandardAwBuckets("work-laptop"),
       eventsByBucket: {
@@ -280,43 +296,17 @@ test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audi
 test("end-to-end MCP rule revision preview parity, scope warning, manual override preservation, UI approval, audit, and rollback (#25)", async ({
   page,
 }) => {
-  const builtMcpEntry = path.resolve(process.cwd(), "dist/mcp/mcp/main.js");
-  expect(fs.existsSync(builtMcpEntry)).toBe(true);
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-e2e-mcp-rules-"));
+  const { builtMcpEntry, tempDir, dataDir, tokenFile } = prepareMcpProposalTempConfig({
+    prefix: "daysplice-e2e-mcp-rules-",
+    tokenId: "e2e-rules-agent",
+    tokenLabel: "E2E Rules Agent",
+    scopes: [...DEFAULT_MCP_READ_SCOPES, "write:organization", "write:entries", "write:rules"],
+  });
   let fakeAw: Awaited<ReturnType<typeof startFakeActivityWatch>> | null = null;
   let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | null = null;
   let mcpClient: Client | null = null;
 
   try {
-    const token = generateLocalMcpToken();
-    const dataDir = path.join(tempDir, "data");
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
-    fs.writeFileSync(
-      path.join(dataDir, "config.json"),
-      JSON.stringify({
-        reportingTimeZone: "UTC",
-        mcpTokens: [
-          {
-            id: "e2e-rules-agent",
-            label: "E2E Rules Agent",
-            tokenSha256: token.tokenSha256,
-            scopes: [
-              ...DEFAULT_MCP_READ_SCOPES,
-              "write:organization",
-              "write:entries",
-              "write:rules",
-            ],
-          },
-        ],
-      }),
-      { mode: 0o600 },
-    );
-
-    const tokenFile = path.join(tempDir, "mcp.token");
-    fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
-
     fakeAw = await startFakeActivityWatch({
       buckets: makeStandardAwBuckets("work-laptop"),
       eventsByBucket: {
