@@ -39,3 +39,16 @@ npx skills@1.13.1 add coderabbitai/skills#v1.3.0 --project --agent claude-code c
 ```
 
 `coderabbit-secure` is left out because it manages Deep Scan through a hosted connection that this project doesn't use.
+
+## UI/UX Pro Max skill
+
+`ui-ux-pro-max` comes from [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT; see [the upstream license](licenses/ui-ux-pro-max.txt)) and is pinned in `skills-lock.json`. Don't edit it here, because the next update overwrites the change. Its search script uses `python3` (standard library only, no extra packages). Searches themselves make no network calls, though HTML files generated with `--preview` can include Google Fonts links (`fonts.googleapis.com` and `fonts.gstatic.com`).
+
+We pin a commit after `v2.15.0` because `v2.15.0` hardcoded `${CLAUDE_PLUGIN_ROOT}/.claude/skills/...` in `SKILL.md`, whereas later commits resolve `scripts/search.py` relative to the skill directory so OpenCode, Claude Code and Codex all work from one copy. To update, replace the commit SHA or tag and review the diff:
+
+```sh
+npx skills@1.13.1 add nextlevelbuilder/ui-ux-pro-max-skill#c5bf3c9af7498dd38ffc0cf74b3c244208d42ea6 \
+  --project --agent claude-code codex --skill ui-ux-pro-max --yes
+```
+
+The six sibling sub-skills in that repository (`banner-design`, `brand`, `design`, `design-system`, `slides`, `ui-styling`) are left out because they assume Tailwind/shadcn, marketing collateral, or `.cjs` token scripts that this project doesn't use.
