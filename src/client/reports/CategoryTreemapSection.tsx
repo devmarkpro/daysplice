@@ -413,6 +413,7 @@ export function CategoryTreemapSection({
               </div>
 
               <ReportIntervalsTable
+                pageKey={`treemap:${selectedTileKey}`}
                 ariaLabel="Supporting intervals for selected treemap tile"
                 intervals={activeIntervals}
                 reportingTimeZone={report.reportingTimeZone}

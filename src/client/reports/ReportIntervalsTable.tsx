@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext } from "react";
 import type { CategoryV1, ProjectV1, ReportSourceIntervalV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
@@ -32,12 +32,14 @@ export function resolveOrgName(
 }
 
 export const ReportPages = createContext<{
+  scope: string;
   pages: Readonly<Record<string, number>>;
   change: (key: string, page: number) => void;
 } | null>(null);
 
 export interface ReportIntervalsTableProps {
   readonly ariaLabel: string;
+  readonly pageKey: string;
   readonly editScope?: string;
   readonly intervals: readonly ReportSourceIntervalV1[];
   readonly reportingTimeZone: string;
@@ -49,6 +51,7 @@ export interface ReportIntervalsTableProps {
 
 export function ReportIntervalsTable({
   ariaLabel,
+  pageKey,
   editScope = ariaLabel,
   intervals,
   reportingTimeZone,
@@ -58,13 +61,11 @@ export function ReportIntervalsTable({
   onOpenIntervalInDayView,
 }: ReportIntervalsTableProps) {
   const context = useContext(ReportPages);
-  const [localPage, setLocalPage] = useState(0);
-  const key = JSON.stringify([ariaLabel, intervals[0]?.localDate]);
-  const page = context?.pages[key] ?? localPage;
-  function setPage(value: number) {
-    if (context) context.change(key, value);
-    else setLocalPage(value);
-  }
+  if (!context) throw new Error("Report interval tables require ReportPages");
+  // A saved edit can change the first interval without changing the selected slice.
+  const key = JSON.stringify([context.scope, pageKey]);
+  const page = context.pages[key] ?? 0;
+  const setPage = (value: number) => context.change(key, value);
   const size = 25;
   const current = Math.min(page, Math.max(0, Math.ceil(intervals.length / size) - 1));
   const start = current * size;

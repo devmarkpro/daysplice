@@ -605,9 +605,14 @@ function CreateOrEditForm({
         )}
       </div>
 
-      {rangeCheck.ok && rangeCheck.durationMs < 1000 && (
-        <p className={styles.editorSubtitle}>{formatExactLocalTimeInTimeZone(rangeCheck.startIso,reportingTimeZone,{milliseconds:true})} to {formatExactLocalTimeInTimeZone(rangeCheck.endIso,reportingTimeZone,{milliseconds:true})} ({rangeCheck.durationMs} ms). Editing a time sets it to whole seconds.</p>
-      )}
+      {rangeCheck.ok &&
+        (Date.parse(rangeCheck.startIso) % 1000 !== 0 || Date.parse(rangeCheck.endIso) % 1000 !== 0) && (
+          <p className={styles.editorSubtitle}>
+            {formatExactLocalTimeInTimeZone(rangeCheck.startIso, reportingTimeZone, { milliseconds: true })} to{" "}
+            {formatExactLocalTimeInTimeZone(rangeCheck.endIso, reportingTimeZone, { milliseconds: true })}
+            {rangeCheck.durationMs < 1000 && ` (${rangeCheck.durationMs} ms)`}. Editing a time sets it to whole seconds.
+          </p>
+        )}
       {creating === null && mutationError !== null && (
         <FailedSaveBanner
           error={mutationError}

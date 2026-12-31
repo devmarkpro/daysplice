@@ -856,6 +856,7 @@ export function FocusAnalysisSection({
           <div className={styles.focusSubSection}>
             <h4 className={styles.subHeading}>Supporting intervals inside {activeCell.rangeLabel}</h4>
             <ReportIntervalsTable
+              pageKey={`focus:${binMinutes}:${activeCell.cellKey}`}
               ariaLabel={`Supporting intervals inside focus bin ${activeCell.rangeLabel}`}
               intervals={activeCellIntervals}
               reportingTimeZone={report.reportingTimeZone}

@@ -350,7 +350,7 @@ export function WeekOverview(props: WeekProps) {
     }
   }, [scrollRef]);
   const drawer = active && (
-    <div className={props.inspectorHost ? styles.weekInspector : css.drawer} key={active.key}>
+    <div className={props.inspectorHost ? `${styles.weekInspector} ${css.rail}` : css.drawer} key={active.key}>
       <div className={css.heading}>
         <strong>
           {formatShortLocalDateLabel(active.date, zone)} · {active.range}

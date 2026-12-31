@@ -278,6 +278,7 @@ export function WeeklyCategoryHeatmap({
 
               {activeCellIntervals.length > 0 ? (
                 <ReportIntervalsTable
+                  pageKey={`heatmap:${binMinutes}:${activeCell.cellKey}`}
                   ariaLabel={`Supporting intervals inside ${activeCell.rangeLabel}`}
                   intervals={activeCellIntervals}
                   reportingTimeZone={report.reportingTimeZone}

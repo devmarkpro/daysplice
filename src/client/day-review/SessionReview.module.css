@@ -266,6 +266,19 @@
 .date:focus-visible {
   outline-offset: -3px;
 }
+.rail .heading,
+.rail .details {
+  padding: 0;
+}
+.rail > p {
+  margin: 0;
+}
+.rail .member {
+  gap: var(--ds-space-2);
+}
+.rail .memberLabel {
+  flex-basis: 100%;
+}
 .drawer {
   max-height: 42%;
   overflow: auto;

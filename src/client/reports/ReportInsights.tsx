@@ -340,6 +340,7 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
           </div>
           <ReportIntervalsTable
             {...table}
+            pageKey={`ribbons:${showChart && detail ? detail.localDate : "all"}`}
             ariaLabel="Day ribbon intervals"
             reportingTimeZone={zone}
             intervals={showChart && detail ? dayIntervals : report.intervals}
@@ -519,6 +520,7 @@ function Rhythm({
       {active && (
         <ReportIntervalsTable
           {...table}
+          pageKey={`rhythm:${focus.binMinutes}:${active.slotIndex}`}
           ariaLabel="Focus rhythm intervals"
           reportingTimeZone={report.reportingTimeZone}
           intervals={report.intervals.filter((item) => active.intervalIds.has(item.id))}

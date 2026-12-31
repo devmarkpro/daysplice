@@ -795,8 +795,9 @@ function WeekSelectionInspector({
                 <li key={`${source.eventId}:${source.start}`} className={styles.sourceItem}>
                   <div className={styles.sourceHeader}>
                     <span className={styles.sourceTime}>
-                      {formatExactLocalTimeInTimeZone(source.start, reportingTimeZone)} –{" "}
+                      {formatExactLocalTimeInTimeZone(source.start, reportingTimeZone, { milliseconds: source.durationMs < 1000 })} –{" "}
                       {formatExactLocalTimeInTimeZone(source.end, reportingTimeZone, {
+                        milliseconds: source.durationMs < 1000,
                         isRangeEnd: true,
                         rangeEndIso: dayRangeEndIso,
                       })}
@@ -936,7 +937,7 @@ function WeekSelectionInspector({
           </>
         )}
 
-        {editHandlers !== undefined && (span.kind === "idle" || span.kind === "unknown") && (
+        {editHandlers !== undefined && (span.kind === "idle" || (span.kind === "unknown" && span.durationMs >= 1000)) && (
           <button
             type="button"
             className={styles.cardActionButton}
@@ -1013,9 +1014,11 @@ export function WeekTimelineGrid({
           shortDate,
           label: getBlockPrimaryLabel(span),
           durationLabel: formatDurationMs(span.durationMs),
-          startTime: formatLocalDateTimePreview(span.start, reportingTimeZone, day.localDate),
+          startTime: formatLocalDateTimePreview(span.start, reportingTimeZone, day.localDate, {
+            milliseconds: span.durationMs < 1000,
+          }),
           endTime: formatLocalDateTimePreview(span.end, reportingTimeZone, day.localDate, {
-            isRangeEnd: true, rangeEndIso: day.range.end,
+            milliseconds: span.durationMs < 1000, isRangeEnd: true, rangeEndIso: day.range.end,
           }),
           gestureTarget: editable
             ? buildWeekGestureTarget(span, continuationGroupId, day.localDate, blockKey, entries, captures)

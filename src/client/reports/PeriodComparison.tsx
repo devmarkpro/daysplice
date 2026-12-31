@@ -330,6 +330,7 @@ function ComparisonRows({
                 {source === report ? "Current" : "Previous"} intervals · {selected.name}
               </summary>
               <ReportIntervalsTable
+                pageKey={`comparison:${source.range.start}:${key}:${selected.id}`}
                 {...table}
                 reportingTimeZone={source.reportingTimeZone}
                 intervals={source.intervals.filter(matches)}

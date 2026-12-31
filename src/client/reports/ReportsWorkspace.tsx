@@ -66,7 +66,7 @@ export type ReportDrilldownSelection =
 
 export interface ReportUiSnapshot {
   readonly insight?: InsightSelection;
-  readonly pages?: Readonly<Record<string,number>>;
+  readonly pages?: Readonly<Record<string, number>>;
   readonly displayMode?: ReportDisplayMode;
   readonly dimension: ReportDimension;
   readonly drilldown: ReportDrilldownSelection | null;
@@ -299,7 +299,7 @@ export function ReportsWorkspace({
   const unclassified = report && report.totals.filteredActiveMs > 0 && report.totals.filteredActiveMs === report.totals.unassignedCategoryMs;
   const dimension = chosenDimension ?? (unclassified ? "attribution" : "categories");
   if (report && chosenDimension === undefined) setDimension(dimension);
-  const [pages,setPages] = useState<Readonly<Record<string,number>>>(initialSnapshot?.pages??{});
+  const [pages, setPages] = useState<Readonly<Record<string, number>>>(initialSnapshot?.pages ?? {});
   const [insight, setInsight] = useState<InsightSelection>(initialSnapshot?.insight ?? { view: "ribbons" });
   if (report && insight.ribbonKey === undefined) setInsight({...insight,ribbonKey:unclassified?"tool":"category"});
   const focus = useMemo(() => report && computeFocusAnalysis({
@@ -654,7 +654,12 @@ export function ReportsWorkspace({
   }
 
   return (
-    <ReportPages.Provider value={{pages,change:(key,page)=>setPages(previous=>({...previous,[key]:page}))}}>
+    <ReportPages.Provider value={{
+      scope: JSON.stringify([report?.device.deviceId, report?.basis, report?.range.start, report?.range.end,
+        report?.filter.categoryId, report?.filter.projectId]),
+      pages,
+      change: (key, page) => setPages((previous) => ({ ...previous, [key]: page })),
+    }}>
     <div className={styles.reportsWorkspace} data-testid="reports-workspace">
       <section className={styles.controlsPanel} aria-label="Report range and display controls">
         <div className={styles.controlsTopRow}>
@@ -1155,6 +1160,7 @@ export function ReportsWorkspace({
                 </p>
               ) : (
                 <ReportIntervalsTable
+                  pageKey={`breakdown:${activeDrilldown.kind}:${activeDrilldown.key}`}
                   editScope="breakdown"
                   ariaLabel={`Supporting intervals for ${activeDrilldown.label}`}
                   intervals={drilldownIntervals}

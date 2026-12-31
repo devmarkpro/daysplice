@@ -40,7 +40,6 @@ import {
   getTimelineSpanContinuationGroupId,
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
-  isWatcherSeam,
   matchesOrganizationFilter,
   type TimelineGestureKind,
   type TimelineGesturePreview,
@@ -698,8 +697,10 @@ function SourceEvidenceList({
   return (
     <ol className={styles.sourceList} aria-label="Captured window details">
       {sources.map((source) => {
-        const startTime = formatExactLocalTimeInTimeZone(source.start, reportingTimeZone);
+        const milliseconds = source.durationMs < 1000;
+        const startTime = formatExactLocalTimeInTimeZone(source.start, reportingTimeZone, { milliseconds });
         const endTime = formatExactLocalTimeInTimeZone(source.end, reportingTimeZone, {
+          milliseconds,
           isRangeEnd: true,
           rangeEndIso,
         });
@@ -1491,7 +1492,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
             {startTime} – {endTime}
           </span>
           <span className={styles.cardDuration}>{durationLabel}</span>
-          {editHandlers !== undefined && !isWatcherSeam(span) && (
+          {editHandlers !== undefined && span.durationMs >= 1000 && (
             <div className={styles.gapActions}>
               <button
                 type="button"

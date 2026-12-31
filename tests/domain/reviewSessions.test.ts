@@ -184,6 +184,15 @@ describe("session review", () => {
     expect(dayRibbons({ ...next, incompleteRanges: [seam] }, "tool")[0]?.switches).toBe(0);
     const focus = computeFocusAnalysis({ ...next, settings: { contextBasis: "app-or-site" } });
     expect(focus.totalUnknownMs).toBe(1);
+    expect(focus.scoredActiveMs).toBe(1799999);
+    const gap = report(
+      [interval(0, 600000, "Code"), interval(600002, 1800000, "Notes")],
+      [{ ...bounds(600000, 600002), kind: "unknown", localDate: date }],
+    );
+    expect(dayRibbons(gap, "tool")[0]?.switches).toBe(0);
+    expect(
+      computeFocusAnalysis({ ...gap, settings: { contextBasis: "app-or-site" } }).transitions,
+    ).toHaveLength(0);
     expect(focus.totalContextChanges).toBe(1);
     expect(
       computeFocusAnalysis({ ...next, incompleteRanges: [seam], settings: { contextBasis: "app-or-site" } })

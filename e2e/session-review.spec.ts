@@ -28,6 +28,86 @@ function noisyDay(count = 180) {
   });
 }
 
+test("treemap tiles remember separate pages even on the same date", async ({ page }) => {
+  const fake = await noisyDay();
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
+    try {
+      await page.goto(`${server.baseUrl}/reports/week/2026-03-09?device=work-mac`);
+      const section = page.getByTestId("category-treemap-section");
+      await section.getByRole("button", { name: "Show treemap table" }).click();
+      const tree = section.getByRole("table", {
+        name: "Accessible nested category and tool treemap table",
+      });
+      const pick = (label: string) =>
+        tree
+          .locator("tbody tr", { hasText: label })
+          .getByRole("button", { name: "Inspect intervals" })
+          .click();
+      const next = section.getByRole("button", { name: "Next intervals" });
+      await pick("Studio");
+      await next.press("Enter");
+      await expect(section).toContainText("26–50 of 150");
+      await pick("Notebook");
+      await expect(section.getByRole("group", { name: /tile pages/ })).toContainText("1–25 of 30");
+      await next.press("Enter");
+      await expect(next).toHaveAttribute("aria-disabled", "true");
+      await expect(next).toBeFocused();
+      await pick("Studio");
+      await expect(section).toContainText("26–50 of 150");
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+  }
+});
+
+test("unscored days keep coverage in the tooltip and readable capture times", async ({ page }) => {
+  const start = "2026-03-09T09:00:00.437Z";
+  const fake = await startFakeActivityWatch({
+    clipEventsToQueryRange: true,
+    buckets: createStandardWebBuckets(),
+    eventsByBucket: {
+      "aw-watcher-window_work-mac": [
+        { id: 1, timestamp: start, duration: 1799.218, data: { app: "Studio", title: "Work" } },
+        {
+          id: 2,
+          timestamp: "2026-03-09T09:29:59.655Z",
+          duration: 0.2,
+          data: { app: "Chat", title: "Ping" },
+        },
+      ],
+      "aw-watcher-afk_work-mac": [
+        { id: 1, timestamp: start, duration: 1859.418, data: { status: "not-afk" } },
+      ],
+      "aw-watcher-web-chrome_work-mac": [],
+    },
+  });
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
+    try {
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+      await page.getByRole("button", { name: "Sessions", exact: true }).click();
+      await page.getByRole("button", { name: /2 captures/ }).click();
+      const detail = page.getByRole("region", { name: "Interval details" });
+      await expect(detail).toContainText("09:00 – 09:29:59");
+      await expect(detail).toContainText("09:29:59.655 – 09:29:59.855");
+      await page.getByRole("button", { name: "Reports", exact: true }).click();
+      const chart = page.getByTestId("daily-focus-lines-canvas");
+      await expect(chart.locator("canvas").first()).toBeVisible();
+      await chart.hover({ position: { x: 70, y: 80 } });
+      await expect(chart).toContainText("Not scored");
+      await expect(chart).toContainText("Partial coverage");
+      await expect(chart).toContainText("Unknown 1m");
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+  }
+});
+
 test("busy days and weeks start with a bounded overview and keep exact evidence", async ({ page }) => {
   const fake = await noisyDay();
   try {
@@ -43,10 +123,12 @@ test("busy days and weeks start with a bounded overview and keep exact evidence"
       await expect(day).not.toContainText("Private draft");
       expect(await day.getByRole("button").count()).toBeLessThan(10);
       await day.getByRole("button", { name: /180 captures/ }).press("Enter");
-      await expect(day).toContainText("09:00:09.999");
+      await expect(day).toContainText("09:00 – 09:00:09");
+      await expect(day).not.toContainText("09:00:09.999");
       await expect(day).not.toContainText("Private draft");
       await expect(day).toContainText("09:00:10");
       await day.getByRole("button", { name: "Edit", exact: true }).first().click();
+      await expect(page.getByTestId("entry-editor-panel")).toContainText("09:00:09.999");
       await expect(page.getByTestId("entry-editor-panel").getByLabel("Label", { exact: true })).toHaveValue(
         "Notebook",
       );

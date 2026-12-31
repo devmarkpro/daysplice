@@ -368,6 +368,7 @@ export function ReportSankeySection({
               )}
 
               <ReportIntervalsTable
+                pageKey={`sankey:${selectedId}`}
                 ariaLabel={`Supporting intervals for ${selectionTitle}`}
                 intervals={activeIntervals}
                 reportingTimeZone={report.reportingTimeZone}
