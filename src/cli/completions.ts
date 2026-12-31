@@ -100,7 +100,7 @@ function collectValueTakingFlagTokens(
       }
     }
   }
-  return [...flags].sort();
+  return [...flags].sort((a, b) => a.localeCompare(b));
 }
 
 function normalizeSingleLine(text: string): string {
