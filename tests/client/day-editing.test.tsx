@@ -456,9 +456,10 @@ describe("Day View CRUD editing (#9)", () => {
     expect(staleBanner).toHaveTextContent(/Revision conflict/i);
     expect(screen.getByLabelText("Label")).toHaveValue("Draft across refresh");
 
-    // Wait for background revision refresh to land, then Retry save succeeds cleanly
+    // Wait for background revision refresh to land and Retry save to become enabled
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /External tab edit/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry save" })).toBeEnabled();
     });
     fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
 
