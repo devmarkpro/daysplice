@@ -10,18 +10,20 @@ import {
   isValidIsoMonthKey,
   type MonthCalendarDayCell,
   type RollupColorBy,
-  type StackedRollupSegment,
 } from "../../domain/index.ts";
-import { getOrganizationToneVar } from "../day-review/organizationColors.ts";
 import baseStyles from "./HorizonRollupFoundation.module.css";
 import {
   HorizonBreakdownSection,
+  HorizonColorLegend,
   HorizonCoverageBanner,
   HorizonDailyTable,
   HorizonGroupedPeriodTable,
+  HorizonInspectorMetricsAndBreakdowns,
+  HorizonStackedStrip,
   HorizonSummaryStrip,
   buildWeeklyTableRows,
   formatCoverageStateLabel,
+  segmentColorVar,
 } from "./HorizonRollupShared.tsx";
 import styles from "./MonthHorizonView.module.css";
 
@@ -40,71 +42,6 @@ export interface MonthHorizonViewProps {
   readonly onOpenDay: (localDate: string) => void;
   readonly onOpenWeek: (localDate: string) => void;
   readonly onOpenMonth: (monthKey: string) => void;
-}
-
-function segmentColorVar(segment: StackedRollupSegment): string {
-  return segment.isUnassigned ? "var(--ds-category-unassigned)" : getOrganizationToneVar(segment.color);
-}
-
-function StackedStrip({
-  segments,
-  intensityRatio,
-}: {
-  readonly segments: readonly StackedRollupSegment[];
-  readonly intensityRatio: number;
-}) {
-  const widthPct = segments.length > 0 ? Math.min(100, intensityRatio * 100) : 0;
-  return (
-    <div className={styles.cellBarTrack} aria-hidden="true">
-      {segments.length > 0 && (
-        <div className={styles.cellBarFill} style={{ width: `${String(widthPct)}%` }}>
-          {segments.map((segment) => (
-            <span
-              key={segment.key}
-              className={styles.stackedSegment}
-              style={{
-                flexGrow: segment.durationMs,
-                backgroundColor: segmentColorVar(segment),
-              }}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function InspectorSegmentList({
-  title,
-  swatchClass,
-  segments,
-}: {
-  readonly title: string;
-  readonly swatchClass: string | undefined;
-  readonly segments: readonly StackedRollupSegment[];
-}) {
-  return (
-    <div>
-      <h4 className={styles.inspectorListTitle}>{title}</h4>
-      <ul className={styles.inspectorList}>
-        {segments.map((seg) => (
-          <li key={seg.key} className={styles.inspectorListItem}>
-            <span className={baseStyles.nameCell}>
-              <span
-                className={swatchClass}
-                style={{ backgroundColor: segmentColorVar(seg) }}
-                aria-hidden="true"
-              />
-              <span>{seg.name}</span>
-            </span>
-            <span>
-              {formatDurationMs(seg.durationMs)} ({String(seg.percent)}%)
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 function hasDayCoverageGap(day: MonthCalendarDayCell): boolean {
@@ -467,7 +404,7 @@ export function MonthHorizonView({
                               ? formatDurationMs(slot.filteredActiveMs)
                               : "—"}
                           </span>
-                          <StackedStrip
+                          <HorizonStackedStrip
                             segments={slot.segments}
                             intensityRatio={slot.intensityRatio}
                           />
@@ -495,7 +432,7 @@ export function MonthHorizonView({
                       </strong>
                       <span className={baseStyles.metaText}>{String(week.percent)}%</span>
                     </div>
-                    <StackedStrip
+                    <HorizonStackedStrip
                       segments={week.segments}
                       intensityRatio={week.intensityRatio}
                     />
@@ -568,57 +505,16 @@ export function MonthHorizonView({
                   </div>
                 </div>
 
-                <div className={styles.inspectorMetrics}>
-                  <div className={styles.inspectorMetric}>
-                    <span className={styles.inspectorMetricLabel}>Active</span>
-                    <strong className={styles.inspectorMetricValue}>
-                      {formatDurationMs(selectedDay.filteredActiveMs)}
-                    </strong>
-                  </div>
-                  <div className={styles.inspectorMetric}>
-                    <span className={styles.inspectorMetricLabel}>Idle</span>
-                    <strong className={styles.inspectorMetricValue}>
-                      {formatDurationMs(selectedDay.idleMs)}
-                    </strong>
-                  </div>
-                  <div className={styles.inspectorMetric}>
-                    <span className={styles.inspectorMetricLabel}>Unknown</span>
-                    <strong className={styles.inspectorMetricValue}>
-                      {formatDurationMs(selectedDay.unknownMs)}
-                    </strong>
-                  </div>
-                  {rollup.basis === "edited" && selectedDay.manualEntryMs > 0 && (
-                    <div className={styles.inspectorMetric}>
-                      <span className={styles.inspectorMetricLabel}>Manual</span>
-                      <strong className={styles.inspectorMetricValue}>
-                        {formatDurationMs(selectedDay.manualEntryMs)}
-                      </strong>
-                    </div>
-                  )}
-                  {rollup.basis === "edited" && selectedDay.hiddenMs > 0 && (
-                    <div className={styles.inspectorMetric}>
-                      <span className={styles.inspectorMetricLabel}>Hidden</span>
-                      <strong className={styles.inspectorMetricValue}>
-                        {formatDurationMs(selectedDay.hiddenMs)}
-                      </strong>
-                    </div>
-                  )}
-                </div>
-
-                {selectedDay.filteredActiveMs > 0 && (
-                  <div className={styles.inspectorBreakdowns}>
-                    <InspectorSegmentList
-                      title="Categories"
-                      swatchClass={baseStyles.categoryDot}
-                      segments={selectedDay.categorySegments}
-                    />
-                    <InspectorSegmentList
-                      title="Projects"
-                      swatchClass={baseStyles.projectSquare}
-                      segments={selectedDay.projectSegments}
-                    />
-                  </div>
-                )}
+                <HorizonInspectorMetricsAndBreakdowns
+                  basis={rollup.basis}
+                  filteredActiveMs={selectedDay.filteredActiveMs}
+                  idleMs={selectedDay.idleMs}
+                  unknownMs={selectedDay.unknownMs}
+                  manualEntryMs={selectedDay.manualEntryMs}
+                  hiddenMs={selectedDay.hiddenMs}
+                  categorySegments={selectedDay.categorySegments}
+                  projectSegments={selectedDay.projectSegments}
+                />
               </section>
             )}
           </section>
@@ -642,34 +538,11 @@ export function MonthHorizonView({
               </span>
             </div>
 
-            {model.legend.length > 0 && (
-              <div className={styles.trendLegend} aria-label="Trend color legend">
-                {model.legend.map((item) => (
-                  <span key={item.key} className={styles.legendItem}>
-                    <span
-                      className={
-                        colorBy === "category" ? baseStyles.categoryDot : baseStyles.projectSquare
-                      }
-                      style={{
-                        backgroundColor: item.isUnassigned
-                          ? "var(--ds-category-unassigned)"
-                          : getOrganizationToneVar(item.color),
-                      }}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {item.name} ({formatDurationMs(item.durationMs)})
-                    </span>
-                  </span>
-                ))}
-                {hasPartialOrUnknown && (
-                  <span className={styles.legendItem}>
-                    <span className={styles.legendHatchSwatch} aria-hidden="true" />
-                    <span>Partial / unknown coverage</span>
-                  </span>
-                )}
-              </div>
-            )}
+            <HorizonColorLegend
+              legend={model.legend}
+              colorBy={colorBy}
+              showCoverageGapKey={hasPartialOrUnknown}
+            />
 
             <div className={styles.trendChartWrap}>
               <div className={styles.trendYAxis} aria-hidden="true">

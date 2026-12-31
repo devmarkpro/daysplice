@@ -253,6 +253,89 @@ export function buildStackedRollupSegments(params: {
 }
 
 /**
+ * Detects local calendar days whose elapsed duration differs from 24 hours (e.g. 23h, 23.5h,
+ * 24.5h, 25h DST transitions) and returns them in chronological order.
+ */
+export function detectDstTransitionDays(
+  days: readonly { readonly localDate: string; readonly rangeDurationMs: number }[],
+): readonly MonthDstTransitionDay[] {
+  const result: MonthDstTransitionDay[] = [];
+  for (const day of days) {
+    if (day.rangeDurationMs !== STANDARD_LOCAL_DAY_MS) {
+      result.push({
+        localDate: day.localDate,
+        hours: Math.round((day.rangeDurationMs / HOUR_MS) * 10) / 10,
+        kind: day.rangeDurationMs < STANDARD_LOCAL_DAY_MS ? "spring-forward" : "fall-back",
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Aggregates stacked segments across buckets into a sorted legend (descending duration,
+ * Unassigned placed last) conserving exact `totalFilteredActiveMs`.
+ */
+export function buildSortedRollupLegend(
+  segmentLists: readonly (readonly StackedRollupSegment[])[],
+  totalFilteredActiveMs: number,
+): readonly MonthLegendItem[] {
+  const totals = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly id: string | null;
+      readonly name: string;
+      readonly color: OrganizationColor;
+      readonly isUnassigned: boolean;
+      durationMs: number;
+    }
+  >();
+
+  for (const segments of segmentLists) {
+    for (const seg of segments) {
+      const existing = totals.get(seg.key);
+      if (existing !== undefined) {
+        existing.durationMs += seg.durationMs;
+      } else {
+        totals.set(seg.key, {
+          key: seg.key,
+          id: seg.id,
+          name: seg.name,
+          color: seg.color,
+          isUnassigned: seg.isUnassigned,
+          durationMs: seg.durationMs,
+        });
+      }
+    }
+  }
+
+  return [...totals.values()]
+    .sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) {
+        return a.isUnassigned ? 1 : -1;
+      }
+      if (b.durationMs !== a.durationMs) {
+        return b.durationMs - a.durationMs;
+      }
+      return a.name.localeCompare(b.name);
+    })
+    .map((entry) => {
+      const shareRatio = totalFilteredActiveMs > 0 ? entry.durationMs / totalFilteredActiveMs : 0;
+      return {
+        key: entry.key,
+        id: entry.id,
+        name: entry.name,
+        color: entry.color,
+        durationMs: entry.durationMs,
+        shareRatio,
+        percent: Math.round(shareRatio * 100),
+        isUnassigned: entry.isUnassigned,
+      };
+    });
+}
+
+/**
  * Pure Monthly calendar grid and stacked breakdown model.
  * Aligns any 28-31 day calendar month onto Monday-Sunday rows paired with clipped weekly subtotals,
  * preserving exact millisecond conservation across days, weeks, and stacked segments.
@@ -266,7 +349,6 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
   let activeDayCount = 0;
   let maxDayActiveMs = 0;
   let peakDay: { readonly localDate: string; readonly filteredActiveMs: number } | null = null;
-  const dstTransitionDays: MonthDstTransitionDay[] = [];
 
   for (const day of input.byDay) {
     totalFilteredActiveMs += day.filteredActiveMs;
@@ -277,14 +359,8 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
         peakDay = { localDate: day.localDate, filteredActiveMs: day.filteredActiveMs };
       }
     }
-    if (day.rangeDurationMs !== STANDARD_LOCAL_DAY_MS) {
-      dstTransitionDays.push({
-        localDate: day.localDate,
-        hours: Math.round((day.rangeDurationMs / HOUR_MS) * 10) / 10,
-        kind: day.rangeDurationMs < STANDARD_LOCAL_DAY_MS ? "spring-forward" : "fall-back",
-      });
-    }
   }
+  const dstTransitionDays = detectDstTransitionDays(input.byDay);
 
   let maxWeekActiveMs = 0;
   let busiestWeek: MonthCalendarModel["busiestWeek"] = null;
@@ -300,19 +376,7 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
     }
   }
 
-  const dayCellsByDate = new Map<string, MonthCalendarDayCell>();
   const orderedDays: MonthCalendarDayCell[] = [];
-  const legendTotals = new Map<
-    string,
-    {
-      readonly key: string;
-      readonly id: string | null;
-      readonly name: string;
-      readonly color: OrganizationColor;
-      readonly isUnassigned: boolean;
-      durationMs: number;
-    }
-  >();
 
   for (const day of input.byDay) {
     const weekdayIndex = getMondayFirstWeekdayIndex(day.localDate);
@@ -334,22 +398,6 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
       projectLookup,
     });
     const activeSegments = input.colorBy === "category" ? categorySegments : projectSegments;
-
-    for (const seg of activeSegments) {
-      const existing = legendTotals.get(seg.key);
-      if (existing !== undefined) {
-        existing.durationMs += seg.durationMs;
-      } else {
-        legendTotals.set(seg.key, {
-          key: seg.key,
-          id: seg.id,
-          name: seg.name,
-          color: seg.color,
-          isUnassigned: seg.isUnassigned,
-          durationMs: seg.durationMs,
-        });
-      }
-    }
 
     const cell: MonthCalendarDayCell = {
       inMonth: true,
@@ -386,7 +434,6 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
       dominantSegment: activeSegments[0] ?? null,
     };
 
-    dayCellsByDate.set(day.localDate, cell);
     orderedDays.push(cell);
   }
 
@@ -448,29 +495,10 @@ export function buildMonthCalendarModel(input: BuildMonthCalendarModelInput): Mo
     };
   });
 
-  const legend: MonthLegendItem[] = [...legendTotals.values()]
-    .sort((a, b) => {
-      if (a.isUnassigned !== b.isUnassigned) {
-        return a.isUnassigned ? 1 : -1;
-      }
-      if (b.durationMs !== a.durationMs) {
-        return b.durationMs - a.durationMs;
-      }
-      return a.name.localeCompare(b.name);
-    })
-    .map((entry) => {
-      const shareRatio = totalFilteredActiveMs > 0 ? entry.durationMs / totalFilteredActiveMs : 0;
-      return {
-        key: entry.key,
-        id: entry.id,
-        name: entry.name,
-        color: entry.color,
-        durationMs: entry.durationMs,
-        shareRatio,
-        percent: Math.round(shareRatio * 100),
-        isUnassigned: entry.isUnassigned,
-      };
-    });
+  const legend = buildSortedRollupLegend(
+    orderedDays.map((day) => day.segments),
+    totalFilteredActiveMs,
+  );
 
   return {
     monthKey: input.monthKey,
