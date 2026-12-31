@@ -67,14 +67,14 @@ const EDGE_NUDGE_MS = DEFAULT_GESTURE_SNAP_MS;
 export interface TimelineCardEditHandlers {
   readonly savedEntries: readonly SavedTimelineEntryV1[];
   readonly isMutating: boolean;
-  readonly onCreateFromSpan: (params: {
+  readonly onCreateFromSpan: (trigger: HTMLButtonElement, params: {
     readonly originLabel: string;
     readonly suggestedLabel: string;
     readonly startIso: string;
     readonly endIso: string;
     readonly targetDate?: string;
   }) => void;
-  readonly onCorrectCaptured: (params: {
+  readonly onCorrectCaptured: (trigger: HTMLButtonElement, params: {
     readonly originLabel: string;
     readonly suggestedLabel: string;
     readonly anchorStart: string;
@@ -89,14 +89,16 @@ export interface TimelineCardEditHandlers {
     readonly sourceAnchors: readonly SourceAnchorV1[];
   }) => void;
   readonly onEditEntry: (
+    trigger: HTMLButtonElement,
     entry: SavedTimelineEntryV1,
     options?: { readonly hideNoteUntilRevealed?: boolean },
   ) => void;
   readonly onSplitEntry: (
+    trigger: HTMLButtonElement,
     entry: SavedTimelineEntryV1,
     options?: { readonly hideNoteUntilRevealed?: boolean },
   ) => void;
-  readonly onMergeEntry: (entry: SavedTimelineEntryV1) => void;
+  readonly onMergeEntry: (trigger: HTMLButtonElement, entry: SavedTimelineEntryV1) => void;
   readonly onDeleteEntry: (entryId: string) => void;
   readonly onRestoreSpan: (params: {
     readonly hiddenSpanId?: string;
@@ -858,7 +860,7 @@ function ManualEntrySpanRow({
             data-edit-entry={savedEntry.id} data-edit-start={span.start}
             aria-description={span.label}
             disabled={editHandlers.isMutating} title="Edit entry"
-            onClick={() => editHandlers.onEditEntry(savedEntry, { hideNoteUntilRevealed: true })}>
+            onClick={(event) => editHandlers.onEditEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: true })}>
             <DayReviewIcon name="manual" /><span>Edit</span>
           </button>
         )}
@@ -917,7 +919,7 @@ function ManualEntrySpanRow({
                   aria-label={`Edit ${span.label}`}
                   data-edit-entry={savedEntry.id} data-edit-start={span.start}
                   disabled={editHandlers.isMutating}
-                  onClick={() => editHandlers.onEditEntry(savedEntry)}
+                  onClick={(event) => editHandlers.onEditEntry(event.currentTarget, savedEntry)}
                 >
                   <DayReviewIcon name="manual" />
                   Edit
@@ -928,7 +930,7 @@ function ManualEntrySpanRow({
                     className={styles.cardActionButton}
                     aria-label={`Split ${span.label}`}
                     disabled={editHandlers.isMutating}
-                    onClick={() => editHandlers.onSplitEntry(savedEntry)}
+                    onClick={(event) => editHandlers.onSplitEntry(event.currentTarget, savedEntry)}
                   >
                     <DayReviewIcon name="split" />
                     Split
@@ -940,7 +942,7 @@ function ManualEntrySpanRow({
                     className={styles.cardActionButton}
                     aria-label={`Merge ${span.label}`}
                     disabled={editHandlers.isMutating}
-                    onClick={() => editHandlers.onMergeEntry(savedEntry)}
+                    onClick={(event) => editHandlers.onMergeEntry(event.currentTarget, savedEntry)}
                   >
                     <DayReviewIcon name="merge" />
                     Merge
@@ -1066,8 +1068,9 @@ function HiddenSpanRow({
               className={styles.gapActionButton}
               aria-label={`Add entry for ${startTime} to ${endTime}`}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              data-edit-start={span.start}
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From hidden gap ${startTime} – ${endTime}`,
                   suggestedLabel: "",
                   startIso: span.start,
@@ -1141,8 +1144,8 @@ function ActiveSpanRow({
   const primaryLabel = span.site ?? span.app;
   const identity = toolIdentity(primaryLabel, span.site !== undefined);
 
-  function correctInterval() {
-    editHandlers?.onCorrectCaptured({
+  function correctInterval(event: React.MouseEvent<HTMLButtonElement>) {
+    editHandlers?.onCorrectCaptured(event.currentTarget, {
       originLabel: `Captured ${primaryLabel} (${startTime} – ${endTime})`,
       suggestedLabel: primaryLabel,
       anchorStart: span.start,
@@ -1300,8 +1303,9 @@ function ActiveSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
-                  onClick={() =>
-                    editHandlers.onCreateFromSpan({
+                  data-edit-start={span.start}
+                  onClick={(event) =>
+                    editHandlers.onCreateFromSpan(event.currentTarget, {
                       originLabel: `From captured ${primaryLabel} (${startTime} – ${endTime})`,
                       suggestedLabel: primaryLabel,
                       startIso: span.start,
@@ -1412,8 +1416,9 @@ function IdleSpanRow({
               className={styles.gapActionButton}
               aria-label={`Add entry for idle gap ${startTime} to ${endTime}`}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              data-edit-start={span.start}
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From idle gap ${startTime} – ${endTime}`,
                   suggestedLabel: "",
                   startIso: span.start,
@@ -1502,8 +1507,9 @@ function UnknownSpanRow({
                 className={styles.gapActionButton}
                 aria-label={`Add entry for unknown gap ${startTime} to ${endTime}`}
                 disabled={editHandlers.isMutating}
-                onClick={() =>
-                  editHandlers.onCreateFromSpan({
+                data-edit-start={span.start}
+                onClick={(event) =>
+                  editHandlers.onCreateFromSpan(event.currentTarget, {
                     originLabel: `From unknown gap ${startTime} – ${endTime}`,
                     suggestedLabel: "",
                     startIso: span.start,
@@ -1587,8 +1593,9 @@ function UnknownSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
-                  onClick={() =>
-                    editHandlers.onCreateFromSpan({
+                  data-edit-start={span.start}
+                  onClick={(event) =>
+                    editHandlers.onCreateFromSpan(event.currentTarget, {
                       originLabel: `From unknown interval ${startTime} – ${endTime}`,
                       suggestedLabel: span.sources[0]?.app ?? "",
                       startIso: span.start,

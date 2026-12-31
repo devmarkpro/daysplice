@@ -729,14 +729,13 @@ export function DayReview({
 
   function openEditor(
     session: EntryEditorSession,
-    options?: { readonly preserveMutationError?: boolean },
+    options?: { readonly preserveMutationError?: boolean; readonly trigger?: HTMLButtonElement },
   ): void {
     if (!readyTimeline) return;
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-      lastEditorTriggerRef.current = document.activeElement;
-    } else {
-      lastEditorTriggerRef.current = null;
-    }
+    // Pointer activation need not focus the button. Only gestures lack an explicit trigger.
+    const active = document.activeElement;
+    lastEditorTriggerRef.current = options?.trigger ??
+      (active instanceof HTMLElement && active !== document.body ? active : null);
     if (options?.preserveMutationError !== true) {
       review.clearMutationError();
     }
@@ -765,11 +764,11 @@ export function DayReview({
     const trigger = lastEditorTriggerRef.current;
     lastEditorTriggerRef.current = null;
     if (options?.restoreFocus !== false) {
-      pendingFocusTargetRef.current = trigger ?? newEntryButtonRef.current;
+      pendingFocusTargetRef.current = trigger;
     }
   }
 
-  function openBlankCreateForm(): void {
+  function openBlankCreateForm(event: React.MouseEvent<HTMLButtonElement>): void {
     const baseDate = review.selectedDate ?? "2026-03-09";
     openEditor({
       mode: "create",
@@ -780,7 +779,7 @@ export function DayReview({
       startTime: "09:00",
       endDate: baseDate,
       endTime: "09:30",
-    });
+    }, { trigger: event.currentTarget });
   }
 
   async function runDirectAction(
@@ -808,7 +807,7 @@ export function DayReview({
       ? {
           savedEntries: readyTimeline.edited.entries,
           isMutating: isEditBusy,
-          onCreateFromSpan: ({ originLabel, suggestedLabel, startIso, endIso, targetDate }) => {
+          onCreateFromSpan: (trigger, { originLabel, suggestedLabel, startIso, endIso, targetDate }) => {
             if (targetDate !== undefined && targetDate !== review.selectedDate) {
               handleSelectDate(targetDate);
             }
@@ -827,9 +826,9 @@ export function DayReview({
               initialEndIso: endIso,
               initialStartDst: startParts.dstOccurrence,
               initialEndDst: endParts.dstOccurrence,
-            });
+            }, { trigger });
           },
-          onCorrectCaptured: ({
+          onCorrectCaptured: (trigger, {
             originLabel,
             suggestedLabel,
             anchorStart,
@@ -847,7 +846,7 @@ export function DayReview({
               ...(projectId !== undefined ? { initialProjectId: projectId } : {}),
               ...(categoryId !== undefined ? { initialCategoryId: categoryId } : {}),
               sourceAnchors,
-            });
+            }, { trigger });
           },
           onHideCaptured: ({ startIso, endIso, sourceAnchors }) => {
             void runDirectAction("Hide captured interval", () =>
@@ -859,26 +858,26 @@ export function DayReview({
               }),
             );
           },
-          onEditEntry: (entry, options) => {
+          onEditEntry: (trigger, entry, options) => {
             openEditor({
               mode: "edit",
               entry,
               ...(options?.hideNoteUntilRevealed !== undefined
                 ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
                 : {}),
-            });
+            }, { trigger });
           },
-          onSplitEntry: (entry, options) => {
+          onSplitEntry: (trigger, entry, options) => {
             openEditor({
               mode: "split",
               entry,
               ...(options?.hideNoteUntilRevealed !== undefined
                 ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
                 : {}),
-            });
+            }, { trigger });
           },
-          onMergeEntry: (entry) => {
-            openEditor({ mode: "merge", entry });
+          onMergeEntry: (trigger, entry) => {
+            openEditor({ mode: "merge", entry }, { trigger });
           },
           onDeleteEntry: (entryId) => {
             void runDirectAction("Delete entry", async () => {

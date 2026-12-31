@@ -788,8 +788,8 @@ function WeekSelectionInspector({
               type="button"
               className={styles.cardActionButton}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onEditEntry(savedEntry, { hideNoteUntilRevealed: !detailsOpen })
+              onClick={(event) =>
+                editHandlers.onEditEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: !detailsOpen })
               }
             >
               <DayReviewIcon name="manual" />
@@ -800,8 +800,8 @@ function WeekSelectionInspector({
                 type="button"
                 className={styles.cardActionButton}
                 disabled={editHandlers.isMutating}
-                onClick={() =>
-                  editHandlers.onSplitEntry(savedEntry, { hideNoteUntilRevealed: !detailsOpen })
+                onClick={(event) =>
+                  editHandlers.onSplitEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: !detailsOpen })
                 }
               >
                 <DayReviewIcon name="split" />
@@ -813,7 +813,7 @@ function WeekSelectionInspector({
                 type="button"
                 className={styles.cardActionButton}
                 disabled={editHandlers.isMutating}
-                onClick={() => editHandlers.onMergeEntry(savedEntry)}
+                onClick={(event) => editHandlers.onMergeEntry(event.currentTarget, savedEntry)}
               >
                 <DayReviewIcon name="merge" />
                 Merge
@@ -848,8 +848,8 @@ function WeekSelectionInspector({
               type="button"
               className={styles.cardActionButton}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
                   suggestedLabel: label,
                   startIso: span.start,
@@ -864,8 +864,8 @@ function WeekSelectionInspector({
               type="button"
               className={styles.cardActionButton}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCorrectCaptured({
+              onClick={(event) =>
+                editHandlers.onCorrectCaptured(event.currentTarget, {
                   originLabel: `Captured ${label} (${dateLabel} ${startTime} – ${endTime})`,
                   suggestedLabel: label,
                   anchorStart: capturedOverrideTarget?.startIso ?? span.start,
@@ -913,8 +913,8 @@ function WeekSelectionInspector({
               type="button"
               className={styles.cardActionButton}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From hidden gap (${dateLabel} ${startTime} – ${endTime})`,
                   suggestedLabel: "",
                   startIso: span.start,
@@ -933,8 +933,8 @@ function WeekSelectionInspector({
             type="button"
             className={styles.cardActionButton}
             disabled={editHandlers.isMutating}
-            onClick={() =>
-              editHandlers.onCreateFromSpan({
+            onClick={(event) =>
+              editHandlers.onCreateFromSpan(event.currentTarget, {
                 originLabel: `From ${span.kind} interval (${dateLabel} ${startTime} – ${endTime})`,
                 suggestedLabel: span.kind === "unknown" ? (span.sources[0]?.app ?? "") : "",
                 startIso: span.start,
@@ -1274,12 +1274,12 @@ export function WeekTimelineGrid({
                       className={styles.gapActionButton}
                       aria-label={`Add entry on ${day.localDate}`}
                       disabled={editHandlers.isMutating}
-                      onClick={() => {
+                      onClick={(event) => {
                         const defaults = getDefaultNewEntryInterval(
                           day.localDate,
                           reportingTimeZone,
                         );
-                        editHandlers.onCreateFromSpan({
+                        editHandlers.onCreateFromSpan(event.currentTarget, {
                           originLabel: `New entry on ${formatShortLocalDateLabel(day.localDate, reportingTimeZone)}`,
                           suggestedLabel: "",
                           startIso: defaults.startIso,
