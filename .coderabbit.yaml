@@ -50,6 +50,14 @@ reviews:
         - Upstream or client data used before it passes a Zod schema.
         - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
         - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
+    - path: "src/mcp/**"
+      instructions: |
+        This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.
+        Flag code that:
+        - Writes anything other than MCP JSON-RPC frames to stdout, or logs tokens, titles, URLs, notes, or rule patterns to stderr.
+        - Accepts tokens via CLI arguments, skips owner-only permission checks on token files, or permits non-loopback or redirected Fastify URLs.
+        - Allows agent arguments to bypass server-side user-granted scopes, expand sensitive fields, exceed 14-day / 336-hour range or item/byte caps, or make arbitrary upstream ActivityWatch requests.
+        - Omits untrusted-data framing or hosted-model forwarding warnings, or exposes write capabilities in read-only mode.
     - path: "src/client/**"
       instructions: |
         Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.

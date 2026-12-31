@@ -114,6 +114,70 @@ const SERVER_RESTRICTED_IMPORTS = {
       group: ["../client/*", "../client/**", "../../client/*", "../../client/**", "**/client/**"],
       message: "Server modules cannot import from src/client.",
     },
+    {
+      group: ["../mcp", "../mcp/*", "../mcp/**", "../../mcp/*", "../../mcp/**", "**/mcp/**"],
+      message: "Server modules cannot import from src/mcp.",
+    },
+    {
+      group: ["@modelcontextprotocol/*"],
+      message: "MCP SDK imports belong strictly in src/mcp/.",
+    },
+  ],
+};
+
+const MCP_RESTRICTED_IMPORTS = {
+  paths: [
+    { name: "fastify", message: "MCP modules must call loopback Fastify over HTTP, not import Fastify." },
+    { name: "react", message: "MCP modules cannot import React." },
+    { name: "react-dom", message: "MCP modules cannot import React DOM." },
+    { name: "http", message: "Use fetch strictly inside src/mcp/apiClient.ts." },
+    { name: "https", message: "Use fetch strictly inside src/mcp/apiClient.ts." },
+    { name: "node:http", message: "Use fetch strictly inside src/mcp/apiClient.ts." },
+    { name: "node:https", message: "Use fetch strictly inside src/mcp/apiClient.ts." },
+    ...SERVER_STORAGE_RESTRICTED_PATHS.map((entry) => ({
+      name: entry.name,
+      message: "MCP modules must never open SQLite; call the loopback Fastify service via src/mcp/apiClient.ts.",
+    })),
+  ],
+  patterns: [
+    {
+      group: ["@fastify/*"],
+      message: "MCP modules cannot import Fastify plugins.",
+    },
+    {
+      group: ["react/*", "react-dom/*"],
+      message: "MCP modules cannot import React packages.",
+    },
+    {
+      group: ["drizzle-orm/*"],
+      message: "MCP modules must never open SQLite or database drivers.",
+    },
+    {
+      group: [
+        "../server",
+        "../server/*",
+        "../server/**",
+        "../../server",
+        "../../server/*",
+        "../../server/**",
+        "**/src/server",
+        "**/src/server/**",
+      ],
+      message: "MCP modules cannot import from src/server; use src/contracts and the Fastify HTTP API.",
+    },
+    {
+      group: [
+        "../client",
+        "../client/*",
+        "../client/**",
+        "../../client",
+        "../../client/*",
+        "../../client/**",
+        "**/src/client",
+        "**/src/client/**",
+      ],
+      message: "MCP modules cannot import from src/client.",
+    },
   ],
 };
 
@@ -124,8 +188,12 @@ const CROSS_LAYER_UI_OR_SERVER_PATTERNS = [
   "../client",
   "../client/*",
   "../client/**",
+  "../mcp",
+  "../mcp/*",
+  "../mcp/**",
   "**/server/**",
   "**/client/**",
+  "**/mcp/**",
 ];
 
 function createPureLayerConfig({
@@ -270,6 +338,18 @@ export default tseslint.config(
               message:
                 "Client modules cannot import from src/server; use src/contracts and DayspliceClient.",
             },
+            {
+              group: [
+                "../mcp",
+                "../mcp/*",
+                "../mcp/**",
+                "../../mcp/*",
+                "../../mcp/**",
+                "**/mcp/**",
+                "@modelcontextprotocol/*",
+              ],
+              message: "Client modules cannot import MCP server code or SDK packages.",
+            },
           ],
         },
       ],
@@ -388,6 +468,64 @@ export default tseslint.config(
             "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",
           message:
             "Route modules cannot dynamically import service startup, process entrypoints, React, or client modules.",
+        },
+      ],
+    },
+  },
+  // Standalone stdio MCP server boundary: Node only, never opens SQLite, never imports Fastify/server/client/React, fetch restricted to apiClient.ts
+  {
+    files: ["src/mcp/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: {
+        ...globals.es2024,
+        ...globals.node,
+      },
+    },
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "window", message: "DOM globals are forbidden in MCP modules." },
+        { name: "document", message: "DOM globals are forbidden in MCP modules." },
+        { name: "localStorage", message: "Browser storage is forbidden in MCP modules." },
+        {
+          name: "fetch",
+          message: "Keep Fastify loopback HTTP calls strictly inside src/mcp/apiClient.ts.",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[property.name='fetch'][object.name=/^(globalThis|self)$/]",
+          message: "Keep Fastify loopback HTTP calls strictly inside src/mcp/apiClient.ts.",
+        },
+        {
+          selector:
+            "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|fastify(?:$|\\/)|@fastify\\/|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:server|client)(?:$|\\/))/]",
+          message:
+            "MCP modules cannot dynamically import SQLite, Fastify, React, src/server, or src/client.",
+        },
+      ],
+      "no-restricted-imports": ["error", MCP_RESTRICTED_IMPORTS],
+    },
+  },
+  // Allow fetch strictly inside the single MCP loopback Fastify client
+  {
+    files: ["src/mcp/apiClient.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "window", message: "DOM globals are forbidden in MCP modules." },
+        { name: "document", message: "DOM globals are forbidden in MCP modules." },
+        { name: "localStorage", message: "Browser storage is forbidden in MCP modules." },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportExpression[source.value=/^(?:node:sqlite|sqlite|better-sqlite3|sqlite3|drizzle-orm(?:$|\\/)|fastify(?:$|\\/)|@fastify\\/|react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:server|client)(?:$|\\/))/]",
+          message:
+            "MCP modules cannot dynamically import SQLite, Fastify, React, src/server, or src/client.",
         },
       ],
     },

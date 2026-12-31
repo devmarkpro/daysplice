@@ -2,11 +2,11 @@
 
 **Shape your time.** Daysplice is a local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
 
-[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
+[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
 ## Project status
 
-Day, week, rules, and reports foundation (#5–#17). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/reports/summary`, `/api/v1/session`, and `/api/v1/edits/*` over loopback. Open `/` for live ActivityWatch review or `/demo` (or switch to **Demo** in the header) for the labeled synthetic demo with zero ActivityWatch traffic. People can switch between **Day**, **Week**, and **Reports** while sharing date/range, device, timezone, project, category, and **Edited** / **Observed** filters; edit entries via forms or direct drag/keyboard gestures; organize work with independent projects, reusable global categories, browser website attribution, and deterministic rules with dry-run previews; inspect distinct Active, Unassigned, Unattributed, Idle, and Unknown report totals with tree-shaken ECharts visualizations and accessible tables; and drill down to Day view with filter restoration on return. Visual report charts (#18–#22) and local MCP agent access (#23–#25) are next.
+Day, week, rules, visual reports, CSV export, and read-only local MCP reads (#5–#23). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/reports/summary`, `/api/v1/session`, `/api/v1/edits/*`, and scoped-token `/api/v1/mcp/*` over loopback, paired with a standalone read-only stdio MCP server (`npm run mcp`, documented in [docs/MCP.md](docs/MCP.md)). Open `/` for live ActivityWatch review or `/demo` (or switch to **Demo** in the header) for the labeled synthetic demo with zero ActivityWatch traffic. People can switch between **Day**, **Week**, and **Reports** while sharing date/range, device, timezone, project, category, and **Edited** / **Observed** filters; edit entries via forms or direct drag/keyboard gestures; organize work with independent projects, reusable global categories, browser website attribution, and deterministic rules with dry-run previews; explore distribution rings, category and focus heatmaps, daily focus lines, treemaps, Sankey flows, accessible tables, interval drill-down, and filtered CSV exports; and connect a local stdio MCP client with default redaction of titles, URLs, notes, and rule patterns. UI-approved MCP edit and rule proposals (#24–#25) are next.
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
@@ -31,12 +31,14 @@ You can also run either side independently with `npm run dev:server` (which star
 
 ### Production build and single-process loopback start
 
-Build the Vite client (`dist/client`) and TypeScript server (`dist/server`), then serve both from one loopback process:
+Build the Vite client (`dist/client`), TypeScript server (`dist/server`), and standalone stdio MCP server (`dist/mcp`), then serve the web UI and API from one loopback process:
 
 ```sh
 npm run build
 npm start
 ```
+
+To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.
 
 Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://127.0.0.1:43110/demo` for the labeled synthetic demo (zero ActivityWatch traffic), or query `http://127.0.0.1:43110/api/v1/health` (does not contact ActivityWatch). Read-only device discovery, bounded activity reads, canonical observed timeline reconstruction, and shared activity reports (capped at 14 days / 336 hours) are available at `/api/v1/devices`, `/api/v1/activity?deviceId=...&start=...&end=...`, `/api/v1/timeline?deviceId=...&date=YYYY-MM-DD` (or `start=...&end=...`), and `/api/v1/reports/summary?deviceId=...&date=YYYY-MM-DD&basis=edited` (or `start=...&end=...` with optional `projectId` and `categoryId`). Combined Observed/Edited timeline reads, organization catalog reads, assignment rule reads/previews/applies, revision history, UI session exchange, and authenticated mutations live at `/api/v1/session`, `/api/v1/edits/timeline`, `/api/v1/edits/organization`, `/api/v1/edits/projects`, `/api/v1/edits/categories`, `/api/v1/edits/overrides`, `/api/v1/edits/rules`, `/api/v1/edits/rules/preview`, `/api/v1/edits/revisions`, `/api/v1/edits/entries` (including `/:entryId/split` and `/merge`), `/api/v1/edits/hide`, `/api/v1/edits/correct`, `/api/v1/edits/restore`, and `/api/v1/edits/undo`.
 
@@ -48,7 +50,12 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
 | `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path (also checked for optional owner-only `config.json`). |
-| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, and `activityWatchApiKey`. |
+| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, and `mcpTokens`. |
+| `DAYSPLICE_MCP_TOKEN` | None | Optional single local MCP Bearer token (min 32 chars) registered on Fastify or consumed by the stdio MCP process (`DAYSPLICE_MCP_TOKEN_FILE` preferred for MCP). |
+| `DAYSPLICE_MCP_SCOPES` | Safe read-only defaults | Optional comma-separated user-granted scopes for `DAYSPLICE_MCP_TOKEN` on Fastify (sensitive scopes stay OFF unless explicitly listed). |
+| `DAYSPLICE_MCP_TOKEN_FILE` | None | Recommended owner-only (`0600` on POSIX) token file path read by the stdio MCP server (`npm run mcp`). |
+| `DAYSPLICE_URL` | `http://127.0.0.1:43110` | Loopback `http://` Daysplice Fastify origin targeted by the stdio MCP server (`npm run mcp`). |
+| `DAYSPLICE_MCP_TIMEOUT_MS` | `10000` (10s) | Request timeout for loopback Fastify calls made by the stdio MCP server (`500`–`60000` ms). |
 | `DAYSPLICE_CLIENT_DIST_DIR` | `./dist/client` | Injectable built client directory served in single-process mode. |
 | `DAYSPLICE_TIMEZONE` | Machine IANA timezone | Reporting timezone returned in service contracts. |
 | `DAYSPLICE_AW_URL` | `http://127.0.0.1:5600` | Injectable loopback ActivityWatch base URL (`http:` or `https:`, no credentials/query/fragment). |
@@ -147,6 +154,7 @@ Plain versioned JSON fixtures live under `fixtures/` (see [fixtures/README.md](f
 - `fixtures/contracts/rules.v1.json`: `/api/v1/edits/rules` ordered deterministic assignment ruleset v1.0 wire contract.
 - `fixtures/contracts/rules-preview.v1.json`: `/api/v1/edits/rules/preview` read-only dry-run diff and match explanation v1.0 wire contract.
 - `fixtures/contracts/report-summary.v1.json`: `/api/v1/reports/summary` shared activity report totals, breakdowns, and drill-down intervals v1.0 wire contract.
+- `fixtures/contracts/mcp-capabilities.v1.json`, `mcp-observed-activity.v1.json`, `mcp-edited-timeline.v1.json`, `mcp-rules.v1.json`, `mcp-report-summary.v1.json`: scoped, bounded, default-redacted local MCP `/api/v1/mcp/*` v1.0 wire contracts.
 - `fixtures/contracts/interval-vectors.v1.json`: runtime-independent inputs and expected interval outputs for adjacent merging, device isolation, overlaps, duplicate evidence, idle conflicts, missing coverage, midnight crossings, both DST transitions (23-hour and 25-hour days), sub-minute rounding, and arbitrary ranges.
 - `fixtures/synthetic/dense-week.v1.json`: deterministic 7-day multi-device synthetic ActivityWatch dataset (`2026-03-09` through `2026-03-15` in `America/New_York`) for fake-upstream testing, design reference screens, and demo mode.
 

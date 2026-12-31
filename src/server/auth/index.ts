@@ -1,4 +1,20 @@
 export {
+  computeMcpTokenSha256Hex,
+  createMcpTokenManager,
+  extractBearerToken,
+  generateLocalMcpToken,
+  mcpTokenConfigEntrySchema,
+  normalizeMcpTokenConfigs,
+  parseMcpScopesEnv,
+  type McpAuthResult,
+  type McpTokenConfigInput,
+  type McpTokenConfigOrNormalized,
+  type McpTokenManager,
+  type McpTokenManagerOptions,
+  type NormalizedMcpTokenRecord,
+  type VerifiedMcpPrincipal,
+} from "./mcpTokens.ts";
+export {
   createUiSessionManager,
   extractSessionIdFromCookieHeader,
   UI_BOOTSTRAP_HEADER_NAME,

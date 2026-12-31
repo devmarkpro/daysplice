@@ -1,9 +1,18 @@
+import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { assertValidReportingTimeZone } from "../domain/index.ts";
+import {
+  mcpTokenConfigEntrySchema,
+  normalizeMcpTokenConfigs,
+  parseMcpScopesEnv,
+  type McpTokenConfigInput,
+  type McpTokenConfigOrNormalized,
+  type NormalizedMcpTokenRecord,
+} from "./auth/mcpTokens.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
@@ -25,6 +34,7 @@ const localConfigFileSchema = z.strictObject({
   reportingTimeZone: z.string().min(1).optional(),
   activityWatchUrl: z.string().min(1).optional(),
   activityWatchApiKey: z.string().optional(),
+  mcpTokens: z.array(mcpTokenConfigEntrySchema).max(32).optional(),
 });
 
 export interface ActivityWatchAdapterConfig {
@@ -48,6 +58,7 @@ export interface ServerConfig {
   readonly activityWatchUrl: string;
   readonly activityWatchApiKey?: string;
   readonly uiBootstrapSecret?: string;
+  readonly mcpTokens: readonly NormalizedMcpTokenRecord[];
   readonly activityWatch: ActivityWatchAdapterConfig;
   readonly appVersion: string;
   readonly logger: boolean;
@@ -56,9 +67,10 @@ export interface ServerConfig {
 
 export type PublicServerConfig = Omit<
   ServerConfig,
-  "activityWatchApiKey" | "uiBootstrapSecret"
+  "activityWatchApiKey" | "uiBootstrapSecret" | "mcpTokens"
 > & {
   readonly hasActivityWatchApiKey: boolean;
+  readonly mcpTokenCount: number;
 };
 
 export interface ServerConfigOverrides {
@@ -71,6 +83,7 @@ export interface ServerConfigOverrides {
   readonly activityWatchUrl?: string;
   readonly activityWatchApiKey?: string;
   readonly uiBootstrapSecret?: string;
+  readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly localConfigPath?: string;
   readonly appVersion?: string;
@@ -338,6 +351,80 @@ interface LocalConfigFileData {
   readonly reportingTimeZone?: string;
   readonly activityWatchUrl?: string;
   readonly activityWatchApiKey?: string;
+  readonly mcpTokens?: readonly McpTokenConfigInput[];
+}
+
+const MAX_LOCAL_CONFIG_FILE_BYTES = 1_048_576;
+
+function readOwnerOnlyFileUtf8(
+  filePath: string,
+  label: string,
+  maxBytes: number,
+  required: boolean,
+): string | null {
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, openFlags);
+  } catch (error: unknown) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code: unknown }).code)
+        : "";
+    if (code === "ENOENT") {
+      if (required) {
+        throw new Error(`Configured ${label} was not found: "${filePath}".`, { cause: error });
+      }
+      return null;
+    }
+    if (code === "ELOOP") {
+      throw new Error(`${label} must not be a symbolic link: "${filePath}".`, { cause: error });
+    }
+    throw new Error(`Unable to open ${label}: "${filePath}".`, { cause: error });
+  }
+
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error(`${label} path must be a regular file: "${filePath}".`);
+    }
+
+    if (process.platform !== "win32") {
+      if ((stat.mode & 0o077) !== 0) {
+        throw new Error(
+          `${label} "${filePath}" has overly broad permissions. Restrict it to owner-only access with "chmod 600".`,
+        );
+      }
+      if (typeof process.getuid === "function" && stat.uid !== process.getuid()) {
+        throw new Error(`${label} "${filePath}" must be owned by the current user.`);
+      }
+    }
+
+    if (stat.size > maxBytes) {
+      throw new Error(`${label} "${filePath}" exceeds the ${String(maxBytes)}-byte safety limit.`);
+    }
+
+    const buf = Buffer.allocUnsafe(Math.min(maxBytes + 1, Math.max(stat.size + 1, 1024)));
+    let totalRead = 0;
+    while (true) {
+      const remaining = Math.min(buf.length - totalRead, maxBytes + 1 - totalRead);
+      if (remaining <= 0) {
+        break;
+      }
+      const bytesRead = fs.readSync(fd, buf, totalRead, remaining, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      totalRead += bytesRead;
+      if (totalRead > maxBytes) {
+        throw new Error(`${label} "${filePath}" exceeds the ${String(maxBytes)}-byte safety limit.`);
+      }
+    }
+
+    return buf.subarray(0, totalRead).toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function loadLocalConfigFile(
@@ -350,27 +437,19 @@ function loadLocalConfigFile(
     ? path.resolve(cwd, explicitPath.trim())
     : path.join(dataDir, "config.json");
 
-  if (!fs.existsSync(filePath)) {
-    if (isExplicit) {
-      throw new Error(`Configured local config file was not found: "${filePath}".`);
-    }
+  const rawText = readOwnerOnlyFileUtf8(
+    filePath,
+    "Local config file",
+    MAX_LOCAL_CONFIG_FILE_BYTES,
+    isExplicit,
+  );
+  if (rawText === null) {
     return {};
-  }
-
-  const stat = fs.statSync(filePath);
-  if (!stat.isFile()) {
-    throw new Error(`Local config path must be a regular file: "${filePath}".`);
-  }
-
-  if (process.platform !== "win32" && (stat.mode & 0o077) !== 0) {
-    throw new Error(
-      `Local config file "${filePath}" has overly broad permissions. Restrict it to owner-only access with "chmod 600".`,
-    );
   }
 
   let rawJson: unknown;
   try {
-    rawJson = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    rawJson = JSON.parse(rawText);
   } catch {
     throw new Error(`Local config file "${filePath}" does not contain valid JSON.`);
   }
@@ -378,7 +457,7 @@ function loadLocalConfigFile(
   const parsed = localConfigFileSchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new Error(
-      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey).`,
+      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens).`,
     );
   }
 
@@ -386,6 +465,7 @@ function loadLocalConfigFile(
     reportingTimeZone?: string;
     activityWatchUrl?: string;
     activityWatchApiKey?: string;
+    mcpTokens?: readonly McpTokenConfigInput[];
   } = {};
   if (parsed.data.reportingTimeZone !== undefined) {
     result.reportingTimeZone = parsed.data.reportingTimeZone;
@@ -395,6 +475,9 @@ function loadLocalConfigFile(
   }
   if (parsed.data.activityWatchApiKey !== undefined) {
     result.activityWatchApiKey = parsed.data.activityWatchApiKey;
+  }
+  if (parsed.data.mcpTokens !== undefined) {
+    result.mcpTokens = parsed.data.mcpTokens;
   }
   return result;
 }
@@ -516,11 +599,41 @@ function resolveActivityWatchAdapterConfig(
   };
 }
 
+function resolveMcpTokenConfigs(
+  overrideTokens: readonly McpTokenConfigOrNormalized[] | undefined,
+  localConfigTokens: readonly McpTokenConfigInput[] | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): readonly NormalizedMcpTokenRecord[] {
+  if (overrideTokens !== undefined) {
+    return normalizeMcpTokenConfigs(overrideTokens);
+  }
+
+  const combined: McpTokenConfigInput[] = [...(localConfigTokens ?? [])];
+  const envToken = normalizeOptionalSecret(env["DAYSPLICE_MCP_TOKEN"], "MCP local token");
+  if (envToken !== undefined) {
+    const envScopes = parseMcpScopesEnv(env["DAYSPLICE_MCP_SCOPES"]);
+    combined.push({
+      id: "env-local",
+      label: "Environment Local MCP Token",
+      token: envToken,
+      scopes: [...envScopes],
+    });
+  }
+
+  return normalizeMcpTokenConfigs(combined);
+}
+
 export function toPublicServerConfig(config: ServerConfig): PublicServerConfig {
-  const { activityWatchApiKey, uiBootstrapSecret: _uiBootstrapSecret, ...rest } = config;
+  const {
+    activityWatchApiKey,
+    uiBootstrapSecret: _uiBootstrapSecret,
+    mcpTokens,
+    ...rest
+  } = config;
   return {
     ...rest,
     hasActivityWatchApiKey: activityWatchApiKey !== undefined,
+    mcpTokenCount: mcpTokens.length,
   };
 }
 
@@ -572,6 +685,7 @@ export function resolveServerConfig(
     overrides.uiBootstrapSecret ?? env["DAYSPLICE_UI_BOOTSTRAP_SECRET"],
     "UI bootstrap secret",
   );
+  const mcpTokens = resolveMcpTokenConfigs(overrides.mcpTokens, localConfig.mcpTokens, env);
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
   const logger = overrides.logger ?? parseBoolean(env["DAYSPLICE_LOG"], false);
@@ -587,6 +701,7 @@ export function resolveServerConfig(
     activityWatchUrl,
     ...(activityWatchApiKey !== undefined ? { activityWatchApiKey } : {}),
     ...(uiBootstrapSecret !== undefined ? { uiBootstrapSecret } : {}),
+    mcpTokens,
     activityWatch,
     appVersion,
     logger,

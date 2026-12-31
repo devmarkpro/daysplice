@@ -20,6 +20,7 @@ import {
   EDIT_RULES_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
+  MCP_ENDPOINT_PREFIX,
   parseApiErrorResponseV1,
   SESSION_ENDPOINT_PATH,
   type ApiErrorCodeV1,
@@ -30,7 +31,9 @@ import {
   type ActivityWatchAdapter,
 } from "./activitywatch/index.ts";
 import {
+  createMcpTokenManager,
   createUiSessionManager,
+  type McpTokenManager,
   type UiSessionManager,
 } from "./auth/index.ts";
 import { isLoopbackHost, type ServerConfig } from "./config.ts";
@@ -47,6 +50,7 @@ export interface CreateAppOptions {
   readonly timelineRepository?: TimelineStorageRepository;
   readonly uiSessionManager?: UiSessionManager;
   readonly uiBootstrapSecret?: string;
+  readonly mcpTokenManager?: McpTokenManager;
 }
 
 const POST_ONLY_EDIT_PATHS = new Set<string>([
@@ -141,13 +145,23 @@ function isAllowedLoopbackOrigin(originHeader: string, hostHeader: string): bool
   }
 }
 
-function decodeRequestPathname(rawUrl: string): string {
+function tryDecodeRequestPathname(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl, "http://127.0.0.1");
-    return decodeURIComponent(parsed.pathname);
+    const decoded = decodeURIComponent(parsed.pathname);
+    return path.posix.normalize(decoded);
   } catch {
-    return rawUrl;
+    return null;
   }
+}
+
+function decodeRequestPathname(rawUrl: string): string {
+  const decoded = tryDecodeRequestPathname(rawUrl);
+  if (decoded !== null) {
+    return decoded;
+  }
+  const queryIdx = rawUrl.indexOf("?");
+  return queryIdx >= 0 ? rawUrl.slice(0, queryIdx) : rawUrl;
 }
 
 function sanitizeLogPathname(rawUrl: string): string {
@@ -211,9 +225,14 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
 
 const STATE_CHANGING_METHODS = new Set<string>(["POST", "PATCH", "DELETE", "PUT"]);
 
+function isMcpPathname(pathname: string): boolean {
+  return pathname === MCP_ENDPOINT_PREFIX || pathname.startsWith(`${MCP_ENDPOINT_PREFIX}/`);
+}
+
 function enforceApiPolicy(
   request: FastifyRequest,
   reply: FastifyReply,
+  mcpTokens: McpTokenManager,
 ): FastifyReply | undefined {
   reply.header("Cache-Control", "no-store");
 
@@ -257,6 +276,15 @@ function enforceApiPolicy(
       403,
       "forbidden",
       "Mutation API requests require a same-origin loopback Origin header.",
+    );
+  }
+
+  if (!isMcpPathname(pathname) && mcpTokens.isMcpTokenPresentation(request)) {
+    return sendApiError(
+      reply,
+      403,
+      "forbidden",
+      "MCP tokens may only access scoped /api/v1/mcp/* routes.",
     );
   }
 
@@ -346,6 +374,8 @@ export async function createApp(
             "req.headers['x-api-key']",
             "req.headers['x-daysplice-csrf']",
             "req.headers['x-daysplice-bootstrap']",
+            "req.headers['x-daysplice-scopes']",
+            "req.headers['x-mcp-scopes']",
             "res.headers['set-cookie']",
             "headers.authorization",
             "headers.cookie",
@@ -356,6 +386,10 @@ export async function createApp(
             "*.uiBootstrapSecret",
             "*.bootstrapSecret",
             "*.apiKey",
+            "*.mcpTokens",
+            "*.token",
+            "*.tokenHash",
+            "*.tokenSha256",
             "*.csrfToken",
             "*.sessionId",
             "*.title",
@@ -364,6 +398,12 @@ export async function createApp(
             "*.url",
             "*.note",
             "*.notes",
+            "*.pattern",
+            "*.patterns",
+            "*.conditions",
+            "*.rules",
+            "*.matchedConditions",
+            "*.assignmentExplanation",
             "*.windowEvents",
             "*.idleEvents",
             "*.spans",
@@ -403,6 +443,21 @@ export async function createApp(
   const app = Fastify({
     logger: loggerConfig,
     forceCloseConnections: "idle",
+    routerOptions: {
+      onBadUrl(_badPath, _req, res) {
+        const body = JSON.stringify(
+          parseApiErrorResponseV1({
+            contractVersion: CONTRACT_VERSION,
+            code: "invalid-request",
+            message: "Malformed percent-encoding in request path.",
+          }),
+        );
+        res.statusCode = 400;
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(body);
+      },
+    },
   });
 
   // Gracefully drain in-flight keep-alive connections once app.close() starts (preClose)
@@ -445,6 +500,13 @@ export async function createApp(
       ...(bootstrapSecret !== undefined ? { bootstrapSecret } : {}),
     });
 
+  const mcpTokens =
+    options.mcpTokenManager ??
+    createMcpTokenManager({
+      tokens: config.mcpTokens,
+      now: config.now,
+    });
+
   const repoLifecycle = createRepositoryLifecycle(config, options.timelineRepository);
   await repoLifecycle.openExistingIfPresent();
 
@@ -464,6 +526,15 @@ export async function createApp(
     const hostname = extractHostnameFromHostHeader(hostHeader);
     if (hostname === null || !isLoopbackHost(hostname)) {
       return sendApiError(reply, 403, "forbidden", "Host header must target loopback.");
+    }
+
+    if (tryDecodeRequestPathname(request.url) === null) {
+      return sendApiError(
+        reply,
+        400,
+        "invalid-request",
+        "Malformed percent-encoding in request path.",
+      );
     }
   });
 
@@ -523,15 +594,17 @@ export async function createApp(
   // absolute-form targets matching any API route always run Origin/method/no-store checks
   await app.register(async (apiApp) => {
     apiApp.addHook("onRequest", async (request, reply) => {
-      return enforceApiPolicy(request, reply);
+      return enforceApiPolicy(request, reply, mcpTokens);
     });
 
     registerApiRoutes(apiApp, {
       appVersion: config.appVersion,
       reportingTimeZone: config.reportingTimeZone,
+      maxRangeMs: config.activityWatch.maxRangeMs,
       now: config.now,
       activityWatchAdapter,
       uiSessions,
+      mcpTokens,
       getRepositoryForRead: repoLifecycle.getForRead,
       getRepositoryForWrite: repoLifecycle.getForWrite,
     });
@@ -589,9 +662,15 @@ export async function createApp(
     const pathname = decodeRequestPathname(request.url);
 
     if (isApiPathname(pathname)) {
-      const rejected = enforceApiPolicy(request, reply);
+      const rejected = enforceApiPolicy(request, reply, mcpTokens);
       if (rejected !== undefined) {
         return rejected;
+      }
+      if (isMcpPathname(pathname)) {
+        const auth = mcpTokens.verifyRequest(request);
+        if (!auth.ok) {
+          return sendApiError(reply, auth.status, auth.code, auth.message);
+        }
       }
       return sendApiError(reply, 404, "not-found", "API route not found.");
     }
