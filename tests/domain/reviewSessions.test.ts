@@ -78,6 +78,41 @@ function report(intervals: ReportSourceInterval[], coverageSpans: ReportCoverage
 }
 
 describe("session review", () => {
+  it("keeps a leading glance with sustained work and counts short idle detours correctly", () => {
+    const groups = reviewSessions(
+      [active(0, 15000, "Chat"), active(15000, 1515000)],
+      date,
+      EMPTY_ORGANIZATION_FILTER,
+    );
+    expect.soft(groups).toHaveLength(1);
+    const intervals = [
+      { ...interval(0, 1200000, "Studio"), categoryId: "dev" },
+      interval(1230001, 1230501, "Browser"),
+      { ...interval(1230501, 2430501, "research.test", true), categoryId: "research" },
+    ];
+    const data = report(intervals, [
+      { ...bounds(1200000, 1200001), kind: "unknown", localDate: date },
+      { ...bounds(1200001, 1230001), kind: "idle", localDate: date },
+    ]);
+    expect(computeFocusAnalysis(data).totalContextChanges).toBe(1);
+  });
+  it("labels the rated share and does not grade unclassified bins", () => {
+    const focus = computeFocusAnalysis(
+      report([{ ...interval(0, 20000, "Editor"), categoryId: "dev" }, interval(20000, 1200000, "Chat")]),
+    );
+    expect(focus.summaries[0]?.text).toContain("20s scored");
+    expect(focus.scoredActiveMs).toBe(20000);
+  });
+  it("ranks categories independently from tools and counts only matched time", () => {
+    const spans = [
+      { ...active(0, 10000), categoryId: "Research" },
+      { ...active(10000, 150000), categoryId: "Meeting" },
+    ];
+    const [group] = reviewSessions(spans, date, { projectId: null, categoryId: "Meeting" });
+    expect(group?.categories.map((c) => c.ms)).toEqual([140000, 10000]);
+    expect(group?.tools.map((c) => c.ms)).toEqual([150000]);
+    expect(group?.totals.matching).toBe(140000);
+  });
   it("keeps exact active duration, separates breaks and never drops a member", () => {
     const spans: EditedTimelineSpan[] = [
       active(0, 10000),
@@ -86,8 +121,8 @@ describe("session review", () => {
       unknown(21000, 21002),
       active(21002, 24000),
       { kind: "idle", ...bounds(24000, 27000), sourceEventIds: [] },
-      active(27000, 28000),
-      active(28000, 208000, "Docs"),
+      active(27000, 207000),
+      active(207000, 387000, "Docs"),
     ];
     const groups = reviewSessions(spans, date, EMPTY_ORGANIZATION_FILTER);
     expect(groups.map((g) => g.members.length)).toEqual([3, 1, 1, 1, 1, 1]);

@@ -22,6 +22,7 @@ import {
   formatLocalWeekRangeLabel,
   getLocalDateTimeInputParts,
   getLocalWeekDates,
+  getTimelineSpanSelectionKey,
   getZonedDateTimeParts,
   sliceWeeklyEditedTimeline,
   type ReportRangePreset,
@@ -355,13 +356,23 @@ export function DayReview({
     });
   }, [review.rangeView, readyTimeline, currentWeekStartDate]);
 
+  const [dayAnchor,setDayAnchor]=useState<string|null>(null);
   const [scale, setScale] = useState<Partial<Record<TimelineRangeView, boolean>>>({});
-  const overview = readyTimeline !== null && (scale[review.rangeView] ??
-    preferOverview(readyTimeline[review.viewBasis].spans, review.rangeView === "week"));
+  const [initialScale, setInitialScale] = useState<{visit:string;grouped:boolean}|null>(null);
+  const visit = readyTimeline && JSON.stringify([review.mode,review.rangeView,readyTimeline.device.deviceId,readyTimeline.range.start]);
+  // Only the first successful read chooses a scale. A save can change the row count substantially.
+  if (readyTimeline && visit && initialScale?.visit !== visit) {
+    setInitialScale({visit,grouped:preferOverview(readyTimeline[review.viewBasis].spans,review.rangeView === "week")});
+  }
+  const overview = readyTimeline !== null && (scale[review.rangeView] ?? initialScale?.grouped ?? false);
   const inspectRequested = useRef(false);
   function changeScale(grouped: boolean) {
     if (review.rangeView === "day") dayScrollYRef.current = null;
     else weekScrollPosRef.current = null;
+    if (grouped && review.rangeView === "day" && selectedInterval && readyTimeline) {
+      const selected=readyTimeline[review.viewBasis].spans.find(span=>getTimelineSpanSelectionKey(span)===selectedInterval.selectionKey);
+      if (selected) setDayAnchor(selected.start);
+    }
     setScale(previous => ({ ...previous, [review.rangeView]: grouped }));
   }
   function inspectMember(next: SelectedIntervalRef) {
@@ -450,6 +461,7 @@ export function DayReview({
   function switchSource(mode: ReviewMode) {
     setReportReturnContext(null);
     setRestoredReportSnapshot(null);
+    setDayAnchor(null);
     review.setMode(mode);
   }
 
@@ -759,7 +771,7 @@ export function DayReview({
         return;
       }
     }
-    const panel = panelRef.current;
+    const panel = pending.dataset["editScope"] === "sessions" && review.rangeView === "week" && !hideSummary ? railRef.current : panelRef.current;
     if (pending.dataset["editStart"] && panel) {
       if (restoreIntervalFocus(panel, pending, correctionId)) return;
       // Compare replaces both tables while its second read catches up.
@@ -777,6 +789,7 @@ export function DayReview({
     newEntryButtonRef.current?.focus({ preventScroll: true });
   }, [
     reportEdit.requested,
+    review.rangeView,
     hideSummary,
     activeEditorSession,
     organizationPanelOpen,
@@ -1194,13 +1207,18 @@ export function DayReview({
             })}
             clearError={review.clearMutationError}
             onCreate={(payload) => review.createEntry(payload)}
-            onUpdate={(entryId, payload) => review.updateEntry(entryId, payload)}
+            onUpdate={(entryId, payload) => review.updateEntry(entryId, payload, {
+              onEntrySaved: () => {
+                if (overview && review.rangeView === "day" && payload.start) setDayAnchor(payload.start);
+              },
+            })}
             onCorrect={(payload) => {
               if (activeEditorSession.mode === "correct" && payload.label === activeEditorSession.initialLabel.trim() &&
                 !payload.note && payload.start === payload.anchorStart && payload.end === payload.anchorEnd) {
                 const project = payload.projectId !== undefined && payload.projectId !== (activeEditorSession.initialProjectId ?? null);
                 const category = payload.categoryId !== undefined && payload.categoryId !== (activeEditorSession.initialCategoryId ?? null);
-                if (project || category) return review.setSpanFieldOverride({
+                if (!project && !category) return Promise.resolve(true);
+                return review.setSpanFieldOverride({
                   deviceId: payload.deviceId, start: payload.start, end: payload.end,
                   sourceAnchors: [...payload.sourceAnchors],
                   ...(project ? {project:{mode:"manual", value:payload.projectId ?? null}} : {}),
@@ -1212,7 +1230,8 @@ export function DayReview({
                 sourceAnchors: [...payload.sourceAnchors],
               }, {
                 onEntrySaved: (id) => {
-                  if (review.rangeView === "reports") savedCorrectionIdRef.current = id;
+                  if (review.rangeView === "reports" || overview) savedCorrectionIdRef.current = id;
+                  if (overview && review.rangeView === "day") setDayAnchor(payload.start);
                   if (review.rangeView === "week" && selectedInterval) {
                     const key = `entry:${id}`;
                     setSelectedInterval({localDate: selectedInterval.localDate, selectionKey: key, continuationGroupId: key});
@@ -1423,9 +1442,9 @@ export function DayReview({
         )}
 
         {overview && review.rangeView === "week" && slicedWeek ? (
-          <WeekOverview key={groupKey} {...groupedProps} week={slicedWeek} basis={review.viewBasis} today={review.todayDate} onDate={handleSelectDate} scrollRef={weekScrollPosRef} onScrollPosition={pos=>{weekScrollPosRef.current=pos}} />
+          <WeekOverview inspectorHost={hideSummary?null:inspectorHost} selectedDate={review.selectedDate} key={groupKey} {...groupedProps} week={slicedWeek} basis={review.viewBasis} today={review.todayDate} onDate={handleSelectDate} scrollRef={weekScrollPosRef} onScrollPosition={pos=>{weekScrollPosRef.current=pos}} />
         ) : overview && review.rangeView === "day" && review.selectedDate && !showEmptyState ? (
-          <DaySessions key={groupKey} {...groupedProps} date={review.selectedDate} scrollRef={dayScrollYRef} onScrollPosition={top=>{dayScrollYRef.current={page:false,top}}} />
+          <DaySessions anchor={dayAnchor} onAnchor={setDayAnchor} key={groupKey} {...groupedProps} date={review.selectedDate} scrollRef={dayScrollYRef} onScrollPosition={top=>{dayScrollYRef.current={page:false,top}}} />
         ) : review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
           <WeekTimelineGrid
             inspectorHost={hideSummary ? null : inspectorHost}
@@ -1723,7 +1742,7 @@ export function DayReview({
                   aria-label="Device"
                   value={review.selectedDeviceId ?? ""}
                   disabled={deviceList.length === 0}
-                  onChange={(event) => review.setDeviceId(event.target.value)}
+                  onChange={(event) => { setDayAnchor(null); review.setDeviceId(event.target.value); }}
                 >
                   {deviceList.length === 0 ? (
                     <option value="">No devices</option>

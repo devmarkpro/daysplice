@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { DayspliceClient } from "../api/index.ts";
 import type { ReportSourceIntervalV1, ReportSummaryResponseV1 } from "../../contracts/index.ts";
 import {
   dayRibbons,
   ribbonGroup,
+  ribbonLegend,
   type RibbonKey,
   type ComparisonKey,
   focusRhythm,
@@ -92,7 +93,9 @@ export function ReportInsights({ focus, load, onChangeDates, onRefresh, ...data 
 }
 
 function Ribbons({ report, showChart, selection, change, ...table }: InsightData) {
-  const unclassified = report.totals.filteredActiveMs > 0 && report.totals.unassignedCategoryMs === report.totals.filteredActiveMs;
+  const unclassified =
+    report.totals.filteredActiveMs > 0 &&
+    report.totals.unassignedCategoryMs === report.totals.filteredActiveMs;
   const { ribbonKey: key = unclassified ? "tool" : "category", ribbonDate: date } = selection;
   const rows = useMemo(() => dayRibbons(report, key), [report, key]);
   const busiest = rows.reduce<(typeof rows)[number] | undefined>(
@@ -121,8 +124,8 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
     };
   });
   const groups = new Map(legend.map((item) => [item.id, item]));
-  const top = legend.length > 10 ? legend.slice(0,5) : legend;
-  const remaining = legend.slice(top.length);
+  const { top, remaining, otherMs } = ribbonLegend(legend);
+  const pattern = useId();
   function group(span: ReportSourceIntervalV1) {
     const id = ribbonGroup(span, key);
     return (id && groups.get(id)) || { label: "Unassigned", color: "var(--ds-category-unassigned)" };
@@ -194,48 +197,83 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
                   {hours !== 24 && ` (${hours}h)`}
                 </button>
                 <div className={css.track}>
-                  {segments.length>80 ? <button type="button" className={css.denseTrack} aria-label={`Inspect activity on ${formatShortLocalDateLabel(localDate,zone)}`} onClick={()=>change({ribbonDate:localDate})}>
-                    <svg viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true">
-                      {segments.map(({span,from,width})=> <rect key={`${span.kind}:${span.start}`} x={from*1440} y={span.kind==="idle"?9:0} width={width*1440} height={span.kind==="idle"?6:24} fill={"id" in span ? group(span).color : span.kind==="idle"?"var(--ds-chart-idle)":"var(--ds-edge-strong)"}/>)}
-                    </svg>
-                  </button> : segments.map(({ span, from, width }) => {
-                    const position = { left: `${from * 100}%`, width: `${width * 100}%` };
-                    const time = formatLocalDateTimePreview(span.start, zone, localDate);
-                    if (!("id" in span))
+                  {segments.length > 80 ? (
+                    <button
+                      type="button"
+                      className={css.denseTrack}
+                      aria-label={`Inspect activity on ${formatShortLocalDateLabel(localDate, zone)}`}
+                      onClick={() => change({ ribbonDate: localDate })}
+                    >
+                      <svg viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true">
+                        <defs>
+                          <pattern
+                            id={`${pattern}-${localDate}`}
+                            patternUnits="userSpaceOnUse"
+                            width="6"
+                            height="6"
+                            patternTransform="rotate(30)"
+                          >
+                            <rect width="2" height="6" fill="var(--ds-edge-strong)" />
+                          </pattern>
+                        </defs>
+                        {segments.map(({ span, from, width }) => (
+                          <rect
+                            key={`${span.kind}:${span.start}`}
+                            x={from * 1440}
+                            y={span.kind === "idle" ? 9 : 0}
+                            width={width * 1440}
+                            height={span.kind === "idle" ? 6 : 24}
+                            fill={
+                              "id" in span
+                                ? group(span).color
+                                : span.kind === "idle"
+                                  ? "var(--ds-chart-idle)"
+                                  : `url(#${pattern}-${localDate})`
+                            }
+                          />
+                        ))}
+                      </svg>
+                    </button>
+                  ) : (
+                    segments.map(({ span, from, width }) => {
+                      const position = { left: `${from * 100}%`, width: `${width * 100}%` };
+                      const time = formatLocalDateTimePreview(span.start, zone, localDate);
+                      if (!("id" in span))
+                        return (
+                          <span
+                            key={`${span.kind}:${span.start}`}
+                            className={css[span.kind]}
+                            style={position}
+                            title={`${time} · ${span.kind} · ${formatDurationMs(span.durationMs)}`}
+                          />
+                        );
+                      const { label: groupName, color } = group(span);
+                      const label = [
+                        time,
+                        span.label,
+                        ...(groupName === span.label ? [] : [groupName]),
+                        formatDurationMs(span.durationMs),
+                      ].join(" · ");
                       return (
-                        <span
-                          key={`${span.kind}:${span.start}`}
-                          className={css[span.kind]}
-                          style={position}
-                          title={`${time} · ${span.kind} · ${formatDurationMs(span.durationMs)}`}
+                        <button
+                          key={span.id}
+                          type="button"
+                          tabIndex={-1}
+                          title={label}
+                          aria-label={`Open ${formatShortLocalDateLabel(localDate, zone)} ${label}`}
+                          style={{ ...position, background: color }}
+                          onClick={(event) => {
+                            if (
+                              event.currentTarget.offsetWidth < 24 ||
+                              window.matchMedia?.("(pointer: coarse)").matches
+                            ) {
+                              change({ ribbonDate: localDate });
+                            } else table.onOpenIntervalInDayView(span);
+                          }}
                         />
                       );
-                    const { label: groupName, color } = group(span);
-                    const label = [
-                      time,
-                      span.label,
-                      ...(groupName === span.label ? [] : [groupName]),
-                      formatDurationMs(span.durationMs),
-                    ].join(" · ");
-                    return (
-                      <button
-                        key={span.id}
-                        type="button"
-                        tabIndex={-1}
-                        title={label}
-                        aria-label={`Open ${formatShortLocalDateLabel(localDate, zone)} ${label}`}
-                        style={{ ...position, background: color }}
-                        onClick={(event) => {
-                          if (
-                            event.currentTarget.offsetWidth < 24 ||
-                            window.matchMedia?.("(pointer: coarse)").matches
-                          ) {
-                            change({ ribbonDate: localDate });
-                          } else table.onOpenIntervalInDayView(span);
-                        }}
-                      />
-                    );
-                  })}
+                    })
+                  )}
                 </div>
                 <strong>{formatDurationMs(filteredActiveMs)}</strong>
               </div>
@@ -249,9 +287,24 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
               </span>
             ))}
           </div>
-          {remaining.length>0 && <details><summary>Other ({remaining.length}) · {formatDurationMs(remaining.reduce((total,item)=>total+item.time,0))}</summary>
-            <div className={css.legend}>{remaining.map(item=><span key={item.id}><i style={{background:item.color}}/>{item.label} · {formatDurationMs(item.time)}</span>)}</div></details>}
-          {unclassified && key==="tool" && <p className={styles.metaText}>No categories assigned. Showing tools from captured activity.</p>}
+          {remaining.length > 0 && (
+            <details>
+              <summary>
+                Other ({remaining.length}) · {formatDurationMs(otherMs)}
+              </summary>
+              <div className={css.legend}>
+                {remaining.map((item) => (
+                  <span key={item.id}>
+                    <i style={{ background: item.color }} />
+                    {item.label} · {formatDurationMs(item.time)}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
+          {unclassified && key === "tool" && (
+            <p className={styles.metaText}>No categories assigned. Showing tools from captured activity.</p>
+          )}
           <p className={styles.metaText}>
             Select a date or a short block for details. On touchscreens, tap a block to inspect the day.
             Each row spans midnight to midnight.
@@ -316,7 +369,9 @@ function Rhythm({
   if (!bins.some((bin) => bin.count))
     return (
       <p className={styles.metaText}>
-        {focus.totalActiveMs ? "No scored intervals for this grouping. Choose App / site under Focus or assign categories." : "No scored intervals in this range. Idle and unknown time are not scores of zero."}
+        {focus.totalActiveMs
+          ? "No scored intervals for this grouping. Choose App / site under Focus or assign categories."
+          : "No scored intervals in this range. Idle and unknown time are not scores of zero."}
       </p>
     );
   return (

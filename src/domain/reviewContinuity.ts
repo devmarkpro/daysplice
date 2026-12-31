@@ -1,6 +1,10 @@
 import type { ReportCoverageSpan, ReportSourceInterval } from "./reports.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 
+// The adapter parses to millisecond instants and rounds the end separately.
+// Limit tolerance to one unit of that precision, never a polling interval.
+export const WATCHER_SEAM_MS = 1;
+
 interface ContinuityInput {
   intervals: readonly ReportSourceInterval[];
   coverageSpans?: readonly ReportCoverageSpan[] | undefined;
@@ -11,7 +15,7 @@ interface ContinuityInput {
 export function reviewContinuity(input: ContinuityInput) {
   const seams = new Map<string, string>();
   for (const span of input.coverageSpans ?? []) {
-    if (span.kind !== "unknown" || span.durationMs !== 1) continue;
+    if (span.kind !== "unknown" || span.durationMs !== WATCHER_SEAM_MS) continue;
     const incomplete = input.incompleteRanges?.some(
       (range) =>
         parseIsoInstantMs(range.start) < parseIsoInstantMs(span.end) &&
@@ -47,5 +51,5 @@ export function reviewContinuity(input: ContinuityInput) {
     if (last) previous.set(item.id, last);
     last = item;
   }
-  return { previous, fallback };
+  return { previous, fallback, seams };
 }

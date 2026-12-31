@@ -26,8 +26,13 @@ Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173
 
 ## Review your time
 
-Start in Day, choose a point on the time strip and select **Edit** beside an interval.
-In Week, use **Jump** to skip to an hour and select a block to see its details.
+Busy days open in **Sessions** and busy weeks in **Overview**.
+Expand a session or select a half hour to see its activity, then edit one interval or choose **Inspect** to locate it in **Intervals**.
+Changing only a captured interval's category or project keeps its original app or site.
+For repeated assignments, use **Rules** to preview the effect before applying a rule.
+
+In **Intervals**, choose a point on the Day strip and select **Edit** beside an interval.
+In the detailed Week grid, use **Jump** to skip to an hour and select a block to see its details.
 Choose **Full width timeline** to hide the summary on desktop.
 
 You can create a project or category while editing an entry.

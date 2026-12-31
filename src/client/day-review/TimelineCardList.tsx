@@ -40,6 +40,7 @@ import {
   getTimelineSpanContinuationGroupId,
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
+  isWatcherSeam,
   matchesOrganizationFilter,
   type TimelineGestureKind,
   type TimelineGesturePreview,
@@ -368,7 +369,7 @@ function TimelineRowFrame({
         />
       )}
       <span className={styles.rulerTick} aria-hidden="true">
-        {startTime}
+        {startTime.split(".")[0]}
       </span>
       {children}
     </li>
@@ -1490,7 +1491,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
             {startTime} – {endTime}
           </span>
           <span className={styles.cardDuration}>{durationLabel}</span>
-          {editHandlers !== undefined && (
+          {editHandlers !== undefined && !isWatcherSeam(span) && (
             <div className={styles.gapActions}>
               <button
                 type="button"

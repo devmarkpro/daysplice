@@ -28,7 +28,7 @@ import { CategoryTreemapSection } from "./CategoryTreemapSection.tsx";
 import type { EChartsBarItem } from "./EChartsBarPrototype.tsx";
 import { colorVarForCategoryColor } from "./echartsTheme.ts";
 import { FocusAnalysisSection } from "./FocusAnalysisSection.tsx";
-import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { formatAttributionKindBadge, ReportIntervalsTable, ReportPages } from "./ReportIntervalsTable.tsx";
 import { ReportSankeySection } from "./ReportSankeySection.tsx";
 import styles from "./ReportsWorkspace.module.css";
 import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
@@ -66,6 +66,7 @@ export type ReportDrilldownSelection =
 
 export interface ReportUiSnapshot {
   readonly insight?: InsightSelection;
+  readonly pages?: Readonly<Record<string,number>>;
   readonly displayMode?: ReportDisplayMode;
   readonly dimension: ReportDimension;
   readonly drilldown: ReportDrilldownSelection | null;
@@ -297,7 +298,10 @@ export function ReportsWorkspace({
   const report = reportResource?.status === "ready" ? reportResource.data : null;
   const unclassified = report && report.totals.filteredActiveMs > 0 && report.totals.filteredActiveMs === report.totals.unassignedCategoryMs;
   const dimension = chosenDimension ?? (unclassified ? "attribution" : "categories");
+  if (report && chosenDimension === undefined) setDimension(dimension);
+  const [pages,setPages] = useState<Readonly<Record<string,number>>>(initialSnapshot?.pages??{});
   const [insight, setInsight] = useState<InsightSelection>(initialSnapshot?.insight ?? { view: "ribbons" });
+  if (report && insight.ribbonKey === undefined) setInsight({...insight,ribbonKey:unclassified?"tool":"category"});
   const focus = useMemo(() => report && computeFocusAnalysis({
     reportingTimeZone: report.reportingTimeZone,
     rangeStart: report.range.start,
@@ -631,6 +635,7 @@ export function ReportsWorkspace({
   function openIntervalWithSnapshot(interval: ReportSourceIntervalV1): void {
     onOpenIntervalInDayView(interval, {
       insight,
+      pages,
       displayMode,
       dimension,
       drilldown: activeDrilldown,
@@ -649,6 +654,7 @@ export function ReportsWorkspace({
   }
 
   return (
+    <ReportPages.Provider value={{pages,change:(key,page)=>setPages(previous=>({...previous,[key]:page}))}}>
     <div className={styles.reportsWorkspace} data-testid="reports-workspace">
       <section className={styles.controlsPanel} aria-label="Report range and display controls">
         <div className={styles.controlsTopRow}>
@@ -1163,6 +1169,7 @@ export function ReportsWorkspace({
         </>
       )}
     </div>
+    </ReportPages.Provider>
   );
 }
 

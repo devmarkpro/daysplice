@@ -1,3 +1,4 @@
+import { WATCHER_SEAM_MS } from "./reviewContinuity.ts";
 import type { EditedTimelineSpan } from "./editedTimeline.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 import {
@@ -10,7 +11,7 @@ import { getTimelineSpanSelectionKey, type WeeklyTimelineSliceResult } from "./w
 
 // Presentation only: a watcher boundary is never counted as work or removed from the evidence.
 export function isWatcherSeam(span: EditedTimelineSpan) {
-  return span.kind === "unknown" && span.durationMs === 1;
+  return span.kind === "unknown" && span.durationMs === WATCHER_SEAM_MS;
 }
 
 export function preferOverview(spans: readonly EditedTimelineSpan[], week: boolean) {
@@ -42,6 +43,7 @@ export function reviewLabel(span: EditedTimelineSpan) {
 
 export function summarizeMembers(members: readonly ReviewMember[], filter: TimelineOrganizationFilter) {
   const tools = new Map<string, { span: EditedTimelineSpan; ms: number }>();
+  const categories = new Map<string | null, { span: EditedTimelineSpan; ms: number }>();
   const totals = { active: 0, idle: 0, unknown: 0, hidden: 0, matching: 0 };
   let captures = 0;
   for (const { span, durationMs } of members) {
@@ -52,12 +54,22 @@ export function summarizeMembers(members: readonly ReviewMember[], filter: Timel
     if (span.kind === "active") captures++;
     totals.active += durationMs;
     if (matchesOrganizationFilter(span, filter)) totals.matching += durationMs;
+    const category = span.categoryId ?? null;
+    const previousCategory = categories.get(category);
+    if (previousCategory) previousCategory.ms += durationMs;
+    else categories.set(category, { span, ms: durationMs });
     const key = reviewLabel(span);
     const prior = tools.get(key);
     if (prior) prior.ms += durationMs;
     else tools.set(key, { span, ms: durationMs });
   }
-  return { members, totals, captures, tools: [...tools.values()].sort((a, b) => b.ms - a.ms) };
+  return {
+    members,
+    totals,
+    captures,
+    categories: [...categories.values()].sort((a, b) => b.ms - a.ms),
+    tools: [...tools.values()].sort((a, b) => b.ms - a.ms),
+  };
 }
 
 function context(span: EditedTimelineSpan) {
@@ -76,6 +88,7 @@ export function reviewSessions(
   let current: ReviewMember[] = [];
   let started = 0;
   let anchor = "";
+  let activeMs = 0;
   for (const [index, span] of spans.entries()) {
     const before = spans[index - 1];
     const seam = isWatcherSeam(span) && before?.end === span.start;
@@ -84,15 +97,21 @@ export function reviewSessions(
       before?.end === span.start &&
       (before.kind === "active" || isWatcherSeam(before)) &&
       current[0]?.span.kind === "active";
-    const sustainedChange = span.durationMs >= 180_000 && context(span) !== anchor;
+    const sustained = span.durationMs >= 180_000;
+    const sustainedChange = sustained && activeMs >= 180_000 && context(span) !== anchor;
     if (
       !seam &&
       (!canContinue || span.kind !== "active" || sustainedChange || startMs - started >= 45 * 60_000)
     ) {
       current = [];
       groups.push({ first: index, members: current });
+      activeMs = 0;
       started = startMs;
       anchor = context(span);
+    }
+    if (span.kind === "active") {
+      if (sustained && activeMs < 180_000) anchor = context(span);
+      activeMs += span.durationMs;
     }
     const selectionKey = getTimelineSpanSelectionKey(span);
     current.push({

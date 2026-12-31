@@ -1,11 +1,27 @@
 import { memo, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { CategoryV1, EditedTimelineSpanV1 } from "../../contracts/index.ts";
-import { dayOverview, reviewSessions, formatLocalDateInTimeZone, getSpanOrganization, matchesOrganizationFilter, type EditedTimelineSpan, type TimelineOrganizationFilter } from "../../domain/index.ts";
+import {
+  dayOverview,
+  reviewSessions,
+  formatLocalDateInTimeZone,
+  getSpanOrganization,
+  matchesOrganizationFilter,
+  type EditedTimelineSpan,
+  type TimelineOrganizationFilter,
+} from "../../domain/index.ts";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import styles from "./DayReview.module.css";
 
-export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel, colorBy, categories }: {
+export const DayMap = memo(function DayMap({
+  grouped,
+  spans,
+  zone,
+  filter,
+  panel,
+  colorBy,
+  categories,
+}: {
   readonly grouped?: boolean;
   readonly spans: readonly EditedTimelineSpanV1[];
   readonly zone: string;
@@ -15,18 +31,26 @@ export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel
   readonly categories: readonly CategoryV1[];
 }) {
   const overview = useMemo(() => dayOverview(spans, zone), [spans, zone]);
-  const colors = useMemo(() => new Map(categories.map((item) => [item.id, getOrganizationToneVar(item.color)])), [categories]);
-  const bands = useMemo(()=>{
-    const first=spans[0];
-    if(!overview || !first || !grouped)return overview?.segments??[];
-    const date=formatLocalDateInTimeZone(Date.parse(first.start),zone);
-    return reviewSessions(spans,date,filter).map(group=>{
-      const from=overview.segments[group.first];
-      const to=overview.segments[group.first+group.members.length-1];
-      const span=group.tools[0]?.span??from?.span;
-      return {span:span??first,from:from?.from??0,to:to?.to??0};
+  const colors = useMemo(
+    () => new Map(categories.map((item) => [item.id, getOrganizationToneVar(item.color)])),
+    [categories],
+  );
+  const bands = useMemo(() => {
+    const first = spans[0];
+    if (!overview || !first || !grouped) return overview?.segments ?? [];
+    const date = formatLocalDateInTimeZone(Date.parse(first.start), zone);
+    return reviewSessions(spans, date, filter).map((group) => {
+      const from = overview.segments[group.first];
+      const to = overview.segments[group.first + group.members.length - 1];
+      const span = (colorBy === "category" ? group.categories : group.tools)[0]?.span ?? from?.span;
+      return {
+        span: span ?? first,
+        match: group.totals.matching > 0,
+        from: from?.from ?? 0,
+        to: to?.to ?? 0,
+      };
     });
-  },[overview,grouped,zone,spans,filter]);
+  }, [overview, grouped, zone, spans, filter, colorBy]);
   const clearMarker = useRef<(() => void) | null>(null);
   useEffect(() => () => clearMarker.current?.(), [overview]);
 
@@ -35,7 +59,9 @@ export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel
     if (colorBy === "category") {
       return colors.get(getSpanOrganization(span).categoryId ?? "") ?? "var(--ds-category-unassigned)";
     }
-    return span.kind === "active" ? toolIdentity(span.site ?? span.app, span.site !== undefined).tone : "var(--ds-accent-apricot)";
+    return span.kind === "active"
+      ? toolIdentity(span.site ?? span.app, span.site !== undefined).tone
+      : "var(--ds-accent-apricot)";
   }
 
   if (!overview) return null;
@@ -45,7 +71,8 @@ export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel
     const rows = panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
     const index = indexAt(fraction);
     const chapters = panel.current?.querySelectorAll<HTMLElement>("[data-story-end]");
-    const row = rows?.[index] ?? Array.from(chapters ?? []).find(el=>Number(el.dataset["storyEnd"])>index);
+    const row =
+      rows?.[index] ?? Array.from(chapters ?? []).find((el) => Number(el.dataset["storyEnd"]) > index);
     if (!row) return;
     clearMarker.current?.();
     row.dataset["landed"] = "true";
@@ -61,7 +88,9 @@ export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel
   return (
     <div className={styles.dayMap} role="group" aria-label="Jump to time">
       <svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
-        {bands.map(({ span, from, to }, index) => {
+        {bands.map((band, index) => {
+          const { span, from, to } = band;
+          const match = "match" in band ? band.match : matchesOrganizationFilter(span, filter);
           const active = span.kind === "active" || span.kind === "manual-entry";
           return (
             <rect
@@ -73,19 +102,24 @@ export const DayMap = memo(function DayMap({ grouped, spans, zone, filter, panel
               y={active ? 0 : 9}
               height={active ? 24 : 6}
               fill={segmentColor(span)}
-              opacity={active && !matchesOrganizationFilter(span, filter) ? 0.25 : 1}
+              opacity={active && !match ? 0.25 : 1}
             />
           );
         })}
       </svg>
       {ticks.map((time, i) => {
         return (
-          <button key={i} type="button" aria-label={`Jump to ${time}`} title={`Jump to ${time}`}
+          <button
+            key={i}
+            type="button"
+            aria-label={`Jump to ${time}`}
+            title={`Jump to ${time}`}
             onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect();
               const offset = event.detail === 0 ? 0 : (event.clientX - box.left) / box.width;
               jump((i + Math.max(0, Math.min(0.999, offset))) / ticks.length);
-            }}>
+            }}
+          >
             <span>
               {time.slice(0, 5)}
               {time.includes("(") && <small>{time.slice(time.indexOf("("))}</small>}

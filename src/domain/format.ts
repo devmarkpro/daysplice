@@ -154,7 +154,7 @@ function formatZonedTime(
   }
 
   const hhmm = `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
-  if (options?.milliseconds) {
+  if (options?.milliseconds || (includeNonZeroSeconds && instantMs % 1000 !== 0)) {
     const fraction = new Date(instantMs).getUTCMilliseconds();
     return `${hhmm}:${padTwo(parts.second)}.${String(fraction).padStart(3, "0")}`;
   }

@@ -48,6 +48,9 @@ function formatDailyTooltipHtml(
     return `<div><strong>${escapeTooltipHtml(dateLabel)}</strong><div style="color:${escapeTooltipHtml(textSecondary)};margin-top:4px">Missing observation (Unknown ${escapeTooltipHtml(formatDurationMs(day.unknownMs))}) — line not bridged</div></div>`;
   }
 
+  if (day.activeMs > 0 && day.scoredMs === 0) {
+    return `<div><strong>${escapeTooltipHtml(dateLabel)}</strong><div>Not scored: insufficient context for ${escapeTooltipHtml(formatDurationMs(day.activeMs))} active.</div></div>`;
+  }
   const stateNote =
     day.observationState === "empty"
       ? `<div style="color:${escapeTooltipHtml(textSecondary)}">Empty day (0 active time · zero counts)</div>`
@@ -57,7 +60,7 @@ function formatDailyTooltipHtml(
 
   const scoreLine =
     day.focusScore !== null && day.bandLabel !== null
-      ? `<div>Focus score: <strong>${String(day.focusScore)}/100</strong> (${escapeTooltipHtml(day.bandLabel)})</div>`
+      ? `<div>Focus score: <strong>${String(day.focusScore)}/100</strong> (${escapeTooltipHtml(day.bandLabel)}) · ${escapeTooltipHtml(formatDurationMs(day.scoredMs))} scored</div>`
       : "";
 
   return `<div><strong>${escapeTooltipHtml(dateLabel)}</strong>${stateNote}<div style="margin-top:4px">${scoreLine}<div>Context changes: <strong>${String(day.contextChanges)}</strong></div><div>Distractions: <strong>${String(day.distractions)}</strong></div></div><div style="color:${escapeTooltipHtml(textSecondary)};margin-top:4px;border-top:1px solid ${escapeTooltipHtml(dividerColor)};padding-top:4px">Active ${escapeTooltipHtml(formatDurationMs(day.activeMs))}${day.unknownMs > 0 ? ` · Unknown ${escapeTooltipHtml(formatDurationMs(day.unknownMs))}` : ""}</div></div>`;

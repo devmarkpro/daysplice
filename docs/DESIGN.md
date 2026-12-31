@@ -32,6 +32,40 @@ Charts read the same tokens again when the palette changes.
 Categories keep their assigned color families and text labels across views.
 Focus has a separate blue to orange scale with a labeled midpoint.
 
+## Read a busy timeline
+
+[Day sessions](images/day-sessions.webp) and the [Week overview](images/week-overview.webp) use the same resolved intervals as **Intervals**.
+Day starts grouped above 80 intervals and Week above 240, or when either has at least three one-millisecond gaps.
+Choose the initial scale once so an edit or refresh cannot switch views under the person reading the timeline.
+
+- Day groups adjacent captures on one local date. A different project, category or fallback tool that lasts at least three minutes can start a new session after three minutes of active time.
+  A leading glance stays with the following work.
+  Start another session at the next capture after 45 minutes, never split a single capture just to fit the limit.
+  Idle, substantive missing time, hidden spans and saved entries stay separate.
+- The strip follows the leading tool or category of each group. Expand a group for the underlying activity, 16 items at a time.
+  **Edit** targets a member, never a session envelope.
+  **Inspect** opens **Intervals** with that member selected for evidence, movement and resizing.
+- Week uses a table of 30-minute clock slots. The fill represents active time in the slot, not the number of events.
+  The leading tool or category gives the slot its color.
+  The overview marks repeated and skipped slots, and **Intervals** separates repeated times in chronological order.
+  Choose **Show 24 hours** to include the time outside the active range.
+- Project and category changes alone use assignment overrides. A different label, note or timing still creates a correction.
+  Saving a reverted capture makes no change.
+  Exact interval details keep fractional seconds. A positive duration below a second reads as **<1s**.
+
+### Interpreting reports
+
+Without categories, ribbons and the breakdown start with tools, not a single Unassigned result.
+Dense ribbons open the date as a whole, and supporting tables page through 25 intervals at a time.
+With more than ten legend entries, the first five stay visible and **Other** expands to the remainder.
+
+A reported one-millisecond Unknown boundary can link captures for analysis unless an incomplete read covers it.
+It never counts as active time.
+A bare browser interval of up to a second beside its own site is excluded from switch and focus calculations when it has no project or category.
+Its original browser attribution stays in the totals.
+Category focus scores use only classified time, and the summaries distinguish scored duration from total activity.
+With no eligible time the score is unavailable, not zero or perfect.
+
 ## Reading and correcting time
 
 The strip above Day shows the elapsed time between the first and last intervals, including gaps.
@@ -182,8 +216,8 @@ In focus, distractions, and context changes (#19), `FocusAnalysisSection` adds a
 
 - **User-defined labels, thresholds, category roles, and worked counting examples**: An inline `Labels, thresholds & examples` panel exposes local-only exploration controls (preserving raw drafts while typing and normalizing cleanly on blur, without mutating saved edits or ActivityWatch evidence) for `briefSwitchMaxMinutes` (default `3m`), `idleBreakMinMinutes` (default `5m`), `focusRunMinMinutes` (default `20m`), `contextBasis` (`Category` default grouping uncategorized apps under `Unassigned` so raw app switches are never silently inferred as distractions, `Category + Project`, or opt-in `App / site`), user-defined focus score band names (`Fragmented`, `Mixed`, `Steady focus`), and per-category roles (`Neutral` default, `Focus` narrowing Deep focus runs, `Distraction` counting entries as distractions), paired with a 5-row worked counting examples table and explicit notices when filters or unassigned intervals are active.
 - **Labeled Focus Heatmap (`EChartsFocusHeatmap`, sharing `echartsHeatmapShared.ts` and `partitionReportRangeIntoTimeBins`)**: Uses a dedicated blue-to-orange scale (`--ds-focus-scale-0` through `--ds-focus-scale-100`) with a centered labeled `50` midpoint, black or white markers chosen for 4.5:1 contrast against the cell, theme-aware selection and hover borders, diagonal hatch `decal` on every bin containing Unknown coverage, and synchronized `60m`/`30m` bin selection that clears stale selections across both heatmaps.
-- **Daily Comparison Lines (`EChartsDailyFocusLines`)**: Plots non-negative straight lines (`smooth: false`, `connectNulls: false`) using distinct non-ramp sky-blue (`--ds-focus-line-context`, solid/circle) and warm magenta (`--ds-focus-line-distraction`, dashed/diamond) tokens so orange stays exclusively reserved for steady focus, plotting `0` on empty days and breaking the line (`null`) across missing-observation days.
-- **Interactive Traceable Summaries & Transitions Inspector**: Every KPI and summary pill cites displayed metrics directly and links straight to its day, interval, or transition table (`Transitions behind the counts`, capped at 8 rows with `Show all` expansion on full-range view), with zero private titles/URLs/notes and `Open in Day view` + `← Back to report` full settings and scope restoration.
+- **Daily Comparison Lines (`EChartsDailyFocusLines`)**: Plots non-negative straight lines (`smooth: false`, `connectNulls: false`) using distinct non-ramp sky-blue (`--ds-focus-line-context`, solid/circle) and warm magenta (`--ds-focus-line-distraction`, dashed/diamond) tokens so orange stays exclusively reserved for steady focus, plotting `0` on empty days and breaking the line (`null`) across missing observations or days without any scorable active context.
+- **Interactive Traceable Summaries & Transitions Inspector**: Every KPI and summary pill cites displayed metrics directly and links straight to its day, interval, or transition table (`Transitions behind the counts`, capped at 8 rows with `Show all` expansion in each scope), with zero private titles/URLs/notes and `Open in Day view` + `← Back to report` full settings and scope restoration.
 
 In category app and site treemap (#20), `CategoryTreemapSection` adds a full-width nested `"Which tools dominated each category?"` workspace built on `src/domain/reportHierarchy.ts` (`buildCategoryTreemap`):
 

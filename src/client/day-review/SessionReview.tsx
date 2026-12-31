@@ -1,8 +1,10 @@
+import { createPortal } from "react-dom";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { CategoryV1, EditedTimelineSpanV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatLocalDateTimePreview,
+  formatLocalTimeInTimeZone,
   formatShortLocalDateLabel,
   getSpanOrganization,
   getTimelineSpanSelectionKey,
@@ -75,13 +77,21 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
           <span aria-live="polite">
             {first + 1}–{Math.min(visible.length, first + pageSize)} of {visible.length}
           </span>
-          <button type="button" disabled={!first} onClick={() => setOffset(first - pageSize)}>
+          <button
+            type="button"
+            aria-disabled={!first}
+            onClick={() => {
+              if (first) setOffset(first - pageSize);
+            }}
+          >
             Previous
           </button>
           <button
             type="button"
-            disabled={first + pageSize >= visible.length}
-            onClick={() => setOffset(first + pageSize)}
+            aria-disabled={first + pageSize >= visible.length}
+            onClick={() => {
+              if (first + pageSize < visible.length) setOffset(first + pageSize);
+            }}
           >
             Next
           </button>
@@ -166,16 +176,22 @@ function Chapter({
   const first = group.members.find((item) => !isWatcherSeam(item.span)) ?? group.members[0];
   const last = group.members.at(-1);
   if (!first || !last) return null;
-  const primary = group.tools[0]?.span ?? first.span;
+  const ranked = props.colorBy === "category" ? group.categories : group.tools;
+  const primary = ranked[0]?.span ?? first.span;
   const title = reviewLabel(primary);
   const category = props.categories.find((item) => item.id === getSpanOrganization(primary).categoryId);
   const active = group.totals.active > 0;
   const icon =
     primary.kind === "active" ? toolIdentity(title, !!primary.site).icon : active ? "manual" : "clock";
   const filtered = hasActiveOrganizationFilter(props.filter);
-  const label = category?.name ?? title;
+  const label = props.colorBy === "category" && active ? (category?.name ?? "Unassigned") : title;
   const tools = group.tools.slice(0, 3).map((item) => reviewLabel(item.span));
   const rest = group.tools.length - tools.length;
+  const startLabel = formatLocalTimeInTimeZone(first.span.start, props.zone);
+  const endLabel = formatLocalTimeInTimeZone(last.span.end, props.zone, {
+    isRangeEnd: true,
+    rangeEndIso: props.spans.at(-1)?.end ?? last.span.end,
+  });
   return (
     <li
       data-story-end={group.first + group.members.length}
@@ -186,8 +202,8 @@ function Chapter({
     >
       <button type="button" className={css.summary} aria-expanded={open} onClick={toggle}>
         <span className={css.time}>
-          {time(first.span.start, props.zone, first.localDate)}
-          <small>{time(last.span.end, props.zone, last.localDate)}</small>
+          {startLabel}
+          {startLabel !== endLabel && <small>{endLabel}</small>}
         </span>
         <span className={css.icon}>
           <DayReviewIcon name={icon} />
@@ -196,7 +212,7 @@ function Chapter({
           <strong>{label}</strong>
           {active && (
             <small>
-              {(category ? tools : tools.slice(1)).map((name) => `${name} · `)}
+              {(props.colorBy === "category" ? tools : tools.slice(1)).map((name) => `${name} · `)}
               {rest > 0 ? `+${rest} more · ` : ""}
               {group.captures
                 ? `${group.captures} ${group.captures === 1 ? "capture" : "captures"}`
@@ -204,11 +220,15 @@ function Chapter({
               {group.totals.unknown > 0 ? ` · ${formatDurationMs(group.totals.unknown)} unknown` : ""}
             </small>
           )}
-          {group.tools.length > 1 && (
+          {ranked.length > 1 && (
             <span className={css.mix} aria-hidden="true">
-              {group.tools.slice(0, 5).map(({ span, ms }) => (
+              {ranked.slice(0, 5).map(({ span, ms }) => (
                 <i
-                  key={reviewLabel(span)}
+                  key={
+                    props.colorBy === "category"
+                      ? (getSpanOrganization(span).categoryId ?? "none")
+                      : reviewLabel(span)
+                  }
                   style={{ width: `${(100 * ms) / group.totals.active}%`, background: tone(span, props) }}
                 />
               ))}
@@ -231,13 +251,15 @@ function Chapter({
 export function DaySessions(
   props: SharedProps & {
     date: string;
+    anchor: string | null;
+    onAnchor: (value: string | null) => void;
     scrollRef: RefObject<{ page: boolean; top: number } | null>;
     onScrollPosition: (top: number) => void;
   },
 ) {
   const { spans, date, filter, scrollRef } = props;
   const groups = useMemo(() => reviewSessions(spans, date, filter), [spans, date, filter]);
-  const [anchor, setAnchor] = useState<string | null>(null);
+  const { anchor, onAnchor } = props;
   const viewport = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -273,7 +295,7 @@ export function DaySessions(
               group={group}
               props={props}
               open={open}
-              toggle={() => setAnchor(open ? null : start)}
+              toggle={() => onAnchor(open ? null : start)}
             />
           );
         })}
@@ -283,6 +305,8 @@ export function DaySessions(
 }
 
 type WeekProps = SharedProps & {
+  inspectorHost: HTMLElement | null;
+  selectedDate: string | null;
   week: WeeklyTimelineSliceResult;
   basis: "observed" | "edited";
   today: string | null;
@@ -296,6 +320,8 @@ export function WeekOverview(props: WeekProps) {
   const [full, setFull] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const active = grid.cells.find((cell) => cell.key === key);
+  const ranked = (cell: (typeof grid.cells)[number]) =>
+    props.colorBy === "category" ? cell.categories : cell.tools;
   const opener = useRef<HTMLButtonElement | null>(null);
   const close = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
@@ -306,11 +332,47 @@ export function WeekOverview(props: WeekProps) {
   );
   const viewport = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (viewport.current && scrollRef.current) {
-      viewport.current.scrollTop = scrollRef.current.top;
-      viewport.current.scrollLeft = scrollRef.current.left;
+    const el = viewport.current;
+    if (!el) return;
+    if (scrollRef.current) {
+      el.scrollTop = scrollRef.current.top;
+      el.scrollLeft = scrollRef.current.left;
+    } else {
+      const first =
+        el.querySelector<HTMLElement>('button[data-selected-date="true"][data-active="true"]') ??
+        el.querySelector<HTMLElement>('button[data-active="true"]');
+      if (first) {
+        const rect = first.getBoundingClientRect();
+        const container = el.getBoundingClientRect();
+        el.scrollTop = Math.max(0, rect.top - container.top - 100);
+        if (rect.right > container.right) el.scrollLeft = rect.left - container.left - 100;
+      }
     }
   }, [scrollRef]);
+  const drawer = active && (
+    <div className={props.inspectorHost ? styles.weekInspector : css.drawer} key={active.key}>
+      <div className={css.heading}>
+        <strong>
+          {formatShortLocalDateLabel(active.date, zone)} · {active.range}
+        </strong>
+        <button
+          type="button"
+          ref={close}
+          onClick={() => {
+            setKey(null);
+            opener.current?.focus();
+          }}
+        >
+          Close details
+        </button>
+      </div>
+      <p>
+        {formatDurationMs(active.totals.active)} active · {formatDurationMs(active.totals.idle)} idle ·{" "}
+        {formatDurationMs(active.totals.unknown)} unknown. Edits apply to the full interval.
+      </p>
+      <Members members={active.members} props={props} />
+    </div>
+  );
   return (
     <div className={css.week}>
       <div className={css.heading}>
@@ -328,113 +390,109 @@ export function WeekOverview(props: WeekProps) {
           props.onScrollPosition({ top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft });
         }}
       >
-        <div className={css.grid} style={{ gridTemplateRows: `auto repeat(${slots.length}, 44px)` }}>
-          <span className={css.corner}>30m</span>
-          {week.days.map((day) => {
-            const total = basis === "edited" ? day.editedTotals : day.observedTotals;
-            const empty = !(basis === "edited" ? day.editedSpans : day.observedSpans).length;
-            return (
-              <button
-                key={day.localDate}
-                className={css.date}
-                type="button"
-                onClick={() => props.onDate(day.localDate)}
-              >
-                {formatShortLocalDateLabel(day.localDate, zone)}
-                <small>
-                  {empty
-                    ? props.today && day.localDate > props.today
-                      ? "Upcoming"
-                      : "No data"
-                    : formatDurationMs(total.activeMs)}
-                </small>
-              </button>
-            );
-          })}
-          {slots.map((slot, i) => (
-            <span className={css.tick} key={slot.slotIndex} style={{ gridRow: i + 2, gridColumn: 1 }}>
-              {slot.startLabel}
-            </span>
-          ))}
-          {grid.cells.map((cell) => {
-            const row = cell.slot - (full ? 0 : grid.first);
-            if (row < 0 || row >= slots.length) return null;
-            const lead = cell.tools[0]?.span;
-            const text = lead
-              ? reviewLabel(lead)
-              : cell.totals.idle
-                ? "Idle"
-                : cell.totals.hidden
-                  ? "Hidden"
-                  : cell.totals.unknown
-                    ? "Unknown"
-                    : cell.skipped
-                      ? "Skipped"
-                      : "";
-            const muted = hasActiveOrganizationFilter(filter) && !cell.totals.matching;
-            const style = {
-              gridRow: row + 2,
-              gridColumn: week.week.dates.indexOf(cell.date) + 2,
-              "--tone": lead ? tone(lead, props) : "var(--ds-text-secondary)",
-              "--share": `${cell.capacity ? (100 * cell.totals.active) / cell.capacity : 0}%`,
-            } as CSSProperties;
-            if (!cell.members.length)
-              return (
-                <span className={css.blank} key={cell.key} style={style}>
-                  {text}
-                </span>
-              );
-            return (
-              <button
-                type="button"
-                className={css.cell}
-                key={cell.key}
-                style={style}
-                data-muted={muted}
-                data-active={!!lead}
-                aria-pressed={key === cell.key}
-                aria-label={`${formatShortLocalDateLabel(cell.date, zone)} ${cell.range}, ${text}, ${formatDurationMs(cell.totals.active)} active${cell.repeated ? ", repeated hour" : ""}`}
-                onClick={(event) => {
-                  opener.current = event.currentTarget;
-                  props.onDate(cell.date);
-                  setKey(key === cell.key ? null : cell.key);
-                }}
-              >
-                <strong>{text}</strong>
-                <small>
-                  {lead ? formatDurationMs(cell.totals.active) : ""}
-                  {cell.tools.length > 1 ? ` · +${cell.tools.length - 1}` : ""}
-                  {cell.repeated ? " · ×2" : ""}
-                </small>
-              </button>
-            );
-          })}
-        </div>
+        <table className={css.grid} aria-label="Activity by day and half hour">
+          <thead>
+            <tr>
+              <th scope="col" className={css.corner}>
+                30m
+              </th>
+              {week.days.map((day) => {
+                const total = basis === "edited" ? day.editedTotals : day.observedTotals;
+                const empty = !(basis === "edited" ? day.editedSpans : day.observedSpans).length;
+                return (
+                  <th key={day.localDate} scope="col">
+                    <button
+                      className={css.date}
+                      aria-pressed={props.selectedDate === day.localDate}
+                      type="button"
+                      onClick={() => {
+                        setKey(null);
+                        props.onDate(day.localDate);
+                      }}
+                    >
+                      {formatShortLocalDateLabel(day.localDate, zone)}
+                      <small>
+                        {empty
+                          ? props.today && day.localDate > props.today
+                            ? "Upcoming"
+                            : "No data"
+                          : formatDurationMs(total.activeMs)}
+                      </small>
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {slots.map((slot) => (
+              <tr key={slot.slotIndex}>
+                <th scope="row" className={css.tick}>
+                  {slot.startLabel}
+                </th>
+                {week.days.map((day, dayIndex) => {
+                  const cell = grid.cells[dayIndex * grid.slots.length + slot.slotIndex];
+                  if (!cell) return <td key={day.localDate} />;
+                  const lead = ranked(cell)[0]?.span;
+                  const category =
+                    lead && props.categories.find((c) => c.id === getSpanOrganization(lead).categoryId);
+                  const text = lead
+                    ? props.colorBy === "category"
+                      ? (category?.name ?? "Unassigned")
+                      : reviewLabel(lead)
+                    : cell.totals.idle
+                      ? "Idle"
+                      : cell.totals.hidden
+                        ? "Hidden"
+                        : cell.totals.unknown
+                          ? "Unknown"
+                          : cell.skipped
+                            ? "Skipped"
+                            : "";
+                  const muted = hasActiveOrganizationFilter(filter) && !cell.totals.matching;
+                  const style = {
+                    "--tone": lead ? tone(lead, props) : "var(--ds-text-secondary)",
+                    "--share": `${cell.capacity ? (100 * cell.totals.active) / cell.capacity : 0}%`,
+                  } as CSSProperties;
+                  if (!cell.members.length)
+                    return (
+                      <td className={css.blank} key={cell.key} style={style}>
+                        {text}
+                      </td>
+                    );
+                  return (
+                    <td key={cell.key}>
+                      <button
+                        type="button"
+                        className={css.cell}
+                        style={style}
+                        data-muted={muted}
+                        data-selected-date={day.localDate === props.selectedDate}
+                        data-active={!!lead}
+                        aria-pressed={key === cell.key}
+                        aria-label={`${formatShortLocalDateLabel(cell.date, zone)} ${cell.range}, ${text}, ${formatDurationMs(cell.totals.active)} active${cell.repeated ? ", repeated hour" : ""}`}
+                        onClick={(event) => {
+                          opener.current = event.currentTarget;
+                          props.onDate(cell.date);
+                          setKey(key === cell.key ? null : cell.key);
+                        }}
+                      >
+                        <strong>{text}</strong>
+                        <small>
+                          {lead ? formatDurationMs(cell.totals.active) : ""}
+                          {ranked(cell).length > 1 ? ` · +${ranked(cell).length - 1}` : ""}
+                          {cell.repeated ? " · ×2" : ""}
+                        </small>
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      {active && (
-        <div className={css.drawer} key={active.key}>
-          <div className={css.heading}>
-            <strong>
-              {formatShortLocalDateLabel(active.date, zone)} · {active.range}
-            </strong>
-            <button
-              type="button"
-              ref={close}
-              onClick={() => {
-                setKey(null);
-                opener.current?.focus();
-              }}
-            >
-              Close details
-            </button>
-          </div>
-          <p>
-            {formatDurationMs(active.totals.active)} active · {formatDurationMs(active.totals.idle)} idle ·{" "}
-            {formatDurationMs(active.totals.unknown)} unknown. Edits apply to the full interval.
-          </p>
-          <Members members={active.members} props={props} />
-        </div>
-      )}
+      {props.inspectorHost ? createPortal(drawer, props.inspectorHost) : drawer}
     </div>
   );
 }

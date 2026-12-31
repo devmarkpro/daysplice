@@ -67,7 +67,7 @@
   white-space: nowrap;
 }
 .time {
-  min-width: 9ch;
+  width: 7ch;
   font-size: var(--ds-text-meta-size);
 }
 .duration {
@@ -83,8 +83,8 @@
 .icon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--ds-control-height);
+  height: var(--ds-control-height);
   flex: none;
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 12%, var(--ds-surface-slate));
@@ -97,7 +97,7 @@
   overflow-wrap: anywhere;
 }
 .main strong {
-  font-size: 1.08em;
+  font-size: var(--ds-text-body-size);
 }
 .mix {
   display: flex;
@@ -174,10 +174,37 @@
   scroll-padding: 68px 0 0 60px;
 }
 .grid {
-  display: grid;
-  grid-template-columns: 58px repeat(7, minmax(100px, 1fr));
-  padding-right: 4px;
-  gap: 2px;
+  width: 100%;
+  min-width: calc(var(--ds-week-ruler-width) + 7 * var(--ds-week-column-min));
+  table-layout: fixed;
+  border-spacing: var(--ds-space-half);
+}
+.grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ds-surface-slate);
+}
+.grid thead .corner {
+  width: var(--ds-week-ruler-width);
+  z-index: 3;
+}
+.grid td,
+.grid th {
+  padding: 0;
+}
+.grid .date,
+.grid .cell {
+  width: 100%;
+}
+.grid td {
+  height: var(--ds-row-size);
+}
+.grid .cell {
+  min-height: var(--ds-row-size);
+}
+.grid .tick {
+  padding: var(--ds-space-2);
 }
 .date,
 .corner,
@@ -208,8 +235,8 @@
   background: var(--ds-bg-ink);
 }
 .cell {
-  padding: 3px 6px;
-  border-radius: 5px;
+  padding: var(--ds-space-half) var(--ds-space-1);
+  border-radius: var(--ds-radius-block);
   min-width: 0;
   font-size: var(--ds-text-meta-size);
   color: var(--ds-text-secondary);
@@ -274,7 +301,7 @@
     padding-inline: var(--ds-space-1);
   }
   .time {
-    min-width: 0;
+    width: 8ch;
   }
   .details {
     padding-inline: var(--ds-space-1);
@@ -290,4 +317,13 @@
   .cell[aria-pressed="true"] {
     border: 2px solid Highlight;
   }
+}
+
+.date[aria-pressed="true"] {
+  background: var(--ds-soft-accent);
+  color: var(--ds-accent-apricot);
+}
+.pagination button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
 }

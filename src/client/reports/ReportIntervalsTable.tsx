@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { CategoryV1, ProjectV1, ReportSourceIntervalV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
@@ -31,6 +31,11 @@ export function resolveOrgName(
   return found !== undefined ? (formatOrganizationLabel(found) ?? id) : id;
 }
 
+export const ReportPages = createContext<{
+  pages: Readonly<Record<string, number>>;
+  change: (key: string, page: number) => void;
+} | null>(null);
+
 export interface ReportIntervalsTableProps {
   readonly ariaLabel: string;
   readonly editScope?: string;
@@ -52,7 +57,14 @@ export function ReportIntervalsTable({
   includeDatePrefix = true,
   onOpenIntervalInDayView,
 }: ReportIntervalsTableProps) {
-  const [page, setPage] = useState(0);
+  const context = useContext(ReportPages);
+  const [localPage, setLocalPage] = useState(0);
+  const key = JSON.stringify([ariaLabel, intervals[0]?.localDate]);
+  const page = context?.pages[key] ?? localPage;
+  function setPage(value: number) {
+    if (context) context.change(key, value);
+    else setLocalPage(value);
+  }
   const size = 25;
   const current = Math.min(page, Math.max(0, Math.ceil(intervals.length / size) - 1));
   const start = current * size;
@@ -63,8 +75,10 @@ export function ReportIntervalsTable({
           <button
             type="button"
             className={styles.compactButton}
-            disabled={!current}
-            onClick={() => setPage(current - 1)}
+            aria-disabled={!current}
+            onClick={() => {
+              if (current) setPage(current - 1);
+            }}
           >
             Previous intervals
           </button>
@@ -74,8 +88,10 @@ export function ReportIntervalsTable({
           <button
             type="button"
             className={styles.compactButton}
-            disabled={start + size >= intervals.length}
-            onClick={() => setPage(current + 1)}
+            aria-disabled={start + size >= intervals.length}
+            onClick={() => {
+              if (start + size < intervals.length) setPage(current + 1);
+            }}
           >
             Next intervals
           </button>

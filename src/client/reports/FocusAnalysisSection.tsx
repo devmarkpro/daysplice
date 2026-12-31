@@ -157,8 +157,6 @@ export function FocusAnalysisSection({
   }, [activeCell, intervalById]);
 
   const shouldCapTransitions =
-    activeCell === null &&
-    activeDay === null &&
     !showAllTransitions &&
     scopedTransitions.length > VISIBLE_TRANSITIONS_LIMIT;
   const visibleTransitions = shouldCapTransitions
@@ -530,7 +528,7 @@ export function FocusAnalysisSection({
         <div className={styles.focusKpiCard}>
           <span className={styles.fieldLabel}>Context changes</span>
           <strong className={styles.focusKpiValue} data-testid="focus-context-changes-total">
-            {String(focus.totalContextChanges)}
+            {focus.totalActiveMs && !focus.scoredActiveMs ? "Not scored" : String(focus.totalContextChanges)}
           </strong>
           <span className={styles.metaText}>
             Sustained switches ≥{String(focus.settings.briefSwitchMaxMinutes)}m
@@ -539,7 +537,7 @@ export function FocusAnalysisSection({
         <div className={styles.focusKpiCard}>
           <span className={styles.fieldLabel}>Distractions</span>
           <strong className={styles.focusKpiValue} data-testid="focus-distractions-total">
-            {String(focus.totalDistractions)}
+            {focus.totalActiveMs && !focus.scoredActiveMs ? "Not scored" : String(focus.totalDistractions)}
           </strong>
           <span className={styles.metaText}>
             Brief &lt;{String(focus.settings.briefSwitchMaxMinutes)}m or distraction-tagged
@@ -839,9 +837,7 @@ export function FocusAnalysisSection({
           </div>
         )}
 
-        {activeCell === null &&
-          activeDay === null &&
-          scopedTransitions.length > VISIBLE_TRANSITIONS_LIMIT && (
+        {scopedTransitions.length > VISIBLE_TRANSITIONS_LIMIT && (
             <div>
               <button
                 type="button"
@@ -916,14 +912,14 @@ export function FocusAnalysisSection({
                       <td className={styles.metaText}>{stateLabel}</td>
                       <td>
                         {day.focusScore !== null && day.bandLabel !== null
-                          ? `${String(day.focusScore)}/100 · ${day.bandLabel}`
+                          ? `${String(day.focusScore)}/100 · ${day.bandLabel} · ${formatDurationMs(day.scoredMs)} scored`
                           : "—"}
                       </td>
                       <td>
-                        {day.observationState === "missing" ? "—" : String(day.contextChanges)}
+                        {day.contextChangesPlot === null ? "Not scored" : String(day.contextChanges)}
                       </td>
                       <td>
-                        {day.observationState === "missing" ? "—" : String(day.distractions)}
+                        {day.distractionsPlot === null ? "Not scored" : String(day.distractions)}
                       </td>
                       <td className={styles.metaText}>
                         {String(day.deepFocusRunCount)}
@@ -977,7 +973,7 @@ export function FocusAnalysisSection({
                     const isSelected = activeCell?.cellKey === cell.cellKey;
                     const covParts: string[] = [];
                     if (cell.activeMs > 0) {
-                      covParts.push(`Active ${formatDurationMs(cell.activeMs)}`);
+                      covParts.push(`Active ${formatDurationMs(cell.activeMs)} · Scored ${formatDurationMs(cell.scoredMs)}`);
                     }
                     if (cell.idleMs > 0) {
                       covParts.push(`Idle ${formatDurationMs(cell.idleMs)}`);
@@ -1007,7 +1003,7 @@ export function FocusAnalysisSection({
                         </td>
                         <td>
                           {cell.dominantContextLabel !== null
-                            ? `${cell.dominantContextLabel} (${String(cell.dominantContextSharePercent)}%)`
+                            ? `${cell.dominantContextLabel} (${String(cell.dominantContextSharePercent)}% of scored)`
                             : "—"}
                         </td>
                         <td>

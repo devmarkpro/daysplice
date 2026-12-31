@@ -970,3 +970,5 @@
   .drilldownTable td:first-child > div { align-items: center; }
   .drilldownTable td:last-child { grid-column: 1 / -1; }
 }
+
+.compactButton[aria-disabled="true"] { opacity:0.6;cursor:default; }
