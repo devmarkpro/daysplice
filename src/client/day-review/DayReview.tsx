@@ -244,6 +244,18 @@ export function DayReview({
     readonly deviceId: string | null;
     readonly snapshot: ReportUiSnapshot;
   } | null>(null);
+  const [horizonReturnContext, setHorizonReturnContext] = useState<{
+    readonly mode: ReviewMode;
+    readonly horizon: "month" | "quarter" | "year" | "custom";
+    readonly label: string;
+    readonly returnDate: string | null;
+    readonly customStartDate: string;
+    readonly customEndDate: string;
+    readonly projectId: string | null;
+    readonly categoryId: string | null;
+    readonly basis: "edited" | "observed";
+    readonly deviceId: string | null;
+  } | null>(null);
   const [restoredReportSnapshot, setRestoredReportSnapshot] = useState<{
     readonly id: number;
     readonly snapshot: ReportUiSnapshot;
@@ -266,6 +278,7 @@ export function DayReview({
         setRestoredReportSnapshot(null);
       }
       setReportReturnContext(null);
+      setHorizonReturnContext(null);
       setSelectedInterval(null);
       dayScrollYRef.current = null;
       weekScrollPosRef.current = null;
@@ -462,6 +475,7 @@ export function DayReview({
     snapshot: ReportUiSnapshot,
   ): void {
     setScale(previous=>({...previous,day:false}));
+    setHorizonReturnContext(null);
     setReportReturnContext({
       mode: review.mode,
       returnDate: review.selectedDate,
@@ -513,8 +527,60 @@ export function DayReview({
     review.setRangeView("reports");
   }
 
+  function handleDrillDownFromHorizon(
+    targetView: "day" | "week",
+    targetDate: string,
+  ): void {
+    if (isLongRangeHorizonView(review.rangeView)) {
+      setReportReturnContext(null);
+      setHorizonReturnContext({
+        mode: review.mode,
+        horizon: review.rangeView,
+        label: headingLabel,
+        returnDate: review.selectedDate,
+        customStartDate: review.customStartDate,
+        customEndDate: review.customEndDate,
+        projectId: review.organizationFilter.projectId,
+        categoryId: review.organizationFilter.categoryId,
+        basis: review.viewBasis,
+        deviceId: review.selectedDeviceId,
+      });
+    }
+    setSelectedInterval(null);
+    if (targetView === "day") {
+      dayScrollYRef.current = null;
+    } else {
+      weekScrollPosRef.current = null;
+    }
+    review.setDate(targetDate);
+    review.setRangeView(targetView);
+  }
+
+  function handleReturnToHorizon(): void {
+    if (horizonReturnContext === null) {
+      return;
+    }
+    const ctx = horizonReturnContext;
+    if (ctx.deviceId !== null && ctx.deviceId !== review.selectedDeviceId) {
+      review.setDeviceId(ctx.deviceId);
+    }
+    review.setViewBasis(ctx.basis);
+    review.setProjectFilter(ctx.projectId);
+    review.setCategoryFilter(ctx.categoryId);
+    if (ctx.returnDate !== null) {
+      review.setDate(ctx.returnDate);
+    }
+    if (ctx.horizon === "custom") {
+      review.setCustomDates(ctx.customStartDate, ctx.customEndDate);
+    }
+    setSelectedInterval(null);
+    setHorizonReturnContext(null);
+    review.setRangeView(ctx.horizon);
+  }
+
   function switchSource(mode: ReviewMode) {
     setReportReturnContext(null);
+    setHorizonReturnContext(null);
     setRestoredReportSnapshot(null);
     setDayAnchor(null);
     review.setMode(mode);
@@ -532,6 +598,9 @@ export function DayReview({
     }
     if (nextView === "reports") {
       setReportReturnContext(null);
+      setHorizonReturnContext(null);
+    } else if (isLongRangeHorizonView(nextView)) {
+      setHorizonReturnContext(null);
     }
     review.setRangeView(nextView);
   }
@@ -1403,16 +1472,13 @@ export function DayReview({
           onChangeCustomDates={review.setCustomDates}
           onRetry={review.refreshTimeline}
           onOpenDay={(localDate) => {
-            dayScrollYRef.current = null;
-            review.setDate(localDate);
-            review.setRangeView("day");
+            handleDrillDownFromHorizon("day", localDate);
           }}
           onOpenWeek={(localDate) => {
-            weekScrollPosRef.current = null;
-            review.setDate(localDate);
-            review.setRangeView("week");
+            handleDrillDownFromHorizon("week", localDate);
           }}
           onOpenMonth={(monthKey) => {
+            setHorizonReturnContext(null);
             review.setDate(`${monthKey}-01`);
             review.setRangeView("month");
           }}
@@ -2005,6 +2071,43 @@ export function DayReview({
                 </div>
               </div>
             )}
+
+            {!isFullWidthView &&
+              reportReturnContext === null &&
+              horizonReturnContext !== null &&
+              horizonReturnContext.mode === review.mode && (
+                <div
+                  className={reportStyles.backToReportBanner}
+                  role="region"
+                  aria-label={`Return to ${horizonReturnContext.label}`}
+                  data-testid="back-to-horizon-banner"
+                >
+                  <div>
+                    <strong>Drilled down from {horizonReturnContext.label}</strong>
+                    <p className={reportStyles.metaText}>
+                      Filters and{" "}
+                      {horizonReturnContext.basis === "edited" ? "Edited" : "Observed"} basis will
+                      be restored on return.
+                    </p>
+                  </div>
+                  <div className={reportStyles.controlsGroup}>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      onClick={handleReturnToHorizon}
+                    >
+                      ← Back to {horizonReturnContext.label}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      onClick={() => setHorizonReturnContext(null)}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
 
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>

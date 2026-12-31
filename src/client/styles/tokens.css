@@ -136,6 +136,20 @@
   --ds-report-metric-min: 164px;
   --ds-report-table-min-width: 580px;
   --ds-report-drilldown-table-min-width: 660px;
+  --ds-horizon-breakdown-min: 320px;
+  --ds-share-bar-max-width: 140px;
+  --ds-share-bar-height: 4px;
+  --ds-month-week-rail-min: 148px;
+  --ds-month-cell-min-height: 78px;
+  --ds-month-cell-min-height-mobile: 52px;
+  --ds-month-cell-min-height-zoom: 34px;
+  --ds-month-cell-bar-height: 7px;
+  --ds-month-week-button-height: 28px;
+  --ds-month-trend-height: 164px;
+  --ds-month-trend-height-mobile: 120px;
+  --ds-month-trend-axis-width: 44px;
+  --ds-month-trend-axis-width-zoom: 28px;
+  --ds-month-compact-duration-size: 10px;
 
   /* Radii and lifted shadows */
   --ds-badge-size: 18px;
