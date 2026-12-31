@@ -79,11 +79,31 @@ function parseOptionValue(
     };
   }
 
-  if (spec.enumValues !== undefined && !spec.enumValues.includes(rawValue)) {
-    return {
-      ok: false,
-      message: `Option "--${spec.long}" must be one of: ${spec.enumValues.join(", ")}. Received "${rawValue}".`,
-    };
+  if (spec.enumValues !== undefined) {
+    if (spec.commaSeparated === true) {
+      const parts = rawValue.split(",").map((part) => part.trim());
+      if (parts.length === 0 || parts.some((part) => part.length === 0)) {
+        return {
+          ok: false,
+          message: `Option "--${spec.long}" must be a non-empty comma-separated list of values (${spec.enumValues.join(", ")}).`,
+        };
+      }
+      for (const part of parts) {
+        if (!spec.enumValues.includes(part)) {
+          return {
+            ok: false,
+            message: `Invalid value "${part}" in "--${spec.long}". Expected one of: ${spec.enumValues.join(", ")}.`,
+          };
+        }
+      }
+      return { ok: true, value: parts.join(",") };
+    }
+    if (!spec.enumValues.includes(rawValue)) {
+      return {
+        ok: false,
+        message: `Option "--${spec.long}" must be one of: ${spec.enumValues.join(", ")}. Received "${rawValue}".`,
+      };
+    }
   }
 
   return { ok: true, value: rawValue };

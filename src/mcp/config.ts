@@ -306,7 +306,7 @@ export function resolveMcpServerConfig(
       token = assertValidMcpTokenSecret(env["DAYSPLICE_MCP_TOKEN"], "DAYSPLICE_MCP_TOKEN");
     } else {
       throw new Error(
-        'Missing local MCP token. Set DAYSPLICE_MCP_TOKEN_FILE (chmod 600, recommended) or DAYSPLICE_MCP_TOKEN. Run "npm run mcp:token" to generate a scoped read-only token.',
+        'Missing local MCP token. Set --token-file / DAYSPLICE_MCP_TOKEN_FILE (chmod 600, recommended) or DAYSPLICE_MCP_TOKEN. Run "daysplice mcp token create" (or "npm run mcp:token") to generate a scoped read-only token.',
       );
     }
   }

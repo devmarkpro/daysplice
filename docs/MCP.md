@@ -15,14 +15,18 @@ Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelc
 
 ## 1. Provision a scoped local token
 
-Build Daysplice and generate a 256-bit `dsp_mcp_...` token with its SHA-256 digest:
+Build Daysplice and provision a 256-bit `dsp_mcp_...` token directly with the `daysplice` CLI (writes an owner-only `0600` token file and atomically registers only its `tokenSha256` in owner-only `config.json` without printing the plaintext secret to stdout):
 
 ```sh
 npm run build
-npm run mcp:token
+./dist/cli/cli/main.js mcp token create \
+  --id local-agent-readonly \
+  --label "Local MCP Client (read-only)" \
+  --write-token-file ~/.config/daysplice/mcp.token \
+  --register
 ```
 
-Save the printed secret token to an owner-only file (`chmod 600`), for example `~/.config/daysplice/mcp.token`:
+You can also inspect or copy the generated secret and `tokenSha256` snippet manually with `./dist/cli/cli/main.js mcp token create` (or `npm run mcp:token`) and save it to an owner-only file (`chmod 600`), for example `~/.config/daysplice/mcp.token`:
 
 ```sh
 mkdir -p ~/.config/daysplice && chmod 700 ~/.config/daysplice
@@ -77,22 +81,27 @@ Each token entry in `config.json` also supports optional `expiresAt` (ISO-8601 t
 
 ## 2. Configure your MCP stdio client
 
-Start the local Daysplice Fastify service (`npm start` or `npm run dev`), then register the stdio server in your MCP client config:
+Start the local Daysplice Fastify service using `daysplice serve` (which shares the exact same default data directory as `daysplice mcp token create --register`; if you use `npm start` or `npm run dev` instead, set the same explicit `DAYSPLICE_DATA_DIR` / `--data-dir` for both token provisioning and service startup so the service loads your registered `config.json`), then register the stdio server in your MCP client config using `daysplice mcp serve`:
 
 ```json
 {
   "mcpServers": {
     "daysplice": {
-      "command": "node",
-      "args": ["/absolute/path/to/daysplice/dist/mcp/mcp/main.js"],
-      "env": {
-        "DAYSPLICE_URL": "http://127.0.0.1:43110",
-        "DAYSPLICE_MCP_TOKEN_FILE": "/Users/you/.config/daysplice/mcp.token"
-      }
+      "command": "/absolute/path/to/daysplice/dist/cli/cli/main.js",
+      "args": [
+        "mcp",
+        "serve",
+        "--url",
+        "http://127.0.0.1:43110",
+        "--token-file",
+        "/Users/you/.config/daysplice/mcp.token"
+      ]
     }
   }
 }
 ```
+
+Pass `--allow-write-proposals` only if you want UI-approved proposal tools enabled alongside matching server token scopes. The standalone `node dist/mcp/mcp/main.js` (`npm run mcp`) entrypoint remains supported with `DAYSPLICE_URL` and `DAYSPLICE_MCP_TOKEN_FILE`.
 
 ### MCP process environment variables
 

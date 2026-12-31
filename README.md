@@ -45,6 +45,8 @@ Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under 
 ./dist/cli/cli/main.js serve --open    # Start the loopback UI/API and open it in your browser
 ./dist/cli/cli/main.js status --json   # Check local Daysplice service, ActivityWatch, and config.json health
 ./dist/cli/cli/main.js config show     # Print resolved OS data paths and secret-free effective settings
+./dist/cli/cli/main.js mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
+./dist/cli/cli/main.js mcp serve --token-file ~/.config/daysplice/mcp.token
 ```
 
 To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.

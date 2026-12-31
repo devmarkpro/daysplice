@@ -35,7 +35,7 @@ const MAX_AW_EVENTS_PER_REQUEST = 50_000;
 const MAX_AW_REQUESTS_PER_BUCKET = 1_000;
 const MAX_AW_REQUEST_TIMEOUT_MS = 60_000;
 
-const localConfigFileSchema = z.strictObject({
+export const localConfigFileSchema = z.strictObject({
   reportingTimeZone: z.string().min(1).optional(),
   activityWatchUrl: z.string().min(1).optional(),
   activityWatchApiKey: z.string().optional(),
@@ -375,21 +375,38 @@ function assertIntInRange(value: number, name: string, min: number, max: number)
   return value;
 }
 
-interface LocalConfigFileData {
+export interface LocalConfigFileData {
   readonly reportingTimeZone?: string;
   readonly activityWatchUrl?: string;
   readonly activityWatchApiKey?: string;
   readonly mcpTokens?: readonly McpTokenConfigInput[];
 }
 
-const MAX_LOCAL_CONFIG_FILE_BYTES = 1_048_576;
+export const MAX_LOCAL_CONFIG_FILE_BYTES = 1_048_576;
 
-function readOwnerOnlyFileUtf8(
+export function readOwnerOnlyFileUtf8(
   filePath: string,
   label: string,
   maxBytes: number,
   required: boolean,
 ): string | null {
+  // On platforms without O_NOFOLLOW (e.g. Windows), explicitly reject symlinks via lstat first
+  if (fs.constants.O_NOFOLLOW === undefined) {
+    try {
+      if (fs.lstatSync(filePath).isSymbolicLink()) {
+        throw new Error(`${label} must not be a symbolic link: "${filePath}".`);
+      }
+    } catch (error: unknown) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code: unknown }).code)
+          : "";
+      if (code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number;
   try {
@@ -432,14 +449,14 @@ function readOwnerOnlyFileUtf8(
       throw new Error(`${label} "${filePath}" exceeds the ${String(maxBytes)}-byte safety limit.`);
     }
 
-    const buf = Buffer.allocUnsafe(Math.min(maxBytes + 1, Math.max(stat.size + 1, 1024)));
+    const chunkSize = 65_536;
+    const chunks: Buffer[] = [];
     let totalRead = 0;
     while (true) {
-      const remaining = Math.min(buf.length - totalRead, maxBytes + 1 - totalRead);
-      if (remaining <= 0) {
-        break;
-      }
-      const bytesRead = fs.readSync(fd, buf, totalRead, remaining, null);
+      const remainingAllowance = maxBytes + 1 - totalRead;
+      const toRead = Math.min(chunkSize, remainingAllowance);
+      const chunkBuf = Buffer.allocUnsafe(toRead);
+      const bytesRead = fs.readSync(fd, chunkBuf, 0, toRead, null);
       if (bytesRead === 0) {
         break;
       }
@@ -447,34 +464,16 @@ function readOwnerOnlyFileUtf8(
       if (totalRead > maxBytes) {
         throw new Error(`${label} "${filePath}" exceeds the ${String(maxBytes)}-byte safety limit.`);
       }
+      chunks.push(chunkBuf.subarray(0, bytesRead));
     }
 
-    return buf.subarray(0, totalRead).toString("utf8");
+    return Buffer.concat(chunks, totalRead).toString("utf8");
   } finally {
     fs.closeSync(fd);
   }
 }
 
-function loadLocalConfigFile(
-  explicitPath: string | undefined,
-  dataDir: string,
-  cwd: string,
-): LocalConfigFileData {
-  const isExplicit = explicitPath !== undefined && explicitPath.trim() !== "";
-  const filePath = isExplicit
-    ? path.resolve(cwd, explicitPath.trim())
-    : path.join(dataDir, "config.json");
-
-  const rawText = readOwnerOnlyFileUtf8(
-    filePath,
-    "Local config file",
-    MAX_LOCAL_CONFIG_FILE_BYTES,
-    isExplicit,
-  );
-  if (rawText === null) {
-    return {};
-  }
-
+export function parseLocalConfigFileJson(rawText: string, filePath: string): LocalConfigFileData {
   let rawJson: unknown;
   try {
     rawJson = JSON.parse(rawText);
@@ -508,6 +507,29 @@ function loadLocalConfigFile(
     result.mcpTokens = parsed.data.mcpTokens;
   }
   return result;
+}
+
+function loadLocalConfigFile(
+  explicitPath: string | undefined,
+  dataDir: string,
+  cwd: string,
+): LocalConfigFileData {
+  const isExplicit = explicitPath !== undefined && explicitPath.trim() !== "";
+  const filePath = isExplicit
+    ? path.resolve(cwd, explicitPath.trim())
+    : path.join(dataDir, "config.json");
+
+  const rawText = readOwnerOnlyFileUtf8(
+    filePath,
+    "Local config file",
+    MAX_LOCAL_CONFIG_FILE_BYTES,
+    isExplicit,
+  );
+  if (rawText === null) {
+    return {};
+  }
+
+  return parseLocalConfigFileJson(rawText, filePath);
 }
 
 function resolveActivityWatchAdapterConfig(

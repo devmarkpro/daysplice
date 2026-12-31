@@ -38,3 +38,16 @@ export {
   type CliPositionalSpec,
 } from "./registry.ts";
 export { runCli } from "./run.ts";
+export {
+  commitMcpTokenRegistration,
+  createScopedMcpTokenEntry,
+  DEFAULT_MCP_TOKEN_ID,
+  DEFAULT_MCP_TOKEN_LABEL,
+  ensureSafeParentDirectory,
+  prepareMcpTokenRegistration,
+  validateTokenCreateInput,
+  withConfigRegistrationLock,
+  writeOwnerOnlyTokenFile,
+  type PreparedConfigRegistration,
+  type ValidatedTokenCreateInput,
+} from "./tokenProvisioning.ts";
