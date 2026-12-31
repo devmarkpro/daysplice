@@ -7,7 +7,13 @@ export const ReportEditContext = createContext<{
   readonly open: (interval: ReportSourceIntervalV1, trigger: HTMLButtonElement) => void;
 } | null>(null);
 
-export function ReportEditButton({ interval }: { readonly interval: ReportSourceIntervalV1 | undefined }) {
+export function ReportEditButton({
+  interval,
+  scope,
+}: {
+  readonly interval: ReportSourceIntervalV1 | undefined;
+  readonly scope: string;
+}) {
   const editor = useContext(ReportEditContext);
   if (!editor || !interval) return null;
   return (
@@ -15,6 +21,8 @@ export function ReportEditButton({ interval }: { readonly interval: ReportSource
       type="button"
       className={styles.compactButton}
       aria-haspopup="dialog"
+      data-edit-scope={scope}
+      data-edit-date={interval.localDate}
       data-edit-start={interval.start}
       data-edit-entry={interval.entryId ?? undefined}
       aria-description={interval.label}

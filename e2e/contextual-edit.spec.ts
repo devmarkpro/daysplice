@@ -142,3 +142,58 @@ test("failed or stale detail reads cannot open an unrelated report editor", asyn
     await fake.close();
   }
 });
+
+test("phone transition cards describe the switch and why it counted", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo/reports/week/2026-03-09`);
+    const row = page.getByTestId("focus-transitions-table").locator("tbody tr").first();
+    await expect(row).toBeVisible();
+    const labels = await row
+      .locator("td")
+      .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell, "::before").content));
+    expect(labels[2]).toContain("From");
+    expect(labels[3]).toContain("Why counted");
+  } finally {
+    await server.stop();
+  }
+});
+
+for (const detail of ["Breakdown", "Previous intervals"]) {
+  test(`save returns focus to ${detail} even when the interval has other edit buttons`, async ({
+    page,
+  }) => {
+    const server = await startBuiltLoopbackServer();
+    try {
+      await page.goto(`${server.baseUrl}/demo/reports/custom/2026-03-12/2026-03-14`);
+      const breakdown = detail === "Breakdown";
+      if (breakdown) {
+        await button(page, "Thu, Mar 12").first().click();
+        await page
+          .getByRole("row")
+          .filter({ hasText: "Development" })
+          .getByText("Inspect intervals")
+          .last()
+          .click();
+      } else {
+        await button(page, "Compare periods").click();
+        await page.locator("summary").filter({ hasText: detail }).click();
+      }
+      const section = breakdown
+        ? page.getByTestId("report-drilldown-panel")
+        : page.locator("details").filter({ has: page.locator("summary").filter({ hasText: detail }) });
+      await section.getByRole("button", { name: "Edit", exact: true }).first().press("Enter");
+      await page
+        .getByTestId("entry-editor-panel")
+        .getByLabel("Label", { exact: true })
+        .fill("Review planning");
+      await button(page, "Save entry").click();
+      const saved = section.getByRole("row").filter({ hasText: "Review planning" });
+      await expect(saved).toBeVisible();
+      await expect(saved.getByRole("button", { name: "Edit", exact: true })).toBeFocused({ timeout: 2000 });
+    } finally {
+      await server.stop();
+    }
+  });
+}

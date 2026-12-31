@@ -32,6 +32,7 @@ export function resolveOrgName(
 
 export interface ReportIntervalsTableProps {
   readonly ariaLabel: string;
+  readonly editScope?: string;
   readonly intervals: readonly ReportSourceIntervalV1[];
   readonly reportingTimeZone: string;
   readonly projectMap: ReadonlyMap<string, ProjectV1>;
@@ -42,6 +43,7 @@ export interface ReportIntervalsTableProps {
 
 export function ReportIntervalsTable({
   ariaLabel,
+  editScope = ariaLabel,
   intervals,
   reportingTimeZone,
   projectMap,
@@ -80,7 +82,7 @@ export function ReportIntervalsTable({
               <tr key={interval.id}>
                 <td>
                   <div className={styles.controlsGroup}>
-                    <ReportEditButton interval={interval} />
+                    <ReportEditButton scope={editScope} interval={interval} />
                     <span>
                       {includeDatePrefix
                         ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
@@ -95,8 +97,8 @@ export function ReportIntervalsTable({
                     <div className={styles.metaText}>Manual entry (Unattributed)</div>
                   )}
                 </td>
-                <td>{resolveOrgName(interval.projectId, projectMap)}</td>
-                <td>{resolveOrgName(interval.categoryId, categoryMap)}</td>
+                <td data-label="Project">{resolveOrgName(interval.projectId, projectMap)}</td>
+                <td data-label="Category">{resolveOrgName(interval.categoryId, categoryMap)}</td>
                 <td>{formatDurationMs(interval.durationMs)}</td>
                 <td>
                   <button

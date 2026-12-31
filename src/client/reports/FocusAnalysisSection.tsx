@@ -584,7 +584,7 @@ export function FocusAnalysisSection({
             <li key={item.id} className={styles.traceableSummaryItem}>
               <span className={styles.summaryLabelPill}>{item.label}</span>
               <span className={styles.traceableSummaryText}>{item.text}</span>
-              {item.intervalId && <ReportEditButton interval={intervalById.get(item.intervalId)} />}
+              {item.intervalId && <ReportEditButton scope={`summary:${item.id}`} interval={intervalById.get(item.intervalId)} />}
               {canTrace && (
                 <button
                   type="button"
@@ -761,7 +761,7 @@ export function FocusAnalysisSection({
         ) : (
           <div className={styles.tableScroll}>
             <table
-              className={`${styles.reportTable} ${styles.drilldownTable}`}
+              className={`${styles.reportTable} ${styles.drilldownTable} ${styles.transitions}`}
               aria-label={`Counted transitions for ${scopeHeading}`}
               data-testid="focus-transitions-table"
             >
@@ -800,7 +800,7 @@ export function FocusAnalysisSection({
                           {tr.kind === "distraction" ? "Distraction" : "Context change"}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="From → To">
                         <strong>{tr.fromContextLabel}</strong>{" "}
                         <span className={styles.metaText}>
                           ({formatDurationMs(tr.fromDurationMs)})
@@ -815,9 +815,9 @@ export function FocusAnalysisSection({
                           </div>
                         )}
                       </td>
-                      <td className={styles.metaText}>{tr.reasonLabel}</td>
+                      <td data-label="Why counted" className={styles.metaText}>{tr.reasonLabel}</td>
                       <td>
-                        <ReportEditButton interval={targetInterval} />
+                        <ReportEditButton scope="transitions" interval={targetInterval} />
                         {targetInterval !== undefined && (
                           <button
                             type="button"

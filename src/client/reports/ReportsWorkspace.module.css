@@ -965,8 +965,8 @@
   .drilldownTable td { border: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
   .drilldownTable td:first-child, .drilldownTable td:nth-child(3), .drilldownTable td:nth-child(4) { grid-column: 1 / -1; }
   .drilldownTable td:nth-child(5) { grid-row: 2; grid-column: 2; }
-  .drilldownTable td:nth-child(3)::before { content: "Project: "; color: var(--ds-text-secondary); }
-  .drilldownTable td:nth-child(4)::before { content: "Category: "; color: var(--ds-text-secondary); }
+  .drilldownTable td[data-label]::before { content: attr(data-label) ": "; color: var(--ds-text-secondary); }
+  .transitions td:last-child { grid-row: auto; display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
   .drilldownTable td:first-child > div { align-items: center; }
   .drilldownTable td:last-child { grid-column: 1 / -1; }
 }

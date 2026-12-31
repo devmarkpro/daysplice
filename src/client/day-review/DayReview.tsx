@@ -170,6 +170,20 @@ function restoreEditorFocus(button: HTMLElement) {
   }
 }
 
+function restoreIntervalFocus(panel: HTMLElement, trigger: HTMLElement) {
+  const { editEntry, editStart, editScope, editDate } = trigger.dataset;
+  const buttons = panel.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
+  const candidates = Array.from(buttons).filter(({ dataset }) =>
+    dataset["editScope"] === editScope &&
+    (editEntry ? dataset["editEntry"] === editEntry : dataset["editStart"] === editStart),
+  );
+  // An overnight entry can have two rows in the same detail table.
+  const match = candidates.find(({ dataset }) => dataset["editDate"] === editDate) ?? candidates[0];
+  if (!match) return false;
+  restoreEditorFocus(match);
+  return true;
+}
+
 export function DayReview({
   liveClient,
   initialMode,
@@ -713,15 +727,19 @@ export function DayReview({
         return;
       }
     }
-    const { editEntry, editStart } = pending.dataset;
-    if (editStart) {
-      const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
-      const replacement = Array.from(buttons ?? []).find(({ dataset }) =>
-        editEntry ? dataset["editEntry"] === editEntry : dataset["editStart"] === editStart,
-      );
-      if (replacement) {
-        restoreEditorFocus(replacement);
-        return;
+    const panel = panelRef.current;
+    if (pending.dataset["editStart"] && panel) {
+      if (restoreIntervalFocus(panel, pending)) return;
+      // Compare replaces both tables while its second read catches up.
+      const loading = panel.querySelector("[data-comparison-loading]");
+      if (loading?.parentElement && pending.dataset["editScope"]) {
+        const observer = new MutationObserver(() => {
+          if (loading.isConnected && loading.hasAttribute("data-comparison-loading")) return;
+          observer.disconnect();
+          if (document.activeElement === document.body) restoreIntervalFocus(panel, pending);
+        });
+        observer.observe(loading.parentElement, { childList: true });
+        return () => observer.disconnect();
       }
     }
     newEntryButtonRef.current?.focus({ preventScroll: true });
