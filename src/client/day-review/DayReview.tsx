@@ -1212,18 +1212,20 @@ export function DayReview({
                 if (overview && review.rangeView === "day" && payload.start) setDayAnchor(payload.start);
               },
             })}
-            onCorrect={(payload) => {
+            onCorrect={async (payload) => {
               if (activeEditorSession.mode === "correct" && payload.label === activeEditorSession.initialLabel.trim() &&
                 !payload.note && payload.start === payload.anchorStart && payload.end === payload.anchorEnd) {
                 const project = payload.projectId !== undefined && payload.projectId !== (activeEditorSession.initialProjectId ?? null);
                 const category = payload.categoryId !== undefined && payload.categoryId !== (activeEditorSession.initialCategoryId ?? null);
-                if (!project && !category) return Promise.resolve(true);
-                return review.setSpanFieldOverride({
+                if (!project && !category) return true;
+                const saved = await review.setSpanFieldOverride({
                   deviceId: payload.deviceId, start: payload.start, end: payload.end,
                   sourceAnchors: [...payload.sourceAnchors],
                   ...(project ? {project:{mode:"manual", value:payload.projectId ?? null}} : {}),
                   ...(category ? {category:{mode:"manual", value:payload.categoryId ?? null}} : {}),
                 });
+                if (saved && overview && review.rangeView === "day") setDayAnchor(payload.start);
+                return saved;
               }
               return review.correctCapturedSpan({
                 ...payload,

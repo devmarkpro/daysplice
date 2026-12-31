@@ -77,6 +77,34 @@ function context(span: EditedTimelineSpan) {
   return JSON.stringify([projectId, categoryId, categoryId ? null : reviewLabel(span)]);
 }
 
+const SUSTAINED_MS = 3 * 60_000;
+
+// A watcher can split a single task into many short captures. Mark the
+// beginning of each sustained stretch, excluding the gaps from its duration.
+function sustainedStarts(spans: readonly EditedTimelineSpan[]) {
+  const starts = new Set<number>();
+  let first = 0;
+  let duration = 0;
+  let key: string | null = null;
+  for (const [index, span] of spans.entries()) {
+    if (spans[index - 1]?.end !== span.start) key = null;
+    if (isWatcherSeam(span)) continue;
+    if (span.kind !== "active") {
+      key = null;
+      continue;
+    }
+    const next = context(span);
+    if (key !== next) {
+      key = next;
+      first = index;
+      duration = 0;
+    }
+    duration += span.durationMs;
+    if (duration >= SUSTAINED_MS) starts.add(first);
+  }
+  return starts;
+}
+
 // Always called for a single local date. Start a new chapter at an established
 // change of work, a real break or an edit, without splitting long captures.
 export function reviewSessions(
@@ -85,6 +113,7 @@ export function reviewSessions(
   filter: TimelineOrganizationFilter,
 ) {
   const groups: { first: number; members: ReviewMember[] }[] = [];
+  const sustained = sustainedStarts(spans);
   let current: ReviewMember[] = [];
   let started = 0;
   let anchor = "";
@@ -97,8 +126,7 @@ export function reviewSessions(
       before?.end === span.start &&
       (before.kind === "active" || isWatcherSeam(before)) &&
       current[0]?.span.kind === "active";
-    const sustained = span.durationMs >= 180_000;
-    const sustainedChange = sustained && activeMs >= 180_000 && context(span) !== anchor;
+    const sustainedChange = sustained.has(index) && activeMs >= SUSTAINED_MS && context(span) !== anchor;
     if (
       !seam &&
       (!canContinue || span.kind !== "active" || sustainedChange || startMs - started >= 45 * 60_000)
@@ -110,7 +138,7 @@ export function reviewSessions(
       anchor = context(span);
     }
     if (span.kind === "active") {
-      if (sustained && activeMs < 180_000) anchor = context(span);
+      if (sustained.has(index) && activeMs < SUSTAINED_MS) anchor = context(span);
       activeMs += span.durationMs;
     }
     const selectionKey = getTimelineSpanSelectionKey(span);

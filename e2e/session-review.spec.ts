@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
-function noisyDay(count = 180) {
+function noisyDay(count = 180, seconds = 10) {
   const start = Date.parse("2026-03-09T09:00:00Z");
   const windows = Array.from({ length: count }, (_, i) => ({
     id: i + 1,
-    timestamp: new Date(start + i * 10_000).toISOString(),
-    duration: 9.999,
+    timestamp: new Date(start + i * seconds * 1000).toISOString(),
+    duration: seconds - 0.001,
     data: { app: i % 6 ? "Studio" : "Notebook", title: `Private draft ${i}` },
   }));
   return startFakeActivityWatch({
@@ -19,7 +19,7 @@ function noisyDay(count = 180) {
         {
           id: 1,
           timestamp: new Date(start).toISOString(),
-          duration: count * 10,
+          duration: count * seconds,
           data: { status: "not-afk" },
         },
       ],
@@ -27,6 +27,39 @@ function noisyDay(count = 180) {
     },
   });
 }
+
+test("category changes keep the edited capture open when its session splits", async ({ page }) => {
+  const fake = await noisyDay(2, 300);
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
+    try {
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const assign = async (label: string) => {
+        const panel = page.getByTestId("entry-editor-panel");
+        await panel.getByLabel("Category", { exact: true }).selectOption({ label });
+        await button("Save entry").click();
+        await expect(panel).toHaveCount(0);
+      };
+      for (const time of ["09:00", "09:05"]) {
+        await button(`Edit captured interval at ${time}`).click();
+        await assign("Research");
+      }
+      await button("Sessions").click();
+      await page.getByRole("button", { name: /2 captures/ }).click();
+      await button("Edit").last().click();
+      await assign("Meeting");
+      const day = page.getByRole("region", { name: "Day sessions" });
+      await expect(day).toContainText("2 work sessions");
+      const edited = day.getByRole("group", { name: /Studio 09:05/ });
+      await expect(edited.getByRole("button", { name: "Edit" })).toBeFocused();
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+  }
+});
 
 test("treemap tiles remember separate pages even on the same date", async ({ page }) => {
   const fake = await noisyDay();

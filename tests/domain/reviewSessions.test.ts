@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeActivityReport,
   computeFocusAnalysis,
   dayRibbons,
   EMPTY_ORGANIZATION_FILTER,
   formatDurationMs,
+  reconstructObservedTimeline,
+  reconstructEditedTimeline,
   reviewSessions,
   reviewWeek,
   sliceWeeklyEditedTimeline,
@@ -77,7 +80,94 @@ function report(intervals: ReportSourceInterval[], coverageSpans: ReportCoverage
   };
 }
 
+function focusAcrossBoundary(hour: string, gap: "unknown" | "browser", durationMs: number) {
+  const boundary = Date.parse(`2026-03-10T${hour}:00:00Z`);
+  const at = (offset: number) => new Date(boundary + offset).toISOString();
+  const deviceId = "work-mac";
+  const start = at(-601000);
+  const end = at(601000);
+  const left = at(-durationMs / 2);
+  const right = at(durationMs / 2);
+  const window = { deviceId, bucketId: "w", title: "Work" };
+  const web = {
+    deviceId,
+    bucketId: "web",
+    browserFamily: "chrome" as const,
+    incognito: false,
+    url: "https://docs.example.test",
+  };
+  const observed = reconstructObservedTimeline({
+    query: { kind: "half-open-range", deviceId, start, end, reportingTimeZone: "UTC" },
+    idleEvents: [{ deviceId, bucketId: "idle", eventId: "1", start, end, status: "not-afk" }],
+    windowEvents:
+      gap === "browser"
+        ? [{ ...window, eventId: "1", app: "Google Chrome", start, end }]
+        : [
+            { ...window, eventId: "1", app: "Studio", start, end: left },
+            { ...window, eventId: "2", app: "Docs", start: right, end },
+          ],
+    webEvents:
+      gap === "browser"
+        ? [
+            { ...web, eventId: "1", start, end: left },
+            { ...web, eventId: "2", start: right, end },
+          ]
+        : [],
+  });
+  const edited = reconstructEditedTimeline({
+    deviceId,
+    observed,
+    entries: [],
+    hiddenSpans: [],
+    fieldOverrides: [],
+  });
+  const input = {
+    rangeStart: start,
+    rangeEnd: end,
+    rangeDurationMs: observed.rangeDurationMs,
+    reportingTimeZone: "UTC",
+    categories: [],
+    projects: [],
+  };
+  const data = computeActivityReport({
+    ...input,
+    basis: "observed",
+    observed,
+    edited,
+    filter: EMPTY_ORGANIZATION_FILTER,
+  });
+  return computeFocusAnalysis({
+    ...input,
+    ...data,
+    binMinutes: 60,
+    settings: { contextBasis: "app-or-site" },
+  });
+}
+
 describe("session review", () => {
+  it.each(["12", "00"])("keeps a two-millisecond Unknown barrier at %s:00", (hour) => {
+    const focus = focusAcrossBoundary(hour, "unknown", 2);
+    expect(focus.totalUnknownMs).toBe(2);
+    expect(focus.totalContextChanges).toBe(0);
+  });
+  it.each(["12", "00"])("checks the entire browser fallback at %s:00", (hour) => {
+    const focus = focusAcrossBoundary(hour, "browser", 2000);
+    expect(focus.totalActiveMs).toBe(1202000);
+    expect(focus.scoredActiveMs).toBe(1202000);
+    expect(focusAcrossBoundary(hour, "browser", 1000).scoredActiveMs).toBe(1201000);
+  });
+  it("detects sustained work across short captures without counting seams as active", () => {
+    const spans = Array.from({ length: 40 }, (_, index) => {
+      const from = index * 30001;
+      return [
+        active(from, from + 30000, index < 20 ? "Studio" : "Docs"),
+        unknown(from + 30000, from + 30001),
+      ];
+    }).flat();
+    const groups = reviewSessions(spans, date, EMPTY_ORGANIZATION_FILTER);
+    expect(groups.map((group) => group.totals.active)).toEqual([600000, 600000]);
+    expect(groups.flatMap((group) => group.members.map((member) => member.span))).toEqual(spans);
+  });
   it("keeps a leading glance with sustained work and counts short idle detours correctly", () => {
     const groups = reviewSessions(
       [active(0, 15000, "Chat"), active(15000, 1515000)],
