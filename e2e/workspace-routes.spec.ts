@@ -79,10 +79,42 @@ test("Back does not discard an open draft or switch days behind it", async ({ pa
     await page.goBack();
     await expect(page).toHaveURL(`${server.baseUrl}/demo/day/2026-03-10`);
     await expect(label).toHaveValue("Draft visit");
-    await label.press("Escape");
+    await expect(page.getByRole("button", { name: "Keep editing" })).toBeFocused();
     await page.getByRole("button", { name: "Discard changes" }).click();
+    await page.getByRole("button", { name: "New entry" }).click();
+    await page.goBack();
+    await expect(page.getByTestId("entry-editor-panel")).toHaveCount(0);
+    await expect(page).toHaveURL(`${server.baseUrl}/demo/day/2026-03-10`);
     await page.goBack();
     await expect(page).toHaveURL(`${server.baseUrl}/demo/day/2026-03-09`);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("an undated visit restores its original day across midnight without another entry", async ({
+  page,
+}) => {
+  const server = await startBuiltLoopbackServer({ reportingTimeZone: "UTC" });
+  let date = "2026-03-09";
+  try {
+    await page.route("**/api/v1/health", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), checkedAt: `${date}T12:00:00.000Z` },
+      });
+    });
+    await page.goto(`${server.baseUrl}/day`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("March 9, 2026");
+    const initial = await page.evaluate(() => history.length);
+    await page.getByRole("button", { name: "Open Demo mode" }).click();
+    await expect(page.getByTestId("demo-badge")).toBeVisible();
+    date = "2026-03-10";
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "Open Demo mode" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("March 9, 2026");
+    expect(await page.evaluate(() => history.length)).toBe(initial + 1);
   } finally {
     await server.stop();
   }

@@ -3,7 +3,11 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { parseWorkspaceRoute, workspaceUrl, type WorkspaceRoute } from "./workspaceRoute.ts";
 
 // Only navigation metadata goes into history, never the timeline, drafts or report content.
-export function useWorkspaceHistory(route: WorkspaceRoute, restore: (route: WorkspaceRoute) => void) {
+export function useWorkspaceHistory(
+  route: WorkspaceRoute,
+  resolvedDate: string | null,
+  restore: (route: WorkspaceRoute) => void,
+) {
   const current = useRef<{ visit: string; index: number } | null>(null);
   const restoring = useRef(false);
   const onRestore = useEffectEvent(restore);
@@ -15,7 +19,7 @@ export function useWorkspaceHistory(route: WorkspaceRoute, restore: (route: Work
     const push = previous !== null && !restoring.current && previous.visit !== visit;
     const index = (previous?.index ?? window.history.state?.dayspliceIndex ?? 0) + Number(push);
     const hash = !push && route.rangeView === "reports" ? window.location.hash : "";
-    const state = { dayspliceIndex: index, anchor: route.date };
+    const state = { dayspliceIndex: index, anchor: resolvedDate };
     try {
       if (push) window.history.pushState(state, "", url + hash);
       else window.history.replaceState(state, "", url + hash);
@@ -24,7 +28,7 @@ export function useWorkspaceHistory(route: WorkspaceRoute, restore: (route: Work
     }
     current.current = { visit, index };
     restoring.current = false;
-  }, [url, visit, route.date, route.rangeView]);
+  }, [url, visit, resolvedDate, route.rangeView]);
 
   useEffect(() => {
     function go(event: PopStateEvent) {
@@ -39,21 +43,19 @@ export function useWorkspaceHistory(route: WorkspaceRoute, restore: (route: Work
       )
         return;
       // Do not strand an editor on another day or silently discard a draft.
-      if (
-        document.querySelector("dialog[open]") &&
-        previous &&
-        Number.isSafeInteger(index) &&
-        index !== previous.index
-      ) {
+      const dialog = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+      if (dialog && previous && Number.isSafeInteger(index) && index !== previous.index) {
         window.history.go(previous.index - index);
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
         return;
       }
       if (previous && Number.isSafeInteger(index)) previous.index = index;
       restoring.current = true;
       const anchor = event.state?.anchor;
       if (
-        route.reportPreset === "custom" &&
-        (anchor === null || (typeof anchor === "string" && isValidIsoDate(anchor)))
+        (route.reportPreset === "custom" || !route.date) &&
+        typeof anchor === "string" &&
+        isValidIsoDate(anchor)
       ) {
         onRestore({ ...route, date: anchor });
       } else onRestore(route);

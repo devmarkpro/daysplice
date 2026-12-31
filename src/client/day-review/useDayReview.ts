@@ -1371,7 +1371,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     date: dateByMode[mode], device: preferredDeviceByMode[mode],
     projectFilter: organizationFilter.projectId, categoryFilter: organizationFilter.categoryId,
     reportStart: effectiveReportCustomStart, reportEnd: effectiveReportCustomEnd,
-  }, (route) => {
+  }, selectedDate, (route) => {
     setMode(route.mode);
     setRangeView(route.rangeView);
     setViewBasis(route.viewBasis);
@@ -1379,7 +1379,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setPreferredDeviceByMode((current) => ({ ...current, [route.mode]: route.device }));
     setDateByMode((current) => ({ ...current, [route.mode]: route.date }));
     setReportPreset(route.reportPreset);
-    setReportCustomDatesState({ touched: route.reportPreset === "custom", startDate: route.reportStart ?? "", endDate: route.reportEnd ?? "" });
+    setReportCustomDatesState({ touched: route.reportStart !== null && route.reportEnd !== null, startDate: route.reportStart ?? "", endDate: route.reportEnd ?? "" });
     options.onHistoryRestore(route);
   });
 

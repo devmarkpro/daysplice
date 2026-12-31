@@ -18,8 +18,8 @@ function date(value?: string | null) {
   return value && isValidIsoDate(value) ? value : null;
 }
 
-function identifier(value: string | null, device = false) {
-  const pattern = device ? /^[a-zA-Z0-9._-]{1,128}$/ : /^[a-zA-Z0-9_-]{1,128}$/;
+function identifier(value: string | null) {
+  const pattern = /^[a-zA-Z0-9_-]{1,128}$/;
   return value && pattern.test(value.trim()) ? value.trim() : null;
 }
 
@@ -33,8 +33,10 @@ export function parseWorkspaceRoute(url: URL): WorkspaceRoute {
   const rangeView = view === "week" || view === "reports" ? view : "day";
   const preset = legacy ? query.get("reportPreset") : segments[1];
   const custom = rangeView === "reports" && preset === "custom";
-  const reportStart = custom ? date(legacy ? query.get("reportStart") : segments[2]) : null;
-  const reportEnd = custom ? date(legacy ? query.get("reportEnd") : segments[3]) : null;
+  const device = query.get("device");
+  const fallback = legacy ? date(query.get("date")) : null;
+  const reportStart = custom ? (date(legacy ? query.get("reportStart") : segments[2]) ?? fallback) : null;
+  const reportEnd = custom ? (date(legacy ? query.get("reportEnd") : segments[3]) ?? fallback) : null;
   const anchor = legacy
     ? query.get("date")
     : custom
@@ -46,16 +48,11 @@ export function parseWorkspaceRoute(url: URL): WorkspaceRoute {
     mode: demo || (legacy && query.get("mode") === "demo") ? "demo" : "live",
     rangeView,
     date: date(anchor),
-    device: identifier(query.get("device"), true),
+    device: device && device.length <= 256 ? device : null,
     viewBasis: query.get("basis") === "observed" ? "observed" : "edited",
     projectFilter: identifier(query.get("project")),
     categoryFilter: identifier(query.get("category")),
-    reportPreset:
-      custom && reportStart && reportEnd
-        ? "custom"
-        : rangeView === "reports" && preset === "day"
-          ? "day"
-          : "week",
+    reportPreset: custom ? "custom" : rangeView === "reports" && preset === "day" ? "day" : "week",
     reportStart,
     reportEnd,
   };
@@ -67,8 +64,9 @@ export function workspaceUrl(route: WorkspaceRoute) {
   const custom = route.rangeView === "reports" && route.reportPreset === "custom";
   const start = date(route.reportStart);
   const end = date(route.reportEnd);
-  if (custom && start && end) {
-    path.push("custom", start, end);
+  if (custom) {
+    path.push("custom");
+    if (start && end) path.push(start, end);
   } else {
     if (route.rangeView === "reports" && (route.reportPreset === "day" || route.date)) {
       path.push(route.reportPreset === "day" ? "day" : "week");
