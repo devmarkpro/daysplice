@@ -2,7 +2,7 @@
 
 **Shape your time.** Daysplice is a local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
 
-[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
+[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
 ## Project status
 
@@ -47,6 +47,7 @@ Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under 
 ./dist/cli/cli/main.js config show     # Print resolved OS data paths and secret-free effective settings
 ./dist/cli/cli/main.js mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
 ./dist/cli/cli/main.js mcp serve --token-file ~/.config/daysplice/mcp.token
+./dist/cli/cli/main.js completion zsh  # Also supports bash and fish; see docs/CLI.md
 ```
 
 To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.

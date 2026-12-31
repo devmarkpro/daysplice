@@ -2,7 +2,16 @@ import { MCP_ALL_SCOPES } from "../contracts/index.ts";
 
 export type CliOptionValueType = "boolean" | "string" | "int";
 
-export type CliHandlerId = "serve" | "status" | "config.show" | "mcp.serve" | "mcp.token.create";
+export type CliHandlerId =
+  | "serve"
+  | "status"
+  | "config.show"
+  | "mcp.serve"
+  | "mcp.token.create"
+  | "completion";
+
+export const SUPPORTED_COMPLETION_SHELLS = ["zsh", "bash", "fish"] as const;
+export type CompletionShell = (typeof SUPPORTED_COMPLETION_SHELLS)[number];
 
 export interface CliOptionSpec {
   readonly long: string;
@@ -86,6 +95,7 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
     "daysplice config show",
     "daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register",
     "daysplice mcp serve --token-file ~/.config/daysplice/mcp.token",
+    "daysplice completion zsh",
   ],
   subcommands: [
     {
@@ -360,6 +370,35 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
       examples: [
         "daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register",
         "daysplice mcp serve --token-file ~/.config/daysplice/mcp.token",
+      ],
+    },
+    {
+      name: "completion",
+      handlerId: "completion",
+      summary: "Generate shell completion scripts for zsh, bash, or fish.",
+      description: [
+        "Prints a shell completion script generated directly from the Daysplice CLI registry to stdout.",
+        "",
+        "Installation:",
+        "  zsh:  mkdir -p ~/.zsh/completions && daysplice completion zsh > ~/.zsh/completions/_daysplice",
+        "        (ensure fpath=(~/.zsh/completions $fpath) and autoload -Uz compinit && compinit in ~/.zshrc)",
+        "  bash: mkdir -p ~/.local/share/bash-completion/completions && daysplice completion bash > ~/.local/share/bash-completion/completions/daysplice",
+        "        (or add: eval \"$(daysplice completion bash)\" to ~/.bashrc)",
+        "  fish: mkdir -p ~/.config/fish/completions && daysplice completion fish > ~/.config/fish/completions/daysplice.fish",
+      ].join("\n"),
+      options: [],
+      positionals: [
+        {
+          name: "shell",
+          required: true,
+          enumValues: SUPPORTED_COMPLETION_SHELLS,
+          description: "Target shell to generate completions for (zsh, bash, or fish).",
+        },
+      ],
+      examples: [
+        "daysplice completion zsh > ~/.zsh/completions/_daysplice",
+        "daysplice completion bash > ~/.local/share/bash-completion/completions/daysplice",
+        "daysplice completion fish > ~/.config/fish/completions/daysplice.fish",
       ],
     },
   ],

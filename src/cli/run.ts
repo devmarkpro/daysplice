@@ -1,5 +1,6 @@
 import { assertNoCliSecretFlags } from "../mcp/index.ts";
 import { getPackageVersion } from "../server/config.ts";
+import { runCompletionCommand } from "./commands/completion.ts";
 import { runConfigShowCommand } from "./commands/config.ts";
 import { runMcpServeCommand, runMcpTokenCreateCommand } from "./commands/mcp.ts";
 import { runServeCommand } from "./commands/serve.ts";
@@ -75,6 +76,7 @@ function checkForbiddenMcpServeSecretFlags(argv: readonly string[]): string | nu
 function dispatchHandler(
   handlerId: CliHandlerId,
   options: Readonly<Record<string, ParsedOptionValue>>,
+  positionals: readonly string[],
   rawArgv: readonly string[],
   io: CliIo,
 ): Promise<number> | number {
@@ -89,6 +91,8 @@ function dispatchHandler(
       return runMcpServeCommand(options, rawArgv, io);
     case "mcp.token.create":
       return runMcpTokenCreateCommand(options, io);
+    case "completion":
+      return runCompletionCommand(options, positionals, io);
   }
 }
 
@@ -124,7 +128,7 @@ export async function runCli(
   }
 
   try {
-    return await dispatchHandler(parsed.handlerId, parsed.options, argv, io);
+    return await dispatchHandler(parsed.handlerId, parsed.options, parsed.positionals, argv, io);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     io.writeStderr(`Error: ${message}\n`);

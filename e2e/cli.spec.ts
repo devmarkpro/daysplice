@@ -26,6 +26,27 @@ test("built executable daysplice CLI serves the web UI, reports status and redac
   expect(helpRes.stdout).toContain("serve");
   expect(helpRes.stdout).toContain("status");
   expect(helpRes.stdout).toContain("config");
+  expect(helpRes.stdout).toContain("mcp");
+  expect(helpRes.stdout).toContain("completion");
+
+  for (const shell of ["zsh", "bash", "fish"] as const) {
+    const compRes = await execCliCommand(BUILT_CLI_BIN, ["completion", shell], { cwd: tempDir });
+    expect(compRes.exitCode).toBe(0);
+    expect(compRes.stdout).toContain("daysplice");
+    expect(compRes.stdout).toContain("serve");
+    expect(compRes.stdout).toContain("completion");
+
+    const scriptPath = path.join(tempDir, `built.${shell}`);
+    fs.writeFileSync(scriptPath, compRes.stdout, "utf8");
+    const which = await execCliCommand("which", [shell], { cwd: tempDir });
+    if (which.exitCode === 0) {
+      const shellBin = which.stdout.trim().split(/\r?\n/)[0]?.trim();
+      if (shellBin !== undefined && shellBin.length > 0) {
+        const syntax = await execCliCommand(shellBin, ["-n", scriptPath], { cwd: tempDir });
+        expect(syntax.exitCode, `${shell} -n failed: ${syntax.stderr}`).toBe(0);
+      }
+    }
+  }
 
   const fakeAw = await startFakeActivityWatch({
     buckets: makeStandardAwBuckets("work-laptop"),

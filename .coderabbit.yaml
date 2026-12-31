@@ -62,7 +62,7 @@ reviews:
       instructions: |
         This is the `daysplice` CLI orchestration layer. ESLint already blocks SQLite, React, src/client, and fetch outside src/cli/httpClient.ts.
         Flag code that:
-        - Hardcodes subcommands or flags outside the declarative registry (`src/cli/registry.ts`), breaking help or completion synchronization.
+        - Hardcodes subcommands or flags outside the declarative registry (`src/cli/registry.ts`), breaking help or completion synchronization (including inside `src/cli/completions.ts`).
         - Prints API keys, bootstrap secrets, or MCP token secrets/hashes in `config show`, `status`, or error messages.
         - Allows non-loopback URLs for `--url`, `--aw-url`, or `--open`, spawns a browser via a shell (`shell: true`), or skips symlink / `0600` permission checks on `config.json`.
         - Allows `--token` / `-t` CLI secret flags or non-protocol stdout output in `mcp serve`, weakens `DEFAULT_MCP_READ_SCOPES` in `mcp token create`, writes plaintext secrets into `config.json`, or skips atomic `O_EXCL`/`O_NOFOLLOW` `0600` file handling for `--write-token-file` and `--register`.
