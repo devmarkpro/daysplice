@@ -547,9 +547,9 @@ function WeekSelectionInspector({
   const label = getBlockPrimaryLabel(span);
   const badge = getBlockKindBadge(span);
   const dateLabel = formatShortLocalDateLabel(localDate, reportingTimeZone);
-  const startTime = formatLocalDateTimePreview(span.start, reportingTimeZone, localDate);
+  const startTime = formatLocalDateTimePreview(span.start, reportingTimeZone, localDate, {milliseconds:span.durationMs<1000});
   const endTime = formatLocalDateTimePreview(span.end, reportingTimeZone, localDate, {
-    isRangeEnd: true,
+    milliseconds:span.durationMs<1000, isRangeEnd: true,
     rangeEndIso: dayRangeEndIso,
   });
   const exactDuration = formatExactDurationMs(span.durationMs);

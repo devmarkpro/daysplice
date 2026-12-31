@@ -247,8 +247,8 @@ export function ReportsWorkspace({
   const breakdownHeadingId = useId();
   const drilldownHeadingId = useId();
 
-  const [dimension, setDimension] = useState<ReportDimension>(
-    initialSnapshot?.dimension ?? "categories",
+  const [chosenDimension, setDimension] = useState<ReportDimension | undefined>(
+    initialSnapshot?.dimension,
   );
   const [displayMode, setDisplayMode] = useState<ReportDisplayMode>(initialSnapshot?.displayMode ?? "chart-and-table");
   const [otherExpanded, setOtherExpanded] = useState(initialSnapshot?.otherExpanded ?? false);
@@ -295,6 +295,8 @@ export function ReportsWorkspace({
   >(null);
 
   const report = reportResource?.status === "ready" ? reportResource.data : null;
+  const unclassified = report && report.totals.filteredActiveMs > 0 && report.totals.filteredActiveMs === report.totals.unassignedCategoryMs;
+  const dimension = chosenDimension ?? (unclassified ? "attribution" : "categories");
   const [insight, setInsight] = useState<InsightSelection>(initialSnapshot?.insight ?? { view: "ribbons" });
   const focus = useMemo(() => report && computeFocusAnalysis({
     reportingTimeZone: report.reportingTimeZone,

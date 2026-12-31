@@ -92,7 +92,8 @@ export function ReportInsights({ focus, load, onChangeDates, onRefresh, ...data 
 }
 
 function Ribbons({ report, showChart, selection, change, ...table }: InsightData) {
-  const { ribbonKey: key = "category", ribbonDate: date } = selection;
+  const unclassified = report.totals.filteredActiveMs > 0 && report.totals.unassignedCategoryMs === report.totals.filteredActiveMs;
+  const { ribbonKey: key = unclassified ? "tool" : "category", ribbonDate: date } = selection;
   const rows = useMemo(() => dayRibbons(report, key), [report, key]);
   const busiest = rows.reduce<(typeof rows)[number] | undefined>(
     (best, row) => (!best || row.switches > best.switches ? row : best),
@@ -120,6 +121,8 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
     };
   });
   const groups = new Map(legend.map((item) => [item.id, item]));
+  const top = legend.length > 10 ? legend.slice(0,5) : legend;
+  const remaining = legend.slice(top.length);
   function group(span: ReportSourceIntervalV1) {
     const id = ribbonGroup(span, key);
     return (id && groups.get(id)) || { label: "Unassigned", color: "var(--ds-category-unassigned)" };
@@ -191,7 +194,11 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
                   {hours !== 24 && ` (${hours}h)`}
                 </button>
                 <div className={css.track}>
-                  {segments.map(({ span, from, width }) => {
+                  {segments.length>80 ? <button type="button" className={css.denseTrack} aria-label={`Inspect activity on ${formatShortLocalDateLabel(localDate,zone)}`} onClick={()=>change({ribbonDate:localDate})}>
+                    <svg viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true">
+                      {segments.map(({span,from,width})=> <rect key={`${span.kind}:${span.start}`} x={from*1440} y={span.kind==="idle"?9:0} width={width*1440} height={span.kind==="idle"?6:24} fill={"id" in span ? group(span).color : span.kind==="idle"?"var(--ds-chart-idle)":"var(--ds-edge-strong)"}/>)}
+                    </svg>
+                  </button> : segments.map(({ span, from, width }) => {
                     const position = { left: `${from * 100}%`, width: `${width * 100}%` };
                     const time = formatLocalDateTimePreview(span.start, zone, localDate);
                     if (!("id" in span))
@@ -235,13 +242,16 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
             ))}
           </div>
           <div className={css.legend}>
-            {legend.map((item) => (
+            {top.map((item) => (
               <span key={item.id}>
                 <i style={{ background: item.color }} />
                 {item.label} · {formatDurationMs(item.time)}
               </span>
             ))}
           </div>
+          {remaining.length>0 && <details><summary>Other ({remaining.length}) · {formatDurationMs(remaining.reduce((total,item)=>total+item.time,0))}</summary>
+            <div className={css.legend}>{remaining.map(item=><span key={item.id}><i style={{background:item.color}}/>{item.label} · {formatDurationMs(item.time)}</span>)}</div></details>}
+          {unclassified && key==="tool" && <p className={styles.metaText}>No categories assigned. Showing tools from captured activity.</p>}
           <p className={styles.metaText}>
             Select a date or a short block for details. On touchscreens, tap a block to inspect the day.
             Each row spans midnight to midnight.
@@ -306,7 +316,7 @@ function Rhythm({
   if (!bins.some((bin) => bin.count))
     return (
       <p className={styles.metaText}>
-        No scored intervals in this range. Idle and unknown time are not scores of zero.
+        {focus.totalActiveMs ? "No scored intervals for this grouping. Choose App / site under Focus or assign categories." : "No scored intervals in this range. Idle and unknown time are not scores of zero."}
       </p>
     );
   return (

@@ -72,9 +72,10 @@ export function formatDurationMs(durationMs: number): string {
     return "0m";
   }
 
+  if (durationMs < MS_PER_SECOND) return "<1s";
   if (durationMs < MS_PER_MINUTE) {
-    const seconds = Math.max(1, Math.round(durationMs / MS_PER_SECOND));
-    return `${String(seconds)}s`;
+    const seconds = Math.round(durationMs / MS_PER_SECOND);
+    return seconds === 60 ? "1m" : `${String(seconds)}s`;
   }
 
   const totalMinutes = Math.round(durationMs / MS_PER_MINUTE);
@@ -130,6 +131,7 @@ function formatZonedTime(
   timeZone: string,
   includeNonZeroSeconds: boolean,
   options?: {
+    readonly milliseconds?: boolean;
     readonly isRangeEnd?: boolean;
     readonly rangeEndIso?: string;
   },
@@ -152,6 +154,10 @@ function formatZonedTime(
   }
 
   const hhmm = `${padTwo(parts.hour)}:${padTwo(parts.minute)}`;
+  if (options?.milliseconds) {
+    const fraction = new Date(instantMs).getUTCMilliseconds();
+    return `${hhmm}:${padTwo(parts.second)}.${String(fraction).padStart(3, "0")}`;
+  }
   return includeNonZeroSeconds && parts.second !== 0 ? `${hhmm}:${padTwo(parts.second)}` : hhmm;
 }
 
@@ -164,6 +170,7 @@ export function formatLocalTimeInTimeZone(
   instantIso: string,
   timeZone: string,
   options?: {
+    readonly milliseconds?: boolean;
     readonly isRangeEnd?: boolean;
     readonly rangeEndIso?: string;
   },
@@ -179,6 +186,7 @@ export function formatExactLocalTimeInTimeZone(
   instantIso: string,
   timeZone: string,
   options?: {
+    readonly milliseconds?: boolean;
     readonly isRangeEnd?: boolean;
     readonly rangeEndIso?: string;
   },
@@ -197,6 +205,7 @@ export function formatLocalDateTimePreview(
   timeZone: string,
   baseLocalDate: string,
   options?: {
+    readonly milliseconds?: boolean;
     readonly isRangeEnd?: boolean;
     readonly rangeEndIso?: string;
   },

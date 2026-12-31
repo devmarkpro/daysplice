@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CategoryV1, ProjectV1, ReportSourceIntervalV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
@@ -51,69 +52,101 @@ export function ReportIntervalsTable({
   includeDatePrefix = true,
   onOpenIntervalInDayView,
 }: ReportIntervalsTableProps) {
+  const [page, setPage] = useState(0);
+  const size = 25;
+  const current = Math.min(page, Math.max(0, Math.ceil(intervals.length / size) - 1));
+  const start = current * size;
   return (
-    <div className={styles.tableScroll}>
-      <table className={`${styles.reportTable} ${styles.drilldownTable}`} aria-label={ariaLabel}>
-        <thead>
-          <tr>
-            <th scope="col">Interval</th>
-            <th scope="col">Activity</th>
-            <th scope="col">Project</th>
-            <th scope="col">Category</th>
-            <th scope="col">Duration</th>
-            <th scope="col">Timeline</th>
-          </tr>
-        </thead>
-        <tbody>
-          {intervals.map((interval) => {
-            const dayRange = getLocalDayRange(interval.localDate, reportingTimeZone);
-            const startLabel = formatLocalDateTimePreview(
-              interval.start,
-              reportingTimeZone,
-              interval.localDate,
-            );
-            const endLabel = formatLocalDateTimePreview(
-              interval.end,
-              reportingTimeZone,
-              interval.localDate,
-              { isRangeEnd: true, rangeEndIso: dayRange.end },
-            );
-            return (
-              <tr key={interval.id}>
-                <td>
-                  <div className={styles.controlsGroup}>
-                    <ReportEditButton scope={editScope} interval={interval} />
-                    <span>
-                      {includeDatePrefix
-                        ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
-                        : `${startLabel} – ${endLabel}`}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <strong>{interval.label}</strong>
-                  {interval.viaApp !== null && <div className={styles.metaText}>via {interval.viaApp}</div>}
-                  {interval.kind === "manual-entry" && (
-                    <div className={styles.metaText}>Manual entry (Unattributed)</div>
-                  )}
-                </td>
-                <td data-label="Project">{resolveOrgName(interval.projectId, projectMap)}</td>
-                <td data-label="Category">{resolveOrgName(interval.categoryId, categoryMap)}</td>
-                <td>{formatDurationMs(interval.durationMs)}</td>
-                <td>
-                  <button
-                    type="button"
-                    className={styles.compactButton}
-                    onClick={() => onOpenIntervalInDayView(interval)}
-                  >
-                    Open in Day view
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      {intervals.length > size && (
+        <div className={styles.controlsGroup} role="group" aria-label={`${ariaLabel} pages`}>
+          <button
+            type="button"
+            className={styles.compactButton}
+            disabled={!current}
+            onClick={() => setPage(current - 1)}
+          >
+            Previous intervals
+          </button>
+          <span aria-live="polite">
+            {start + 1}–{Math.min(start + size, intervals.length)} of {intervals.length}
+          </span>
+          <button
+            type="button"
+            className={styles.compactButton}
+            disabled={start + size >= intervals.length}
+            onClick={() => setPage(current + 1)}
+          >
+            Next intervals
+          </button>
+        </div>
+      )}
+      <div className={styles.tableScroll}>
+        <table className={`${styles.reportTable} ${styles.drilldownTable}`} aria-label={ariaLabel}>
+          <thead>
+            <tr>
+              <th scope="col">Interval</th>
+              <th scope="col">Activity</th>
+              <th scope="col">Project</th>
+              <th scope="col">Category</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Timeline</th>
+            </tr>
+          </thead>
+          <tbody>
+            {intervals.slice(start, start + size).map((interval) => {
+              const dayRange = getLocalDayRange(interval.localDate, reportingTimeZone);
+              const startLabel = formatLocalDateTimePreview(
+                interval.start,
+                reportingTimeZone,
+                interval.localDate,
+                { milliseconds: interval.durationMs < 1000 },
+              );
+              const endLabel = formatLocalDateTimePreview(
+                interval.end,
+                reportingTimeZone,
+                interval.localDate,
+                { milliseconds: interval.durationMs < 1000, isRangeEnd: true, rangeEndIso: dayRange.end },
+              );
+              return (
+                <tr key={interval.id}>
+                  <td>
+                    <div className={styles.controlsGroup}>
+                      <ReportEditButton scope={editScope} interval={interval} />
+                      <span>
+                        {includeDatePrefix
+                          ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
+                          : `${startLabel} – ${endLabel}`}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{interval.label}</strong>
+                    {interval.viaApp !== null && (
+                      <div className={styles.metaText}>via {interval.viaApp}</div>
+                    )}
+                    {interval.kind === "manual-entry" && (
+                      <div className={styles.metaText}>Manual entry (Unattributed)</div>
+                    )}
+                  </td>
+                  <td data-label="Project">{resolveOrgName(interval.projectId, projectMap)}</td>
+                  <td data-label="Category">{resolveOrgName(interval.categoryId, categoryMap)}</td>
+                  <td>{formatDurationMs(interval.durationMs)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className={styles.compactButton}
+                      onClick={() => onOpenIntervalInDayView(interval)}
+                    >
+                      Open in Day view
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

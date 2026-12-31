@@ -334,12 +334,14 @@ export function FocusAnalysisSection({
         </p>
       )}
 
-      {focus.hasUnassignedActiveTime && focus.settings.contextBasis !== "app-or-site" && (
-        <p className={styles.metaText} data-testid="focus-unassigned-notice">
-          Uncategorized intervals stay grouped under Unassigned so raw app switches are not inferred
-          as distractions. Assign categories or choose <strong>App / site</strong> context grouping
-          under <em>Labels, thresholds &amp; examples</em> to count tool-level switches.
-        </p>
+      {focus.scoredActiveMs < focus.totalActiveMs && (
+        <div className={styles.chartFallbackNote} data-testid="focus-unassigned-notice">
+          <strong>{focus.scoredActiveMs ? `${formatDurationMs(focus.scoredActiveMs)} of ${formatDurationMs(focus.totalActiveMs)} active time scored.` : "Not enough context to rate focus."}</strong>{" "}
+          {focus.settings.contextBasis !== "app-or-site" ? <>
+            Unassigned activity is not a focus category.{" "}
+            <button type="button" className={styles.compactButton} onClick={()=>patchSettings({contextBasis:"app-or-site"})}>View by app / site</button>
+          </> : "Unattributed entries and brief browser fallbacks are not scored."}
+        </div>
       )}
 
       {showDefinitions && (
@@ -394,6 +396,7 @@ export function FocusAnalysisSection({
               );
             })}
 
+            <p className={styles.metaText}>One-millisecond watcher gaps can link adjacent captures, but never count as active time. A bare browser label of up to one second next to its site does not count as a separate task unless assigned.</p>
             <div className={styles.fieldGroup}>
               <label className={styles.fieldLabel} htmlFor={basisId}>
                 Context grouping
@@ -408,7 +411,7 @@ export function FocusAnalysisSection({
               >
                 <option value="category">Category (default)</option>
                 <option value="category-and-project">Category + Project</option>
-                <option value="app-or-site">App / site (every tool switch)</option>
+                <option value="app-or-site">App / site (tool switches)</option>
               </select>
             </div>
 
@@ -521,7 +524,7 @@ export function FocusAnalysisSection({
             {focus.overallFocusScore !== null ? `${String(focus.overallFocusScore)}/100` : "—"}
           </strong>
           <span className={styles.metaText}>
-            {focus.overallBandLabel ?? "No confirmed active time"}
+            {focus.overallBandLabel ?? (focus.totalActiveMs ? "Not scored" : "No confirmed active time")}
           </span>
         </div>
         <div className={styles.focusKpiCard}>
@@ -1000,7 +1003,7 @@ export function FocusAnalysisSection({
                             ? `${String(cell.focusScore)}/100 · ${cell.bandLabel}`
                             : cell.status === "unknown"
                               ? "Unknown (not scored)"
-                              : "Idle"}
+                              : cell.status === "active" ? "Unclassified (not scored)" : "Idle"}
                         </td>
                         <td>
                           {cell.dominantContextLabel !== null

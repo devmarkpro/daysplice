@@ -67,7 +67,7 @@ export default function EChartsFocusHeatmap({
         const scoreLine =
           cell.focusScore !== null && cell.bandLabel !== null
             ? `<div>Focus score: <strong>${String(cell.focusScore)}/100</strong> (${escapeTooltipHtml(cell.bandLabel)})</div>`
-            : `<div style="color:${safeSecondary}">Focus score: not computed (no confirmed active time)</div>`;
+            : `<div style="color:${safeSecondary}">Focus score: not computed (${cell.activeMs ? "insufficient context" : "no confirmed active time"})</div>`;
         const contextLine =
           cell.dominantContextLabel !== null
             ? `<div>Dominant context: <strong>${escapeTooltipHtml(cell.dominantContextLabel)}</strong> (${String(cell.dominantContextSharePercent)}%)</div>`
@@ -98,7 +98,7 @@ export default function EChartsFocusHeatmap({
           fillColor = colors.fill;
           markerColor = colors.marker;
           borderColor = totalTransitions > 0 ? theme.textPrimary : theme.bgInk;
-        } else if (cell.status === "unknown") {
+        } else if (cell.status === "unknown" || cell.status === "active") {
           fillColor = theme.surfaceSlate;
           borderColor = theme.edgeStrong;
         } else if (cell.status === "idle") {

@@ -332,11 +332,11 @@ function DestinationSlotMarker({
   );
 }
 
-function useSpanTimes({ start, end }: EditedTimelineSpanV1, zone: string, rangeEndIso: string) {
+function useSpanTimes({ start, end, durationMs }: EditedTimelineSpanV1, zone: string, rangeEndIso: string) {
   return useMemo(() => ({
-    startTime: formatExactLocalTimeInTimeZone(start, zone),
-    endTime: formatExactLocalTimeInTimeZone(end, zone, { isRangeEnd: true, rangeEndIso }),
-  }), [start, end, zone, rangeEndIso]);
+    startTime: formatExactLocalTimeInTimeZone(start, zone, { milliseconds:durationMs < 1000 }),
+    endTime: formatExactLocalTimeInTimeZone(end, zone, { milliseconds:durationMs < 1000, isRangeEnd: true, rangeEndIso }),
+  }), [start, end, durationMs, zone, rangeEndIso]);
 }
 
 function TimelineRowFrame({
