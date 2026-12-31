@@ -1,3 +1,4 @@
+import { reviewContinuity } from "./reviewContinuity.ts";
 import type { FocusHeatmapCell } from "./focusMetrics.ts";
 import type { HeatmapTimeSlot } from "./reportPatterns.ts";
 import {
@@ -10,10 +11,18 @@ import { addCalendarDays, getLocalDayRange } from "./timeZone.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 
 type DayData = Pick<ActivityReport, "reportingTimeZone" | "byDay" | "intervals"> & {
+  readonly incompleteRanges?: readonly { start: string; end: string }[] | undefined;
   readonly coverageSpans?: readonly ReportCoverageSpan[] | undefined;
 };
 
 export type RibbonKey = "tool" | "project" | "category";
+
+export function ribbonLegend<T extends { time: number }>(items: readonly T[]) {
+  const ranked = items.toSorted((a, b) => b.time - a.time);
+  const top = ranked.length > 10 ? ranked.slice(0, 5) : ranked;
+  const remaining = ranked.slice(top.length);
+  return { top, remaining, otherMs: remaining.reduce((sum, item) => sum + item.time, 0) };
+}
 
 export function ribbonGroup(item: ReportSourceInterval, key: RibbonKey) {
   if (key === "tool") return item.attributionKey;
@@ -21,6 +30,7 @@ export function ribbonGroup(item: ReportSourceInterval, key: RibbonKey) {
 }
 
 export function dayRibbons(report: DayData, key: RibbonKey = "category") {
+  const { previous } = reviewContinuity(report);
   const spans = [...report.intervals, ...(report.coverageSpans ?? [])];
   return report.byDay.map((day) => {
     const range = getLocalDayRange(day.localDate, report.reportingTimeZone);
@@ -33,10 +43,10 @@ export function dayRibbons(report: DayData, key: RibbonKey = "category") {
       }))
       .sort((a, b) => a.from - b.from);
     let switches = 0;
-    for (const [index, { span }] of segments.entries()) {
-      const prior = segments[index - 1]?.span;
-      // Only directly adjacent, assigned activity can demonstrate a switch.
-      if (!prior || !("id" in prior) || !("id" in span) || prior.end !== span.start) continue;
+    for (const { span } of segments) {
+      if (!("id" in span)) continue;
+      const prior = previous.get(span.id);
+      if (!prior || prior.localDate !== span.localDate) continue;
       const from = ribbonGroup(prior, key);
       const to = ribbonGroup(span, key);
       if (

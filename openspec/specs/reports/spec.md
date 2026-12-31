@@ -59,7 +59,7 @@ The Reports workspace SHALL specify and expose local-only user-editable focus sc
 
 #### Scenario: Customizing local focus labels, distraction categories, and thresholds updates counts transparently and reversibly
 - **WHEN** a person edits focus band labels (including multi-word labels with spaces), thresholds (including multi-digit values), context grouping (`Category`, `Category + Project`, or opt-in `App / site`), or category roles in `Reports`, or activates `Reset defaults`
-- **THEN** settings remain strictly local to the current exploration session without mutating saved edits, ActivityWatch evidence, or Timeline Undo history; raw input drafts remain intact while typing and out-of-range or blank values normalize safely on blur; private titles/URLs/notes stay omitted; same-context and default uncategorized app switches produce zero transitions; brief switches and user-labeled distraction entries count as distractions rather than sustained context changes; brief or sustained returns to the anchor context are not double-counted; and idle breaks or Unknown spans reset continuity without counting transitions
+- **THEN** settings remain strictly local to the current exploration session without mutating saved edits, ActivityWatch evidence, or Timeline Undo history; raw input drafts remain intact while typing and out-of-range or blank values normalize safely on blur; private titles/URLs/notes stay omitted; same-context and default uncategorized app switches produce zero transitions; brief switches and user-labeled distraction entries count as distractions rather than sustained context changes; brief or sustained returns to the anchor context are not double-counted; and idle breaks and Unknown spans reset continuity without counting transitions, except for a one-millisecond watcher seam outside incomplete coverage
 
 ### Requirement: Labeled focus heatmap, daily comparison lines, traceable summaries, and transition inspection
 The Reports workspace SHALL pair an aligned day-by-time focus heatmap on a separate blue-to-orange scale with a centered labeled midpoint against daily straight-line comparison charts for context changes and distractions, interactive traceable summaries grounded strictly in displayed values, keyboard-accessible table equivalents, explicit Unknown coverage and active-filter visibility, and inspection of the exact transitions and supporting intervals behind every count.
@@ -123,3 +123,20 @@ Reports SHALL show ordered day ribbons, a focus rhythm summary and an optional p
 #### Scenario: No comparable history
 - **WHEN** the previous range is missing, fails to load or exceeds the read limit
 - **THEN** the current report remains usable and the comparison explains why it is unavailable
+
+### Requirement: Explain incomplete context in busy reports
+Reports SHALL distinguish an attribution boundary from a tool switch and avoid presenting wholly unclassified time as rated category focus.
+
+#### Scenario: Unclassified activity and browser fallback
+- **WHEN** all activity lacks categories and a site alternates with its browser fallback
+- **THEN** the ribbons initially show tools, category focus has no score and the fallback itself does not count as a switch or distraction
+
+#### Scenario: Inspect a long interval list
+- **WHEN** a report contains hundreds of supporting intervals
+- **THEN** a bounded list exposes the exact rows and their actions through keyboard-accessible navigation
+- **AND** each selection keeps its own page across edits and a return from Day
+
+#### Scenario: Distinguish a watcher seam from missing coverage
+- **WHEN** two scored captures are separated by a one-millisecond Unknown span outside incomplete coverage
+- **THEN** focus and ribbon switches treat the captures as adjacent but the gap remains Unknown and contributes no active or scored time
+- **AND** a longer Unknown span or an incomplete read breaks continuity

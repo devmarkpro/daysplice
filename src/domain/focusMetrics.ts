@@ -1,3 +1,4 @@
+import {reviewContinuity} from "./reviewContinuity.ts";
 import { formatDurationMs, formatShortLocalDateLabel } from "./format.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
 import type { Category, Project } from "./organization.ts";
@@ -98,6 +99,7 @@ export interface FocusHeatmapCell {
   readonly dstSkipped: boolean;
   readonly dstRepeated: boolean;
   readonly activeMs: number;
+  readonly scoredMs: number;
   readonly idleMs: number;
   readonly unknownMs: number;
   readonly status: HeatmapCellStatus;
@@ -116,6 +118,7 @@ export interface FocusDailySummary {
   readonly localDate: string;
   readonly observationState: FocusDayObservationState;
   readonly activeMs: number;
+  readonly scoredMs: number;
   readonly idleMs: number;
   readonly unknownMs: number;
   readonly focusScore: number | null;
@@ -166,6 +169,7 @@ export interface FocusAnalysisModel {
   readonly totalDistractions: number;
   readonly sameContextSwitchCount: number;
   readonly hasUnassignedActiveTime: boolean;
+  readonly scoredActiveMs: number;
   readonly overallFocusScore: number | null;
   readonly overallBand: FocusScoreBand | null;
   readonly overallBandLabel: string | null;
@@ -231,7 +235,7 @@ export const FOCUS_COUNTING_EXAMPLES: readonly FocusCountingExample[] = [
     contextChanges: 0,
     distractions: 0,
     explanation:
-      "Breaks meeting the idle-gap threshold (default 5m) and any Unknown watcher gap start a fresh session; missing observations are never bridged.",
+      "Breaks meeting the idle-gap threshold (default 5m) and Unknown gaps longer than 1 ms start a fresh session; missing observations are never bridged.",
   },
 ];
 
@@ -348,6 +352,7 @@ interface MutableRun {
   readonly startMs: number;
   end: string;
   endMs: number;
+  activeMs: number;
   lastLabel: string;
   readonly intervalIds: string[];
   readonly primaryIntervalId: string;
@@ -365,7 +370,7 @@ function buildContextDescriptor(
 
   if (basis === "app-or-site") {
     return {
-      key: `tool:${interval.label}`,
+      key: `tool:${interval.attributionKey}`,
       label: interval.label,
       role,
     };
@@ -590,9 +595,10 @@ export function computeFocusAnalysis(input: {
     }))
     .filter((item) => item.endMs > item.startMs);
 
+  const {previous, fallback, seams} = reviewContinuity(input);
   const unknownSpans: ParsedSpan[] = [
     ...(input.coverageSpans ?? [])
-      .filter((span) => span.kind === "unknown")
+      .filter((span) => span.kind === "unknown" && seams.get(span.start) !== span.end)
       .map((span) => ({
         startMs: parseIsoInstantMs(span.start),
         endMs: parseIsoInstantMs(span.end),
@@ -601,6 +607,12 @@ export function computeFocusAnalysis(input: {
     ...parsedIncompleteRanges,
   ];
 
+  const scorable = (interval: ReportSourceInterval) => {
+    if (fallback.has(interval.id)) return false;
+    if (settings.contextBasis === "app-or-site") return interval.attributionKind !== "unattributed";
+    return interval.categoryId !== null || (settings.contextBasis === "category-and-project" && interval.projectId !== null);
+  };
+  const barriers:ParsedSpan[] = [...unknownSpans];
   // 1) Merge contiguous intervals sharing the same context (including midnight-sliced spans)
   const mutableRuns: MutableRun[] = [];
   let sameContextSwitchCount = 0;
@@ -619,8 +631,13 @@ export function computeFocusAnalysis(input: {
       totalDistractionTaggedMs += durationMs;
     }
 
+    if (!scorable(item.interval)) {
+      if(!fallback.has(item.id)) barriers.push(item);
+      continue;
+    }
     const prev = mutableRuns[mutableRuns.length - 1];
-    if (prev !== undefined && prev.endMs === item.startMs && prev.contextKey === item.contextKey) {
+    if (prev !== undefined && previous.get(item.id)?.id === prev.intervalIds.at(-1) && prev.contextKey === item.contextKey) {
+      prev.activeMs += durationMs;
       prev.end = item.interval.end;
       prev.endMs = item.endMs;
       prev.intervalIds.push(item.id);
@@ -642,6 +659,7 @@ export function computeFocusAnalysis(input: {
       startMs: item.startMs,
       end: item.interval.end,
       endMs: item.endMs,
+      activeMs:durationMs,
       lastLabel: item.interval.label,
       intervalIds: [item.id],
       primaryIntervalId: item.id,
@@ -658,17 +676,22 @@ export function computeFocusAnalysis(input: {
     localDate: run.localDate,
     start: run.start,
     end: run.end,
-    durationMs: run.endMs - run.startMs,
+    durationMs: run.activeMs,
     intervalIds: run.intervalIds,
     primaryIntervalId: run.primaryIntervalId,
   }));
 
+  // Runs are chronological. Advance once past each earlier barrier instead of
+  // rescanning every unclassified capture for every pair of runs.
+  barriers.sort((a,b)=>a.startMs-b.startMs);
+  let barrierIndex = 0;
   const isContinuousGap = (prevEndMs: number, currStartMs: number): boolean => {
     const gapMs = currStartMs - prevEndMs;
     if (gapMs < 0 || gapMs >= idleBreakMs) {
       return false;
     }
-    return !hasPositiveOverlap(prevEndMs, currStartMs, unknownSpans);
+    while (barrierIndex < barriers.length && (barriers[barrierIndex]?.endMs ?? Infinity) <= prevEndMs) barrierIndex++;
+    return (barriers[barrierIndex]?.startMs ?? Infinity) >= currStartMs;
   };
 
   const isSustainedNonDistraction = (run: FocusContextRun): boolean =>
@@ -681,7 +704,8 @@ export function computeFocusAnalysis(input: {
     }
     const prevM = mutableRuns[idx - 1];
     const currM = mutableRuns[idx];
-    return prevM !== undefined && currM !== undefined && isContinuousGap(prevM.endMs, currM.startMs);
+    if (!prevM || !currM) return false;
+    return previous.get(currM.primaryIntervalId)?.id === prevM.intervalIds.at(-1) || isContinuousGap(prevM.endMs, currM.startMs);
   });
 
   // Precompute per-context sorted run positions and the nearest forward barrier (either a session
@@ -902,7 +926,10 @@ export function computeFocusAnalysis(input: {
       string,
       { readonly label: string; readonly role: FocusCategoryRole; durationMs: number }
     >();
+    let scoredMs = 0;
     for (const { item, overlapMs } of bin.intervalOverlaps) {
+      if (!scorable(item.interval)) continue;
+      scoredMs += overlapMs;
       const prevCtx = contextMs.get(item.contextKey);
       if (prevCtx !== undefined) {
         prevCtx.durationMs += overlapMs;
@@ -929,19 +956,19 @@ export function computeFocusAnalysis(input: {
     }
 
     const scoreInfo = computeCellFocusScore(
-      bin.activeMs,
+      scoredMs,
       contextMs,
       cellContextChanges,
       cellDistractions,
       settings.bandLabels,
     );
-    if (scoreInfo.focusScore !== null && bin.activeMs > 0) {
+    if (scoreInfo.focusScore !== null && scoredMs > 0) {
       const dayAcc = dayScoreAccum.get(bin.localDate) ?? { weighted: 0, denom: 0 };
-      dayAcc.weighted += scoreInfo.focusScore * bin.activeMs;
-      dayAcc.denom += bin.activeMs;
+      dayAcc.weighted += scoreInfo.focusScore * scoredMs;
+      dayAcc.denom += scoredMs;
       dayScoreAccum.set(bin.localDate, dayAcc);
-      weightedFocusSum += scoreInfo.focusScore * bin.activeMs;
-      weightedFocusDenom += bin.activeMs;
+      weightedFocusSum += scoreInfo.focusScore * scoredMs;
+      weightedFocusDenom += scoredMs;
     }
 
     const cell: FocusHeatmapCell = {
@@ -954,6 +981,7 @@ export function computeFocusAnalysis(input: {
       dstSkipped: bin.dstSkipped,
       dstRepeated: bin.dstRepeated,
       activeMs: bin.activeMs,
+      scoredMs,
       idleMs: bin.idleMs,
       unknownMs: bin.unknownMs,
       status: bin.status,
@@ -998,6 +1026,7 @@ export function computeFocusAnalysis(input: {
     const dayAcc = dayScoreAccum.get(localDate);
     const dayFocusScore =
       dayAcc !== undefined && dayAcc.denom > 0 ? Math.round(dayAcc.weighted / dayAcc.denom) : null;
+    const omitLine = observationState === "missing" || (dayRow.filteredActiveMs > 0 && dayFocusScore === null);
     const dayBand = dayFocusScore !== null ? classifyFocusScoreBand(dayFocusScore) : null;
 
     const dayDeepRuns = deepFocusRuns.filter((run) => run.localDate === localDate);
@@ -1009,6 +1038,7 @@ export function computeFocusAnalysis(input: {
       localDate,
       observationState,
       activeMs: dayRow.filteredActiveMs,
+      scoredMs: dayAcc?.denom ?? 0,
       idleMs: dayRow.idleMs,
       unknownMs: dayRow.unknownMs,
       focusScore: dayFocusScore,
@@ -1016,8 +1046,8 @@ export function computeFocusAnalysis(input: {
       bandLabel: dayBand !== null ? labelForFocusBand(dayBand, settings.bandLabels) : null,
       contextChanges: dayContextChanges,
       distractions: dayDistractions,
-      contextChangesPlot: observationState === "missing" ? null : dayContextChanges,
-      distractionsPlot: observationState === "missing" ? null : dayDistractions,
+      contextChangesPlot: omitLine ? null : dayContextChanges,
+      distractionsPlot: omitLine ? null : dayDistractions,
       deepFocusRunCount: dayDeepRuns.length,
       longestRunMs: dayLongestRunMs,
       transitionIds: dayTransitions.map((t) => t.id),
@@ -1040,7 +1070,9 @@ export function computeFocusAnalysis(input: {
     summaries.push({
       id: "no-active-data",
       label: "Focus coverage",
-      text: "No confirmed active intervals in this range; focus score is not computed.",
+      text: partitioned.totalActiveMs > 0
+        ? "No score for this grouping. Confirmed active time is still included in totals."
+        : "No confirmed active intervals in this range; focus score is not computed.",
       localDate: null,
       transitionIds: [],
       intervalId: null,
@@ -1063,7 +1095,7 @@ export function computeFocusAnalysis(input: {
       summaries.push({
         id: "peak-focus-day",
         label: "Highest focus day",
-        text: `${peakLabel}: ${String(peakDay.focusScore)}/100 (${peakDay.bandLabel}) across ${formatDurationMs(peakDay.activeMs)} active, ${String(peakDay.contextChanges)} context ${peakDay.contextChanges === 1 ? "change" : "changes"}, ${String(peakDay.distractions)} ${peakDay.distractions === 1 ? "distraction" : "distractions"}.`,
+        text: `${peakLabel}: ${String(peakDay.focusScore)}/100 (${peakDay.bandLabel}) from ${formatDurationMs(peakDay.scoredMs)} scored (of ${formatDurationMs(peakDay.activeMs)} active), ${String(peakDay.contextChanges)} context ${peakDay.contextChanges === 1 ? "change" : "changes"}, ${String(peakDay.distractions)} ${peakDay.distractions === 1 ? "distraction" : "distractions"}.`,
         localDate: peakDay.localDate,
         transitionIds: peakDay.transitionIds,
         intervalId: null,
@@ -1094,7 +1126,7 @@ export function computeFocusAnalysis(input: {
     summaries.push({
       id: "transition-totals",
       label: "Counted transitions",
-      text: `${String(totalContextChanges)} sustained context ${totalContextChanges === 1 ? "change" : "changes"} and ${String(totalDistractions)} ${totalDistractions === 1 ? "distraction" : "distractions"} (${String(briefCount)} brief <${String(settings.briefSwitchMaxMinutes)}m, ${String(labeledDistractionCount)} labeled distraction) across ${String(activeDays.length)} active ${activeDays.length === 1 ? "day" : "days"}${sameContextSwitchCount > 0 ? `; ${String(sameContextSwitchCount)} same-context tool ${sameContextSwitchCount === 1 ? "switch" : "switches"} excluded` : ""}.`,
+      text: `${String(totalContextChanges)} sustained context ${totalContextChanges === 1 ? "change" : "changes"} and ${String(totalDistractions)} ${totalDistractions === 1 ? "distraction" : "distractions"} (${String(briefCount)} brief <${String(settings.briefSwitchMaxMinutes)}m, ${String(labeledDistractionCount)} labeled distraction) across ${String(activeDays.length)} scored ${activeDays.length === 1 ? "day" : "days"}${sameContextSwitchCount > 0 ? `; ${String(sameContextSwitchCount)} same-context tool ${sameContextSwitchCount === 1 ? "switch" : "switches"} excluded` : ""}.`,
       localDate: null,
       transitionIds: transitions.map((t) => t.id),
       intervalId: null,
@@ -1109,7 +1141,7 @@ export function computeFocusAnalysis(input: {
     summaries.push({
       id: "unknown-coverage",
       label: "Unknown coverage kept visible",
-      text: `${formatDurationMs(byDayUnknownMs)} Unknown across ${String(unknownDays.length)} ${unknownDays.length === 1 ? "day" : "days"} — missing observations are never bridged into focus scores or transition counts.`,
+      text: `${formatDurationMs(byDayUnknownMs)} Unknown across ${String(unknownDays.length)} ${unknownDays.length === 1 ? "day" : "days"}. Missing time never counts as active.`,
       localDate: unknownDays[0]?.localDate ?? null,
       transitionIds: [],
       intervalId: null,
@@ -1138,6 +1170,7 @@ export function computeFocusAnalysis(input: {
     totalDistractions,
     sameContextSwitchCount,
     hasUnassignedActiveTime,
+    scoredActiveMs:weightedFocusDenom,
     overallFocusScore,
     overallBand,
     overallBandLabel,

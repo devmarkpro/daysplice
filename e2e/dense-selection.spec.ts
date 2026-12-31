@@ -120,6 +120,8 @@ for (const view of ["day", "week"]) {
       });
       try {
         await page.goto(`${server.baseUrl}/${view}/2026-03-09?device=work-mac`);
+        // Explicitly benchmark the full interval list, including offscreen rows.
+        await page.getByRole("button", { name: "Intervals", exact: true }).click();
         const day = view === "day";
         const buttons = page.locator(
           day ? '[data-kind="active"] button[aria-expanded]' : 'button[data-kind="active"][aria-pressed]',

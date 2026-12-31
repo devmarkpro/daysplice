@@ -535,9 +535,19 @@ for (const [table, canvas] of [
       const pixels = () => chart.evaluate(async (el) => {
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
-        // ECharts repaints underlying label layers differently after emphasis.
-        // The top layer holds the visible highlighted cell or line marker.
-        return Array.from(el.querySelectorAll("canvas")).at(-1)?.toDataURL();
+        // The focus marker can move between canvas layers when a cell has no score.
+        const layers = Array.from(el.querySelectorAll("canvas"));
+        const top = layers.at(-1);
+        if (!top || el.dataset["testid"] !== "focus-heatmap-canvas") return top?.toDataURL();
+        const visible = document.createElement("canvas");
+        visible.width = top.width;
+        visible.height = top.height;
+        const ctx = visible.getContext("2d");
+        for (const layer of layers) ctx?.drawImage(layer, 0, 0);
+        // Sample across the first day, including the emphasis borders but not
+        // antialiased corners which change when ECharts recreates the layers.
+        const firstRowCenter = Math.round(12 + (visible.height - 12 - 28) / 14);
+        return ctx?.getImageData(0, firstRowCenter, visible.width, 1).data.join(",");
       });
       await expect(chart.locator("canvas").first()).toBeAttached();
       const baseline = async (colorScheme: "light" | "dark") => {
@@ -616,6 +626,8 @@ for (const activation of ["click", "unfocused tap"] as const) {
         } else {
           await trigger.click();
         }
+        // A label change creates a correction; assignment alone preserves the capture.
+        if (action === "Save entry") await panel.getByLabel("Label", { exact: true }).fill("Afternoon review");
         await panel.getByLabel("Category", { exact: true }).selectOption({ label: category });
         await button(page, action).click();
         await expect(panel).toHaveCount(0);

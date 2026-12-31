@@ -2915,6 +2915,10 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .toolbarRight .primaryButton { padding-inline: var(--ds-space-3); }
   .panelZone { display: none; }
   .panelHeader { padding: var(--ds-space-3); gap: var(--ds-space-1); }
+  .panelHeader > .modeSwitch button {padding-inline:var(--ds-space-2);}
+  .panelHeader:has(.colorControl) .help {order:-1;}
+  .panelHeader:has(.colorControl) .viewControls {order:-2;}
+  .colorControl {font-size:var(--ds-text-compact-size);}
   .help summary { font-size: 0; gap: 0; width: var(--ds-space-8); }
   .dayMap { margin-block: var(--ds-space-1); }
   .dayMap button:nth-of-type(even) span { visibility: hidden; }
