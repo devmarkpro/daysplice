@@ -170,8 +170,9 @@ function restoreEditorFocus(button: HTMLElement) {
   }
 }
 
-function restoreIntervalFocus(panel: HTMLElement, trigger: HTMLElement) {
-  const { editEntry, editStart, editScope, editDate } = trigger.dataset;
+function restoreIntervalFocus(panel: HTMLElement, trigger: HTMLElement, correctionId: string | null) {
+  const { editStart, editScope, editDate } = trigger.dataset;
+  const editEntry = correctionId ?? trigger.dataset["editEntry"];
   const buttons = panel.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
   const candidates = Array.from(buttons).filter(({ dataset }) =>
     dataset["editScope"] === editScope &&
@@ -194,6 +195,7 @@ export function DayReview({
   const newEntryButtonRef = useRef<HTMLButtonElement>(null);
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
+  const savedCorrectionIdRef = useRef<string | null>(null);
   const pendingFocusTargetRef = useRef<HTMLElement | "undo" | null>(null);
   const dayScrollYRef = useRef<{ page: boolean; top: number } | null>(null);
   const weekScrollPosRef = useRef<WeekScrollPosition | null>(null);
@@ -700,6 +702,8 @@ export function DayReview({
       return;
     }
     pendingFocusTargetRef.current = null;
+    const correctionId = savedCorrectionIdRef.current;
+    savedCorrectionIdRef.current = null;
 
     if (pending === "undo") {
       const undoEl = undoButtonRef.current;
@@ -713,15 +717,16 @@ export function DayReview({
 
     const isDisabledButton =
       pending instanceof HTMLButtonElement && pending.disabled;
-    if (pending.isConnected && !isDisabledButton) {
+    if (!correctionId && pending.isConnected && !isDisabledButton) {
       restoreEditorFocus(pending);
       return;
     }
 
-    // Saving can replace the trigger. A capture becomes a correction at the same
-    // instant; a saved entry keeps its ID even when its start time changes.
+    // A save can replace the trigger, and a correction can move away from its
+    // original start. Prefer the saved ID when the editor returns one.
     if (pending.dataset["weekEdit"]) {
-      const replacement = railRef.current?.querySelector<HTMLButtonElement>("button[data-week-edit]:enabled");
+      const host = hideSummary ? panelRef.current : railRef.current;
+      const replacement = host?.querySelector<HTMLButtonElement>("button[data-week-edit]:enabled");
       if (replacement) {
         restoreEditorFocus(replacement);
         return;
@@ -729,14 +734,14 @@ export function DayReview({
     }
     const panel = panelRef.current;
     if (pending.dataset["editStart"] && panel) {
-      if (restoreIntervalFocus(panel, pending)) return;
+      if (restoreIntervalFocus(panel, pending, correctionId)) return;
       // Compare replaces both tables while its second read catches up.
       const loading = panel.querySelector("[data-comparison-loading]");
       if (loading?.parentElement && pending.dataset["editScope"]) {
         const observer = new MutationObserver(() => {
           if (loading.isConnected && loading.hasAttribute("data-comparison-loading")) return;
           observer.disconnect();
-          if (document.activeElement === document.body) restoreIntervalFocus(panel, pending);
+          if (document.activeElement === document.body) restoreIntervalFocus(panel, pending, correctionId);
         });
         observer.observe(loading.parentElement, { childList: true });
         return () => observer.disconnect();
@@ -745,6 +750,7 @@ export function DayReview({
     newEntryButtonRef.current?.focus({ preventScroll: true });
   }, [
     reportEdit.requested,
+    hideSummary,
     activeEditorSession,
     organizationPanelOpen,
     rulesPanelOpen,
@@ -1168,6 +1174,7 @@ export function DayReview({
                 sourceAnchors: [...payload.sourceAnchors],
               }, {
                 onEntrySaved: (id) => {
+                  if (review.rangeView === "reports") savedCorrectionIdRef.current = id;
                   if (review.rangeView === "week" && selectedInterval) {
                     const key = `entry:${id}`;
                     setSelectedInterval({localDate: selectedInterval.localDate, selectionKey: key, continuationGroupId: key});

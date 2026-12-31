@@ -83,28 +83,31 @@ test("edit the full overnight entry from either daily slice without losing the n
   }
 });
 
-test("Week makes Edit primary and keeps the corrected block selected", async ({ page }) => {
-  const server = await startBuiltLoopbackServer();
-  try {
-    await page.goto(`${server.baseUrl}/demo/week/2026-03-09`);
-    const block = page.getByRole("button", { name: /Mon, Mar 9 09:00.*Code Studio/ });
-    await block.click();
-    const inspector = page.getByTestId("week-selection-inspector");
-    const edit = inspector.getByRole("button", { name: "Edit", exact: true });
-    await expect(inspector.getByRole("button").first()).toHaveAccessibleName("Edit");
-    await edit.click();
-    await page
-      .getByTestId("entry-editor-panel")
-      .getByLabel("Label", { exact: true })
-      .fill("Week correction");
-    await button(page, "Save entry").click();
-    await expect(inspector).toContainText("Week correction");
-    await expect(edit).toBeFocused();
-    await expect(page).toHaveURL(`${server.baseUrl}/demo/week/2026-03-09`);
-  } finally {
-    await server.stop();
-  }
-});
+for (const fullWidth of [false, true]) {
+  test(`Week keeps the corrected block selected (full width: ${fullWidth})`, async ({ page }) => {
+    const server = await startBuiltLoopbackServer();
+    try {
+      await page.goto(`${server.baseUrl}/demo/week/2026-03-09`);
+      const block = page.getByRole("button", { name: /Mon, Mar 9 09:00.*Code Studio/ });
+      if (fullWidth) await button(page, "Full width timeline").click();
+      await block.click();
+      const inspector = page.getByTestId("week-selection-inspector");
+      const edit = inspector.getByRole("button", { name: "Edit", exact: true });
+      await expect(inspector.getByRole("button").first()).toHaveAccessibleName("Edit");
+      await edit.click();
+      await page
+        .getByTestId("entry-editor-panel")
+        .getByLabel("Label", { exact: true })
+        .fill("Week correction");
+      await button(page, "Save entry").click();
+      await expect(inspector).toContainText("Week correction");
+      await expect(edit).toBeFocused();
+      await expect(page).toHaveURL(`${server.baseUrl}/demo/week/2026-03-09`);
+    } finally {
+      await server.stop();
+    }
+  });
+}
 
 test("failed or stale detail reads cannot open an unrelated report editor", async ({ page }) => {
   const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
@@ -160,14 +163,14 @@ test("phone transition cards describe the switch and why it counted", async ({ p
   }
 });
 
-for (const detail of ["Breakdown", "Previous intervals"]) {
+for (const detail of ["Breakdown", "Breakdown after moving the start", "Previous intervals"]) {
   test(`save returns focus to ${detail} even when the interval has other edit buttons`, async ({
     page,
   }) => {
     const server = await startBuiltLoopbackServer();
     try {
       await page.goto(`${server.baseUrl}/demo/reports/custom/2026-03-12/2026-03-14`);
-      const breakdown = detail === "Breakdown";
+      const breakdown = detail.startsWith("Breakdown");
       if (breakdown) {
         await button(page, "Thu, Mar 12").first().click();
         await page
@@ -188,6 +191,8 @@ for (const detail of ["Breakdown", "Previous intervals"]) {
         .getByTestId("entry-editor-panel")
         .getByLabel("Label", { exact: true })
         .fill("Review planning");
+      if (detail === "Breakdown after moving the start")
+        await page.getByTestId("entry-editor-panel").getByLabel("Start time").fill("08:56");
       await button(page, "Save entry").click();
       const saved = section.getByRole("row").filter({ hasText: "Review planning" });
       await expect(saved).toBeVisible();
