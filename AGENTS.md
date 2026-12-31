@@ -35,6 +35,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 ## Skills and review
 
 - Shared skills live in `.agents/skills/`. `.claude/skills/` only has links to them. Read `.agents/README.md` before you add a skill or a file for one specific agent.
+- Use the `ui-ux-pro-max` skill (`.agents/skills/ui-ux-pro-max/`, requires local `python3`) for UI/UX design exploration, full redesigns, accessibility, interaction, chart and React guidance across harnesses.
 - Before handing off a change, follow the `review-daysplice-change` skill. It covers the issue, the OpenSpec scenarios, `npm run check` and a local CodeRabbit review.
 - Layer rules for reviewers are the `path_instructions` in `.coderabbit.yaml`. Update them when a boundary moves. Validate the file with `coderabbit config validate --agent`.
 - CodeRabbit does not review pull requests here automatically while the repository has fewer than 10 stars. Comment `@coderabbitai review` on the pull request to start one.
@@ -52,10 +53,11 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 ## Product consistency
 
-- For UI work, follow [Daybreak](docs/DESIGN.md#daybreak) and its design review guidance before choosing a visual treatment.
+- For incremental UI work, follow [Daybreak](docs/DESIGN.md#daybreak) and its design review guidance before choosing a visual treatment.
   Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.
   Compare the affected `/demo` views in light and dark modes at desktop and phone widths, including a saved custom accent.
   Treat `/design` as the fixed reference, not the working app's palette.
+- When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/STACK.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
 - Keep workspace paths in `src/client/day-review/workspaceRoute.ts` separate from API queries. Test legacy links, Back and Forward, and the `/demo` prefix without contacting ActivityWatch.
 
 - Preserve the same Observed and Edited calculations across day, week, reports and MCP. A manual entry replaces the covered time in Edited.

@@ -17,6 +17,8 @@ reviews:
   path_filters:
     # Vendored from coderabbitai/skills and pinned in skills-lock.json.
     - "!.agents/skills/coderabbit-*/**"
+    # Vendored from nextlevelbuilder/ui-ux-pro-max-skill and pinned in skills-lock.json.
+    - "!.agents/skills/ui-ux-pro-max/**"
     # Archived changes are history. Their result is reviewed in openspec/specs.
     - "!openspec/changes/archive/**"
   path_instructions:
