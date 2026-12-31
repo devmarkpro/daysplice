@@ -313,7 +313,7 @@ describe("Projects, reusable global categories, and captured field overrides UI 
       name: /Mon, Mar 9 09:00 – 09:55, Code Studio.*Development.*Atlas/,
     });
     fireEvent.click(monCode);
-    fireEvent.click(screen.getByRole("button", { name: "Move / adjust" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const correctEditor = await screen.findByTestId("entry-editor-panel");
     expect(within(correctEditor).getByLabelText("Project")).toHaveValue(proj.id);
     expect(within(correctEditor).getByLabelText("Category")).toHaveValue("cat-development");

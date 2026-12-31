@@ -51,6 +51,14 @@ A manual entry replaces covered time in Edited only.
 Keep idle, hidden, unknown and missing coverage distinct.
 An unavailable total is different from an empty day with zero minutes.
 
+In **Edited**, use **Edit** at the top of the Week inspector or next to a [report interval](images/contextual-edit.webp).
+The report stays open and only the selected local day loads for editing.
+A saved entry that crosses midnight opens with both dates, not just the hours on the selected day.
+If the interval or revision changed, refresh before editing it.
+On phones the time and Edit action come first, with the project and category on separate lines.
+**Open in Day view** remains available for inspecting surrounding activity.
+**Observed** stays read-only.
+
 Use **Edit** to change a saved entry or correct a capture without opening its private details.
 Expand the row to inspect sources, assign fields, split, merge, restore or delete.
 Keep titles and notes out of the DOM until the person asks to see them.

@@ -23,6 +23,7 @@ import {
 } from "../../domain/index.ts";
 import { colorVarForCategoryColor } from "./echartsTheme.ts";
 import { ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { ReportEditButton } from "./ReportEditButton.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
 const LazyEChartsFocusHeatmap = lazy(() => import("./EChartsFocusHeatmap.tsx"));
@@ -583,6 +584,7 @@ export function FocusAnalysisSection({
             <li key={item.id} className={styles.traceableSummaryItem}>
               <span className={styles.summaryLabelPill}>{item.label}</span>
               <span className={styles.traceableSummaryText}>{item.text}</span>
+              {item.intervalId && <ReportEditButton interval={intervalById.get(item.intervalId)} />}
               {canTrace && (
                 <button
                   type="button"
@@ -815,6 +817,7 @@ export function FocusAnalysisSection({
                       </td>
                       <td className={styles.metaText}>{tr.reasonLabel}</td>
                       <td>
+                        <ReportEditButton interval={targetInterval} />
                         {targetInterval !== undefined && (
                           <button
                             type="button"

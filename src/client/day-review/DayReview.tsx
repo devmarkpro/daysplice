@@ -1,5 +1,7 @@
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
+import { ReportEditContext } from "../reports/ReportEditButton.tsx";
+import { useReportEdit } from "./useReportEdit.ts";
 import { DayMap } from "./DayMap.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -154,6 +156,18 @@ function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError 
     return activeTimeline.error;
   }
   return null;
+}
+
+function restoreEditorFocus(button: HTMLElement) {
+  button.focus({ preventScroll: true });
+  // WebKit can still treat the background as inert just after closing a modal.
+  if (document.activeElement !== button) {
+    requestAnimationFrame(() => {
+      if (button.isConnected && document.activeElement === document.body && !document.querySelector("dialog[open]")) {
+        button.focus({ preventScroll: true });
+      }
+    });
+  }
 }
 
 export function DayReview({
@@ -323,10 +337,18 @@ export function DayReview({
     });
   }, [review.rangeView, readyTimeline, currentWeekStartDate]);
 
-  const isEditBusy = review.isMutating || review.isRefreshing;
   const editorScope = `${review.mode}:${review.selectedDeviceId ?? ""}:${currentWeekStartDate ?? ""}`;
   const activeEditorSession =
     editorState !== null && editorState.scope === editorScope ? editorState.session : null;
+
+  const reportEdit = useReportEdit(readyReport, review.loadEditorDay, (session, day) => {
+    // A catalog refresh must update validation inputs without replacing the draft.
+    setEditorState((current) => current ?? {
+      session, scope: editorScope, deviceId: day.device.deviceId, zone: day.reportingTimeZone,
+      entries: day.edited.entries, projects: day.projects ?? catalogProjects, categories: day.categories ?? catalogCategories,
+    });
+  });
+  const isEditBusy = review.isMutating || review.isRefreshing || reportEdit.loading;
 
   function handleOpenIntervalFromReport(
     interval: ReportSourceIntervalV1,
@@ -654,6 +676,7 @@ export function DayReview({
     const pending = pendingFocusTargetRef.current;
     if (
       pending === null ||
+      reportEdit.requested ||
       activeEditorSession !== null ||
       organizationPanelOpen ||
       rulesPanelOpen ||
@@ -677,12 +700,19 @@ export function DayReview({
     const isDisabledButton =
       pending instanceof HTMLButtonElement && pending.disabled;
     if (pending.isConnected && !isDisabledButton) {
-      pending.focus();
+      restoreEditorFocus(pending);
       return;
     }
 
     // Saving can replace the trigger. A capture becomes a correction at the same
     // instant; a saved entry keeps its ID even when its start time changes.
+    if (pending.dataset["weekEdit"]) {
+      const replacement = railRef.current?.querySelector<HTMLButtonElement>("button[data-week-edit]:enabled");
+      if (replacement) {
+        restoreEditorFocus(replacement);
+        return;
+      }
+    }
     const { editEntry, editStart } = pending.dataset;
     if (editStart) {
       const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
@@ -690,12 +720,13 @@ export function DayReview({
         editEntry ? dataset["editEntry"] === editEntry : dataset["editStart"] === editStart,
       );
       if (replacement) {
-        replacement.focus();
+        restoreEditorFocus(replacement);
         return;
       }
     }
     newEntryButtonRef.current?.focus({ preventScroll: true });
   }, [
+    reportEdit.requested,
     activeEditorSession,
     organizationPanelOpen,
     rulesPanelOpen,
@@ -779,6 +810,7 @@ export function DayReview({
   function closeEditor(options?: { readonly restoreFocus?: boolean }): void {
     review.clearMutationError();
     setConfirmDiscard(false);
+    reportEdit.close();
     setEditorState(null);
     const trigger = lastEditorTriggerRef.current;
     lastEditorTriggerRef.current = null;
@@ -1038,9 +1070,10 @@ export function DayReview({
       if (dirtyDraft.current) setConfirmDiscard(true);
       else closeEditor();
     }
-    const needsRefresh = readyTimeline === null || activeError !== null;
+    const editorTimeline = reportEdit.requested ? reportEdit.day : readyTimeline;
+    const needsRefresh = (!editorTimeline && !reportEdit.loading) || activeError !== null;
     // During a background read, the ready timeline still predates the catalog write.
-    const useDraftCatalog = needsRefresh || review.isRefreshing;
+    const useDraftCatalog = needsRefresh || review.isRefreshing || reportEdit.loading;
     let editorKey: string;
     if (activeEditorSession.mode === "create") {
       editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
@@ -1075,7 +1108,7 @@ export function DayReview({
         <div className={styles.srOnly} role="status">{review.statusAnnouncement?.text}</div>
         {needsRefresh && (
           <div className={styles.refreshAlert} role="alert">
-            <strong>We couldn't refresh the timeline. Your draft is here.</strong>
+            <strong>{reportEdit.error ?? "We couldn't refresh the timeline. Your draft is here."}</strong>
             <span>Refresh to check the latest entries and assignments before saving.</span>
             <div className={styles.editorActions}>
               <button type="button" className={styles.primaryButton} disabled={isEditBusy}
@@ -1093,7 +1126,7 @@ export function DayReview({
             session={activeEditorSession}
             deviceId={editorState.deviceId}
             reportingTimeZone={editorState.zone}
-            savedEntries={readyTimeline?.edited.entries ?? editorState.entries}
+            savedEntries={editorTimeline?.edited.entries ?? editorState.entries}
             projects={useDraftCatalog ? editorState.projects : catalogProjects}
             categories={useDraftCatalog ? editorState.categories : catalogCategories}
             isMutating={isEditBusy || isLoading}
@@ -1115,12 +1148,34 @@ export function DayReview({
               review.correctCapturedSpan({
                 ...payload,
                 sourceAnchors: [...payload.sourceAnchors],
+              }, {
+                onEntrySaved: (id) => {
+                  if (review.rangeView === "week" && selectedInterval) {
+                    const key = `entry:${id}`;
+                    setSelectedInterval({localDate: selectedInterval.localDate, selectionKey: key, continuationGroupId: key});
+                  }
+                },
               })
             }
             onSplit={(entryId, payload) => review.splitEntry(entryId, payload)}
             onMerge={(payload) => review.mergeEntries(payload)}
           />
         </fieldset>
+      </WorkspaceDialog>
+    );
+  } else if (reportEdit.requested) {
+    editorOrErrorContent = (
+      <WorkspaceDialog compact label="Open entry" onDismiss={() => closeEditor()}>
+        <div className={styles.appearance}>
+          {reportEdit.error || !readyReport ? (
+            <>
+              <p role="alert">{reportEdit.error ?? "Couldn’t load the report."}</p>
+              <button type="button" className={styles.primaryButton} disabled={review.isRefreshing}
+                onClick={review.refreshTimeline}>Refresh report</button>
+            </>
+          ) : <p role="status">Loading entry…</p>}
+          <button type="button" className={styles.secondaryButton} onClick={() => closeEditor()}>Cancel</button>
+        </div>
       </WorkspaceDialog>
     );
   } else if (activeError === null && fallbackReadyTimeline && review.mutationError !== null) {
@@ -1200,6 +1255,14 @@ export function DayReview({
 
     if (review.rangeView === "reports") {
       return (
+        <ReportEditContext.Provider value={readyReport?.basis === "edited" ? {
+          busy: isEditBusy,
+          open: (interval, trigger) => {
+            review.clearMutationError();
+            lastEditorTriggerRef.current = trigger;
+            reportEdit.open(interval);
+          },
+        } : null}>
         <ReportsWorkspace
           key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
           reportResource={review.reportSummary}
@@ -1214,6 +1277,7 @@ export function DayReview({
           onRetry={review.refreshTimeline}
           onOpenIntervalInDayView={handleOpenIntervalFromReport}
         />
+        </ReportEditContext.Provider>
       );
     }
 

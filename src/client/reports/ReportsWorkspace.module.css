@@ -948,3 +948,25 @@
   .jumpLinks { position: static; }
   .sectionPanel { padding: var(--ds-space-3); scroll-margin-top: var(--ds-space-3); }
 }
+
+
+/* Keep the editing action and interval together on small screens. */
+@media (max-width: 620px) {
+  .summaryLabelPill { white-space: normal; overflow-wrap: anywhere; }
+  .drilldownTable { min-width: 0; }
+  .drilldownTable thead { position: absolute; clip-path: inset(50%); }
+  .drilldownTable tbody, .drilldownTable tr { display: grid; min-width: 0; }
+  .drilldownTable tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--ds-edge-strong);
+    padding: var(--ds-space-3);
+    gap: var(--ds-space-2);
+  }
+  .drilldownTable td { border: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
+  .drilldownTable td:first-child, .drilldownTable td:nth-child(3), .drilldownTable td:nth-child(4) { grid-column: 1 / -1; }
+  .drilldownTable td:nth-child(5) { grid-row: 2; grid-column: 2; }
+  .drilldownTable td:nth-child(3)::before { content: "Project: "; color: var(--ds-text-secondary); }
+  .drilldownTable td:nth-child(4)::before { content: "Category: "; color: var(--ds-text-secondary); }
+  .drilldownTable td:first-child > div { align-items: center; }
+  .drilldownTable td:last-child { grid-column: 1 / -1; }
+}

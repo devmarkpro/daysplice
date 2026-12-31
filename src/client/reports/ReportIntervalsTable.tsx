@@ -1,8 +1,4 @@
-import type {
-  CategoryV1,
-  ProjectV1,
-  ReportSourceIntervalV1,
-} from "../../contracts/index.ts";
+import type { CategoryV1, ProjectV1, ReportSourceIntervalV1 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatLocalDateTimePreview,
@@ -10,6 +6,7 @@ import {
   formatShortLocalDateLabel,
   getLocalDayRange,
 } from "../../domain/index.ts";
+import { ReportEditButton } from "./ReportEditButton.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
 export function formatAttributionKindBadge(kind: "site" | "app" | "unattributed"): string {
@@ -82,15 +79,18 @@ export function ReportIntervalsTable({
             return (
               <tr key={interval.id}>
                 <td>
-                  {includeDatePrefix
-                    ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
-                    : `${startLabel} – ${endLabel}`}
+                  <div className={styles.controlsGroup}>
+                    <ReportEditButton interval={interval} />
+                    <span>
+                      {includeDatePrefix
+                        ? `${formatShortLocalDateLabel(interval.localDate, reportingTimeZone)} · ${startLabel} – ${endLabel}`
+                        : `${startLabel} – ${endLabel}`}
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <strong>{interval.label}</strong>
-                  {interval.viaApp !== null && (
-                    <div className={styles.metaText}>via {interval.viaApp}</div>
-                  )}
+                  {interval.viaApp !== null && <div className={styles.metaText}>via {interval.viaApp}</div>}
                   {interval.kind === "manual-entry" && (
                     <div className={styles.metaText}>Manual entry (Unattributed)</div>
                   )}

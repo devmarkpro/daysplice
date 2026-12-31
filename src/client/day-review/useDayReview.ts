@@ -82,6 +82,11 @@ export interface StatusAnnouncement {
   readonly text: string;
 }
 
+interface MutationCallbacks {
+  readonly onEntryConflict?: () => void;
+  readonly onEntrySaved?: (id: string) => void;
+}
+
 export interface DayReviewController {
   readonly mode: ReviewMode;
   readonly setMode: (nextMode: ReviewMode) => void;
@@ -97,6 +102,7 @@ export interface DayReviewController {
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
+  readonly loadEditorDay: DayspliceClient["getEditedTimeline"];
   readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportSummary: AsyncResource<ReportSummaryResponseV1> | null;
   readonly reportPreset: ReportRangePreset;
@@ -130,7 +136,7 @@ export interface DayReviewController {
   readonly updateEntry: (
     entryId: string,
     request: Omit<UpdateManualEntryRequestV1, "expectedRevision">,
-    options?: { readonly onEntryConflict?: () => void },
+    options?: MutationCallbacks,
   ) => Promise<boolean>;
   readonly splitEntry: (
     entryId: string,
@@ -145,7 +151,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly correctCapturedSpan: (
     request: Omit<CorrectCapturedSpanRequestV1, "expectedRevision">,
-    options?: { readonly onEntryConflict?: () => void },
+    options?: MutationCallbacks,
   ) => Promise<boolean>;
   readonly restoreSpan: (
     request: Omit<RestoreCorrectionRequestV1, "expectedRevision">,
@@ -280,6 +286,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const [statusAnnouncement, setStatusAnnouncement] = useState<StatusAnnouncement | null>(null);
 
   const activeClient = mode === "demo" ? demoClient : options.liveClient;
+  const loadEditorDay = useCallback<DayspliceClient["getEditedTimeline"]>(
+    (query, signal) => activeClient.getEditedTimeline(query, signal), [activeClient],
+  );
   const loadReportSummary = useCallback<DayspliceClient["getReportSummary"]>(
     (query, signal) => activeClient.getReportSummary(query, signal), [activeClient],
   );
@@ -833,7 +842,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       ) => Promise<EditMutationResponseV1>,
       successMessage: string,
       failureFallback: string,
-      options?: { readonly onEntryConflict?: () => void },
+      options?: MutationCallbacks,
     ): Promise<boolean> => {
       setIsMutating(true);
       setMutationError(null);
@@ -853,6 +862,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           }
         }
         currentRevisionRef.current = result.revision;
+        if (result.entry) options?.onEntrySaved?.(result.entry.id);
         announce(successMessage);
         setMutationRefresh((current) => current + 1);
         return true;
@@ -896,7 +906,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     (
       entryId: string,
       request: Omit<UpdateManualEntryRequestV1, "expectedRevision">,
-      options?: { readonly onEntryConflict?: () => void },
+      options?: MutationCallbacks,
     ) =>
       runMutation(
         (csrf, expectedRevision) =>
@@ -985,7 +995,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const correctCapturedSpan = useCallback(
     (
       request: Omit<CorrectCapturedSpanRequestV1, "expectedRevision">,
-      options?: { readonly onEntryConflict?: () => void },
+      options?: MutationCallbacks,
     ) =>
       runMutation(
         (csrf, expectedRevision) =>
@@ -1476,6 +1486,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     timeline,
     weekTimeline,
     reportSummary,
+    loadEditorDay,
     loadReportSummary,
     reportPreset,
     reportCustomStartDate: effectiveReportCustomStart,
