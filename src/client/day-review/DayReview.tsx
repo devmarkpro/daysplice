@@ -175,7 +175,7 @@ export function DayReview({
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
   const pendingFocusTargetRef = useRef<HTMLElement | "undo" | null>(null);
-  const dayScrollYRef = useRef<number | null>(null);
+  const dayScrollYRef = useRef<{ page: boolean; top: number } | null>(null);
   const weekScrollPosRef = useRef<WeekScrollPosition | null>(null);
 
   const [selectedInterval, setSelectedInterval] = useState<SelectedIntervalRef | null>(null);
@@ -373,6 +373,12 @@ export function DayReview({
   function switchRangeView(nextView: TimelineRangeView): void {
     if (nextView === review.rangeView) {
       return;
+    }
+    if (review.rangeView === "day") {
+      const list = panelRef.current?.querySelector<HTMLElement>(`.${styles.timelineViewport}`);
+      if (list && getComputedStyle(list).overflowY === "visible") {
+        dayScrollYRef.current = { page: true, top: window.scrollY };
+      }
     }
     if (nextView === "reports") {
       setReportReturnContext(null);
@@ -1001,6 +1007,8 @@ export function DayReview({
       else closeEditor();
     }
     const needsRefresh = readyTimeline === null || activeError !== null;
+    // During a background read, the ready timeline still predates the catalog write.
+    const useDraftCatalog = needsRefresh || review.isRefreshing;
     let editorKey: string;
     if (activeEditorSession.mode === "create") {
       editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
@@ -1054,8 +1062,8 @@ export function DayReview({
             deviceId={editorState.deviceId}
             reportingTimeZone={editorState.zone}
             savedEntries={readyTimeline?.edited.entries ?? editorState.entries}
-            projects={needsRefresh ? editorState.projects : catalogProjects}
-            categories={needsRefresh ? editorState.categories : catalogCategories}
+            projects={useDraftCatalog ? editorState.projects : catalogProjects}
+            categories={useDraftCatalog ? editorState.categories : catalogCategories}
             isMutating={isEditBusy || isLoading}
             mutationError={review.mutationError}
             onSaved={() => closeEditor()}
@@ -1317,7 +1325,7 @@ export function DayReview({
             onSelectInterval={handleSelectInterval}
             savedScrollTopRef={dayScrollYRef}
             onScrollTopChange={(scrollTop) => {
-              dayScrollYRef.current = scrollTop;
+              dayScrollYRef.current = { page: false, top: scrollTop };
             }}
             editHandlers={editHandlers}
           />

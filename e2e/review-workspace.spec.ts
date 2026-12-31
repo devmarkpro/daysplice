@@ -105,6 +105,20 @@ test("new project and category survive saving, reload and private-note-safe edit
     await button(page, "Save changes").click();
     await page.getByRole("button", { name: /Quarterly planning.*Review session.*Compass.*25m/ }).click();
     await expect(page.getByText("Invented planning note")).toBeVisible();
+    await page.reload();
+    await button(page, "Edit saved entry at 07:00").click();
+    await expect(panel.getByLabel(/Notes/)).toHaveCount(0);
+    await panel.getByLabel("Project", { exact: true }).selectOption("");
+    const patch = page.waitForRequest((request) => request.method() === "PATCH");
+    await button(page, "Save changes").click();
+    expect((await patch).postDataJSON()).toEqual({ projectId: null, expectedRevision: expect.any(Number) });
+    await expect(panel).toHaveCount(0);
+    await page.reload();
+    await button(page, "Edit saved entry at 07:00").click();
+    await expect(panel.getByLabel("Label")).toHaveValue("Quarterly planning");
+    await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("");
+    await button(page, "Show saved note").click();
+    await expect(panel.getByLabel(/Notes/)).toHaveValue("Invented planning note");
   } finally {
     await server.stop();
     await fake.close();
@@ -198,10 +212,20 @@ for (const view of ["day", "week"]) {
       page.on("request", (request) => {
         if (request.method() === "POST" && request.url().endsWith("/edits/projects")) writes++;
       });
-      await page.route("**/api/v1/edits/timeline?*", (route) => route.abort(), { times: 1 });
+      const pending = Promise.withResolvers<undefined>();
+      await page.route("**/api/v1/edits/timeline?*", async (route) => {
+        await pending.promise;
+        await route.abort();
+      }, { times: 1 });
       await button(page, "New project").click();
       await panel.getByLabel("New project name").fill("Book club");
       await button(page, "Create project").click();
+      try {
+        await expect(button(page, "Create project")).toHaveCount(0);
+        await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
+      } finally {
+        pending.resolve(undefined);
+      }
       await expect(button(page, "Retry refresh")).toBeVisible({ timeout: 2500 });
       await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
       await expect(button(page, "Save entry")).toBeDisabled();
@@ -495,29 +519,54 @@ test("leaving Demo keeps shared filters on reload but drops the demo device and 
   }
 });
 
-test("keyboard emphasis survives a heatmap theme redraw", async ({ page }) => {
+for (const [table, canvas] of [
+  ["focus-bins-table", "focus-heatmap-canvas"],
+  ["focus-daily-table", "daily-focus-lines-canvas"],
+] as const) {
+  test(`keyboard emphasis survives a ${canvas} theme redraw`, async ({ page }) => {
+    const server = await startBuiltLoopbackServer();
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+      await page.goto(`${server.baseUrl}/demo?view=reports`);
+      await button(page, "Show focus tables").click();
+      const bin = page.getByTestId(table).getByRole("button").first();
+      const chart = page.getByTestId(canvas);
+      const pixels = () => chart.evaluate(async (el) => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        return Array.from(el.querySelectorAll("canvas"), (layer) => layer.toDataURL()).join("");
+      });
+      await bin.focus();
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
+      const afterSwitch = await pixels();
+      await bin.blur();
+      const blurred = await pixels();
+      await bin.focus();
+      const focused = await pixels();
+      expect(focused !== blurred).toBe(true);
+      expect(afterSwitch === focused).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+}
+
+test("returning from Week restores the mobile Day page position", async ({ page }) => {
   const server = await startBuiltLoopbackServer();
   try {
-    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await page.goto(`${server.baseUrl}/demo?view=reports`);
-    await button(page, "Show focus tables").click();
-    const bin = page.getByTestId("focus-bins-table").getByRole("button").first();
-    const chart = page.getByTestId("focus-heatmap-canvas");
-    const pixels = () => chart.evaluate(async (el) => {
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-      return Array.from(el.querySelectorAll("canvas"), (layer) => layer.toDataURL()).join("");
-    });
-    await bin.focus();
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
-    const afterSwitch = await pixels();
-    await bin.blur();
-    const blurred = await pixels();
-    await bin.focus();
-    const focused = await pixels();
-    expect(focused !== blurred).toBe(true);
-    expect(afterSwitch === focused).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo`);
+    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 1300));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1300);
+    // Activate the view directly without Playwright scrolling the header into view first.
+    await button(page, "Week").evaluate((el: HTMLButtonElement) => el.click());
+    await expect(page.getByRole("region", { name: "Week timeline" })).toBeVisible();
+    await button(page, "Day").click();
+    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(1300);
   } finally {
     await server.stop();
   }

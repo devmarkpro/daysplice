@@ -220,7 +220,7 @@ export default function EChartsDailyFocusLines({
       chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: idx });
       chart.dispatchAction({ type: "highlight", seriesIndex: 1, dataIndex: idx });
     }
-  }, [highlightedDate, model.daily, renderFailed, chartRef]);
+  }, [palette, highlightedDate, model.daily, renderFailed, chartRef]);
 
   if (renderFailed) {
     return (

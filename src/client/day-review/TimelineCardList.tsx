@@ -129,7 +129,7 @@ export interface TimelineCardListProps {
   readonly organizationFilter?: TimelineOrganizationFilter;
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
-  readonly savedScrollTopRef?: { readonly current: number | null };
+  readonly savedScrollTopRef?: { readonly current: { page: boolean; top: number } | null };
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
 }
@@ -1646,8 +1646,9 @@ export function TimelineCardList({
       return;
     }
     const savedTop = savedScrollTopRef?.current ?? null;
-    if (savedTop !== null) {
-      container.scrollTop = savedTop;
+    if (savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
+      if (savedTop.page) window.scrollTo(0, savedTop.top);
+      else container.scrollTop = savedTop.top;
       return;
     }
     if (selectedInterval === null || selectedInterval === undefined) {
