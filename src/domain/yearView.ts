@@ -40,6 +40,8 @@ export const YEAR_MONTH_SHORT_LABELS = [
   "Dec",
 ] as const;
 
+const MIN_YEAR_MONTHLY_AXIS_MS = 2 * 60 * 60_000;
+
 export type AnnualHeatmapIntensityLevel = 0 | 1 | 2 | 3 | 4;
 
 export interface YearQuarterCardModel {
@@ -281,23 +283,10 @@ export function buildYearViewModel(input: BuildYearViewModelInput): YearViewMode
     const segments = input.colorBy === "category" ? categorySegments : projectSegments;
 
     return {
-      monthKey: month.monthKey,
+      ...month,
       monthIndex,
       shortLabel: YEAR_MONTH_SHORT_LABELS[monthIndex] ?? month.monthKey.slice(5),
       quarterKey: formatIsoQuarterKey(year, quarter),
-      clippedStartDate: month.clippedStartDate,
-      clippedEndDate: month.clippedEndDate,
-      dayCount: month.dayCount,
-      activeDays: month.activeDays,
-      partialDays: month.partialDays,
-      missingWatcherDays: month.missingWatcherDays,
-      filteredActiveMs: month.filteredActiveMs,
-      idleMs: month.idleMs,
-      unknownMs: month.unknownMs,
-      manualEntryMs: month.manualEntryMs,
-      hiddenMs: month.hiddenMs,
-      shareRatio: month.shareRatio,
-      percent: month.percent,
       intensityRatio: maxMonthActiveMs > 0 ? month.filteredActiveMs / maxMonthActiveMs : 0,
       averageActiveDayMs:
         month.activeDays > 0 ? Math.round(month.filteredActiveMs / month.activeDays) : null,
@@ -533,7 +522,7 @@ export function buildYearViewModel(input: BuildYearViewModelInput): YearViewMode
     busiestMonth,
     peakDay,
     dstTransitionDays,
-    monthlyAxis: computeNiceDurationAxis(maxMonthActiveMs),
+    monthlyAxis: computeNiceDurationAxis(Math.max(maxMonthActiveMs, MIN_YEAR_MONTHLY_AXIS_MS)),
     legend,
     quarters,
     months,

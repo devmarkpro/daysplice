@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 test("Yearly view renders 4-quarter pace, 12-month stacked trend, 365/366-day heatmap, keyboard nav, multi-level drill-down, and overflow-free light/dark/custom-accent layouts (#67)", async ({
@@ -69,29 +70,7 @@ test("Yearly view renders 4-quarter pace, 12-month stacked trend, 365/366-day he
     await page.getByLabel("Filter by project").selectOption("");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("year-quarters-section")).toBeVisible();
-
-    // Overflow-free across Light, Dark + Custom Accent at 1440, 1024, 390, and 195px
-    for (const appearance of [
-      { mode: "light", surface: "cool", accent: "#ff501c" },
-      { mode: "dark", surface: "neutral", accent: "#7c3aed" },
-    ]) {
-      await page.evaluate((cfg) => {
-        window.localStorage.setItem(
-          "daysplice.appearance.v1",
-          JSON.stringify({ ...cfg, density: "comfortable", colorBy: "category" }),
-        );
-      }, appearance);
-      await page.reload();
-      await expect(page.getByTestId("year-quarters-section")).toBeVisible();
-
-      for (const width of [1440, 1024, 390, 195]) {
-        await page.setViewportSize({ width, height: 900 });
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(overflow, `Year overflow at ${String(width)}px (${appearance.mode})`).toBeLessThanOrEqual(1);
-      }
-    }
+    await assertHorizonOverflowFreeAcrossThemes(page, "year-quarters-section", "Year");
 
     expect(apiCalls).toEqual([]);
   } finally {

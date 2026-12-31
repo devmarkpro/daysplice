@@ -1,76 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
-  assembleLongRangeRollup,
   buildMonthCalendarModel,
   computeNiceDurationAxis,
-  createDefaultGlobalCategories,
-  getLocalDayRange,
   getLocalMonthRange,
-  type DailyRollupFacts,
-  type Project,
 } from "../../src/domain/index.ts";
-
-const NOW_ISO = "2026-03-01T00:00:00.000Z";
-const PROJECTS: readonly Project[] = [
-  { id: "proj-atlas", name: "Atlas", color: "teal", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
-  { id: "proj-orbit", name: "Orbit", color: "indigo", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
-];
-const CATEGORIES = createDefaultGlobalCategories(NOW_ISO);
+import {
+  ROLLUP_FIXTURE_CATEGORIES as CATEGORIES,
+  ROLLUP_FIXTURE_PROJECTS as PROJECTS,
+  buildRollupTestFixture,
+  type RollupFixtureItem,
+} from "./rollupFixtureHelper.ts";
 
 function buildMonthlyRollupFixture(
   monthKey: string,
   reportingTimeZone: string,
-  activeByDate: Readonly<Record<string, readonly { readonly proj: string | null; readonly cat: string | null; readonly ms: number }[]>>,
+  activeByDate: Readonly<Record<string, readonly RollupFixtureItem[]>>,
   partialDates: ReadonlySet<string> = new Set(),
 ) {
-  const bounds = getLocalMonthRange(monthKey, reportingTimeZone);
-  const dailyFacts: DailyRollupFacts[] = bounds.dates.map((localDate) => {
-    const dayRange = getLocalDayRange(localDate, reportingTimeZone);
-    const items = activeByDate[localDate] ?? [];
-    const cells = items.map((item, idx) => ({
-      entryKind: "active" as const,
-      projectId: item.proj,
-      categoryId: item.cat,
-      attributionKind: "app" as const,
-      attributionKey: `app:Tool-${String(idx + 1)}`,
-      attributionLabel: `Tool-${String(idx + 1)}`,
-      viaApps: [] as readonly string[],
-      durationMs: item.ms,
-    }));
-    const isPartial = partialDates.has(localDate);
-    return {
-      localDate,
-      start: dayRange.start,
-      end: dayRange.end,
-      rangeDurationMs: dayRange.durationMs,
-      watcherState: "ok",
-      incompleteRanges: isPartial
-        ? [
-            {
-              watcher: "window",
-              bucketId: "b-win",
-              start: dayRange.start,
-              end: dayRange.end,
-              reason: "request-budget-exceeded",
-            },
-          ]
-        : [],
-      webIncompleteRanges: [],
-      observed: { idleMs: 0, unknownMs: isPartial ? 900_000 : 0, hiddenMs: 0, cells },
-      edited: { idleMs: 0, unknownMs: isPartial ? 900_000 : 0, hiddenMs: 0, cells },
-    };
-  });
-
-  return assembleLongRangeRollup({
-    basis: "edited",
+  return buildRollupTestFixture(
+    getLocalMonthRange(monthKey, reportingTimeZone),
     reportingTimeZone,
-    bounds,
-    dailyFacts,
-    deviceWindowWatcher: "present",
-    projects: PROJECTS,
-    categories: CATEGORIES,
-    filter: { projectId: null, categoryId: null },
-  });
+    activeByDate,
+    {},
+    partialDates,
+  );
 }
 
 describe("pure Monthly view calendar & stacked breakdown model (#65)", () => {

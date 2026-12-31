@@ -1,65 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { buildYearViewModel, getLocalYearRange } from "../../src/domain/index.ts";
 import {
-  assembleLongRangeRollup,
-  buildYearViewModel,
-  createDefaultGlobalCategories,
-  getLocalDayRange,
-  getLocalYearRange,
-  type DailyRollupFacts,
-  type Project,
-} from "../../src/domain/index.ts";
-
-const NOW_ISO = "2026-03-01T00:00:00.000Z";
-const PROJECTS: readonly Project[] = [
-  { id: "proj-atlas", name: "Atlas", color: "teal", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
-  { id: "proj-orbit", name: "Orbit", color: "indigo", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
-];
-const CATEGORIES = createDefaultGlobalCategories(NOW_ISO);
+  ROLLUP_FIXTURE_CATEGORIES as CATEGORIES,
+  ROLLUP_FIXTURE_PROJECTS as PROJECTS,
+  buildRollupTestFixture,
+  type RollupFixtureItem,
+} from "./rollupFixtureHelper.ts";
 
 function buildYearlyRollupFixture(
   yearKey: string,
   reportingTimeZone: string,
-  activeByDate: Readonly<Record<string, readonly { readonly proj: string | null; readonly cat: string | null; readonly ms: number }[]>>,
+  activeByDate: Readonly<Record<string, readonly RollupFixtureItem[]>>,
   unknownByDate: Readonly<Record<string, number>> = {},
 ) {
-  const bounds = getLocalYearRange(yearKey, reportingTimeZone);
-  const dailyFacts: DailyRollupFacts[] = bounds.dates.map((localDate) => {
-    const dayRange = getLocalDayRange(localDate, reportingTimeZone);
-    const items = activeByDate[localDate] ?? [];
-    const cells = items.map((item, idx) => ({
-      entryKind: "active" as const,
-      projectId: item.proj,
-      categoryId: item.cat,
-      attributionKind: "app" as const,
-      attributionKey: `app:Tool-${String(idx + 1)}`,
-      attributionLabel: `Tool-${String(idx + 1)}`,
-      viaApps: [] as readonly string[],
-      durationMs: item.ms,
-    }));
-    const unknownMs = unknownByDate[localDate] ?? 0;
-    return {
-      localDate,
-      start: dayRange.start,
-      end: dayRange.end,
-      rangeDurationMs: dayRange.durationMs,
-      watcherState: "ok",
-      incompleteRanges: [],
-      webIncompleteRanges: [],
-      observed: { idleMs: 0, unknownMs, hiddenMs: 0, cells },
-      edited: { idleMs: 0, unknownMs, hiddenMs: 0, cells },
-    };
-  });
-
-  return assembleLongRangeRollup({
-    basis: "edited",
+  return buildRollupTestFixture(
+    getLocalYearRange(yearKey, reportingTimeZone),
     reportingTimeZone,
-    bounds,
-    dailyFacts,
-    deviceWindowWatcher: "present",
-    projects: PROJECTS,
-    categories: CATEGORIES,
-    filter: { projectId: null, categoryId: null },
-  });
+    activeByDate,
+    unknownByDate,
+  );
 }
 
 describe("pure Yearly view 4-quarter, 12-month trend, and 52/53-week heatmap model (#67)", () => {
@@ -226,5 +185,23 @@ describe("pure Yearly view 4-quarter, 12-month trend, and 52/53-week heatmap mod
     });
     expect(sparseModel.quarters[0]?.filteredActiveMs).toBe(0);
     expect(sparseModel.quarters[3]?.filteredActiveMs).toBe(3_600_000);
+
+    // Whole-hour monthly axis ticks even when busiest month has only 30 minutes
+    const lightYear = buildYearlyRollupFixture("2026", "UTC", {
+      "2026-01-10": [{ proj: "proj-atlas", cat: "cat-development", ms: 30 * 60_000 }],
+    });
+    const lightModel = buildYearViewModel({
+      yearKey: "2026",
+      colorBy: "category",
+      byDay: lightYear.byDay,
+      byMonth: lightYear.byMonth,
+      categories: CATEGORIES,
+      projects: PROJECTS,
+    });
+    expect(lightModel.months[0]?.filteredActiveMs).toBe(30 * 60_000);
+    expect(lightModel.monthlyAxis).toEqual({
+      axisMaxMs: 2 * 60 * 60_000,
+      ticksMs: [0, 60 * 60_000, 2 * 60 * 60_000],
+    });
   });
 });

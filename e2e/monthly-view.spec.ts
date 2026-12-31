@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend, leap-year/DST lengths, keyboard nav, drill-down return banner, and overflow-free responsive light/dark/custom-accent layouts (#65)", async ({
@@ -70,28 +71,7 @@ test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend,
     await page.getByLabel("Filter by project").selectOption("");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("month-calendar-section")).toBeVisible();
-
-    for (const appearance of [
-      { mode: "light", surface: "cool", accent: "#ff501c" },
-      { mode: "dark", surface: "neutral", accent: "#7c3aed" },
-    ]) {
-      await page.evaluate((cfg) => {
-        window.localStorage.setItem(
-          "daysplice.appearance.v1",
-          JSON.stringify({ ...cfg, density: "comfortable", colorBy: "category" }),
-        );
-      }, appearance);
-      await page.reload();
-      await expect(page.getByTestId("month-calendar-section")).toBeVisible();
-
-      for (const width of [1440, 1024, 390, 195]) {
-        await page.setViewportSize({ width, height: 900 });
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(overflow, `Month horizontal overflow at ${String(width)}px (${appearance.mode})`).toBeLessThanOrEqual(1);
-      }
-    }
+    await assertHorizonOverflowFreeAcrossThemes(page, "month-calendar-section", "Month horizontal");
 
     // Zero network requests to /api/* in Demo mode
     expect(apiCalls).toEqual([]);
