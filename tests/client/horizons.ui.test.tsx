@@ -190,6 +190,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
         onOpenWeek={vi.fn()}
         onOpenMonth={vi.fn()}
         onOpenQuarter={vi.fn()}
+        onOpenYear={vi.fn()}
       />,
     );
 

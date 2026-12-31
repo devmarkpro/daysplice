@@ -1,14 +1,18 @@
-import { useState } from "react";
-import type {
-  OrganizationColorV1,
-  RollupDayBucketV1,
-  RollupSummaryResponseV1,
+import { useRef, useState, type KeyboardEvent } from "react";
+import {
+  ROLLUP_MAX_SAFE_YEAR,
+  ROLLUP_MIN_SAFE_YEAR,
+  type OrganizationColorV1,
+  type RollupDayBucketV1,
+  type RollupGranularityV1,
+  type RollupSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatLocalMonthLabel,
   formatShortLocalDateLabel,
   groupDenseReportItems,
+  type DurationAxisScale,
   type MonthLegendItem,
   type RollupColorBy,
   type StackedRollupSegment,
@@ -122,6 +126,303 @@ export function HorizonColorLegend({
         </span>
       )}
     </div>
+  );
+}
+
+export function parseSafeFourDigitYear(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d{4}$/.test(trimmed)) {
+    return null;
+  }
+  const year = Number(trimmed);
+  if (year < ROLLUP_MIN_SAFE_YEAR || year > ROLLUP_MAX_SAFE_YEAR) {
+    return null;
+  }
+  return year;
+}
+
+export function HorizonPresentationSwitches({
+  labelPrefix,
+  visualLabel,
+  colorBy,
+  displayMode,
+  onChangeColorBy,
+  onChangeDisplayMode,
+}: {
+  readonly labelPrefix: string;
+  readonly visualLabel: string;
+  readonly colorBy: RollupColorBy;
+  readonly displayMode: "visual" | "table";
+  readonly onChangeColorBy: (colorBy: RollupColorBy) => void;
+  readonly onChangeDisplayMode: (mode: "visual" | "table") => void;
+}) {
+  return (
+    <div className={styles.controlsSwitchGroup}>
+      <div className={styles.modeSwitch} role="group" aria-label={`${labelPrefix} color key`}>
+        {(["category", "project"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={colorBy === key}
+            onClick={() => onChangeColorBy(key)}
+          >
+            {key === "category" ? "Category" : "Project"}
+          </button>
+        ))}
+      </div>
+
+      <div className={styles.modeSwitch} role="group" aria-label={`${labelPrefix} display mode`}>
+        <button
+          type="button"
+          aria-pressed={displayMode === "visual"}
+          onClick={() => onChangeDisplayMode("visual")}
+        >
+          {visualLabel}
+        </button>
+        <button
+          type="button"
+          aria-pressed={displayMode === "table"}
+          onClick={() => onChangeDisplayMode("table")}
+        >
+          Table only
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function formatSignedDurationDelta(deltaMs: number): string {
+  if (deltaMs === 0) return "0m";
+  const prefix = deltaMs > 0 ? "+" : "−";
+  return `${prefix}${formatDurationMs(Math.abs(deltaMs))}`;
+}
+
+export interface StackedBarChartItem {
+  readonly key: string;
+  readonly tickLabel: string;
+  readonly isMajorTick: boolean;
+  readonly filteredActiveMs: number;
+  readonly hasCoverageGap: boolean;
+  readonly segments: readonly StackedRollupSegment[];
+  readonly ariaLabel: string;
+  readonly testId: string;
+}
+
+export function HorizonStackedBarChart({
+  items,
+  axis,
+  selectedKey,
+  onSelectKey,
+  groupLabel,
+  dense = false,
+}: {
+  readonly items: readonly StackedBarChartItem[];
+  readonly axis: DurationAxisScale;
+  readonly selectedKey: string | null;
+  readonly onSelectKey: (key: string) => void;
+  readonly groupLabel: string;
+  readonly dense?: boolean;
+}) {
+  const barRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  function selectAndFocus(key: string): void {
+    onSelectKey(key);
+    barRefs.current.get(key)?.focus();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, idx: number): void {
+    if (items.length === 0) return;
+    let targetKey: string | null;
+    if (event.key === "ArrowRight") {
+      targetKey = items[Math.min(items.length - 1, idx + 1)]?.key ?? null;
+    } else if (event.key === "ArrowLeft") {
+      targetKey = items[Math.max(0, idx - 1)]?.key ?? null;
+    } else if (event.key === "Home") {
+      targetKey = items[0]?.key ?? null;
+    } else if (event.key === "End") {
+      targetKey = items[items.length - 1]?.key ?? null;
+    } else {
+      return;
+    }
+    if (targetKey !== null) {
+      event.preventDefault();
+      selectAndFocus(targetKey);
+    }
+  }
+
+  const colTemplate = `repeat(${String(Math.max(1, items.length))}, minmax(0, 1fr))`;
+
+  return (
+    <div className={styles.sharedChartWrap}>
+      <div className={styles.sharedChartYAxis} aria-hidden="true">
+        {[...axis.ticksMs].reverse().map((tickMs) => (
+          <span key={tickMs}>{tickMs === 0 ? "0m" : formatDurationMs(tickMs)}</span>
+        ))}
+      </div>
+      <div className={styles.sharedChartPlotArea}>
+        <div className={styles.sharedChartGridLines}>
+          <div
+            className={styles.sharedChartBarsGrid}
+            data-dense={dense ? "true" : "false"}
+            style={{ gridTemplateColumns: colTemplate }}
+            role="group"
+            aria-label={groupLabel}
+          >
+            {items.map((item, idx) => {
+              const isSelected = item.key === selectedKey;
+              const heightPct =
+                item.filteredActiveMs > 0
+                  ? Math.min(100, (item.filteredActiveMs / axis.axisMaxMs) * 100)
+                  : 0;
+              return (
+                <button
+                  key={item.key}
+                  ref={(node) => {
+                    if (node !== null) {
+                      barRefs.current.set(item.key, node);
+                    } else {
+                      barRefs.current.delete(item.key);
+                    }
+                  }}
+                  type="button"
+                  className={styles.sharedBarButton}
+                  data-testid={item.testId}
+                  data-selected={isSelected ? "true" : "false"}
+                  aria-pressed={isSelected}
+                  aria-label={item.ariaLabel}
+                  tabIndex={isSelected || (selectedKey === null && idx === 0) ? 0 : -1}
+                  onClick={() => onSelectKey(item.key)}
+                  onKeyDown={(event) => handleKeyDown(event, idx)}
+                >
+                  {item.hasCoverageGap && (
+                    <span className={styles.sharedCoverageCap} aria-hidden="true" />
+                  )}
+                  {item.filteredActiveMs > 0 && (
+                    <span
+                      className={styles.sharedStackColumn}
+                      style={{ height: `${String(heightPct)}%` }}
+                      aria-hidden="true"
+                    >
+                      {item.segments.map((seg) => (
+                        <span
+                          key={seg.key}
+                          className={styles.sharedStackSegment}
+                          style={{
+                            flexGrow: seg.durationMs,
+                            backgroundColor: segmentColorVar(seg),
+                          }}
+                        />
+                      ))}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          className={styles.sharedChartXAxis}
+          data-dense={dense ? "true" : "false"}
+          style={{ gridTemplateColumns: colTemplate }}
+          aria-hidden="true"
+        >
+          {items.map((item) => {
+            const isSelected = item.key === selectedKey;
+            return (
+              <span
+                key={item.key}
+                className={`${styles.sharedChartXTick}${
+                  !item.isMajorTick ? ` ${styles.sharedChartXTickMinor}` : ""
+                }${isSelected ? ` ${styles.sharedChartXTickSelected}` : ""}`}
+              >
+                {item.tickLabel}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HorizonPeriodTableSection({
+  sectionLabel,
+  groupAriaLabel,
+  tabs,
+  activeTab,
+  onChangeTab,
+  rollup,
+  onOpenDay,
+  onOpenWeek,
+  onOpenMonth,
+}: {
+  readonly sectionLabel: string;
+  readonly groupAriaLabel: string;
+  readonly tabs: readonly RollupGranularityV1[];
+  readonly activeTab: RollupGranularityV1;
+  readonly onChangeTab: (tab: RollupGranularityV1) => void;
+  readonly rollup: RollupSummaryResponseV1;
+  readonly onOpenDay: (localDate: string) => void;
+  readonly onOpenWeek: (localDate: string) => void;
+  readonly onOpenMonth: (monthKey: string) => void;
+}) {
+  return (
+    <section className={styles.sectionCard} aria-label={sectionLabel}>
+      <div className={styles.sectionHeader}>
+        <div>
+          <h2 className={styles.sectionTitle}>
+            {activeTab === "month"
+              ? "Monthly totals"
+              : activeTab === "week"
+                ? "Weekly totals"
+                : "Daily totals"}
+          </h2>
+          <p className={styles.metaText}>
+            Accessible tabular summary reconciling every{" "}
+            {activeTab === "month"
+              ? "calendar month"
+              : activeTab === "week"
+                ? "clipped ISO week"
+                : "local calendar day"}{" "}
+            in this horizon.
+          </p>
+        </div>
+        <div className={styles.modeSwitch} role="group" aria-label={groupAriaLabel}>
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              aria-pressed={activeTab === tab}
+              onClick={() => onChangeTab(tab)}
+            >
+              {tab === "month" ? "Monthly" : tab === "week" ? "Weekly" : "Daily"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.tableWrap}>
+        {activeTab === "month" ? (
+          <HorizonGroupedPeriodTable
+            tableLabel="Monthly rollup summary"
+            periodColumnLabel="Month"
+            rows={buildMonthlyTableRows(rollup, onOpenMonth)}
+          />
+        ) : activeTab === "week" ? (
+          <HorizonGroupedPeriodTable
+            tableLabel="Weekly rollup summary"
+            periodColumnLabel="Week"
+            rows={buildWeeklyTableRows(rollup, onOpenWeek)}
+          />
+        ) : (
+          <HorizonDailyTable
+            days={rollup.byDay}
+            reportingTimeZone={rollup.reportingTimeZone}
+            onOpenDay={onOpenDay}
+          />
+        )}
+      </div>
+    </section>
   );
 }
 

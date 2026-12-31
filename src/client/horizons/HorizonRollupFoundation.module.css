@@ -26,6 +26,191 @@
   min-width: 0;
 }
 
+.controlsMetaGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  min-width: 0;
+}
+
+.controlsSwitchGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.pickerForm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.pickerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-weight: 500;
+}
+
+.yearInput,
+.periodSelect {
+  min-height: var(--ds-select-compact-height);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-block);
+  font: inherit;
+  font-size: var(--ds-text-meta-size);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.yearInput {
+  width: var(--ds-quarter-year-input-width);
+}
+
+.rhythmPills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rhythmStat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+}
+
+.rhythmStat strong {
+  color: var(--ds-text-primary);
+  font-weight: 600;
+}
+
+.periodCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.periodCard[data-busiest="true"] {
+  border-color: var(--ds-accent-edge);
+}
+
+.periodCard[data-coverage-gap="true"] {
+  border-style: dashed;
+}
+
+.periodCardTop,
+.periodCardValueRow,
+.periodCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.periodCardTop {
+  align-items: flex-start;
+}
+
+.periodCardValueRow {
+  align-items: baseline;
+}
+
+.periodCardTitle {
+  margin: 0;
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.periodCardFooter {
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.deltaChip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 550;
+}
+
+.inspectorPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  border: 1px solid var(--ds-accent-edge);
+  background: var(--ds-bg-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.inspectorHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+}
+
+.inspectorTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.inspectorTitle {
+  margin: 0;
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+.inspectorActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
 .customDateRow {
   display: flex;
   align-items: flex-end;
@@ -460,6 +645,187 @@
   }
 }
 
+/* Shared Keyboard-Navigable Stacked Column Chart */
+.sharedChartWrap {
+  display: grid;
+  grid-template-columns: var(--ds-month-trend-axis-width) minmax(0, 1fr);
+  gap: var(--ds-space-2);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sharedChartYAxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: var(--ds-text-body-line);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.sharedChartPlotArea {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sharedChartGridLines {
+  position: relative;
+  height: var(--ds-quarter-trend-height);
+  border-bottom: 1px solid var(--ds-edge-strong);
+  background-image:
+    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px);
+  background-size: 100% 50%, 100% 100%;
+  background-repeat: repeat-y, no-repeat;
+}
+
+.sharedChartBarsGrid {
+  display: grid;
+  height: 100%;
+  gap: var(--ds-space-2);
+  align-items: end;
+  padding: 0 var(--ds-space-1);
+}
+
+.sharedChartBarsGrid[data-dense="true"] {
+  gap: var(--ds-radius-swatch);
+  padding: 0 var(--ds-space-half);
+}
+
+.sharedBarButton {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  height: 100%;
+  padding: 0 var(--ds-space-half);
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-swatch) var(--ds-radius-swatch) 0 0;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.sharedBarButton:hover {
+  background: var(--ds-divider-quiet);
+}
+
+.sharedBarButton[data-selected="true"] {
+  border: var(--ds-selection);
+  background-color: var(--ds-soft-accent);
+}
+
+.sharedBarButton:focus-visible {
+  outline: var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset);
+}
+
+.sharedCoverageCap {
+  width: 100%;
+  height: var(--ds-space-tight);
+  margin-bottom: var(--ds-space-half);
+  border-radius: var(--ds-space-half);
+  border: 1px dashed var(--ds-accent-apricot);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ds-surface-slate),
+    var(--ds-surface-slate) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-half),
+    var(--ds-bg-ink) var(--ds-space-1)
+  );
+  flex: none;
+}
+
+.sharedStackColumn {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  min-height: var(--ds-radius-swatch);
+  border-radius: var(--ds-space-half) var(--ds-space-half) 0 0;
+  overflow: hidden;
+}
+
+.sharedStackSegment {
+  width: 100%;
+  min-height: var(--ds-space-half);
+}
+
+.sharedChartXAxis {
+  display: grid;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-1) var(--ds-space-1) 0 var(--ds-space-1);
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.sharedChartXAxis[data-dense="true"] {
+  gap: var(--ds-radius-swatch);
+  padding: var(--ds-space-1) var(--ds-space-half) 0 var(--ds-space-half);
+}
+
+.sharedChartXTick {
+  min-width: 0;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.sharedChartXTickSelected {
+  color: var(--ds-accent-apricot);
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .sharedChartGridLines {
+    height: var(--ds-month-trend-height-mobile);
+  }
+
+  .sharedChartBarsGrid,
+  .sharedChartXAxis {
+    gap: var(--ds-space-1);
+  }
+
+  .sharedChartBarsGrid[data-dense="true"],
+  .sharedChartXAxis[data-dense="true"] {
+    gap: 1px;
+  }
+
+  .sharedChartXTickMinor {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 280px) {
+  .sharedChartWrap {
+    grid-template-columns: var(--ds-month-trend-axis-width-zoom) minmax(0, 1fr);
+    gap: var(--ds-space-1);
+  }
+
+  .sharedChartBarsGrid,
+  .sharedChartXAxis {
+    gap: 1px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .sharedBarButton {
+    padding: 0;
+    border: 0;
+  }
+
+  .sharedBarButton[data-selected="true"] {
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--ds-accent-apricot);
+  }
+}
+
 .categoryDot {
   width: var(--ds-space-2);
   height: var(--ds-space-2);
@@ -536,6 +902,16 @@
 }
 
 @media (max-width: 280px) {
+  .periodCard,
+  .inspectorPanel {
+    padding: var(--ds-space-2);
+  }
+
+  .rhythmStat {
+    white-space: normal;
+    max-width: 100%;
+  }
+
   .compactButton,
   .primaryActionButton {
     white-space: normal;

@@ -153,6 +153,27 @@
   --ds-quarter-year-input-width: 76px;
   --ds-quarter-trend-height: 176px;
   --ds-quarter-shift-bar-max: 84px;
+  --ds-year-heatmap-cell: 14px;
+  --ds-year-heatmap-gap: 3px;
+  --ds-year-heatmap-rail-width: 30px;
+  --ds-year-heat-1: color-mix(in srgb, var(--ds-accent-apricot) 32%, var(--ds-bg-ink));
+  --ds-year-heat-2: color-mix(in srgb, var(--ds-accent-apricot) 55%, var(--ds-bg-ink));
+  --ds-year-heat-3: color-mix(in srgb, var(--ds-accent-apricot) 78%, var(--ds-bg-ink));
+  --ds-year-heat-4: var(--ds-accent-apricot);
+  --ds-year-heat-hatch: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 2px,
+    color-mix(in srgb, var(--ds-text-primary) 55%, transparent) 2px,
+    color-mix(in srgb, var(--ds-text-primary) 55%, transparent) 4px
+  );
+  --ds-year-heat-hatch-intense: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 2px,
+    color-mix(in srgb, var(--ds-accent-ink) 78%, transparent) 2px,
+    color-mix(in srgb, var(--ds-accent-ink) 78%, transparent) 4px
+  );
 
   /* Radii and lifted shadows */
   --ds-badge-size: 18px;

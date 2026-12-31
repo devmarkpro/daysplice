@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { RollupSummaryResponseV1 } from "../../contracts/index.ts";
+import type { RollupGranularityV1, RollupSummaryResponseV1 } from "../../contracts/index.ts";
 import {
   MONTH_WEEKDAY_LABELS,
   MONTH_WEEKDAY_SHORT_LABELS,
@@ -16,19 +16,20 @@ import {
   HorizonBreakdownSection,
   HorizonColorLegend,
   HorizonCoverageBanner,
-  HorizonDailyTable,
-  HorizonGroupedPeriodTable,
   HorizonInspectorMetricsAndBreakdowns,
+  HorizonPeriodTableSection,
+  HorizonPresentationSwitches,
+  HorizonStackedBarChart,
   HorizonStackedStrip,
   HorizonSummaryStrip,
-  buildWeeklyTableRows,
   formatCoverageStateLabel,
-  segmentColorVar,
+  parseSafeFourDigitYear,
+  type StackedBarChartItem,
 } from "./HorizonRollupShared.tsx";
 import styles from "./MonthHorizonView.module.css";
 
 export type MonthDisplayMode = "visual" | "table";
-export type MonthTableTab = "day" | "week";
+export type MonthTableTab = RollupGranularityV1;
 
 export interface MonthHorizonViewProps {
   readonly rollup: RollupSummaryResponseV1;
@@ -88,12 +89,9 @@ export function MonthHorizonView({
     if (next === monthKey) {
       return;
     }
-    if (isValidIsoMonthKey(next)) {
-      const nextYear = Number(next.slice(0, 4));
-      if (nextYear >= 2 && nextYear <= 9998) {
-        onOpenMonth(next);
-        return;
-      }
+    if (isValidIsoMonthKey(next) && parseSafeFourDigitYear(next.slice(0, 4)) !== null) {
+      onOpenMonth(next);
+      return;
     }
     setMonthDraftState(null);
   }
@@ -229,37 +227,14 @@ export function MonthHorizonView({
             ))}
           </div>
 
-          <div className={styles.controlsSwitchGroup}>
-            <div className={baseStyles.modeSwitch} role="group" aria-label="Month color key">
-              {(["category", "project"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={colorBy === key}
-                  onClick={() => onChangeColorBy(key)}
-                >
-                  {key === "category" ? "Category" : "Project"}
-                </button>
-              ))}
-            </div>
-
-            <div className={baseStyles.modeSwitch} role="group" aria-label="Month display mode">
-              <button
-                type="button"
-                aria-pressed={displayMode === "visual"}
-                onClick={() => onChangeDisplayMode("visual")}
-              >
-                Calendar + trend
-              </button>
-              <button
-                type="button"
-                aria-pressed={displayMode === "table"}
-                onClick={() => onChangeDisplayMode("table")}
-              >
-                Table only
-              </button>
-            </div>
-          </div>
+          <HorizonPresentationSwitches
+            labelPrefix="Month"
+            visualLabel="Calendar + trend"
+            colorBy={colorBy}
+            displayMode={displayMode}
+            onChangeColorBy={onChangeColorBy}
+            onChangeDisplayMode={onChangeDisplayMode}
+          />
         </div>
       </div>
 
@@ -544,153 +519,54 @@ export function MonthHorizonView({
               showCoverageGapKey={hasPartialOrUnknown}
             />
 
-            <div className={styles.trendChartWrap}>
-              <div className={styles.trendYAxis} aria-hidden="true">
-                {[...model.dailyAxis.ticksMs].reverse().map((tickMs) => (
-                  <span key={tickMs}>{tickMs === 0 ? "0m" : formatDurationMs(tickMs)}</span>
-                ))}
-              </div>
-              <div className={styles.trendPlotArea}>
-                <div className={styles.trendGridLines}>
-                  <div
-                    className={styles.trendBarsGrid}
-                    style={{
-                      gridTemplateColumns: `repeat(${String(model.days.length)}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {model.days.map((day) => {
-                      const isSelected = day.localDate === selectedDate;
-                      const heightPct =
-                        day.filteredActiveMs > 0
-                          ? Math.min(100, (day.filteredActiveMs / model.dailyAxis.axisMaxMs) * 100)
-                          : 0;
-                      const topSeg = day.dominantSegment;
-                      const barLabel = `${formatShortLocalDateLabel(
-                        day.localDate,
-                        rollup.reportingTimeZone,
-                      )} (${day.localDate}): ${
-                        day.filteredActiveMs > 0
-                          ? `${formatDurationMs(day.filteredActiveMs)} active${
-                              topSeg !== null ? `, top ${topSeg.name}` : ""
-                            }`
-                          : "no active time"
-                      }, ${formatCoverageStateLabel(day.coverageState)}`;
-
-                      return (
-                        <button
-                          key={day.localDate}
-                          type="button"
-                          className={styles.trendBarButton}
-                          data-testid={`month-trend-bar-${day.localDate}`}
-                          data-selected={isSelected ? "true" : "false"}
-                          aria-pressed={isSelected}
-                          aria-label={barLabel}
-                          onClick={() => selectDate(day.localDate)}
-                        >
-                          {hasDayCoverageGap(day) && (
-                            <span className={styles.trendUnknownCap} aria-hidden="true" />
-                          )}
-                          {day.filteredActiveMs > 0 && (
-                            <span
-                              className={styles.trendStackColumn}
-                              style={{ height: `${String(heightPct)}%` }}
-                              aria-hidden="true"
-                            >
-                              {day.segments.map((seg) => (
-                                <span
-                                  key={seg.key}
-                                  className={styles.trendSegment}
-                                  style={{
-                                    flexGrow: seg.durationMs,
-                                    backgroundColor: segmentColorVar(seg),
-                                  }}
-                                />
-                              ))}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div
-                  className={styles.trendXAxis}
-                  style={{
-                    gridTemplateColumns: `repeat(${String(model.days.length)}, minmax(0, 1fr))`,
-                  }}
-                  aria-hidden="true"
-                >
-                  {model.days.map((day, idx) => {
-                    const isLastDay = idx === model.days.length - 1;
-                    const isMajorTick =
-                      day.dayOfMonth === 1 ||
-                      day.dayOfMonth % 5 === 0 ||
-                      (isLastDay && day.dayOfMonth % 5 >= 3);
-                    const isSelected = day.localDate === selectedDate;
-                    return (
-                      <span
-                        key={day.localDate}
-                        className={`${styles.trendXTick}${
-                          !isMajorTick ? ` ${styles.trendXTickMinor}` : ""
-                        }${isSelected ? ` ${styles.trendXTickSelected}` : ""}`}
-                      >
-                        {String(day.dayOfMonth)}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <HorizonStackedBarChart
+              dense
+              groupLabel="Daily active duration trend"
+              axis={model.dailyAxis}
+              selectedKey={selectedDate}
+              onSelectKey={(localDate) => selectDate(localDate)}
+              items={model.days.map((day, idx): StackedBarChartItem => {
+                const isLastDay = idx === model.days.length - 1;
+                const topSeg = day.dominantSegment;
+                return {
+                  key: day.localDate,
+                  tickLabel: String(day.dayOfMonth),
+                  isMajorTick:
+                    day.dayOfMonth === 1 ||
+                    day.dayOfMonth % 5 === 0 ||
+                    (isLastDay && day.dayOfMonth % 5 >= 3),
+                  filteredActiveMs: day.filteredActiveMs,
+                  hasCoverageGap: hasDayCoverageGap(day),
+                  segments: day.segments,
+                  testId: `month-trend-bar-${day.localDate}`,
+                  ariaLabel: `${formatShortLocalDateLabel(
+                    day.localDate,
+                    rollup.reportingTimeZone,
+                  )} (${day.localDate}): ${
+                    day.filteredActiveMs > 0
+                      ? `${formatDurationMs(day.filteredActiveMs)} active${
+                          topSeg !== null ? `, top ${topSeg.name}` : ""
+                        }`
+                      : "no active time"
+                  }, ${formatCoverageStateLabel(day.coverageState)}`,
+                };
+              })}
+            />
           </section>
         </>
       )}
 
-      <section className={baseStyles.sectionCard} aria-label="Monthly summary table">
-        <div className={baseStyles.sectionHeader}>
-          <div>
-            <h2 className={baseStyles.sectionTitle}>
-              {tableTab === "day" ? "Daily totals" : "Weekly totals"}
-            </h2>
-            <p className={baseStyles.metaText}>
-              {tableTab === "day"
-                ? "Accessible tabular summary reconciling every local calendar day in this month."
-                : "Accessible tabular summary of ISO Monday–Sunday weeks clipped to this month."}
-            </p>
-          </div>
-          <div className={baseStyles.modeSwitch} role="group" aria-label="Monthly table grouping">
-            <button
-              type="button"
-              aria-pressed={tableTab === "day"}
-              onClick={() => onChangeTableTab("day")}
-            >
-              Daily
-            </button>
-            <button
-              type="button"
-              aria-pressed={tableTab === "week"}
-              onClick={() => onChangeTableTab("week")}
-            >
-              Weekly
-            </button>
-          </div>
-        </div>
-
-        <div className={baseStyles.tableWrap}>
-          {tableTab === "day" ? (
-            <HorizonDailyTable
-              days={rollup.byDay}
-              reportingTimeZone={rollup.reportingTimeZone}
-              onOpenDay={onOpenDay}
-            />
-          ) : (
-            <HorizonGroupedPeriodTable
-              tableLabel="Weekly rollup summary"
-              periodColumnLabel="Week"
-              rows={buildWeeklyTableRows(rollup, onOpenWeek)}
-            />
-          )}
-        </div>
-      </section>
+      <HorizonPeriodTableSection
+        sectionLabel="Monthly summary table"
+        groupAriaLabel="Monthly table grouping"
+        tabs={["day", "week"]}
+        activeTab={tableTab}
+        onChangeTab={onChangeTableTab}
+        rollup={rollup}
+        onOpenDay={onOpenDay}
+        onOpenWeek={onOpenWeek}
+        onOpenMonth={onOpenMonth}
+      />
 
       <HorizonBreakdownSection rollup={rollup} scope={scope} />
     </>

@@ -1,0 +1,186 @@
+/* 4-Quarter Overview Grid */
+.quartersGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.quarterCardTotal {
+  font-size: var(--ds-text-section-size);
+  line-height: var(--ds-text-section-line);
+  letter-spacing: -0.03em;
+  font-weight: 650;
+  color: var(--ds-text-primary);
+}
+
+/* 52/53-Week Annual Activity Heatmap */
+.heatmapLegend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  font-size: var(--ds-text-compact-size);
+  color: var(--ds-text-secondary);
+}
+
+.intensityScale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.heatmapSwatch {
+  display: inline-block;
+  width: var(--ds-year-heatmap-cell);
+  height: var(--ds-year-heatmap-cell);
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-divider-quiet);
+  background-color: var(--ds-bg-ink);
+}
+
+.heatmapScrollWrap {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: var(--ds-space-1);
+}
+
+.heatmapInner {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: max-content;
+}
+
+.heatmapMonthRow {
+  display: grid;
+  align-items: end;
+  padding-left: calc(var(--ds-year-heatmap-rail-width) + var(--ds-space-2));
+  gap: var(--ds-year-heatmap-gap);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 600;
+}
+
+.heatmapMonthLabel {
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.heatmapMatrixRow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--ds-space-2);
+}
+
+.heatmapWeekdayRail {
+  display: grid;
+  grid-template-rows: repeat(7, var(--ds-year-heatmap-cell));
+  gap: var(--ds-year-heatmap-gap);
+  width: var(--ds-year-heatmap-rail-width);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-micro-size);
+  align-items: center;
+  flex: none;
+}
+
+.heatmapColumns {
+  display: grid;
+  gap: var(--ds-year-heatmap-gap);
+}
+
+.heatmapColumn {
+  display: grid;
+  grid-template-rows: repeat(7, var(--ds-year-heatmap-cell));
+  gap: var(--ds-year-heatmap-gap);
+}
+
+.heatmapPad {
+  width: var(--ds-year-heatmap-cell);
+  height: var(--ds-year-heatmap-cell);
+}
+
+.heatmapCell {
+  width: var(--ds-year-heatmap-cell);
+  height: var(--ds-year-heatmap-cell);
+  padding: 0;
+  border-radius: var(--ds-radius-swatch);
+  border: 1px solid var(--ds-divider-quiet);
+  background-color: var(--ds-bg-ink);
+  cursor: pointer;
+}
+
+.heatmapCell[data-level="1"],
+.heatmapSwatch[data-level="1"] {
+  background-color: var(--ds-year-heat-1);
+}
+
+.heatmapCell[data-level="2"],
+.heatmapSwatch[data-level="2"] {
+  background-color: var(--ds-year-heat-2);
+}
+
+.heatmapCell[data-level="3"],
+.heatmapSwatch[data-level="3"] {
+  background-color: var(--ds-year-heat-3);
+}
+
+.heatmapCell[data-level="4"],
+.heatmapSwatch[data-level="4"] {
+  background-color: var(--ds-year-heat-4);
+}
+
+.heatmapCell[data-coverage-gap="true"] {
+  border-color: var(--ds-accent-apricot);
+  border-style: dashed;
+  background-image: var(--ds-year-heat-hatch);
+}
+
+.heatmapCell[data-coverage-gap="true"][data-level="3"],
+.heatmapCell[data-coverage-gap="true"][data-level="4"] {
+  background-image: var(--ds-year-heat-hatch-intense);
+}
+
+.heatmapCell[data-selected="true"] {
+  border-style: solid;
+  border-color: var(--ds-text-primary);
+  box-shadow:
+    inset 0 0 0 2px var(--ds-bg-ink),
+    0 0 0 2px var(--ds-text-primary);
+}
+
+.heatmapCell:focus-visible {
+  outline: var(--ds-focus-ring);
+  outline-offset: var(--ds-focus-offset);
+}
+
+.heatmapDayStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1024px) {
+  .quartersGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .quartersGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 280px) {
+  .heatmapDayStrip {
+    padding: var(--ds-space-2);
+  }
+}
