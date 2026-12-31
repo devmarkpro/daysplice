@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useImperativeHandle, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type {
   CategoryV1,
   ConflictResolutionStrategyV1,
@@ -24,6 +24,7 @@ import {
   type DstDisambiguation,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
+import { InlineAssignment, type AssignmentKind, type CreateAssignment } from "./InlineAssignment.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import type { MutationError } from "./useDayReview.ts";
 
@@ -82,7 +83,13 @@ export type EntryEditorSession =
       readonly entry: SavedTimelineEntryV1;
     };
 
-export interface EntryEditorPanelProps {
+interface DraftGuard {
+  readonly stale: boolean;
+  readonly dirtyDraft: RefObject<boolean | null>;
+  readonly onDismiss: () => void;
+}
+
+export interface EntryEditorPanelProps extends Omit<DraftGuard, "stale"> {
   readonly session: EntryEditorSession;
   readonly deviceId: string;
   readonly reportingTimeZone: string;
@@ -91,8 +98,11 @@ export interface EntryEditorPanelProps {
   readonly categories?: readonly CategoryV1[];
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
-  readonly onCancel: () => void;
+  readonly onSaved: () => void;
   readonly onReload: () => void;
+  readonly createProject: CreateAssignment;
+  readonly createCategory: CreateAssignment;
+  readonly clearError: () => void;
   readonly onCreate: (payload: {
     readonly deviceId: string;
     readonly label: string;
@@ -106,8 +116,8 @@ export interface EntryEditorPanelProps {
   readonly onUpdate: (
     entryId: string,
     payload: {
-      readonly label: string;
-      readonly note: string;
+      readonly label?: string;
+      readonly note?: string;
       readonly start?: string;
       readonly end?: string;
       readonly projectId?: string | null;
@@ -144,6 +154,12 @@ export interface EntryEditorPanelProps {
   }) => Promise<boolean>;
 }
 
+function StaleEntryWarning() {
+  return <p className={styles.failedSaveBanner} role="alert">
+    This entry changed or was deleted. Copy any changes you want to keep, then cancel and reopen the entry.
+  </p>;
+}
+
 function FailedSaveBanner({
   error,
   reportingTimeZone,
@@ -165,7 +181,7 @@ function FailedSaveBanner({
     <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
       <div className={styles.failedSaveHeader}>
         <DayReviewIcon name="alert" />
-        <strong>Save failed — your pending edit was kept</strong>
+        <strong>Save failed. Your draft is still here.</strong>
       </div>
       <p className={styles.failedSaveCopy}>
         {error.message}
@@ -238,14 +254,20 @@ function CreateOrEditForm({
   savedEntries,
   projects,
   categories,
+  createProject,
+  createCategory,
+  clearError,
   isMutating,
   mutationError,
-  onCancel,
+  onSaved,
+  onDismiss,
+  dirtyDraft,
+  stale,
   onReload,
   onCreate,
   onUpdate,
   onCorrect,
-}: {
+}: DraftGuard & {
   readonly session: Extract<EntryEditorSession, { readonly mode: "create" | "edit" | "correct" }>;
   readonly deviceId: string;
   readonly reportingTimeZone: string;
@@ -254,8 +276,11 @@ function CreateOrEditForm({
   readonly categories: readonly CategoryV1[];
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
-  readonly onCancel: () => void;
+  readonly onSaved: () => void;
   readonly onReload: () => void;
+  readonly createProject: CreateAssignment;
+  readonly createCategory: CreateAssignment;
+  readonly clearError: () => void;
   readonly onCreate: EntryEditorPanelProps["onCreate"];
   readonly onUpdate: EntryEditorPanelProps["onUpdate"];
   readonly onCorrect: EntryEditorPanelProps["onCorrect"];
@@ -270,6 +295,24 @@ function CreateOrEditForm({
   const endDateId = useId();
   const endTimeId = useId();
   const endDstId = useId();
+  const [creating, setCreating] = useState<AssignmentKind | null>(null);
+  const projectSelect = useRef<HTMLSelectElement>(null);
+  const categorySelect = useRef<HTMLSelectElement>(null);
+  const restoreSelect = useRef<AssignmentKind | null>(null);
+  useEffect(() => {
+    if (creating === null && !isMutating && restoreSelect.current) {
+      const target = restoreSelect.current === "project" ? projectSelect : categorySelect;
+      target.current?.focus();
+      restoreSelect.current = null;
+    }
+  }, [creating, isMutating]);
+
+  function closeCreation() {
+    clearError();
+    restoreSelect.current = creating;
+    setCreating(null);
+  }
+
   const projectIdField = useId();
   const categoryIdField = useId();
   const noteId = useId();
@@ -289,7 +332,6 @@ function CreateOrEditForm({
         initialEndIso: session.initialEndIso,
         startDst: session.initialStartDst ?? ("earlier" as DstDisambiguation),
         endDst: session.initialEndDst ?? ("earlier" as DstDisambiguation),
-        hasTimingOverride: false,
       };
     }
     if (session.mode === "edit") {
@@ -305,7 +347,6 @@ function CreateOrEditForm({
           initialEndIso: undefined,
           startDst: "earlier" as DstDisambiguation,
           endDst: "earlier" as DstDisambiguation,
-          hasTimingOverride: true,
         };
       }
       const effectiveStart = session.overrideStartIso ?? session.entry.start;
@@ -323,8 +364,6 @@ function CreateOrEditForm({
         initialEndIso: effectiveEnd,
         startDst: startParts.dstOccurrence,
         endDst: endParts.dstOccurrence,
-        hasTimingOverride:
-          session.overrideStartIso !== undefined || session.overrideEndIso !== undefined,
       };
     }
     if (session.overrideDraftTimes !== undefined) {
@@ -339,7 +378,6 @@ function CreateOrEditForm({
         initialEndIso: undefined,
         startDst: "earlier" as DstDisambiguation,
         endDst: "earlier" as DstDisambiguation,
-        hasTimingOverride: true,
       };
     }
     const effectiveStart = session.overrideStartIso ?? session.anchorStart;
@@ -357,8 +395,6 @@ function CreateOrEditForm({
       initialEndIso: effectiveEnd,
       startDst: startParts.dstOccurrence,
       endDst: endParts.dstOccurrence,
-      hasTimingOverride:
-        session.overrideStartIso !== undefined || session.overrideEndIso !== undefined,
     };
   })();
 
@@ -379,18 +415,10 @@ function CreateOrEditForm({
   const [endDst, setEndDst] = useState<DstDisambiguation>(initialFields.endDst);
   const [startModified, setStartModified] = useState(false);
   const [endModified, setEndModified] = useState(false);
-  const [projectId, setProjectId] = useState<string | null>(() => {
-    if (session.mode === "edit") {
-      return session.entry.projectId ?? null;
-    }
-    return session.initialProjectId ?? null;
-  });
-  const [categoryId, setCategoryId] = useState<string | null>(() => {
-    if (session.mode === "edit") {
-      return session.entry.categoryId ?? null;
-    }
-    return session.initialCategoryId ?? null;
-  });
+  const initialProjectId = (session.mode === "edit" ? session.entry.projectId : session.initialProjectId) ?? null;
+  const initialCategoryId = (session.mode === "edit" ? session.entry.categoryId : session.initialCategoryId) ?? null;
+  const [projectId, setProjectId] = useState(initialProjectId);
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [conflictResolution, setConflictResolution] =
     useState<ConflictResolutionStrategyV1>("reject");
   const [submittedOnce, setSubmittedOnce] = useState(false);
@@ -430,12 +458,21 @@ function CreateOrEditForm({
       )
     : null;
 
+  const projectChanged = projectId !== initialProjectId;
+  const categoryChanged = categoryId !== initialCategoryId;
+  const timingChanged = startDate !== initialFields.startDate || startTime !== initialFields.startTime ||
+    endDate !== initialFields.endDate || endTime !== initialFields.endTime ||
+    startDst !== initialFields.startDst || endDst !== initialFields.endDst;
+  useImperativeHandle(dirtyDraft, () => label !== initialFields.label || note !== initialFields.note ||
+    timingChanged || projectChanged || categoryChanged || creating !== null);
+
   const trimmedLabel = label.trim();
   const hasBlockingConflict = conflictPlan !== null && !conflictPlan.ok;
   const canSubmit =
-    !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
+    !stale && creating === null && !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
 
   async function submitWithStrategy(strategyOverride?: ConflictResolutionStrategyV1): Promise<void> {
+    if (stale || creating !== null || isMutating) return;
     setSubmittedOnce(true);
     const chosenStrategy = strategyOverride ?? conflictResolution;
     if (strategyOverride !== undefined) {
@@ -474,15 +511,19 @@ function CreateOrEditForm({
         conflictResolution: chosenStrategy,
       });
     } else if (session.mode === "edit") {
-      const timingChanged = startModified || endModified || initialFields.hasTimingOverride;
-      const projectChanged = projectId !== (session.entry.projectId ?? null);
-      const categoryChanged = categoryId !== (session.entry.categoryId ?? null);
+      const labelChanged = trimmedLabel !== session.entry.label;
+      const noteChanged = note !== session.entry.note;
+      const updateTiming = rangeCheck.startIso !== session.entry.start || rangeCheck.endIso !== session.entry.end;
+      if (!labelChanged && !noteChanged && !projectChanged && !categoryChanged && !updateTiming) {
+        onSaved();
+        return;
+      }
       ok = await onUpdate(session.entry.id, {
-        label: trimmedLabel,
-        note,
+        ...(labelChanged ? { label: trimmedLabel } : {}),
+        ...(noteChanged ? { note } : {}),
         ...(projectChanged ? { projectId } : {}),
         ...(categoryChanged ? { categoryId } : {}),
-        ...(timingChanged
+        ...(updateTiming
           ? {
               start: rangeCheck.startIso,
               end: rangeCheck.endIso,
@@ -518,20 +559,20 @@ function CreateOrEditForm({
     }
 
     if (ok) {
-      onCancel();
+      onSaved();
     }
   }
 
   let title = "New manual entry";
   let subtitle: string;
   if (session.mode === "create") {
-    subtitle = `${session.originLabel} · Times in ${reportingTimeZone}.`;
+    subtitle = `Times in ${reportingTimeZone}. This replaces covered time in Edited only.`;
   } else if (session.mode === "edit") {
     title = "Edit entry";
     subtitle = `Editing saved ${session.entry.kind === "correction" ? "correction" : "manual entry"} in ${reportingTimeZone}.`;
   } else {
     title = "Move or adjust captured interval";
-    subtitle = `${session.originLabel} · Original interval stays anchored as a marked gap in Edited.`;
+    subtitle = `${session.originLabel} · ${reportingTimeZone}. Only Edited changes. You can restore the original interval.`;
   }
 
   return (
@@ -542,10 +583,13 @@ function CreateOrEditForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (isMutating) return;
+          if (creating !== null) closeCreation();
+          else onDismiss();
         }
       }}
     >
+      {stale && <StaleEntryWarning />}
       <div className={styles.editorHeader}>
         <div>
           <h2 id={headingId} className={styles.editorTitle}>
@@ -560,7 +604,7 @@ function CreateOrEditForm({
         )}
       </div>
 
-      {mutationError !== null && (
+      {creating === null && mutationError !== null && (
         <FailedSaveBanner
           error={mutationError}
           reportingTimeZone={reportingTimeZone}
@@ -594,7 +638,7 @@ function CreateOrEditForm({
             value={label}
             maxLength={200}
             required
-            aria-invalid={trimmedLabel.length === 0}
+            aria-invalid={submittedOnce && trimmedLabel.length === 0}
             aria-describedby={trimmedLabel.length === 0 ? labelErrorId : undefined}
             onChange={(event) => setLabel(event.target.value)}
           />
@@ -791,10 +835,15 @@ function CreateOrEditForm({
 
         <div className={styles.orgEditorGrid}>
           <div className={styles.fieldGroup}>
-            <label htmlFor={projectIdField} className={styles.fieldLabel}>
-              Project
-            </label>
+            <div className={styles.assignmentHeading}>
+              <label htmlFor={projectIdField} className={styles.fieldLabel}>Project</label>
+              <button type="button" className={styles.addAssignment}
+                disabled={creating !== null} onClick={() => { clearError(); setCreating("project"); }}>
+                <DayReviewIcon name="plus" />New project
+              </button>
+            </div>
             <select
+              ref={projectSelect}
               id={projectIdField}
               className={styles.selectInput}
               value={projectId ?? ""}
@@ -813,10 +862,15 @@ function CreateOrEditForm({
             </select>
           </div>
           <div className={styles.fieldGroup}>
-            <label htmlFor={categoryIdField} className={styles.fieldLabel}>
-              Category
-            </label>
+            <div className={styles.assignmentHeading}>
+              <label htmlFor={categoryIdField} className={styles.fieldLabel}>Category</label>
+              <button type="button" className={styles.addAssignment}
+                disabled={creating !== null} onClick={() => { clearError(); setCreating("category"); }}>
+                <DayReviewIcon name="plus" />New category
+              </button>
+            </div>
             <select
+              ref={categorySelect}
               id={categoryIdField}
               className={styles.selectInput}
               value={categoryId ?? ""}
@@ -835,6 +889,21 @@ function CreateOrEditForm({
             </select>
           </div>
         </div>
+
+        {creating !== null && (
+          <InlineAssignment
+            kind={creating}
+            busy={isMutating}
+            error={mutationError?.message}
+            create={creating === "project" ? createProject : createCategory}
+            onSelect={(id) => {
+              if (creating === "project") setProjectId(id);
+              else setCategoryId(id);
+              closeCreation();
+            }}
+            onCancel={closeCreation}
+          />
+        )}
 
         <div className={styles.fieldGroup}>
           {noteRevealed ? (
@@ -883,7 +952,7 @@ function CreateOrEditForm({
             type="button"
             className={styles.secondaryButton}
             disabled={isMutating}
-            onClick={onCancel}
+            onClick={onDismiss}
           >
             Cancel
           </button>
@@ -899,16 +968,19 @@ function SplitEntryForm({
   reportingTimeZone,
   isMutating,
   mutationError,
-  onCancel,
+  onSaved,
+  onDismiss,
+  dirtyDraft,
+  stale,
   onReload,
   onSplit,
-}: {
+}: DraftGuard & {
   readonly entry: SavedTimelineEntryV1;
   readonly hideNoteUntilRevealed?: boolean;
   readonly reportingTimeZone: string;
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
-  readonly onCancel: () => void;
+  readonly onSaved: () => void;
   readonly onReload: () => void;
   readonly onSplit: EntryEditorPanelProps["onSplit"];
 }) {
@@ -963,11 +1035,13 @@ function SplitEntryForm({
     return validateSplitEntry(entry, splitAtIso);
   })();
 
+  useImperativeHandle(dirtyDraft, () => splitDate !== midParts.localDate || splitTime !== midParts.localTime ||
+    splitDst !== midParts.dstOccurrence || secondLabel !== entry.label || secondNote !== entry.note);
   const trimmedSecondLabel = secondLabel.trim();
-  const canSubmit = !isMutating && splitValidation.ok && trimmedSecondLabel.length > 0;
+  const canSubmit = !stale && !isMutating && splitValidation.ok && trimmedSecondLabel.length > 0;
 
   async function submitSplit(): Promise<void> {
-    if (!splitValidation.ok || trimmedSecondLabel.length === 0) {
+    if (!canSubmit || !splitValidation.ok) {
       return;
     }
     const ok = await onSplit(entry.id, {
@@ -976,7 +1050,7 @@ function SplitEntryForm({
       secondNote,
     });
     if (ok) {
-      onCancel();
+      onSaved();
     }
   }
 
@@ -988,10 +1062,11 @@ function SplitEntryForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (!isMutating) onDismiss();
         }
       }}
     >
+      {stale && <StaleEntryWarning />}
       <div className={styles.editorHeader}>
         <div>
           <h2 id={headingId} className={styles.editorTitle}>
@@ -1167,7 +1242,7 @@ function SplitEntryForm({
             type="button"
             className={styles.secondaryButton}
             disabled={isMutating}
-            onClick={onCancel}
+            onClick={onDismiss}
           >
             Cancel
           </button>
@@ -1184,17 +1259,20 @@ function MergeEntriesForm({
   savedEntries,
   isMutating,
   mutationError,
-  onCancel,
+  onSaved,
+  onDismiss,
+  dirtyDraft,
+  stale,
   onReload,
   onMerge,
-}: {
+}: DraftGuard & {
   readonly entry: SavedTimelineEntryV1;
   readonly deviceId: string;
   readonly reportingTimeZone: string;
   readonly savedEntries: readonly SavedTimelineEntryV1[];
   readonly isMutating: boolean;
   readonly mutationError: MutationError | null;
-  readonly onCancel: () => void;
+  readonly onSaved: () => void;
   readonly onReload: () => void;
   readonly onMerge: EntryEditorPanelProps["onMerge"];
 }) {
@@ -1212,14 +1290,15 @@ function MergeEntriesForm({
     selectRef.current?.focus();
   }, []);
 
+  useImperativeHandle(dirtyDraft, () => selectedTargetId !== (defaultTarget?.id ?? ""));
   const targetEntry = candidates.find((candidate) => candidate.id === selectedTargetId) ?? null;
   const compatibility =
     targetEntry !== null ? checkMergeCompatibility(entry, targetEntry, savedEntries) : null;
 
-  const canSubmit = !isMutating && compatibility !== null && compatibility.ok;
+  const canSubmit = !stale && !isMutating && compatibility !== null && compatibility.ok;
 
   async function submitMerge(): Promise<void> {
-    if (targetEntry === null || compatibility === null || !compatibility.ok) {
+    if (!canSubmit || targetEntry === null) {
       return;
     }
     const ok = await onMerge({
@@ -1228,7 +1307,7 @@ function MergeEntriesForm({
       secondEntryId: targetEntry.id,
     });
     if (ok) {
-      onCancel();
+      onSaved();
     }
   }
 
@@ -1240,10 +1319,11 @@ function MergeEntriesForm({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          if (!isMutating) onDismiss();
         }
       }}
     >
+      {stale && <StaleEntryWarning />}
       <div className={styles.editorHeader}>
         <div>
           <h2 id={headingId} className={styles.editorTitle}>
@@ -1340,7 +1420,7 @@ function MergeEntriesForm({
             type="button"
             className={styles.secondaryButton}
             disabled={isMutating}
-            onClick={onCancel}
+            onClick={onDismiss}
           >
             Cancel
           </button>
@@ -1350,7 +1430,18 @@ function MergeEntriesForm({
   );
 }
 
+function entryChanged(original: SavedTimelineEntryV1, entries: readonly SavedTimelineEntryV1[]) {
+  const latest = entries.find((entry) => entry.id === original.id);
+  return !latest || latest.updatedAt !== original.updatedAt || latest.label !== original.label ||
+    latest.note !== original.note || latest.start !== original.start || latest.end !== original.end ||
+    latest.categoryId !== original.categoryId || latest.projectId !== original.projectId;
+}
+
 export function EntryEditorPanel(props: EntryEditorPanelProps) {
+  // Catalog writes can refresh the revision while this form still holds the old entry.
+  const stale = "entry" in props.session && entryChanged(props.session.entry, props.savedEntries);
+  const guard = { stale, dirtyDraft: props.dirtyDraft, onDismiss: props.onDismiss };
+  const mutationError = stale ? null : props.mutationError;
   if (props.session.mode === "split") {
     return (
       <SplitEntryForm
@@ -1360,8 +1451,9 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
           : {})}
         reportingTimeZone={props.reportingTimeZone}
         isMutating={props.isMutating}
-        mutationError={props.mutationError}
-        onCancel={props.onCancel}
+        mutationError={mutationError}
+        {...guard}
+        onSaved={props.onSaved}
         onReload={props.onReload}
         onSplit={props.onSplit}
       />
@@ -1376,8 +1468,9 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
         reportingTimeZone={props.reportingTimeZone}
         savedEntries={props.savedEntries}
         isMutating={props.isMutating}
-        mutationError={props.mutationError}
-        onCancel={props.onCancel}
+        mutationError={mutationError}
+        {...guard}
+        onSaved={props.onSaved}
         onReload={props.onReload}
         onMerge={props.onMerge}
       />
@@ -1393,9 +1486,13 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
       projects={props.projects ?? []}
       categories={props.categories ?? []}
       isMutating={props.isMutating}
-      mutationError={props.mutationError}
-      onCancel={props.onCancel}
+      mutationError={mutationError}
+      {...guard}
+      onSaved={props.onSaved}
       onReload={props.onReload}
+      createProject={props.createProject}
+      createCategory={props.createCategory}
+      clearError={props.clearError}
       onCreate={props.onCreate}
       onUpdate={props.onUpdate}
       onCorrect={props.onCorrect}

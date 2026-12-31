@@ -37,6 +37,7 @@ export interface RulesPanelProps {
   readonly projects: readonly ProjectV1[];
   readonly categories: readonly CategoryV1[];
   readonly isMutating: boolean;
+  readonly isSaving: boolean;
   readonly rulesRefreshVersion: number;
   readonly onClose: () => void;
   readonly onLoadRules: (signal?: AbortSignal) => Promise<RulesResponseV1>;
@@ -520,7 +521,7 @@ function SampleMatchSandbox({
           Test sample match
         </h3>
         <span className={styles.metaText}>
-          Editable example inputs — evaluates your draft immediately, not captured history
+          Try an example without changing your activity.
         </span>
       </div>
 
@@ -581,14 +582,14 @@ function SampleMatchSandbox({
         <div>
           <dt>Project:</dt>
           <dd>
-            <strong>{resolveEntityName(sampleOutcome.projectId, projectMap)}</strong> —{" "}
+            <strong>{resolveEntityName(sampleOutcome.projectId, projectMap)}</strong> ·{" "}
             {sampleOutcome.explanation.project.reason}
           </dd>
         </div>
         <div>
           <dt>Category:</dt>
           <dd>
-            <strong>{resolveEntityName(sampleOutcome.categoryId, categoryMap)}</strong> —{" "}
+            <strong>{resolveEntityName(sampleOutcome.categoryId, categoryMap)}</strong> ·{" "}
             {sampleOutcome.explanation.category.reason}
           </dd>
         </div>
@@ -789,6 +790,7 @@ export function RulesPanel({
   projects,
   categories,
   isMutating,
+  isSaving,
   rulesRefreshVersion,
   onClose,
   onLoadRules,
@@ -1021,23 +1023,6 @@ export function RulesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onLoadRules, rulesRefreshVersion, loadAttempt]);
 
-  useEffect(() => {
-    const panel = panelRef.current;
-    if (panel === null) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    panel.addEventListener("keydown", handleKeyDown);
-    return () => {
-      panel.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose]);
-
   function updateDraftRules(next: LocalRuleDraft[]): void {
     setDraftRules(reindexLocalDrafts(next));
     setStalePreviewMessage(null);
@@ -1214,6 +1199,12 @@ export function RulesPanel({
       className={styles.editorPanel}
       aria-labelledby={panelHeadingId}
       data-testid="rules-editor-panel"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          if (!isSaving) onClose();
+        }
+      }}
     >
       <div className={styles.editorHeader}>
         <div>
@@ -1221,8 +1212,7 @@ export function RulesPanel({
             Assignment rules
           </h2>
           <p className={styles.editorSubtitle}>
-            Compose ordered rules evaluated at read time across all history. Manual overrides always
-            win per field.
+            Rules run from top to bottom. Your manual assignments take priority.
           </p>
         </div>
         <div className={styles.editorActions}>
@@ -1234,7 +1224,7 @@ export function RulesPanel({
           >
             + Add rule
           </button>
-          <button type="button" className={styles.secondaryButton} onClick={onClose}>
+          <button type="button" className={styles.secondaryButton} disabled={isSaving} onClick={onClose}>
             Close
           </button>
         </div>
@@ -1347,7 +1337,7 @@ export function RulesPanel({
                 Dry-run preview &amp; apply
               </h3>
               <span className={styles.metaText}>
-                Read-only preview on {deviceId} — nothing is saved until Apply
+                Preview for {deviceId}. Nothing is saved until you apply the rules.
               </span>
             </div>
 

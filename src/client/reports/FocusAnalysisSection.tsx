@@ -298,6 +298,7 @@ export function FocusAnalysisSection({
 
   return (
     <section
+      id="focus"
       className={styles.sectionPanel}
       aria-labelledby={headingId}
       data-testid="focus-analysis-section"
@@ -662,7 +663,7 @@ export function FocusAnalysisSection({
         showChart && (
           <Suspense
             fallback={
-              <p className={styles.metaText} role="status">
+              <p className={`${styles.loadingChart} ${styles.heatmapCanvasHost}`} role="status">
                 Loading focus heatmap…
               </p>
             }
@@ -704,7 +705,7 @@ export function FocusAnalysisSection({
         {showChart && focus.daily.length > 0 && (
           <Suspense
             fallback={
-              <p className={styles.metaText} role="status">
+              <p className={`${styles.loadingChart} ${styles.focusLinesCanvasHost}`} role="status">
                 Loading daily comparison lines…
               </p>
             }

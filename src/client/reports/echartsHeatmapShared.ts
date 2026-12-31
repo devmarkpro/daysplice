@@ -185,7 +185,6 @@ export function buildSharedHeatmapOption(input: {
 
 export function useManagedHeatmap<TCell extends SharedHeatmapCellBase>(input: {
   readonly cells: readonly TCell[];
-  readonly highlightedCellKey: string | null;
   readonly onSelectCell: (cell: TCell) => void;
 }): {
   readonly hostRef: RefObject<HTMLDivElement | null>;
@@ -209,23 +208,34 @@ export function useManagedHeatmap<TCell extends SharedHeatmapCellBase>(input: {
     },
   });
 
-  useEffect(() => {
-    const chart = managed.chartRef.current;
-    if (chart === null || chart.isDisposed() || managed.renderFailed) {
-      return;
-    }
-    chart.dispatchAction({ type: "downplay", seriesIndex: 0 });
-    if (input.highlightedCellKey === null) {
-      return;
-    }
-    const idx = input.cells.findIndex((cell) => cell.cellKey === input.highlightedCellKey);
-    if (idx >= 0) {
-      chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: idx });
-    }
-  }, [input.highlightedCellKey, input.cells, managed.renderFailed, managed.chartRef]);
-
   return {
     ...managed,
     isNarrowHost,
   };
+}
+
+// Register after the render effect: setOption replaces the cells and their emphasis.
+export function useHeatmapHighlight({ chartRef, cells, highlightedCellKey, renderFailed, palette, selectedCellKey, isNarrowHost }: {
+  readonly chartRef: RefObject<EChartsType | null>;
+  readonly cells: readonly SharedHeatmapCellBase[];
+  readonly highlightedCellKey: string | null;
+  readonly renderFailed: boolean;
+  readonly palette: string;
+  readonly selectedCellKey: string | null;
+  readonly isNarrowHost: boolean;
+}) {
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart === null || chart.isDisposed() || renderFailed) {
+      return;
+    }
+    chart.dispatchAction({ type: "downplay", seriesIndex: 0 });
+    if (highlightedCellKey === null) {
+      return;
+    }
+    const idx = cells.findIndex((cell) => cell.cellKey === highlightedCellKey);
+    if (idx >= 0) {
+      chart.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: idx });
+    }
+  }, [highlightedCellKey, cells, renderFailed, chartRef, palette, selectedCellKey, isNarrowHost]);
 }

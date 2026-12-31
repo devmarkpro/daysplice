@@ -1,5 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AppearanceContext } from "../appearance/appearance.ts";
+import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
+import { DayMap } from "./DayMap.tsx";
+import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  CategoryV1,
+  ProjectV1,
   DiscoveredDeviceV1,
   ReportSourceIntervalV1,
   SavedTimelineEntryV1,
@@ -169,13 +175,20 @@ export function DayReview({
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
   const pendingFocusTargetRef = useRef<HTMLElement | "undo" | null>(null);
-  const dayScrollYRef = useRef<number | null>(null);
+  const dayScrollYRef = useRef<{ page: boolean; top: number } | null>(null);
   const weekScrollPosRef = useRef<WeekScrollPosition | null>(null);
 
   const [selectedInterval, setSelectedInterval] = useState<SelectedIntervalRef | null>(null);
+  const dirtyDraft = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [editorState, setEditorState] = useState<{
     readonly scope: string;
     readonly session: EntryEditorSession;
+    readonly deviceId: string;
+    readonly zone: string;
+    readonly entries: readonly SavedTimelineEntryV1[];
+    readonly projects: readonly ProjectV1[];
+    readonly categories: readonly CategoryV1[];
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
@@ -237,8 +250,19 @@ export function DayReview({
   })();
 
   const deviceList = review.devices.status === "ready" ? review.devices.data.devices : [];
-  const activeDevice =
-    deviceList.find((device) => device.deviceId === review.selectedDeviceId) ?? null;
+  const { preference, update: updateAppearance } = useContext(AppearanceContext);
+  const { colorBy } = preference;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const [hideSummary, setHideSummary] = useState(false);
+  const [inspectorHost, setInspectorHost] = useState<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (review.rangeView === "week" && selectedInterval && railRef.current) {
+      railRef.current.scrollTop = 0;
+    }
+  }, [selectedInterval, review.rangeView]);
 
   const isDateNavigationReady =
     review.selectedDate !== null &&
@@ -349,6 +373,12 @@ export function DayReview({
   function switchRangeView(nextView: TimelineRangeView): void {
     if (nextView === review.rangeView) {
       return;
+    }
+    if (review.rangeView === "day") {
+      const list = panelRef.current?.querySelector<HTMLElement>(`.${styles.timelineViewport}`);
+      if (list && getComputedStyle(list).overflowY === "visible") {
+        dayScrollYRef.current = { page: true, top: window.scrollY };
+      }
     }
     if (nextView === "reports") {
       setReportReturnContext(null);
@@ -629,9 +659,23 @@ export function DayReview({
       pending instanceof HTMLButtonElement && pending.disabled;
     if (pending.isConnected && !isDisabledButton) {
       pending.focus();
-    } else {
-      newEntryButtonRef.current?.focus();
+      return;
     }
+
+    // Saving can replace the trigger. A capture becomes a correction at the same
+    // instant; a saved entry keeps its ID even when its start time changes.
+    const { editEntry, editStart } = pending.dataset;
+    if (editStart) {
+      const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>("button[data-edit-start]:enabled");
+      const replacement = Array.from(buttons ?? []).find(({ dataset }) =>
+        editEntry ? dataset["editEntry"] === editEntry : dataset["editStart"] === editStart,
+      );
+      if (replacement) {
+        replacement.focus();
+        return;
+      }
+    }
+    newEntryButtonRef.current?.focus({ preventScroll: true });
   }, [
     activeEditorSession,
     organizationPanelOpen,
@@ -685,13 +729,13 @@ export function DayReview({
 
   function openEditor(
     session: EntryEditorSession,
-    options?: { readonly preserveMutationError?: boolean },
+    options?: { readonly preserveMutationError?: boolean; readonly trigger?: HTMLButtonElement },
   ): void {
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-      lastEditorTriggerRef.current = document.activeElement;
-    } else {
-      lastEditorTriggerRef.current = null;
-    }
+    if (!readyTimeline) return;
+    // Pointer activation need not focus the button. Only gestures lack an explicit trigger.
+    const active = document.activeElement;
+    lastEditorTriggerRef.current = options?.trigger ??
+      (active instanceof HTMLElement && active !== document.body ? active : null);
     if (options?.preserveMutationError !== true) {
       review.clearMutationError();
     }
@@ -700,20 +744,31 @@ export function DayReview({
     setRulesPanelOpen(false);
     setApprovalsPanelOpen(false);
     review.setViewBasis("edited");
-    setEditorState({ scope: editorScope, session });
+    // The form must stay mounted even if the read following a catalog write fails.
+    // Keep only its initial inputs, never raw capture evidence, for that recovery UI.
+    setEditorState({
+      scope: editorScope,
+      session,
+      deviceId: readyTimeline.device.deviceId,
+      zone: readyTimeline.reportingTimeZone,
+      entries: readyTimeline.edited.entries,
+      projects: catalogProjects,
+      categories: catalogCategories,
+    });
   }
 
   function closeEditor(options?: { readonly restoreFocus?: boolean }): void {
     review.clearMutationError();
+    setConfirmDiscard(false);
     setEditorState(null);
     const trigger = lastEditorTriggerRef.current;
     lastEditorTriggerRef.current = null;
     if (options?.restoreFocus !== false) {
-      pendingFocusTargetRef.current = trigger ?? newEntryButtonRef.current;
+      pendingFocusTargetRef.current = trigger;
     }
   }
 
-  function openBlankCreateForm(): void {
+  function openBlankCreateForm(event: React.MouseEvent<HTMLButtonElement>): void {
     const baseDate = review.selectedDate ?? "2026-03-09";
     openEditor({
       mode: "create",
@@ -724,7 +779,7 @@ export function DayReview({
       startTime: "09:00",
       endDate: baseDate,
       endTime: "09:30",
-    });
+    }, { trigger: event.currentTarget });
   }
 
   async function runDirectAction(
@@ -752,7 +807,7 @@ export function DayReview({
       ? {
           savedEntries: readyTimeline.edited.entries,
           isMutating: isEditBusy,
-          onCreateFromSpan: ({ originLabel, suggestedLabel, startIso, endIso, targetDate }) => {
+          onCreateFromSpan: (trigger, { originLabel, suggestedLabel, startIso, endIso, targetDate }) => {
             if (targetDate !== undefined && targetDate !== review.selectedDate) {
               handleSelectDate(targetDate);
             }
@@ -771,9 +826,9 @@ export function DayReview({
               initialEndIso: endIso,
               initialStartDst: startParts.dstOccurrence,
               initialEndDst: endParts.dstOccurrence,
-            });
+            }, { trigger });
           },
-          onCorrectCaptured: ({
+          onCorrectCaptured: (trigger, {
             originLabel,
             suggestedLabel,
             anchorStart,
@@ -791,7 +846,7 @@ export function DayReview({
               ...(projectId !== undefined ? { initialProjectId: projectId } : {}),
               ...(categoryId !== undefined ? { initialCategoryId: categoryId } : {}),
               sourceAnchors,
-            });
+            }, { trigger });
           },
           onHideCaptured: ({ startIso, endIso, sourceAnchors }) => {
             void runDirectAction("Hide captured interval", () =>
@@ -803,26 +858,26 @@ export function DayReview({
               }),
             );
           },
-          onEditEntry: (entry, options) => {
+          onEditEntry: (trigger, entry, options) => {
             openEditor({
               mode: "edit",
               entry,
               ...(options?.hideNoteUntilRevealed !== undefined
                 ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
                 : {}),
-            });
+            }, { trigger });
           },
-          onSplitEntry: (entry, options) => {
+          onSplitEntry: (trigger, entry, options) => {
             openEditor({
               mode: "split",
               entry,
               ...(options?.hideNoteUntilRevealed !== undefined
                 ? { hideNoteUntilRevealed: options.hideNoteUntilRevealed }
                 : {}),
-            });
+            }, { trigger });
           },
-          onMergeEntry: (entry) => {
-            openEditor({ mode: "merge", entry });
+          onMergeEntry: (trigger, entry) => {
+            openEditor({ mode: "merge", entry }, { trigger });
           },
           onDeleteEntry: (entryId) => {
             void runDirectAction("Delete entry", async () => {
@@ -903,6 +958,7 @@ export function DayReview({
         reportingTimeZone={reportingTimeZone}
         projects={catalogProjects}
         categories={catalogCategories}
+        isSaving={review.isMutating}
         isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext}
         rulesRefreshVersion={review.rulesRefreshVersion}
         onClose={() => {
@@ -944,6 +1000,7 @@ export function DayReview({
       <OrganizationPanel
         projects={catalogProjects}
         categories={catalogCategories}
+        isSaving={review.isMutating}
         isMutating={isEditBusy || isLoading}
         mutationError={review.mutationError}
         onClose={() => {
@@ -957,105 +1014,132 @@ export function DayReview({
         onUpdateCategory={(categoryId, request) => review.updateCategory(categoryId, request)}
       />
     );
-  } else if (activeError === null && fallbackReadyTimeline !== null) {
-    if (activeEditorSession !== null) {
-      let editorKey: string;
-      if (activeEditorSession.mode === "create") {
-        editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
-      } else if (activeEditorSession.mode === "correct") {
-        const draftKey = activeEditorSession.overrideDraftTimes
-          ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
-          : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
-        editorKey = `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}:${draftKey}`;
-      } else if (activeEditorSession.mode === "edit") {
-        const draftKey = activeEditorSession.overrideDraftTimes
-          ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
-          : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
-        editorKey = `edit:${activeEditorSession.entry.id}:${draftKey}`;
-      } else {
-        editorKey = `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
-      }
+  } else if (activeEditorSession !== null && editorState !== null) {
+    function requestClose() {
+      if (dirtyDraft.current) setConfirmDiscard(true);
+      else closeEditor();
+    }
+    const needsRefresh = readyTimeline === null || activeError !== null;
+    // During a background read, the ready timeline still predates the catalog write.
+    const useDraftCatalog = needsRefresh || review.isRefreshing;
+    let editorKey: string;
+    if (activeEditorSession.mode === "create") {
+      editorKey = `create:${activeEditorSession.startDate}:${activeEditorSession.startTime}:${activeEditorSession.endDate}:${activeEditorSession.endTime}:${activeEditorSession.initialLabel}`;
+    } else if (activeEditorSession.mode === "correct") {
+      const draftKey = activeEditorSession.overrideDraftTimes
+        ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
+        : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+      editorKey = `correct:${activeEditorSession.anchorStart}:${activeEditorSession.anchorEnd}:${draftKey}`;
+    } else if (activeEditorSession.mode === "edit") {
+      const draftKey = activeEditorSession.overrideDraftTimes
+        ? `${activeEditorSession.overrideDraftTimes.startDate}:${activeEditorSession.overrideDraftTimes.startTime}`
+        : `${activeEditorSession.overrideStartIso ?? ""}:${activeEditorSession.overrideEndIso ?? ""}`;
+      editorKey = `edit:${activeEditorSession.entry.id}:${draftKey}`;
+    } else {
+      editorKey = `${activeEditorSession.mode}:${activeEditorSession.entry.id}`;
+    }
 
-      editorOrErrorContent = (
-        <EntryEditorPanel
-          key={editorKey}
-          session={activeEditorSession}
-          deviceId={fallbackReadyTimeline.device.deviceId}
-          reportingTimeZone={fallbackReadyTimeline.reportingTimeZone}
-          savedEntries={fallbackReadyTimeline.edited.entries}
-          projects={catalogProjects}
-          categories={catalogCategories}
-          isMutating={isEditBusy || isLoading}
-          mutationError={review.mutationError}
-          onCancel={() => closeEditor()}
-          onReload={() => review.refreshTimeline()}
-          onCreate={(payload) => review.createEntry(payload)}
-          onUpdate={(entryId, payload) => review.updateEntry(entryId, payload)}
-          onCorrect={(payload) =>
-            review.correctCapturedSpan({
-              ...payload,
-              sourceAnchors: [...payload.sourceAnchors],
-            })
-          }
-          onSplit={(entryId, payload) => review.splitEntry(entryId, payload)}
-          onMerge={(payload) => review.mergeEntries(payload)}
-        />
-      );
-    } else if (organizationPanelOpen) {
-      editorOrErrorContent = (
-        <OrganizationPanel
-          projects={catalogProjects}
-          categories={catalogCategories}
-          isMutating={isEditBusy || isLoading}
-          mutationError={review.mutationError}
-          onClose={() => {
-            review.clearMutationError();
-            setOrganizationPanelOpen(false);
-            pendingFocusTargetRef.current = organizeButtonRef.current;
-          }}
-          onCreateProject={(request) => review.createProject(request)}
-          onUpdateProject={(projectId, request) => review.updateProject(projectId, request)}
-          onCreateCategory={(request) => review.createCategory(request)}
-          onUpdateCategory={(categoryId, request) => review.updateCategory(categoryId, request)}
-        />
-      );
-    } else if (review.mutationError !== null) {
-      editorOrErrorContent = (
-        <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
-          <div className={styles.failedSaveHeader}>
-            <DayReviewIcon name="alert" />
-            <strong>
-              {failedDirectAction !== null
-                ? `${failedDirectAction.label} failed`
-                : "Edit action failed"}
-            </strong>
+    editorOrErrorContent = (
+      <WorkspaceDialog label="Entry editor" busy={isEditBusy} onDismiss={requestClose}>
+        {confirmDiscard && (
+          <WorkspaceDialog compact label="Discard changes?" onDismiss={() => setConfirmDiscard(false)}>
+            <div className={styles.appearance}>
+              <h2 className={styles.editorTitle}>Discard changes?</h2>
+              <p className={styles.editorSubtitle}>You’ll lose your unsaved entry changes. New projects and categories will stay in your catalog.</p>
+              <div className={styles.editorActions}>
+                <button type="button" className={styles.primaryButton} onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => closeEditor()}>Discard changes</button>
+              </div>
+            </div>
+          </WorkspaceDialog>
+        )}
+        <div className={styles.srOnly} role="status">{review.statusAnnouncement?.text}</div>
+        {needsRefresh && (
+          <div className={styles.refreshAlert} role="alert">
+            <strong>We couldn't refresh the timeline. Your draft is here.</strong>
+            <span>Refresh to check the latest entries and assignments before saving.</span>
+            <div className={styles.editorActions}>
+              <button type="button" className={styles.primaryButton} disabled={isEditBusy}
+                onClick={review.refreshTimeline}>Retry refresh</button>
+              <button type="button" className={styles.secondaryButton} disabled={isEditBusy}
+                onClick={requestClose}>Discard draft</button>
+            </div>
           </div>
-          <p className={styles.failedSaveCopy}>{review.mutationError.message}</p>
-          <div className={styles.editorActions}>
-            {failedDirectAction !== null && (
-              <button
-                type="button"
-                className={styles.primaryButton}
-                disabled={isEditBusy}
-                onClick={() => void runDirectAction(failedDirectAction.label, failedDirectAction.retry)}
-              >
-                Retry action
-              </button>
-            )}
+        )}
+        <fieldset className={styles.draftGuard} disabled={needsRefresh}>
+          <EntryEditorPanel
+            key={editorKey}
+            dirtyDraft={dirtyDraft}
+            onDismiss={requestClose}
+            session={activeEditorSession}
+            deviceId={editorState.deviceId}
+            reportingTimeZone={editorState.zone}
+            savedEntries={readyTimeline?.edited.entries ?? editorState.entries}
+            projects={useDraftCatalog ? editorState.projects : catalogProjects}
+            categories={useDraftCatalog ? editorState.categories : catalogCategories}
+            isMutating={isEditBusy || isLoading}
+            mutationError={review.mutationError}
+            onSaved={() => closeEditor()}
+            onReload={() => review.refreshTimeline()}
+            createProject={(request, select) => review.createProject(request, (project) => {
+              setEditorState({ ...editorState, projects: [...catalogProjects, project], categories: catalogCategories });
+              select(project.id);
+            })}
+            createCategory={(request, select) => review.createCategory(request, (category) => {
+              setEditorState({ ...editorState, projects: catalogProjects, categories: [...catalogCategories, category] });
+              select(category.id);
+            })}
+            clearError={review.clearMutationError}
+            onCreate={(payload) => review.createEntry(payload)}
+            onUpdate={(entryId, payload) => review.updateEntry(entryId, payload)}
+            onCorrect={(payload) =>
+              review.correctCapturedSpan({
+                ...payload,
+                sourceAnchors: [...payload.sourceAnchors],
+              })
+            }
+            onSplit={(entryId, payload) => review.splitEntry(entryId, payload)}
+            onMerge={(payload) => review.mergeEntries(payload)}
+          />
+        </fieldset>
+      </WorkspaceDialog>
+    );
+  } else if (activeError === null && fallbackReadyTimeline && review.mutationError !== null) {
+    editorOrErrorContent = (
+      <div className={styles.failedSaveBanner} role="alert" data-testid="edit-error-banner">
+        <div className={styles.failedSaveHeader}>
+          <DayReviewIcon name="alert" />
+          <strong>
+            {failedDirectAction !== null
+              ? `${failedDirectAction.label} failed`
+              : "Edit action failed"}
+          </strong>
+        </div>
+        <p className={styles.failedSaveCopy}>{review.mutationError.message}</p>
+        <div className={styles.editorActions}>
+          {failedDirectAction !== null && (
             <button
               type="button"
-              className={styles.secondaryButton}
-              onClick={() => {
-                setFailedDirectAction(null);
-                review.clearMutationError();
-              }}
+              className={styles.primaryButton}
+              disabled={isEditBusy}
+              onClick={() => void runDirectAction(failedDirectAction.label, failedDirectAction.retry)}
             >
-              Dismiss
+              Retry action
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => {
+              setFailedDirectAction(null);
+              review.clearMutationError();
+            }}
+          >
+            Dismiss
+          </button>
         </div>
-      );
-    }
+      </div>
+    );
   }
 
   function renderMainContent() {
@@ -1190,6 +1274,7 @@ export function DayReview({
 
         {review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
           <WeekTimelineGrid
+            inspectorHost={hideSummary ? null : inspectorHost}
             deviceId={readyTimeline.device.deviceId}
             slicedWeek={slicedWeek}
             viewBasis={review.viewBasis}
@@ -1253,7 +1338,7 @@ export function DayReview({
             onSelectInterval={handleSelectInterval}
             savedScrollTopRef={dayScrollYRef}
             onScrollTopChange={(scrollTop) => {
-              dayScrollYRef.current = scrollTop;
+              dayScrollYRef.current = { page: false, top: scrollTop };
             }}
             editHandlers={editHandlers}
           />
@@ -1266,32 +1351,87 @@ export function DayReview({
     <div className={styles.page}>
       <header className={styles.masthead}>
         <div className={styles.container}>
-          <div className={styles.brandGroup}>
-            <a href="/" className={styles.brand}>
-              <svg className={styles.brandMark} viewBox="0 0 30 30" fill="currentColor" aria-hidden="true">
-                <path d="M3 3h7v24H3zM14 3h1a12 12 0 0 1 11 8H14zm0 12h13a12 12 0 0 1-13 12z" />
-              </svg>
-              Daysplice
-            </a>
-            <span className={styles.mastheadLabel}>
-              {review.rangeView === "reports"
-                ? "Reports"
-                : review.rangeView === "week"
-                  ? "Week review"
-                  : "Day review"}
-            </span>
+          <a href={review.mode === "demo" ? "/demo" : "/"} className={styles.brand}>
+            <img src="/assets/daysplice.svg" alt="" />Daysplice
+          </a>
+          <div className={styles.navigation} role="group" aria-label="Calendar range">
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "day"}
+              onClick={() => switchRangeView("day")}
+            >
+              <DayReviewIcon name="day" />Day
+            </button>
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "week"}
+              onClick={() => switchRangeView("week")}
+            >
+              <DayReviewIcon name="week" />Week
+            </button>
+            <button
+              type="button"
+              aria-pressed={review.rangeView === "reports"}
+              onClick={() => switchRangeView("reports")}
+            >
+              <DayReviewIcon name="reports" />Reports
+            </button>
           </div>
-
           <div className={styles.mastheadTools}>
-            {review.mode === "demo" && (
-              <span className={styles.demoPill} data-testid="demo-badge">
-                Demo · Synthetic data
-              </span>
-            )}
+            <button
+              ref={organizeButtonRef}
+              type="button"
+              className={styles.toolButton}
+              aria-label="Projects &amp; categories" title="Projects &amp; categories"
+              aria-expanded={organizationPanelOpen}
+              disabled={!hasLoadedCatalogContext || isEditBusy}
+              onClick={() => {
+                if (organizationPanelOpen) {
+                  review.clearMutationError();
+                  setOrganizationPanelOpen(false);
+                } else {
+                  closeEditor({ restoreFocus: false });
+                  setRulesPanelOpen(false);
+                  setApprovalsPanelOpen(false);
+                  setOrganizationPanelOpen(true);
+                }
+              }}
+            >
+              <DayReviewIcon name="folder" /><span>Projects &amp; categories</span>
+            </button>
+
+            <button
+              ref={rulesButtonRef}
+              type="button"
+              className={styles.toolButton}
+              aria-label="Rules" title="Rules"
+              aria-expanded={rulesPanelOpen}
+              disabled={
+                isEditBusy ||
+                (!rulesPanelOpen &&
+                  (!hasLoadedCatalogContext ||
+                    rulesPanelDeviceId === null ||
+                    review.selectedDate === null ||
+                    reportingTimeZone === null))
+              }
+              onClick={() => {
+                if (rulesPanelOpen) {
+                  review.clearMutationError();
+                  setRulesPanelOpen(false);
+                } else {
+                  closeEditor({ restoreFocus: false });
+                  setOrganizationPanelOpen(false);
+                  setApprovalsPanelOpen(false);
+                  setRulesPanelOpen(true);
+                }
+              }}
+            >
+              <DayReviewIcon name="rules" /><span>Rules</span>
+            </button>
             <button
               ref={approvalsButtonRef}
               type="button"
-              className={styles.secondaryButton}
+              className={styles.toolButton} title="Agent approvals"
               aria-expanded={approvalsPanelOpen}
               aria-label={
                 displayedPendingProposalCount > 0
@@ -1311,7 +1451,7 @@ export function DayReview({
                 }
               }}
             >
-              Agent approvals
+              <DayReviewIcon name="approvals" /><span>Agent approvals</span>
               {displayedPendingProposalCount > 0 && (
                 <span
                   className={approvalsStyles.pendingBadge}
@@ -1322,39 +1462,104 @@ export function DayReview({
                 </span>
               )}
             </button>
-            <div className={styles.modeSwitch} role="group" aria-label="Data source mode">
-              <button
-                type="button"
-                aria-pressed={review.mode === "live"}
-                onClick={() => {
-                  setReportReturnContext(null);
-                  review.setMode("live");
-                }}
-              >
-                Live
-              </button>
-              <button
-                type="button"
-                aria-pressed={review.mode === "demo"}
-                onClick={() => {
-                  setReportReturnContext(null);
-                  review.setMode("demo");
-                }}
-              >
-                Demo
-              </button>
-            </div>
-            <a href="/design" className={styles.designLink}>
-              Design showcase
-            </a>
+          </div>
+          <div className={styles.sourceTools}>
+            {review.mode === "demo" && (
+              <>
+                <span className={styles.demoPill} data-testid="demo-badge">Demo data</span>
+                <button type="button" className={styles.toolButton}
+                  onClick={() => {
+                    setReportReturnContext(null);
+                    review.setMode("live");
+                    headingRef.current?.focus();
+                  }}>Exit demo</button>
+              </>
+            )}
+            <AppearanceControl />
           </div>
         </div>
       </header>
-
       <main className={styles.container}>
         <div className={styles.toolbar}>
-          <div className={styles.toolbarHeaderRow}>
-            <h1 className={styles.pageTitle}>{headingLabel}</h1>
+          <div className={styles.dateControls}>
+            <div className={styles.dateHeading}>
+              <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle}>{headingLabel}</h1>
+              <label className={styles.datePicker} title="Select date">
+                <DayReviewIcon name="down" />
+                <input
+                  type="date"
+                  className={styles.dateInput}
+                  aria-label="Select date"
+                  value={review.selectedDate ?? ""}
+                  disabled={!isDateNavigationReady}
+                  onChange={(event) => handleSelectDate(event.target.value)}
+                />
+              </label>
+            </div>
+            <div className={styles.stepButtons}>
+              <button
+                type="button"
+                aria-label={
+                  review.rangeView === "week" ||
+                  (review.rangeView === "reports" && review.reportPreset === "week")
+                    ? "Previous week"
+                    : "Previous day"
+                }
+                disabled={!isDateNavigationReady}
+                onClick={() => {
+                  dayScrollYRef.current = null;
+                  weekScrollPosRef.current = null;
+                  if (
+                    review.rangeView === "week" ||
+                    (review.rangeView === "reports" && review.reportPreset === "week")
+                  ) {
+                    review.goToPreviousWeek();
+                  } else {
+                    review.goToPreviousDay();
+                  }
+                }}
+              >
+                <DayReviewIcon name="left" />
+              </button>
+              <button
+                type="button"
+                className={styles.todayButton}
+                disabled={!isDateNavigationReady || review.selectedDate === review.todayDate}
+                onClick={() => {
+                  dayScrollYRef.current = null;
+                  weekScrollPosRef.current = null;
+                  review.goToToday();
+                }}
+              >
+                {review.mode === "demo" ? "Demo day 1" : "Today"}
+              </button>
+              <button
+                type="button"
+                aria-label={
+                  review.rangeView === "week" ||
+                  (review.rangeView === "reports" && review.reportPreset === "week")
+                    ? "Next week"
+                    : "Next day"
+                }
+                disabled={!isDateNavigationReady}
+                onClick={() => {
+                  dayScrollYRef.current = null;
+                  weekScrollPosRef.current = null;
+                  if (
+                    review.rangeView === "week" ||
+                    (review.rangeView === "reports" && review.reportPreset === "week")
+                  ) {
+                    review.goToNextWeek();
+                  } else {
+                    review.goToNextDay();
+                  }
+                }}
+              >
+                <DayReviewIcon name="right" />
+              </button>
+            </div>
+          </div>
+          <div className={styles.toolbarRight}>
             <div className={styles.deviceControl}>
               <label className={styles.deviceSelectShell}>
                 <span className={styles.selectIconLeft}>
@@ -1381,196 +1586,29 @@ export function DayReview({
                 </span>
               </label>
             </div>
-          </div>
-
-          <div className={styles.toolbarActionRow}>
-            <div className={styles.dateControls}>
-              <div className={styles.stepButtons}>
+            {review.rangeView !== "reports" && (
+              <>
                 <button
+                  ref={undoButtonRef}
                   type="button"
-                  aria-label={
-                    review.rangeView === "week" ||
-                    (review.rangeView === "reports" && review.reportPreset === "week")
-                      ? "Previous week"
-                      : "Previous day"
-                  }
-                  disabled={!isDateNavigationReady}
-                  onClick={() => {
-                    dayScrollYRef.current = null;
-                    weekScrollPosRef.current = null;
-                    if (
-                      review.rangeView === "week" ||
-                      (review.rangeView === "reports" && review.reportPreset === "week")
-                    ) {
-                      review.goToPreviousWeek();
-                    } else {
-                      review.goToPreviousDay();
-                    }
-                  }}
+                  className={styles.toolButton} title="Undo last edit"
+                  aria-label="Undo last edit"
+                  disabled={readyTimeline === null || !readyTimeline.canUndo || isEditBusy}
+                  onClick={() => void runDirectAction("Undo last edit", () => review.undoLatest())}
                 >
-                  <DayReviewIcon name="left" />
+                  <DayReviewIcon name="undo" /><span>Undo</span>
                 </button>
                 <button
+                  ref={newEntryButtonRef}
                   type="button"
-                  className={styles.todayButton}
-                  disabled={!isDateNavigationReady || review.selectedDate === review.todayDate}
-                  onClick={() => {
-                    dayScrollYRef.current = null;
-                    weekScrollPosRef.current = null;
-                    review.goToToday();
-                  }}
+                  className={styles.primaryButton}
+                  disabled={readyTimeline === null || isEditBusy}
+                  onClick={openBlankCreateForm}
                 >
-                  {review.mode === "demo" ? "Demo day 1" : "Today"}
+                  <DayReviewIcon name="plus" />New entry
                 </button>
-                <button
-                  type="button"
-                  aria-label={
-                    review.rangeView === "week" ||
-                    (review.rangeView === "reports" && review.reportPreset === "week")
-                      ? "Next week"
-                      : "Next day"
-                  }
-                  disabled={!isDateNavigationReady}
-                  onClick={() => {
-                    dayScrollYRef.current = null;
-                    weekScrollPosRef.current = null;
-                    if (
-                      review.rangeView === "week" ||
-                      (review.rangeView === "reports" && review.reportPreset === "week")
-                    ) {
-                      review.goToNextWeek();
-                    } else {
-                      review.goToNextDay();
-                    }
-                  }}
-                >
-                  <DayReviewIcon name="right" />
-                </button>
-              </div>
-              <input
-                type="date"
-                className={styles.dateInput}
-                aria-label="Select date"
-                value={review.selectedDate ?? ""}
-                disabled={!isDateNavigationReady}
-                onChange={(event) => handleSelectDate(event.target.value)}
-              />
-              <div className={styles.modeSwitch} role="group" aria-label="Calendar range">
-                <button
-                  type="button"
-                  aria-pressed={review.rangeView === "day"}
-                  onClick={() => switchRangeView("day")}
-                >
-                  Day
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={review.rangeView === "week"}
-                  onClick={() => switchRangeView("week")}
-                >
-                  Week
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={review.rangeView === "reports"}
-                  onClick={() => switchRangeView("reports")}
-                >
-                  Reports
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.toolbarRight}>
-              <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
-                <button
-                  type="button"
-                  aria-pressed={review.viewBasis === "edited"}
-                  onClick={() => review.setViewBasis("edited")}
-                >
-                  Edited
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={review.viewBasis === "observed"}
-                  onClick={() => {
-                    closeEditor({ restoreFocus: false });
-                    review.setViewBasis("observed");
-                  }}
-                >
-                  Observed
-                </button>
-              </div>
-
-              <button
-                ref={newEntryButtonRef}
-                type="button"
-                className={styles.primaryButton}
-                disabled={readyTimeline === null || isEditBusy}
-                onClick={openBlankCreateForm}
-              >
-                New entry
-              </button>
-
-              <button
-                ref={organizeButtonRef}
-                type="button"
-                className={styles.secondaryButton}
-                aria-expanded={organizationPanelOpen}
-                disabled={!hasLoadedCatalogContext || isEditBusy}
-                onClick={() => {
-                  if (organizationPanelOpen) {
-                    review.clearMutationError();
-                    setOrganizationPanelOpen(false);
-                  } else {
-                    closeEditor({ restoreFocus: false });
-                    setRulesPanelOpen(false);
-                    setApprovalsPanelOpen(false);
-                    setOrganizationPanelOpen(true);
-                  }
-                }}
-              >
-                Projects &amp; categories
-              </button>
-
-              <button
-                ref={rulesButtonRef}
-                type="button"
-                className={styles.secondaryButton}
-                aria-expanded={rulesPanelOpen}
-                disabled={
-                  isEditBusy ||
-                  (!rulesPanelOpen &&
-                    (!hasLoadedCatalogContext ||
-                      rulesPanelDeviceId === null ||
-                      review.selectedDate === null ||
-                      reportingTimeZone === null))
-                }
-                onClick={() => {
-                  if (rulesPanelOpen) {
-                    review.clearMutationError();
-                    setRulesPanelOpen(false);
-                  } else {
-                    closeEditor({ restoreFocus: false });
-                    setOrganizationPanelOpen(false);
-                    setApprovalsPanelOpen(false);
-                    setRulesPanelOpen(true);
-                  }
-                }}
-              >
-                Rules
-              </button>
-
-              <button
-                ref={undoButtonRef}
-                type="button"
-                className={styles.secondaryButton}
-                aria-label="Undo last edit"
-                disabled={readyTimeline === null || !readyTimeline.canUndo || isEditBusy}
-                onClick={() => void runDirectAction("Undo last edit", () => review.undoLatest())}
-              >
-                Undo
-              </button>
-            </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -1580,9 +1618,12 @@ export function DayReview({
           ) : null}
         </div>
 
-        <div className={styles.workspace} data-range-view={review.rangeView}>
+        {editorOrErrorContent}
+        <div className={styles.workspace} data-range-view={review.rangeView} data-focus={hideSummary}>
           <section
+            ref={panelRef}
             className={styles.timelinePanel}
+            data-color-by={colorBy}
             aria-label={
               review.rangeView === "reports"
                 ? review.viewBasis === "edited"
@@ -1597,18 +1638,6 @@ export function DayReview({
                     : "Observed day activity"
             }
           >
-            <div className={styles.panelHeader}>
-              <span className={styles.panelDevice}>
-                <DayReviewIcon name="monitor" />
-                {activeDevice !== null ? getDeviceLabel(activeDevice, review.mode) : "No device selected"}
-              </span>
-              <span className={styles.panelZone}>
-                <DayReviewIcon name="clock" />
-                {review.viewBasis === "edited" ? "Edited view" : "Observed view"} ·{" "}
-                {reportingTimeZone ?? "—"}
-              </span>
-            </div>
-
             {review.rangeView !== "reports" && reportReturnContext !== null && (
               <div
                 className={reportStyles.backToReportBanner}
@@ -1644,6 +1673,73 @@ export function DayReview({
               </div>
             )}
 
+            <div className={styles.panelHeader}>
+              <div className={styles.viewControls}>
+                <h2>{review.rangeView === "reports" ? "Reports" : "Timeline"}</h2>
+                <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
+                  <button
+                    type="button"
+                    aria-pressed={review.viewBasis === "edited"}
+                    onClick={() => review.setViewBasis("edited")}
+                  >
+                    Edited
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={review.viewBasis === "observed"}
+                    onClick={() => {
+                      closeEditor({ restoreFocus: false });
+                      review.setViewBasis("observed");
+                    }}
+                  >
+                    Observed
+                  </button>
+                </div>
+              </div>
+              {review.rangeView !== "reports" && (
+                <label className={styles.colorControl}>
+                  Color by
+                  <select value={colorBy} onChange={(event) => updateAppearance({
+                    ...preference, colorBy: event.target.value === "category" ? "category" : "tool",
+                  })}>
+                    <option value="category">Category</option>
+                    <option value="tool">Tool</option>
+                  </select>
+                </label>
+              )}
+              {review.rangeView !== "reports" && (
+                <details className={styles.help}>
+                  <summary><DayReviewIcon name="info" />How to review</summary>
+                  <div>
+                    <p>Observed is the original capture. Edited includes your changes. Window titles and notes stay hidden until expanded.</p>
+                    {review.rangeView === "day" && <p>Pick a time on the strip to jump there. Colors follow your Color by selection. Thin lines show gaps.</p>}
+                    {review.viewBasis === "edited" && (
+                      <p>Drag a block to move it or pull either edge to resize. With the keyboard, use Alt + arrows to move, Alt + [ or ] to adjust the start and Alt + minus or equals for the end. Enter applies, Escape cancels.</p>
+                    )}
+                  </div>
+                </details>
+              )}
+              {review.rangeView !== "reports" && (
+                <button type="button" aria-pressed={hideSummary} aria-label="Full width timeline"
+                  title={hideSummary ? "Show summary" : "Full width timeline"}
+                  className={styles.focusButton} onClick={() => setHideSummary(!hideSummary)}>
+                  <DayReviewIcon name={hideSummary ? "restore" : "expand"} />
+                </button>
+              )}
+              <span className={styles.panelZone}>
+                <DayReviewIcon name="clock" />{reportingTimeZone ?? "Local time"}
+              </span>
+            </div>
+            {review.rangeView === "day" && readyTimeline !== null && (
+              <DayMap
+                spans={review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans}
+                zone={readyTimeline.reportingTimeZone}
+                filter={review.organizationFilter}
+                panel={panelRef}
+                colorBy={colorBy}
+                categories={catalogCategories}
+              />
+            )}
             {(readyTimeline !== null || readyReport !== null) && (
               <OrganizationFilterBar
                 projects={catalogProjects}
@@ -1667,25 +1763,27 @@ export function DayReview({
               />
             )}
 
-            {editorOrErrorContent}
             {renderMainContent()}
           </section>
 
           {review.rangeView !== "reports" && (
-            <DaySummarySidebar
-              mode={review.mode}
-              rangeView={review.rangeView}
-              viewBasis={review.viewBasis}
-              selectedDate={review.selectedDate}
-              reportingTimeZone={reportingTimeZone}
-              health={review.health}
-              timeline={activeTimelineResource}
-              slicedWeek={slicedWeek}
-              categories={catalogCategories}
-              organizationFilter={review.organizationFilter}
-              onSelectCategoryFilter={review.setCategoryFilter}
-              onRefresh={review.refreshTimeline}
-            />
+            <div ref={railRef} className={styles.rail}>
+              <div ref={setInspectorHost} className={styles.inspectorHost} />
+              <DaySummarySidebar
+                mode={review.mode}
+                rangeView={review.rangeView}
+                viewBasis={review.viewBasis}
+                selectedDate={review.selectedDate}
+                reportingTimeZone={reportingTimeZone}
+                health={review.health}
+                timeline={activeTimelineResource}
+                slicedWeek={slicedWeek}
+                categories={catalogCategories}
+                organizationFilter={review.organizationFilter}
+                onSelectCategoryFilter={review.setCategoryFilter}
+                onRefresh={review.refreshTimeline}
+              />
+            </div>
           )}
         </div>
       </main>

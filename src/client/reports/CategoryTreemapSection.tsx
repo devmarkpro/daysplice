@@ -184,6 +184,7 @@ export function CategoryTreemapSection({
 
   return (
     <section
+      id="treemap"
       className={styles.sectionPanel}
       aria-labelledby={headingId}
       data-testid="category-treemap-section"
@@ -274,7 +275,7 @@ export function CategoryTreemapSection({
           {showChart && (
             <Suspense
               fallback={
-                <p className={styles.metaText} role="status">
+                <p className={`${styles.loadingChart} ${styles.treemapCanvasHost}`} role="status">
                   Loading category treemap…
                 </p>
               }

@@ -508,7 +508,12 @@ describe("RulesPanel visual rule editor with live validation, sample matches, ac
       "Atlas title",
     ]);
 
-    // Escape closes panel and restores focus to Rules toolbar toggle
+    // Receiving the PUT is not the same as the editor acknowledging the save.
+    await waitFor(() => {
+      expect(within(panel).queryByTestId("rules-preview-results")).toBeNull();
+      expect((within(panel).getByRole("button", { name: "Close" }) as HTMLButtonElement).disabled)
+        .toBe(false);
+    });
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByTestId("rules-editor-panel")).toBeNull();

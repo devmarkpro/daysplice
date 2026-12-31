@@ -1,6 +1,23 @@
 import styles from "./DayReview.module.css";
 
 const ICON_PATHS = {
+  expand: "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
+  day: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h3v3H8z",
+  week: "M3 5h18v15H3zM3 10h18M9 10v10m6-10v10M7 3v4m10-4v4",
+  reports: "M4 20h16M6 16v-5m6 5V4m6 12V8",
+  folder: "M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  rules: "M4 4h6v6H4zM14 14h6v6h-6zM7 10v5a2 2 0 0 0 2 2h5M14 7h6m-3-3 3 3-3 3",
+  approvals: "M12 3 3 6v5q0 6 9 10 9-4 9-10V6zM8 11l3 3 5-5",
+  palette: "M12 3a9 9 0 1 0 0 18c3 0 4-2 2-4s0-3 2-3h2c5 0 4-11-6-11ZM7 11h.5M10 7.5h.5M15 8h.5",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+  code: "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18",
+  terminal: "M4 5h16v14H4zM7 9l3 3-3 3m6 0h4",
+  chat: "M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 3v-3q-1 0-1-2V6q0-2 2-2Zm2 5h10M7 13h6",
+  web: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3q-8 9 0 18 8-9 0-18Z",
+  call: "M3 6h12v12H3zm12 4 6-3v10l-6-3",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  notebook: "M5 3h14v18H5zM9 3v18m3-13h4m-4 4h3",
+  layers: "m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
   left: "m14 6-6 6 6 6",
   right: "m10 6 6 6-6 6",
   down: "m6 9 6 6 6-6",

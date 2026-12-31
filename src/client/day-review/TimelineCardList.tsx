@@ -1,3 +1,4 @@
+import { toolIdentity } from "./toolIdentity.ts";
 import {
   useId,
   useLayoutEffect,
@@ -5,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type {
   ActiveTimelineSpanV1,
@@ -28,6 +30,7 @@ import {
   FINE_GESTURE_SNAP_MS,
   formatDurationMs,
   formatExactDurationMs,
+  formatExactLocalTimeInTimeZone,
   formatLocalDateInTimeZone,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
@@ -64,14 +67,14 @@ const EDGE_NUDGE_MS = DEFAULT_GESTURE_SNAP_MS;
 export interface TimelineCardEditHandlers {
   readonly savedEntries: readonly SavedTimelineEntryV1[];
   readonly isMutating: boolean;
-  readonly onCreateFromSpan: (params: {
+  readonly onCreateFromSpan: (trigger: HTMLButtonElement, params: {
     readonly originLabel: string;
     readonly suggestedLabel: string;
     readonly startIso: string;
     readonly endIso: string;
     readonly targetDate?: string;
   }) => void;
-  readonly onCorrectCaptured: (params: {
+  readonly onCorrectCaptured: (trigger: HTMLButtonElement, params: {
     readonly originLabel: string;
     readonly suggestedLabel: string;
     readonly anchorStart: string;
@@ -86,14 +89,16 @@ export interface TimelineCardEditHandlers {
     readonly sourceAnchors: readonly SourceAnchorV1[];
   }) => void;
   readonly onEditEntry: (
+    trigger: HTMLButtonElement,
     entry: SavedTimelineEntryV1,
     options?: { readonly hideNoteUntilRevealed?: boolean },
   ) => void;
   readonly onSplitEntry: (
+    trigger: HTMLButtonElement,
     entry: SavedTimelineEntryV1,
     options?: { readonly hideNoteUntilRevealed?: boolean },
   ) => void;
-  readonly onMergeEntry: (entry: SavedTimelineEntryV1) => void;
+  readonly onMergeEntry: (trigger: HTMLButtonElement, entry: SavedTimelineEntryV1) => void;
   readonly onDeleteEntry: (entryId: string) => void;
   readonly onRestoreSpan: (params: {
     readonly hiddenSpanId?: string;
@@ -127,7 +132,7 @@ export interface TimelineCardListProps {
   readonly organizationFilter?: TimelineOrganizationFilter;
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
-  readonly savedScrollTopRef?: { readonly current: number | null };
+  readonly savedScrollTopRef?: RefObject<{ page: boolean; top: number } | null>;
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
 }
@@ -342,7 +347,7 @@ function TimelineRowFrame({
   readonly children: ReactNode;
 }) {
   return (
-    <li className={styles.timelineRow}>
+    <li className={styles.timelineRow} tabIndex={-1}>
       {destinationMarker !== null && activeGesture !== null && (
         <DestinationSlotMarker
           position={destinationMarker}
@@ -759,8 +764,8 @@ function ManualEntrySpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatLocalTimeInTimeZone(span.end, reportingTimeZone, {
+  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
+  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
     isRangeEnd: true,
     rangeEndIso,
   });
@@ -808,7 +813,6 @@ function ManualEntrySpanRow({
         className={styles.cardShell}
         style={colorStyle}
         data-kind="manual-entry"
-        data-has-category={assignedCategory !== undefined}
         data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
@@ -851,6 +855,15 @@ function ManualEntrySpanRow({
             <DayReviewIcon name={isExpanded ? "up" : "down"} />
           </span>
         </DraggableCardTrigger>
+        {!isExpanded && editHandlers && savedEntry && (
+          <button type="button" className={styles.quickEdit} aria-label={`Edit saved entry at ${startTime}`}
+            data-edit-entry={savedEntry.id} data-edit-start={span.start}
+            aria-description={span.label}
+            disabled={editHandlers.isMutating} title="Edit entry"
+            onClick={(event) => editHandlers.onEditEntry(event.currentTarget, savedEntry, { hideNoteUntilRevealed: true })}>
+            <DayReviewIcon name="manual" /><span>Edit</span>
+          </button>
+        )}
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
@@ -904,8 +917,9 @@ function ManualEntrySpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   aria-label={`Edit ${span.label}`}
+                  data-edit-entry={savedEntry.id} data-edit-start={span.start}
                   disabled={editHandlers.isMutating}
-                  onClick={() => editHandlers.onEditEntry(savedEntry)}
+                  onClick={(event) => editHandlers.onEditEntry(event.currentTarget, savedEntry)}
                 >
                   <DayReviewIcon name="manual" />
                   Edit
@@ -916,7 +930,7 @@ function ManualEntrySpanRow({
                     className={styles.cardActionButton}
                     aria-label={`Split ${span.label}`}
                     disabled={editHandlers.isMutating}
-                    onClick={() => editHandlers.onSplitEntry(savedEntry)}
+                    onClick={(event) => editHandlers.onSplitEntry(event.currentTarget, savedEntry)}
                   >
                     <DayReviewIcon name="split" />
                     Split
@@ -928,7 +942,7 @@ function ManualEntrySpanRow({
                     className={styles.cardActionButton}
                     aria-label={`Merge ${span.label}`}
                     disabled={editHandlers.isMutating}
-                    onClick={() => editHandlers.onMergeEntry(savedEntry)}
+                    onClick={(event) => editHandlers.onMergeEntry(event.currentTarget, savedEntry)}
                   >
                     <DayReviewIcon name="merge" />
                     Merge
@@ -986,8 +1000,8 @@ function HiddenSpanRow({
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
-  const startTime = formatLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatLocalTimeInTimeZone(span.end, reportingTimeZone, {
+  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
+  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
     isRangeEnd: true,
     rangeEndIso,
   });
@@ -1054,8 +1068,9 @@ function HiddenSpanRow({
               className={styles.gapActionButton}
               aria-label={`Add entry for ${startTime} to ${endTime}`}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              data-edit-start={span.start}
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From hidden gap ${startTime} – ${endTime}`,
                   suggestedLabel: "",
                   startIso: span.start,
@@ -1110,8 +1125,8 @@ function ActiveSpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatLocalTimeInTimeZone(span.end, reportingTimeZone, {
+  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
+  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
     isRangeEnd: true,
     rangeEndIso,
   });
@@ -1127,6 +1142,19 @@ function ActiveSpanRow({
   const colorStyle = getOrganizationColorStyle(assignedCategory?.color ?? null);
   const minimalAnchors = toMinimalSourceAnchors(span.sources);
   const primaryLabel = span.site ?? span.app;
+  const identity = toolIdentity(primaryLabel, span.site !== undefined);
+
+  function correctInterval(event: React.MouseEvent<HTMLButtonElement>) {
+    editHandlers?.onCorrectCaptured(event.currentTarget, {
+      originLabel: `Captured ${primaryLabel} (${startTime} – ${endTime})`,
+      suggestedLabel: primaryLabel,
+      anchorStart: span.start,
+      anchorEnd: span.end,
+      projectId: org.projectId,
+      categoryId: org.categoryId,
+      sourceAnchors: minimalAnchors,
+    });
+  }
 
   const gestureTarget: TimelineGestureTarget | null =
     editHandlers !== undefined
@@ -1156,9 +1184,8 @@ function ActiveSpanRow({
     >
       <div
         className={styles.cardShell}
-        style={colorStyle}
+        style={{ ...colorStyle, "--tool-tone": identity.tone } as React.CSSProperties}
         data-kind="active"
-        data-has-category={assignedCategory !== undefined}
         data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
@@ -1174,7 +1201,7 @@ function ActiveSpanRow({
           onToggle={onToggle}
         >
           <span className={styles.cardIcon} data-tone="active">
-            <DayReviewIcon name="active" />
+            <DayReviewIcon name={identity.icon} />
           </span>
           <span className={styles.cardMain}>
             <span className={styles.cardHeadingRow}>
@@ -1182,7 +1209,7 @@ function ActiveSpanRow({
                 {isFiltered && isFilterMatch && <span aria-hidden="true">✓ </span>}
                 {primaryLabel}
               </strong>
-              <span className={styles.cardPill}>Active</span>
+              <span className={styles.srOnly}>Active</span>
               {span.site !== undefined && (
                 <span className={styles.cardMetaText}>via {span.app}</span>
               )}
@@ -1203,6 +1230,13 @@ function ActiveSpanRow({
             <DayReviewIcon name={isExpanded ? "up" : "down"} />
           </span>
         </DraggableCardTrigger>
+        {!isExpanded && editHandlers && (
+          <button type="button" className={styles.quickEdit} aria-label={`Edit captured interval at ${startTime}`}
+            data-edit-start={span.start}
+            disabled={editHandlers.isMutating} title="Edit captured interval" onClick={correctInterval}>
+            <DayReviewIcon name="manual" /><span>Edit</span>
+          </button>
+        )}
 
         {isExpanded && (
           <div id={detailsId} className={styles.cardDetails}>
@@ -1269,8 +1303,9 @@ function ActiveSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
-                  onClick={() =>
-                    editHandlers.onCreateFromSpan({
+                  data-edit-start={span.start}
+                  onClick={(event) =>
+                    editHandlers.onCreateFromSpan(event.currentTarget, {
                       originLabel: `From captured ${primaryLabel} (${startTime} – ${endTime})`,
                       suggestedLabel: primaryLabel,
                       startIso: span.start,
@@ -1285,17 +1320,8 @@ function ActiveSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
-                  onClick={() =>
-                    editHandlers.onCorrectCaptured({
-                      originLabel: `Captured ${primaryLabel} (${startTime} – ${endTime})`,
-                      suggestedLabel: primaryLabel,
-                      anchorStart: span.start,
-                      anchorEnd: span.end,
-                      projectId: org.projectId,
-                      categoryId: org.categoryId,
-                      sourceAnchors: minimalAnchors,
-                    })
-                  }
+                  data-edit-start={span.start}
+                  onClick={correctInterval}
                 >
                   <DayReviewIcon name="manual" />
                   Move / adjust
@@ -1345,8 +1371,8 @@ function IdleSpanRow({
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
-  const startTime = formatLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatLocalTimeInTimeZone(span.end, reportingTimeZone, {
+  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
+  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
     isRangeEnd: true,
     rangeEndIso,
   });
@@ -1390,8 +1416,9 @@ function IdleSpanRow({
               className={styles.gapActionButton}
               aria-label={`Add entry for idle gap ${startTime} to ${endTime}`}
               disabled={editHandlers.isMutating}
-              onClick={() =>
-                editHandlers.onCreateFromSpan({
+              data-edit-start={span.start}
+              onClick={(event) =>
+                editHandlers.onCreateFromSpan(event.currentTarget, {
                   originLabel: `From idle gap ${startTime} – ${endTime}`,
                   suggestedLabel: "",
                   startIso: span.start,
@@ -1432,8 +1459,8 @@ function UnknownSpanRow({
   readonly destinationMarker: "top" | "bottom" | null;
 }) {
   const detailsId = useId();
-  const startTime = formatLocalTimeInTimeZone(span.start, reportingTimeZone);
-  const endTime = formatLocalTimeInTimeZone(span.end, reportingTimeZone, {
+  const startTime = formatExactLocalTimeInTimeZone(span.start, reportingTimeZone);
+  const endTime = formatExactLocalTimeInTimeZone(span.end, reportingTimeZone, {
     isRangeEnd: true,
     rangeEndIso,
   });
@@ -1480,8 +1507,9 @@ function UnknownSpanRow({
                 className={styles.gapActionButton}
                 aria-label={`Add entry for unknown gap ${startTime} to ${endTime}`}
                 disabled={editHandlers.isMutating}
-                onClick={() =>
-                  editHandlers.onCreateFromSpan({
+                data-edit-start={span.start}
+                onClick={(event) =>
+                  editHandlers.onCreateFromSpan(event.currentTarget, {
                     originLabel: `From unknown gap ${startTime} – ${endTime}`,
                     suggestedLabel: "",
                     startIso: span.start,
@@ -1565,8 +1593,9 @@ function UnknownSpanRow({
                   type="button"
                   className={styles.cardActionButton}
                   disabled={editHandlers.isMutating}
-                  onClick={() =>
-                    editHandlers.onCreateFromSpan({
+                  data-edit-start={span.start}
+                  onClick={(event) =>
+                    editHandlers.onCreateFromSpan(event.currentTarget, {
                       originLabel: `From unknown interval ${startTime} – ${endTime}`,
                       suggestedLabel: span.sources[0]?.app ?? "",
                       startIso: span.start,
@@ -1629,8 +1658,14 @@ export function TimelineCardList({
       return;
     }
     const savedTop = savedScrollTopRef?.current ?? null;
-    if (savedTop !== null) {
-      container.scrollTop = savedTop;
+    if (savedScrollTopRef && savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
+      if (savedTop.page) {
+        // Unlike the desktop list, this is a one-time snapshot taken when leaving Day.
+        savedScrollTopRef.current = null;
+        window.scrollTo(0, savedTop.top);
+      } else {
+        container.scrollTop = savedTop.top;
+      }
       return;
     }
     if (selectedInterval === null || selectedInterval === undefined) {
@@ -1716,15 +1751,6 @@ export function TimelineCardList({
         gesture.handleViewportScroll();
       }}
     >
-      <div className={styles.privacyHint}>
-        <DayReviewIcon name="lock" />
-        <span>
-          {editHandlers !== undefined
-            ? "Window titles and entry notes stay hidden until expanded. Drag a card to move or drag its top/bottom edge to resize (or use Alt+Arrow / Alt+[ ] / Alt+- = keys)."
-            : "Window titles and entry notes stay hidden until you expand a card."}
-        </span>
-      </div>
-
       <ul className={styles.timelineList} data-filtered={isFiltered}>
         {spans.map((span, index) => {
           const spanKey = getSpanKey(span);

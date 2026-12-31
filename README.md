@@ -6,9 +6,23 @@
 
 ## Project status
 
-Day, week, rules, visual reports, CSV export, read-only local MCP reads, and UI-approved MCP edit and rule proposals (#5–#25). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/reports/summary`, `/api/v1/session`, `/api/v1/edits/*` (including UI-session-authenticated `/api/v1/edits/proposals*`), and scoped-token `/api/v1/mcp/*` over loopback, paired with a standalone local stdio MCP server (`npm run mcp`, documented in [docs/MCP.md](docs/MCP.md)). Open `/` for live ActivityWatch review or `/demo` (or switch to **Demo** in the header) for the labeled synthetic demo with zero ActivityWatch traffic. People can switch between **Day**, **Week**, and **Reports** while sharing date/range, device, timezone, project, category, and **Edited** / **Observed** filters; edit entries via forms or direct drag/keyboard gestures; organize work with independent projects, reusable global categories, browser website attribution, and deterministic rules with dry-run previews; explore distribution rings, category and focus heatmaps, daily focus lines, treemaps, Sankey flows, accessible tables, interval drill-down, and filtered CSV exports; connect a local stdio MCP client with default redaction of titles, URLs, notes, and rule patterns; and review, approve, reject, audit, and undo authorized MCP entry, project, category, and rule-revision proposals (sharing the UI dry-run engine, manual-override preservation, and all-history scope warning) from the **Agent approvals** UI panel.
+Day, week, rules, visual reports, CSV export, read-only local MCP reads, and UI-approved MCP edit and rule proposals (#5–#25). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/reports/summary`, `/api/v1/session`, `/api/v1/edits/*` (including UI-session-authenticated `/api/v1/edits/proposals*`), and scoped-token `/api/v1/mcp/*` over loopback, paired with a standalone local stdio MCP server (`npm run mcp`, documented in [docs/MCP.md](docs/MCP.md)). Open `/` for live ActivityWatch review or `/demo` for the labeled synthetic demo with zero ActivityWatch traffic. People can switch between **Day**, **Week**, and **Reports** while sharing date/range, device, timezone, project, category, and **Edited** / **Observed** filters; edit entries via forms or direct drag/keyboard gestures; organize work with independent projects, reusable global categories, browser website attribution, and deterministic rules with dry-run previews; explore distribution rings, category and focus heatmaps, daily focus lines, treemaps, Sankey flows, accessible tables, interval drill-down, and filtered CSV exports; connect a local stdio MCP client with default redaction of titles, URLs, notes, and rule patterns; and review, approve, reject, audit, and undo authorized MCP entry, project, category, and rule-revision proposals (sharing the UI dry-run engine, manual-override preservation, and all-history scope warning) from the **Agent approvals** UI panel.
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
+
+## Review your time
+
+Start in Day, choose a point on the time strip and select **Edit** beside an interval.
+In Week, use **Jump** to skip to an hour and select a block to see its details.
+Choose **Full width timeline** to hide the summary on desktop.
+
+You can create a project or category while editing an entry.
+Daysplice selects it for you and keeps it in the catalog even if you cancel the entry.
+Undo reverses one change at a time.
+
+Open **Appearance** in the header to follow the system or choose light or dark mode.
+Pick the surface tone, accent color and day spacing you prefer.
+The browser remembers these settings locally.
 
 ## Start here
 

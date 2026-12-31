@@ -394,7 +394,9 @@ describe("DayReview App", () => {
     });
 
     rerender(<App client={clientA} initialMode="live" />);
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
+    expect(screen.queryByTestId("demo-badge")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Data source mode" })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText("Reporting timezone: Europe/Berlin")).toBeInTheDocument();
     });

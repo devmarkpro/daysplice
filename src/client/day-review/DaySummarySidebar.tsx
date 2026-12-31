@@ -1,3 +1,4 @@
+import { toolIdentity } from "./toolIdentity.ts";
 import type {
   CategoryV1,
   EditedTimelineResponseV1,
@@ -7,8 +8,7 @@ import {
   formatDurationMs,
   formatLocalWeekRangeLabel,
   formatShortLocalDateLabel,
-  getEditedCoverageTotalMs,
-  getObservedCoverageTotalMs,
+  coverageStops,
   summarizeCategoryBreakdown,
   summarizeObservedApps,
   UNASSIGNED_FILTER_VALUE,
@@ -23,6 +23,21 @@ import type {
   TimelineRangeView,
   TimelineViewBasis,
 } from "./useDayReview.ts";
+
+function CoverageRing({ stops }: { readonly stops: ReturnType<typeof coverageStops> }) {
+  if (!stops) return null;
+  const { keptEnd, manualEnd, hiddenEnd, idleEnd } = stops;
+  return (
+    <div className={styles.coverageRing} aria-hidden="true" style={{
+      background: `conic-gradient(
+        var(--ds-accent-apricot) 0 ${keptEnd}%,
+        var(--ds-tool-iris) ${keptEnd}% ${manualEnd}%,
+        var(--ds-tool-rose) ${manualEnd}% ${hiddenEnd}%,
+        var(--ds-chart-idle) ${hiddenEnd}% ${idleEnd}%,
+        var(--ds-edge-strong) ${idleEnd}% 100%)`,
+    }} />
+  );
+}
 
 export interface DaySummarySidebarProps {
   readonly mode: ReviewMode;
@@ -122,8 +137,6 @@ export function DaySummarySidebar({
         )
       : null;
 
-  const totalObservedMs = getObservedCoverageTotalMs(observedTotals);
-  const totalEditedMs = getEditedCoverageTotalMs(editedTotals);
   const appSummaries =
     readyTimeline !== null ? summarizeObservedApps(readyTimeline.observed.spans) : [];
   const hasAttributedSites = appSummaries.some((entry) => entry.kind === "site");
@@ -166,38 +179,15 @@ export function DaySummarySidebar({
           {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
         </div>
 
-        <strong className={styles.totalValue} data-testid="edited-active-total">
-          {readyTimeline !== null ? formatDurationMs(editedTotals.activeMs) : "—"}
-        </strong>
-
-        {readyTimeline !== null && totalEditedMs > 0 && (
-          <div className={styles.breakdownBar} aria-hidden="true">
-            {editedTotals.observedActiveMs > 0 && (
-              <span
-                className={styles.barSegmentActive}
-                style={{ flex: editedTotals.observedActiveMs }}
-              />
-            )}
-            {editedTotals.manualEntryMs > 0 && (
-              <span
-                className={styles.barSegmentManual}
-                style={{ flex: editedTotals.manualEntryMs }}
-              />
-            )}
-            {editedTotals.hiddenMs > 0 && (
-              <span className={styles.barSegmentHidden} style={{ flex: editedTotals.hiddenMs }} />
-            )}
-            {editedTotals.idleMs > 0 && (
-              <span className={styles.barSegmentIdle} style={{ flex: editedTotals.idleMs }} />
-            )}
-            {editedTotals.unknownMs > 0 && (
-              <span
-                className={styles.barSegmentUnknown}
-                style={{ flex: editedTotals.unknownMs }}
-              />
-            )}
+        <div className={styles.coverage}>
+          <div>
+            <strong className={styles.totalValue} data-testid="edited-active-total">
+              {readyTimeline !== null ? formatDurationMs(editedTotals.activeMs) : "N/A"}
+            </strong>
+            <span className={styles.metaText}>Active time</span>
           </div>
-        )}
+          {readyTimeline && <CoverageRing stops={coverageStops(editedTotals)} />}
+        </div>
 
         <dl className={styles.totalsList}>
           <div className={styles.totalsRow}>
@@ -206,7 +196,7 @@ export function DaySummarySidebar({
               Observed kept
             </dt>
             <dd className={styles.totalsMetric} data-testid="edited-observed-kept">
-              {readyTimeline !== null ? formatDurationMs(editedTotals.observedActiveMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(editedTotals.observedActiveMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -215,7 +205,7 @@ export function DaySummarySidebar({
               Manual entries
             </dt>
             <dd className={styles.totalsMetric} data-testid="edited-manual-total">
-              {readyTimeline !== null ? formatDurationMs(editedTotals.manualEntryMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(editedTotals.manualEntryMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -224,7 +214,7 @@ export function DaySummarySidebar({
               Hidden
             </dt>
             <dd className={styles.totalsMetric} data-testid="edited-hidden-total">
-              {readyTimeline !== null ? formatDurationMs(editedTotals.hiddenMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(editedTotals.hiddenMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -233,7 +223,7 @@ export function DaySummarySidebar({
               Idle
             </dt>
             <dd className={styles.totalsMetric} data-testid="edited-idle-total">
-              {readyTimeline !== null ? formatDurationMs(editedTotals.idleMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(editedTotals.idleMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -242,7 +232,7 @@ export function DaySummarySidebar({
               Unknown
             </dt>
             <dd className={styles.totalsMetric} data-testid="edited-unknown-total">
-              {readyTimeline !== null ? formatDurationMs(editedTotals.unknownMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(editedTotals.unknownMs) : "N/A"}
             </dd>
           </div>
         </dl>
@@ -279,29 +269,15 @@ export function DaySummarySidebar({
           {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
         </div>
 
-        <strong className={styles.totalValue} data-testid="observed-active-total">
-          {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "—"}
-        </strong>
-
-        {readyTimeline !== null && totalObservedMs > 0 && (
-          <div className={styles.breakdownBar} aria-hidden="true">
-            {observedTotals.activeMs > 0 && (
-              <span
-                className={styles.barSegmentActive}
-                style={{ flex: observedTotals.activeMs }}
-              />
-            )}
-            {observedTotals.idleMs > 0 && (
-              <span className={styles.barSegmentIdle} style={{ flex: observedTotals.idleMs }} />
-            )}
-            {observedTotals.unknownMs > 0 && (
-              <span
-                className={styles.barSegmentUnknown}
-                style={{ flex: observedTotals.unknownMs }}
-              />
-            )}
+        <div className={styles.coverage}>
+          <div>
+            <strong className={styles.totalValue} data-testid="observed-active-total">
+              {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "N/A"}
+            </strong>
+            <span className={styles.metaText}>Active time</span>
           </div>
-        )}
+          {readyTimeline && <CoverageRing stops={coverageStops(observedTotals)} />}
+        </div>
 
         <dl className={styles.totalsList}>
           <div className={styles.totalsRow}>
@@ -310,7 +286,7 @@ export function DaySummarySidebar({
               Confirmed active
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.activeMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -319,7 +295,7 @@ export function DaySummarySidebar({
               Idle
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(observedTotals.idleMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.idleMs) : "N/A"}
             </dd>
           </div>
           <div className={styles.totalsRow}>
@@ -328,7 +304,7 @@ export function DaySummarySidebar({
               Unknown
             </dt>
             <dd className={styles.totalsMetric}>
-              {readyTimeline !== null ? formatDurationMs(observedTotals.unknownMs) : "—"}
+              {readyTimeline !== null ? formatDurationMs(observedTotals.unknownMs) : "N/A"}
             </dd>
           </div>
         </dl>
@@ -412,7 +388,7 @@ export function DaySummarySidebar({
               {hasAttributedSites ? "Apps & sites" : "Applications"}
             </h2>
             <span className={styles.metaText}>
-              {rangeView === "week" ? "Week · " : ""}
+              Observed · {rangeView === "week" ? "Week · " : ""}
               {String(appSummaries.length)} active
             </span>
           </div>
@@ -427,7 +403,12 @@ export function DaySummarySidebar({
             <tbody>
               {appSummaries.map((entry) => (
                 <tr key={`${entry.kind}:${entry.app}`}>
-                  <th scope="row">{entry.app}</th>
+                  <th scope="row">
+                    {entry.app}
+                    <span aria-hidden="true" className={styles.appTrack}>
+                      <span style={{ width: `${entry.percent}%`, background: toolIdentity(entry.app, entry.kind === "site").tone }} />
+                    </span>
+                  </th>
                   <td>{formatDurationMs(entry.durationMs)}</td>
                   <td className={styles.percentCell}>{entry.percent}%</td>
                 </tr>
@@ -440,7 +421,7 @@ export function DaySummarySidebar({
       <section className={styles.sideCard} aria-labelledby="service-status-heading">
         <div className={styles.sideCardHeader}>
           <h2 id="service-status-heading">
-            {mode === "demo" ? "Demo dataset" : "Local service"}
+            {mode === "demo" ? "Sample activity" : "Local service"}
           </h2>
           <span
             className={styles.statusBadge}
@@ -454,6 +435,7 @@ export function DaySummarySidebar({
         </div>
 
         <ServiceStatusBody mode={mode} health={health} />
+        <a href="/design" className={styles.designLink}>Design showcase</a>
 
         {mode === "live" && (
           <button

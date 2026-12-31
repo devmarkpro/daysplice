@@ -9,6 +9,7 @@ export interface OrganizationPanelProps {
   readonly projects: readonly ProjectV1[];
   readonly categories: readonly CategoryV1[];
   readonly isMutating: boolean;
+  readonly isSaving: boolean;
   readonly mutationError: MutationError | null;
   readonly onClose: () => void;
   readonly onCreateProject: (request: {
@@ -44,7 +45,7 @@ interface CatalogItem {
   readonly archivedAt: string | null;
 }
 
-function ColorSwatchPicker({
+export function ColorSwatchPicker({
   groupLabel,
   value,
   disabled,
@@ -224,7 +225,7 @@ function CatalogSection({
                         if (event.key === "Escape") {
                           event.preventDefault();
                           event.stopPropagation();
-                          setEditingId(null);
+                          if (!isMutating) setEditingId(null);
                         }
                       }}
                     />
@@ -339,6 +340,7 @@ export function OrganizationPanel({
   projects,
   categories,
   isMutating,
+  isSaving,
   mutationError,
   onClose,
   onCreateProject,
@@ -361,7 +363,7 @@ export function OrganizationPanel({
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
-          onClose();
+          if (!isSaving) onClose();
         }
       }}
     >
@@ -371,15 +373,15 @@ export function OrganizationPanel({
             Projects &amp; global categories
           </h2>
           <p className={styles.editorSubtitle}>
-            Keep projects (&ldquo;which effort?&rdquo;) and reusable global categories (&ldquo;what
-            kind of work?&rdquo;) independent. Renaming, recoloring, or archiving preserves all
-            history.
+            Use a project for the work and a category for the type of activity.
+            Archiving keeps existing assignments intact.
           </p>
         </div>
         <button
           ref={closeButtonRef}
           type="button"
           className={styles.secondaryButton}
+          disabled={isSaving}
           onClick={onClose}
         >
           Done

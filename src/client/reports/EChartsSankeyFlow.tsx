@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { SankeyChart, type SankeySeriesOption } from "echarts/charts";
 import { TooltipComponent, type TooltipComponentOption } from "echarts/components";
@@ -85,6 +86,7 @@ export default function EChartsSankeyFlow({
     return Math.max(minHeight, Math.min(1400, maxRows * rowHeight + 48));
   }, [maxRows]);
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -266,6 +268,7 @@ export default function EChartsSankeyFlow({
       markRenderFailed();
     }
   }, [
+    palette,
     model,
     selectedId,
     activeHighlightId,

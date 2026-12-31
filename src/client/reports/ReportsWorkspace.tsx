@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useId, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 import type {
   OrganizationColorV1,
   ReportSourceIntervalV1,
@@ -210,6 +210,16 @@ function buildOrgDimensionRows(
           : { kind: "project", key: entry.key, projectId: row.id, label: entry.label },
     };
   });
+}
+
+function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  // Filter changes replace the current URL. Keep jumps in that same history
+  // entry so Back cannot restore older filters without updating the report.
+  event.preventDefault();
+  window.location.replace(event.currentTarget.href);
 }
 
 export function ReportsWorkspace({
@@ -824,6 +834,15 @@ export function ReportsWorkspace({
             </div>
           </section>
 
+          <nav className={styles.jumpLinks} aria-label="Report sections">
+            <a onClick={jumpToSection} href="#distribution">Distribution</a>
+            <a onClick={jumpToSection} href="#patterns">Weekly pattern</a>
+            <a onClick={jumpToSection} href="#focus">Focus</a>
+            <a onClick={jumpToSection} href="#treemap">Tools</a>
+            <a onClick={jumpToSection} href="#flow">Time flow</a>
+            <a onClick={jumpToSection} href="#breakdown">Breakdown</a>
+          </nav>
+
           <CategoryDistributionRing
             report={report}
             showChart={displayMode === "chart-and-table"}
@@ -895,7 +914,7 @@ export function ReportsWorkspace({
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />
 
-          <section className={styles.sectionPanel} aria-labelledby={breakdownHeadingId}>
+          <section className={styles.sectionPanel} id="breakdown" aria-labelledby={breakdownHeadingId}>
             <div className={styles.sectionHeader}>
               <div>
                 <h2 id={breakdownHeadingId} className={styles.sectionTitle}>
@@ -964,7 +983,7 @@ export function ReportsWorkspace({
                 {displayMode === "chart-and-table" && chartItems.length > 0 && (
                   <Suspense
                     fallback={
-                      <p className={styles.metaText} role="status">
+                      <p className={`${styles.loadingChart} ${styles.chartCanvasHost}`} role="status">
                         Loading chart renderer…
                       </p>
                     }

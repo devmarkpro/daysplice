@@ -168,6 +168,7 @@ export function ReportSankeySection({
 
   return (
     <section
+      id="flow"
       className={styles.sectionPanel}
       aria-labelledby={headingId}
       data-testid="report-sankey-section"
@@ -296,7 +297,7 @@ export function ReportSankeySection({
           {showChart && (
             <Suspense
               fallback={
-                <p className={styles.metaText} role="status">
+                <p className={`${styles.loadingChart} ${styles.sankeyCanvasHost}`} role="status">
                   Loading Sankey flow diagram…
                 </p>
               }

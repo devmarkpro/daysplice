@@ -1,3 +1,4 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import { PieChart, type PieSeriesOption } from "echarts/charts";
 import { TooltipComponent, type TooltipComponentOption } from "echarts/components";
@@ -46,6 +47,7 @@ export default function EChartsDistributionRing({
     },
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -130,7 +132,7 @@ export default function EChartsDistributionRing({
     } catch {
       markRenderFailed();
     }
-  }, [slices, selectedKey, renderFailed, chartRef, markRenderFailed]);
+  }, [palette, slices, selectedKey, renderFailed, chartRef, markRenderFailed]);
 
   useEffect(() => {
     const chart = chartRef.current;

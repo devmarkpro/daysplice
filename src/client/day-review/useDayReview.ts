@@ -148,6 +148,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createProject: (
     request: Omit<CreateProjectRequestV1, "expectedRevision">,
+    onCreated?: (project: ProjectV1) => void,
   ) => Promise<boolean>;
   readonly updateProject: (
     projectId: string,
@@ -155,6 +156,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createCategory: (
     request: Omit<CreateCategoryRequestV1, "expectedRevision">,
+    onCreated?: (category: CategoryV1) => void,
   ) => Promise<boolean>;
   readonly updateCategory: (
     categoryId: string,
@@ -1137,16 +1139,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createProject = useCallback(
-    (request: Omit<CreateProjectRequestV1, "expectedRevision">) =>
+    (request: Omit<CreateProjectRequestV1, "expectedRevision">, onCreated?: (project: ProjectV1) => void) =>
       runMutation(
-        (csrf, expectedRevision) =>
-          activeClient.createProject(
+        async (csrf, expectedRevision) => {
+          const result = await activeClient.createProject(
             {
               ...request,
               ...(expectedRevision !== undefined ? { expectedRevision } : {}),
             },
             csrf,
-          ),
+          );
+          if (result.project) onCreated?.(result.project);
+          return result;
+        },
         `Created project "${request.name.trim()}".`,
         "Could not create this project. Please retry.",
       ),
@@ -1176,16 +1181,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createCategory = useCallback(
-    (request: Omit<CreateCategoryRequestV1, "expectedRevision">) =>
+    (request: Omit<CreateCategoryRequestV1, "expectedRevision">, onCreated?: (category: CategoryV1) => void) =>
       runMutation(
-        (csrf, expectedRevision) =>
-          activeClient.createCategory(
+        async (csrf, expectedRevision) => {
+          const result = await activeClient.createCategory(
             {
               ...request,
               ...(expectedRevision !== undefined ? { expectedRevision } : {}),
             },
             csrf,
-          ),
+          );
+          if (result.category) onCreated?.(result.category);
+          return result;
+        },
         `Created global category "${request.name.trim()}".`,
         "Could not create this category. Please retry.",
       ),
@@ -1499,6 +1507,15 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const setMode = useCallback((nextMode: ReviewMode) => {
     setMutationError(null);
     setStatusAnnouncement(null);
+    // A reload must not silently switch a demo session back to a real device.
+    try {
+      const url = new URL(window.location.href);
+      url.pathname = nextMode === "demo" ? "/demo" : "/";
+      for (const key of ["mode", "device", "date"]) url.searchParams.delete(key);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Restricted webviews can still switch the in-memory client.
+    }
     setModeState(nextMode);
   }, []);
 

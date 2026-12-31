@@ -1,14 +1,16 @@
+import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import type { FocusAnalysisModel, FocusHeatmapCell } from "../../domain/index.ts";
 import {
   buildHeatmapTooltipShell,
   buildSharedHeatmapOption,
   buildUnknownDecal,
+  useHeatmapHighlight,
   useManagedHeatmap,
 } from "./echartsHeatmapShared.ts";
 import {
   escapeTooltipHtml,
-  focusColorForScore,
+  focusColorsForScore,
   readFocusChartScaleTokens,
   readReportChartTheme,
 } from "./echartsTheme.ts";
@@ -31,10 +33,10 @@ export default function EChartsFocusHeatmap({
 }: EChartsFocusHeatmapProps) {
   const { hostRef, chartRef, renderFailed, markRenderFailed, isNarrowHost } = useManagedHeatmap({
     cells: model.cells,
-    highlightedCellKey,
     onSelectCell,
   });
 
+  const palette = useChartPalette();
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null || chart.isDisposed() || renderFailed) {
@@ -54,7 +56,6 @@ export default function EChartsFocusHeatmap({
       binMinutes: model.binMinutes,
       reportingTimeZone: model.reportingTimeZone,
       isNarrow,
-      // Near-white selection/emphasis ring maintains >= 4.5:1 contrast across both blue and orange stops
       emphasisBorderColor: theme.textPrimary,
       visualMapMax: 100,
       formatTooltipByIndex: (idx) => {
@@ -87,12 +88,15 @@ export default function EChartsFocusHeatmap({
       seriesData: model.cells.map((cell) => {
         const isSelected = selectedCellKey === cell.cellKey;
         let fillColor = theme.bgInk;
+        let markerColor = theme.textPrimary;
         let borderColor = theme.dividerQuiet;
         const hasUnknown = cell.unknownMs > 0;
         const totalTransitions = cell.contextChanges + cell.distractions;
 
         if (cell.status === "active" && cell.focusScore !== null) {
-          fillColor = focusColorForScore(cell.focusScore, scale);
+          const colors = focusColorsForScore(cell.focusScore, scale, theme);
+          fillColor = colors.fill;
+          markerColor = colors.marker;
           borderColor = totalTransitions > 0 ? theme.textPrimary : theme.bgInk;
         } else if (cell.status === "unknown") {
           fillColor = theme.surfaceSlate;
@@ -106,8 +110,6 @@ export default function EChartsFocusHeatmap({
           borderColor = theme.textPrimary;
         }
 
-        // High-contrast markers across the entire blue-to-orange scale (>= 4.5:1 via crisp textBorder)
-        const darkStop = cell.focusScore !== null && cell.focusScore < 35;
         const showMarker = cell.status === "active" && totalTransitions > 0;
         const useDot = model.binMinutes === 30 || isNarrow;
 
@@ -117,9 +119,7 @@ export default function EChartsFocusHeatmap({
           label: {
             show: showMarker,
             formatter: useDot ? "•" : String(totalTransitions),
-            color: darkStop ? theme.textPrimary : theme.bgInk,
-            textBorderColor: darkStop ? theme.bgInk : "transparent",
-            textBorderWidth: darkStop ? 2 : 0,
+            color: markerColor,
             fontWeight: 700,
             fontSize: useDot ? theme.microFontSize : theme.compactFontSize,
           },
@@ -140,7 +140,11 @@ export default function EChartsFocusHeatmap({
     } catch {
       markRenderFailed();
     }
-  }, [model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
+  }, [palette, model, selectedCellKey, isNarrowHost, renderFailed, chartRef, hostRef, markRenderFailed]);
+
+  useHeatmapHighlight({
+    chartRef, cells: model.cells, highlightedCellKey, renderFailed, palette, selectedCellKey, isNarrowHost,
+  });
 
   if (renderFailed) {
     return (
