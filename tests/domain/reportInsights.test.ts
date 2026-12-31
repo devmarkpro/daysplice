@@ -6,6 +6,7 @@ import {
   dayRibbons,
   focusRhythm,
   previousPeriod,
+  periodContext,
   type ReportDailyRow,
   type ReportSourceInterval,
 } from "../../src/domain/index.ts";
@@ -46,10 +47,17 @@ describe("report insights", () => {
     const [row, spring] = dayRibbons({
       reportingTimeZone: "America/New_York",
       byDay: [day(item.localDate), day("2026-03-08")],
-      intervals: [second, item, {
-        ...item, id: "spring", localDate: "2026-03-08",
-        start: "2026-03-08T06:00:00.000Z", end: "2026-03-08T07:00:00.000Z",
-      }],
+      intervals: [
+        second,
+        item,
+        {
+          ...item,
+          id: "spring",
+          localDate: "2026-03-08",
+          start: "2026-03-08T06:00:00.000Z",
+          end: "2026-03-08T07:00:00.000Z",
+        },
+      ],
       coverageSpans: [
         { ...item, kind: "unknown", start: "2026-11-01T08:00:00.000Z", end: "2026-11-01T09:00:00.000Z" },
         { ...item, kind: "idle", start: second.end, end: "2026-11-01T08:00:00.000Z" },
@@ -112,6 +120,17 @@ describe("report insights", () => {
       intervalIds: new Set(["0", "1", "2"]),
     });
     expect(bins[10]).toMatchObject({ count: 0, median: null, selected: null });
+  });
+
+  it("only flags evidence-free dates, not filtered, hidden, idle or unknown time", () => {
+    const context = periodContext([
+      day("2026-03-09"),
+      { ...day("2026-03-10"), totalActiveMs: 1 },
+      { ...day("2026-03-11"), hiddenMs: 1 },
+      { ...day("2026-03-12"), unknownMs: 1 },
+      { ...day("2026-03-13"), idleMs: 1 },
+    ]);
+    expect(context.missingDates).toEqual(["2026-03-09"]);
   });
 
   it("uses equal local dates, respecting the 336-hour cap across clock changes", () => {

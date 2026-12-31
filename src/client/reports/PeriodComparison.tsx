@@ -23,10 +23,12 @@ interface Result {
 
 export function PeriodComparison({
   load,
+  onRefresh,
   onChangeDates,
   ...data
 }: InsightData & {
   load: DayspliceClient["getReportSummary"];
+  onRefresh: () => void;
   onChangeDates: (start: string, end: string) => void;
 }) {
   const { report } = data;
@@ -87,10 +89,18 @@ export function PeriodComparison({
     previous.filter.categoryId !== report.filter.categoryId ||
     previous.filter.projectId !== report.filter.projectId
   ) {
-    return <p role="alert">The report changed between reads. Refresh the report before comparing.</p>;
+    return (
+      <div role="alert">
+        The report changed between reads.{" "}
+        <button type="button" className={styles.secondaryButton} onClick={onRefresh}>
+          Refresh both periods
+        </button>
+      </div>
+    );
   }
-  const { weekends, alternative } = periodContext(report.byDay);
-  const differentMix = weekends !== periodContext(previous.byDay).weekends;
+  const { weekends, alternative, missingDates } = periodContext(report.byDay);
+  const prior = periodContext(previous.byDay);
+  const differentMix = weekends !== prior.weekends;
   const hasHistory = (summary: Summary) => summary.totals.totalActiveMs > 0 || summary.totals.idleMs > 0;
   return (
     <>
@@ -105,6 +115,16 @@ export function PeriodComparison({
         {previous.truncated || report.truncated ? " Partial coverage in this comparison." : ""} Changes
         reflect recorded time, not progress toward a target.
       </p>
+      {missingDates.length > 0 && missingDates.length < report.byDay.length && (
+        <p className={styles.metaText}>
+          Current dates without data: {missingDates.map(dayLabel).join("; ")}
+        </p>
+      )}
+      {prior.missingDates.length > 0 && prior.missingDates.length < previous.byDay.length && (
+        <p className={styles.metaText}>
+          Previous dates without data: {prior.missingDates.map(dayLabel).join("; ")}
+        </p>
+      )}
       {!hasHistory(previous) || !hasHistory(report) ? (
         <p role="status">
           No comparable activity for one of these periods. Missing history isn’t zero time.

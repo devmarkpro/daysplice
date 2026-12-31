@@ -1649,7 +1649,7 @@ export function TimelineCardList({
 }: TimelineCardListProps) {
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
-  const focusSelection = useRef(focusOnArrival);
+  const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
   const projectById = new Map(projects.map((item) => [item.id, item]));
   const categoryById = new Map(categories.map((item) => [item.id, item]));
@@ -1671,18 +1671,28 @@ export function TimelineCardList({
       }
       return;
     }
-    if (selectedInterval === null || selectedInterval === undefined) {
-      return;
-    }
+    if (!selectedInterval || pendingArrival.current === selectedInterval) return;
     const selectedEl = container.querySelector('[data-selected="true"]');
     if (selectedEl instanceof HTMLElement && typeof selectedEl.scrollIntoView === "function") {
       selectedEl.scrollIntoView({ block: "center" });
-      if (focusSelection.current) {
-        selectedEl.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-        focusSelection.current = false;
-      }
     }
   }, [savedScrollTopRef, selectedInterval]);
+
+  // The cached day can predate an interval created in another tab. Only the
+  // original target may claim focus when the fresh read fills in the row.
+  useLayoutEffect(() => {
+    if (!pendingArrival.current) return;
+    if (pendingArrival.current !== selectedInterval) {
+      pendingArrival.current = null;
+      return;
+    }
+    const row = viewportRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    const button = row?.querySelector<HTMLButtonElement>("button:enabled");
+    if (!row || !button) return;
+    pendingArrival.current = null;
+    row.scrollIntoView?.({ block: "center" });
+    button.focus({ preventScroll: true });
+  }, [spans, selectedInterval]);
 
   const gesture = useTimelineGesture({
     deviceId,

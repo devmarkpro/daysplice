@@ -130,12 +130,66 @@ test("failed prior reads leave current totals usable and retry with the same bas
     await area.getByRole("button", { name: "Retry comparison" }).click();
     await expect.poll(() => queries.length).toBe(3);
     await expect(area.getByRole("alert")).toContainText("changed between reads");
+    await area.getByRole("button", { name: "Refresh both periods" }).click();
+    await expect.poll(() => queries.length).toBe(5);
+    await expect(area.getByRole("alert")).toHaveCount(0);
     expect(queries[1]?.href).toBe(queries[2]?.href);
     for (const key of ["basis", "categoryId", "deviceId"]) {
       expect(queries[1]?.searchParams.get(key)).toBeTruthy();
       expect(queries[1]?.searchParams.get(key)).toBe(queries[0]?.searchParams.get(key));
     }
   } finally {
+    await server.stop();
+    await fake.close();
+  }
+});
+
+test("comparisons distinguish missing dates from zero matching time", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(
+      `${server.baseUrl}/demo?view=reports&reportPreset=custom&reportStart=2026-03-13&reportEnd=2026-03-16&category=cat-study`,
+    );
+    const area = page.getByRole("region", { name: "Time insights" });
+    await area.getByRole("button", { name: "Compare periods" }).click();
+    await expect(area).toContainText("Current dates without data: Sun, Mar 15; Mon, Mar 16");
+    await expect(area).not.toContainText("Previous dates without data");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a report arrival waits for the refreshed Day row from another tab", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({
+    activityWatchUrl: fake.url,
+    reportingTimeZone: "America/New_York",
+  });
+  const other = await page.context().newPage();
+  try {
+    const url = `${server.baseUrl}/?date=2026-03-09&device=workstation-alpha`;
+    await page.goto(url);
+    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await other.goto(url);
+    await other.getByRole("button", { name: "New entry" }).click();
+    await other.getByLabel("Label", { exact: true }).fill("Evening practice");
+    await other.getByLabel("Start time").fill("19:00");
+    await other.getByLabel("End time").fill("20:00");
+    await other.getByRole("button", { name: "Save entry" }).click();
+    await expect(other.getByTestId("entry-editor-panel")).toHaveCount(0);
+    await page.getByRole("button", { name: "Reports", exact: true }).click();
+    const area = page.getByRole("region", { name: "Time insights" });
+    await area.getByRole("button", { name: "Mon, Mar 9", exact: true }).click();
+    await area
+      .getByRole("row")
+      .filter({ hasText: "Evening practice" })
+      .getByRole("button", { name: "Open in Day view" })
+      .click();
+    const card = page.getByRole("button", { name: /Evening practice/ }).first();
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport();
+  } finally {
+    await other.close();
     await server.stop();
     await fake.close();
   }

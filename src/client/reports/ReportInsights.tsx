@@ -43,11 +43,12 @@ export interface InsightData extends Pick<
 }
 interface Props extends InsightData {
   readonly focus: FocusAnalysisModel;
+  readonly onRefresh: () => void;
   readonly onChangeDates: (start: string, end: string) => void;
   readonly load: DayspliceClient["getReportSummary"];
 }
 
-export function ReportInsights({ focus, load, onChangeDates, ...data }: Props) {
+export function ReportInsights({ focus, load, onChangeDates, onRefresh, ...data }: Props) {
   const {
     report,
     selection: { view },
@@ -83,7 +84,9 @@ export function ReportInsights({ focus, load, onChangeDates, ...data }: Props) {
       </div>
       {view === "ribbons" && <Ribbons {...data} />}
       {view === "rhythm" && <Rhythm {...data} focus={focus} />}
-      {view === "compare" && <PeriodComparison {...data} load={load} onChangeDates={onChangeDates} />}
+      {view === "compare" && (
+        <PeriodComparison {...data} load={load} onRefresh={onRefresh} onChangeDates={onChangeDates} />
+      )}
     </section>
   );
 }

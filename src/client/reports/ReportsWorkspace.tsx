@@ -871,7 +871,7 @@ export function ReportsWorkspace({
           {focus && <ReportInsights
             report={report} focus={focus} selection={insight}
             change={(patch) => setInsight((state) => ({ ...state, ...patch }))}
-            showChart={displayMode === "chart-and-table"} load={loadReportSummary} onChangeDates={onChangeCustomDates}
+            showChart={displayMode === "chart-and-table"} load={loadReportSummary} onRefresh={onRetry} onChangeDates={onChangeCustomDates}
             projectMap={projectMap} categoryMap={categoryMap}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />}

@@ -139,5 +139,8 @@ export function periodContext(days: ActivityReport["byDay"]) {
     last >= 5 && start && end && days.slice(last - 5, last - 2).some((day) => day.totalActiveMs > 0)
       ? { start, end }
       : null;
-  return { weekends, alternative };
+  const missingDates = days
+    .filter((day) => !day.totalActiveMs && !day.idleMs && !day.unknownMs && !day.hiddenMs)
+    .map((day) => day.localDate);
+  return { weekends, alternative, missingDates };
 }
