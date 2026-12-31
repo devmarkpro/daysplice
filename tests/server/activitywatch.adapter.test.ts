@@ -9,6 +9,12 @@ import {
   parseDevicesResponseV1,
 } from "../../src/contracts/index.ts";
 import {
+  awAfkEventRawSchema,
+  awWebEventRawSchema,
+  awWindowEventRawSchema,
+  normalizeAwTimestamp,
+} from "../../src/server/activitywatch/schemas.ts";
+import {
   assertLoopbackActivityWatchUrl,
   assertSafeActivityWatchPath,
   resolveServerConfig,
@@ -741,5 +747,273 @@ describe("API local-read policy, logging redaction, and no persistent caching", 
 
     // Upstream only ever received GET requests
     expect(fakeAw.requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("validates ActivityWatch timestamp and event schema edge cases directly without host-timezone dependence", () => {
+    expect(normalizeAwTimestamp("2026-03-10T09:00:00Z")).toBe("2026-03-10T09:00:00Z");
+    expect(normalizeAwTimestamp("2026-03-10 09:00:00.123456+00:00")).toBe(
+      "2026-03-10T09:00:00.123456+00:00",
+    );
+    expect(normalizeAwTimestamp("2026-03-10t09:00:00.5z")).toBe("2026-03-10T09:00:00.5Z");
+    expect(normalizeAwTimestamp("2026-03-10T09:00:00-0500")).toBe("2026-03-10T09:00:00-05:00");
+    expect(normalizeAwTimestamp("2026-03-10T09:00:00.500")).toBe("2026-03-10T09:00:00.500Z");
+    expect(normalizeAwTimestamp("2024-02-29T12:00:00.123456789Z")).toBe(
+      "2024-02-29T12:00:00.123456789Z",
+    );
+
+    // Rejects invalid calendar dates, out-of-range offsets, >9 fractional digits, and garbage
+    for (const invalidTs of [
+      "2026-02-29T09:00:00Z",
+      "2026-02-30T09:00:00Z",
+      "2026-13-01T09:00:00Z",
+      "2026-03-10T25:00:00Z",
+      "2026-03-10T09:00:00+25:00",
+      "2026-03-10T09:00:00+0060",
+      "2026-03-10T09:00:00.1234567890Z",
+      "not-a-timestamp",
+    ]) {
+      expect(normalizeAwTimestamp(invalidTs), invalidTs).toBeNull();
+    }
+
+    // Window events normalize null/missing data and tiny negative/null durations
+    expect(
+      awWindowEventRawSchema.parse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: -60,
+        data: null,
+      }),
+    ).toMatchObject({ duration: 0, data: { app: "Unknown", title: "" } });
+
+    expect(
+      awWindowEventRawSchema.parse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: null,
+      }),
+    ).toMatchObject({ duration: 0, data: { app: "Unknown", title: "" } });
+
+    // Wildly negative or huge corrupt durations are still rejected
+    expect(
+      awWindowEventRawSchema.safeParse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: -60.1,
+        data: { app: "Finder", title: "" },
+      }).success,
+    ).toBe(false);
+    expect(
+      awWindowEventRawSchema.safeParse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: 1e13,
+        data: { app: "Finder", title: "" },
+      }).success,
+    ).toBe(false);
+
+    // Web events normalize numeric 0/1 incognito flags and null data
+    expect(
+      awWebEventRawSchema.parse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: 10,
+        data: { url: "https://example.test", incognito: 1 },
+      }),
+    ).toMatchObject({ data: { url: "https://example.test", incognito: true } });
+    expect(
+      awWebEventRawSchema.parse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: 10,
+        data: null,
+      }),
+    ).toMatchObject({ data: { url: null, incognito: false } });
+
+    // AFK events still require a valid status
+    expect(
+      awAfkEventRawSchema.safeParse({
+        timestamp: "2026-03-10T09:00:00Z",
+        duration: 10,
+        data: { status: "sleeping" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("tolerates real-world ActivityWatch quirks, ignores unrelated malformed buckets, and redacts sentinel bucket keys from 502 errors and logs", async () => {
+    const fakeAw = await createFakeAw({
+      buckets: {
+        "aw-watcher-window_real-mac": {
+          id: "aw-watcher-window_real-mac",
+          type: "currentwindow",
+          client: "aw-watcher-window",
+          hostname: "real-mac",
+          created: "2026-03-01 08:00:00.123456+0000",
+        },
+        "aw-watcher-afk_real-mac": {
+          id: "aw-watcher-afk_real-mac",
+          type: "afkstatus",
+          client: "aw-watcher-afk",
+          hostname: "real-mac",
+        },
+        // Unrelated third-party bucket with empty hostname and bad created must NOT break discovery
+        "aw-stopwatch-unrelated": {
+          id: "aw-stopwatch-unrelated",
+          type: "general.stopwatch",
+          client: "aw-stopwatch",
+          hostname: "",
+          created: "not-a-date",
+        },
+      },
+      eventsByBucket: {
+        "aw-watcher-window_real-mac": [
+          // Lock-screen / Spotlight event with empty app and null title + space-separated timestamp
+          {
+            id: 1,
+            timestamp: "2026-03-10 09:00:00.123456+00:00",
+            duration: 300,
+            data: { app: "", title: null },
+          },
+          // Missing app and title keys + +0000 offset without colon
+          {
+            id: 2,
+            timestamp: "2026-03-10T09:05:00+0000",
+            duration: 300,
+            data: {},
+          },
+          // Tiny negative duration from sleep/NTP clock step (clamped to 0 and skipped)
+          {
+            id: 3,
+            timestamp: "2026-03-10T09:10:00.500Z",
+            duration: -0.25,
+            data: { app: "Finder", title: "Desktop" },
+          },
+          // Nanosecond precision timestamp from aw-server-rust
+          {
+            id: 4,
+            timestamp: "2026-03-10T09:15:00.123456789Z",
+            duration: 600,
+            data: { app: "VS Code", title: "index.ts" },
+          },
+        ],
+        "aw-watcher-afk_real-mac": [
+          {
+            id: 10,
+            timestamp: "2026-03-10T09:00:00.000000+00:00",
+            duration: 1800,
+            data: { status: "not-afk" },
+          },
+        ],
+      },
+    });
+
+    const dataDir = createTempDir();
+    const service = createDayspliceService({
+      port: 0,
+      dataDir,
+      serveClient: false,
+      reportingTimeZone: "UTC",
+      activityWatchUrl: fakeAw.url,
+    });
+    harness.trackService(service);
+    const addr = await service.start();
+
+    const okRes = await fetch(
+      `${addr.baseUrl}${DEVICE_ACTIVITY_ENDPOINT_PATH}?deviceId=real-mac&start=2026-03-10T00:00:00.000Z&end=2026-03-11T00:00:00.000Z`,
+    );
+    expect(okRes.status).toBe(200);
+    const activity = parseDeviceActivityResponseV1(await okRes.json());
+    expect(activity.windowEvents).toHaveLength(3); // Zero-width clock-drift event skipped cleanly
+    expect(activity.windowEvents[0]?.app).toBe("Unknown");
+    expect(activity.windowEvents[0]?.title).toBe("");
+    expect(activity.windowEvents[1]?.app).toBe("Unknown");
+    expect(activity.windowEvents[2]?.app).toBe("VS Code");
+
+    // Genuinely invalid AFK status still fails with 502 and privacy-safe diagnostic path (no secret values echoed)
+    const secretSentinel = "private-secret-status-payload-999";
+    const badAw = await createFakeAw({
+      buckets: {
+        "aw-watcher-window_bad-mac": {
+          id: "aw-watcher-window_bad-mac",
+          type: "currentwindow",
+          client: "aw-watcher-window",
+          hostname: "bad-mac",
+        },
+        "aw-watcher-afk_bad-mac": {
+          id: "aw-watcher-afk_bad-mac",
+          type: "afkstatus",
+          client: "aw-watcher-afk",
+          hostname: "bad-mac",
+        },
+      },
+      eventsByBucket: {
+        "aw-watcher-window_bad-mac": [
+          {
+            id: 1,
+            timestamp: "2026-03-10T09:00:00.000Z",
+            duration: 600,
+            data: { app: "Notes", title: "Synthetic" },
+          },
+        ],
+        "aw-watcher-afk_bad-mac": [
+          {
+            id: 2,
+            timestamp: "2026-03-10T09:00:00.000Z",
+            duration: 600,
+            data: { status: secretSentinel },
+          },
+        ],
+      },
+    });
+    const badService = createDayspliceService({
+      port: 0,
+      dataDir: createTempDir(),
+      serveClient: false,
+      reportingTimeZone: "UTC",
+      activityWatchUrl: badAw.url,
+    });
+    harness.trackService(badService);
+    const badAddr = await badService.start();
+
+    const errRes = await fetch(
+      `${badAddr.baseUrl}${DEVICE_ACTIVITY_ENDPOINT_PATH}?deviceId=bad-mac&start=2026-03-10T00:00:00.000Z&end=2026-03-11T00:00:00.000Z`,
+    );
+    expect(errRes.status).toBe(502);
+    const errPayload = parseApiErrorResponseV1(await errRes.json());
+    expect(errPayload.code).toBe("activitywatch-invalid-response");
+    expect(errPayload.message).toContain("afk events");
+    expect(errPayload.message).toContain("events[0].data.status");
+    expect(errPayload.message).not.toContain(secretSentinel);
+
+    // Malformed supported bucket with sentinel key must emit `buckets[*]` and NEVER leak sentinel key in HTTP body or logs
+    const bucketKeySentinel = "syntheticSecretHostKey7788";
+    const badBucketAw = await createFakeAw({
+      buckets: {
+        [bucketKeySentinel]: {
+          id: bucketKeySentinel,
+          type: "currentwindow",
+          client: "aw-watcher-window",
+          hostname: "host-a",
+          created: "not-a-valid-date",
+        },
+      },
+    });
+    const logs = createLogCollector();
+    const badBucketApp = await createApp(
+      resolveServerConfig({
+        port: 0,
+        dataDir: createTempDir(),
+        serveClient: false,
+        reportingTimeZone: "UTC",
+        activityWatchUrl: badBucketAw.url,
+        logger: true,
+      }),
+      { logStream: logs.stream },
+    );
+    harness.trackApp(badBucketApp);
+    const bucketRes = await badBucketApp.inject({
+      method: "GET",
+      url: DEVICES_ENDPOINT_PATH,
+      headers: { host: "127.0.0.1:43110" },
+    });
+    expect(bucketRes.statusCode).toBe(502);
+    const bucketErr = parseApiErrorResponseV1(bucketRes.json());
+    expect(bucketErr.code).toBe("activitywatch-invalid-response");
+    expect(bucketErr.message).toContain("buckets[*].created");
+    expect(bucketErr.message).not.toContain(bucketKeySentinel);
+    expect(logs.getText()).not.toContain(bucketKeySentinel);
   });
 });
