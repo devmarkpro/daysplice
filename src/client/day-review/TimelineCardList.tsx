@@ -132,6 +132,7 @@ export interface TimelineCardListProps {
   readonly organizationFilter?: TimelineOrganizationFilter;
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
+  readonly focusOnArrival?: boolean;
   readonly savedScrollTopRef?: RefObject<{ page: boolean; top: number } | null>;
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
@@ -1642,11 +1643,13 @@ export function TimelineCardList({
   selectedInterval,
   onSelectInterval,
   savedScrollTopRef,
+  focusOnArrival,
   onScrollTopChange,
   editHandlers,
 }: TimelineCardListProps) {
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
+  const focusSelection = useRef(focusOnArrival);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
   const projectById = new Map(projects.map((item) => [item.id, item]));
   const categoryById = new Map(categories.map((item) => [item.id, item]));
@@ -1674,6 +1677,10 @@ export function TimelineCardList({
     const selectedEl = container.querySelector('[data-selected="true"]');
     if (selectedEl instanceof HTMLElement && typeof selectedEl.scrollIntoView === "function") {
       selectedEl.scrollIntoView({ block: "center" });
+      if (focusSelection.current) {
+        selectedEl.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+        focusSelection.current = false;
+      }
     }
   }, [savedScrollTopRef, selectedInterval]);
 

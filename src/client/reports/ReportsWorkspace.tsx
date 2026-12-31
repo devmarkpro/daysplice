@@ -5,6 +5,7 @@ import type {
   ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
+  computeFocusAnalysis,
   DEFAULT_FOCUS_METRIC_SETTINGS,
   filterReportIntervals,
   formatDurationMs,
@@ -19,6 +20,8 @@ import {
   type HeatmapBinMinutes,
   type ReportRangePreset,
 } from "../../domain/index.ts";
+import { ReportInsights, type InsightSelection } from "./ReportInsights.tsx";
+import type { DayspliceClient } from "../api/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
 import { CategoryDistributionRing } from "./CategoryDistributionRing.tsx";
 import { CategoryTreemapSection } from "./CategoryTreemapSection.tsx";
@@ -62,6 +65,8 @@ export type ReportDrilldownSelection =
     };
 
 export interface ReportUiSnapshot {
+  readonly insight?: InsightSelection;
+  readonly displayMode?: ReportDisplayMode;
   readonly dimension: ReportDimension;
   readonly drilldown: ReportDrilldownSelection | null;
   readonly otherExpanded: boolean;
@@ -78,6 +83,7 @@ export interface ReportUiSnapshot {
 }
 
 export interface ReportsWorkspaceProps {
+  readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportResource: AsyncResource<ReportSummaryResponseV1> | null;
   readonly rangeError: string | null;
   readonly preset: ReportRangePreset;
@@ -223,6 +229,7 @@ function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 export function ReportsWorkspace({
+  loadReportSummary,
   reportResource,
   rangeError,
   preset,
@@ -242,7 +249,7 @@ export function ReportsWorkspace({
   const [dimension, setDimension] = useState<ReportDimension>(
     initialSnapshot?.dimension ?? "categories",
   );
-  const [displayMode, setDisplayMode] = useState<ReportDisplayMode>("chart-and-table");
+  const [displayMode, setDisplayMode] = useState<ReportDisplayMode>(initialSnapshot?.displayMode ?? "chart-and-table");
   const [otherExpanded, setOtherExpanded] = useState(initialSnapshot?.otherExpanded ?? false);
   const [ringOtherExpanded, setRingOtherExpanded] = useState(
     initialSnapshot?.ringOtherExpanded ?? false,
@@ -287,6 +294,20 @@ export function ReportsWorkspace({
   >(null);
 
   const report = reportResource?.status === "ready" ? reportResource.data : null;
+  const [insight, setInsight] = useState<InsightSelection>(initialSnapshot?.insight ?? { view: "ribbons" });
+  const focus = useMemo(() => report && computeFocusAnalysis({
+    reportingTimeZone: report.reportingTimeZone,
+    rangeStart: report.range.start,
+    rangeEnd: report.range.end,
+    byDay: report.byDay,
+    intervals: report.intervals,
+    ...(report.coverageSpans !== undefined ? { coverageSpans: report.coverageSpans } : {}),
+    incompleteRanges: report.incompleteRanges,
+    categories: report.categories,
+    projects: report.projects,
+    binMinutes: heatmapBinMinutes,
+    settings: focusSettings,
+  }), [report, heatmapBinMinutes, focusSettings]);
   const activeCsvNotice =
     csvNotice !== null && report !== null && csvNotice.reportRef === report ? csvNotice : null;
 
@@ -358,6 +379,7 @@ export function ReportsWorkspace({
   }
 
   function handleChangeSharedBinMinutes(next: HeatmapBinMinutes): void {
+    setInsight((state) => ({ ...state, slot: null }));
     setHeatmapBinMinutes(next);
     setHeatmapSelectedCellKey(null);
     setFocusSelectedCellKey(null);
@@ -605,6 +627,8 @@ export function ReportsWorkspace({
 
   function openIntervalWithSnapshot(interval: ReportSourceIntervalV1): void {
     onOpenIntervalInDayView(interval, {
+      insight,
+      displayMode,
       dimension,
       drilldown: activeDrilldown,
       otherExpanded,
@@ -835,6 +859,7 @@ export function ReportsWorkspace({
           </section>
 
           <nav className={styles.jumpLinks} aria-label="Report sections">
+            <a onClick={jumpToSection} href="#insights">Insights</a>
             <a onClick={jumpToSection} href="#distribution">Distribution</a>
             <a onClick={jumpToSection} href="#patterns">Weekly pattern</a>
             <a onClick={jumpToSection} href="#focus">Focus</a>
@@ -842,6 +867,14 @@ export function ReportsWorkspace({
             <a onClick={jumpToSection} href="#flow">Time flow</a>
             <a onClick={jumpToSection} href="#breakdown">Breakdown</a>
           </nav>
+
+          {focus && <ReportInsights
+            report={report} focus={focus} selection={insight}
+            change={(patch) => setInsight((state) => ({ ...state, ...patch }))}
+            showChart={displayMode === "chart-and-table"} load={loadReportSummary} onChangeDates={onChangeCustomDates}
+            projectMap={projectMap} categoryMap={categoryMap}
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
+          />}
 
           <CategoryDistributionRing
             report={report}
@@ -873,13 +906,13 @@ export function ReportsWorkspace({
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />
 
-          <FocusAnalysisSection
+          {focus && <FocusAnalysisSection
+            focus={focus}
             report={report}
             showChart={displayMode === "chart-and-table"}
             projectMap={projectMap}
             categoryMap={categoryMap}
             binMinutes={heatmapBinMinutes}
-            settings={focusSettings}
             selectedCellKey={focusSelectedCellKey}
             selectedDate={focusSelectedDate}
             onChangeBinMinutes={handleChangeSharedBinMinutes}
@@ -887,7 +920,7 @@ export function ReportsWorkspace({
             onChangeSelectedCellKey={setFocusSelectedCellKey}
             onChangeSelectedDate={setFocusSelectedDate}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
-          />
+          />}
 
           <CategoryTreemapSection
             report={report}

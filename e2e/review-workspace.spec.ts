@@ -368,7 +368,7 @@ test("report section jumps keep a single history entry for changing filters", as
     await page.goto(`${server.baseUrl}/design`);
     await page.goto(`${server.baseUrl}/demo?view=reports`);
     const links = page.getByRole("navigation", { name: "Report sections" }).getByRole("link");
-    await expect(links).toHaveCount(6);
+    await expect(links).toHaveCount(7);
     const initialLength = await page.evaluate(() => window.history.length);
     for (const link of await links.all()) {
       const fragment = await link.getAttribute("href");
@@ -535,18 +535,31 @@ for (const [table, canvas] of [
       const pixels = () => chart.evaluate(async (el) => {
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
-        return Array.from(el.querySelectorAll("canvas"), (layer) => layer.toDataURL()).join("");
+        // ECharts repaints underlying label layers differently after emphasis.
+        // The top layer holds the visible highlighted cell or line marker.
+        return Array.from(el.querySelectorAll("canvas")).at(-1)?.toDataURL();
       });
-      await bin.focus();
-      await page.emulateMedia({ colorScheme: "dark" });
-      await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
-      const afterSwitch = await pixels();
-      await bin.blur();
-      const blurred = await pixels();
-      await bin.focus();
-      const focused = await pixels();
-      expect(focused !== blurred).toBe(true);
-      expect(afterSwitch === focused).toBe(true);
+      await expect(chart.locator("canvas").first()).toBeAttached();
+      const baseline = async (colorScheme: "light" | "dark") => {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-appearance", colorScheme);
+        await bin.blur();
+        const blurred = await pixels();
+        await bin.focus();
+        const focused = await pixels();
+        expect(focused).toBeTruthy();
+        expect(focused !== blurred).toBe(true);
+        return focused;
+      };
+      const dark = await baseline("dark");
+      const light = await baseline("light");
+      expect(dark !== light).toBe(true);
+      for (const [colorScheme, expected] of [["dark", dark], ["light", light]] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-appearance", colorScheme);
+        await expect.poll(async () => (await pixels()) === expected).toBe(true);
+        await expect(bin).toBeFocused();
+      }
     } finally {
       await server.stop();
     }

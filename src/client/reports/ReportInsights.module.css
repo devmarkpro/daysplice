@@ -1,0 +1,221 @@
+.control,
+.legend,
+.legend span,
+.axis,
+.scale {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  flex-wrap: wrap;
+}
+.legend {
+  column-gap: var(--ds-space-4);
+  align-self: center;
+}
+.legend span {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.legend i {
+  width: var(--ds-space-3);
+  height: var(--ds-space-3);
+  border-radius: var(--ds-radius-swatch);
+}
+.idle {
+  background: var(--ds-chart-idle);
+}
+.unknown {
+  background: repeating-linear-gradient(120deg, var(--ds-edge-strong) 0 2px, var(--ds-bg-ink) 2px 5px);
+}
+.blank {
+  background: var(--ds-bg-ink);
+  border: 1px solid var(--ds-divider-quiet);
+}
+.ribbons {
+  display: grid;
+  gap: var(--ds-space-1);
+}
+.ribbon {
+  display: grid;
+  grid-template-columns: 12ch 1fr 9ch;
+  align-items: center;
+  gap: var(--ds-space-3);
+  font-size: var(--ds-text-meta-size);
+  text-align: right;
+}
+.ribbon > button {
+  padding: var(--ds-space-2) 0;
+  background: transparent;
+  color: var(--ds-text-primary);
+  font-weight: 600;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+}
+.ribbon > button:hover,
+.ribbon > button[aria-pressed="true"] {
+  color: var(--ds-accent-apricot);
+  text-decoration: underline;
+}
+.axis,
+.scale {
+  justify-content: space-between;
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  height: var(--ds-space-6);
+  position: relative;
+  border-radius: var(--ds-radius-small);
+  background:
+    repeating-linear-gradient(90deg, var(--ds-divider-quiet) 0 1px, transparent 1px 25%), var(--ds-bg-ink);
+}
+.track > * {
+  position: absolute;
+  inset-block: 0;
+  padding: 0;
+  border: 0;
+}
+.track button {
+  cursor: pointer;
+  box-shadow: inset -1px 0 var(--ds-surface-slate);
+}
+.track button:hover {
+  outline: var(--ds-focus-ring);
+  z-index: 1;
+}
+.track .idle {
+  inset-block: 35%;
+}
+.typical {
+  --series: var(--ds-accent-apricot);
+}
+.selected {
+  --series: var(--ds-tool-iris);
+  stroke-dasharray: 5 3;
+}
+.band {
+  --series: color-mix(in srgb, var(--ds-accent-apricot) 22%, transparent);
+}
+.typical,
+.selected,
+.band {
+  fill: var(--series);
+  background: var(--series);
+}
+.plot {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  padding-block: var(--ds-space-3);
+}
+.plot svg {
+  width: 100%;
+  min-width: 0;
+  height: var(--ds-insight-plot-height);
+  overflow: visible;
+  background:
+    repeating-linear-gradient(var(--ds-divider-quiet) 0 1px, transparent 1px 50%), var(--ds-bg-ink);
+}
+.plot line,
+.plot polyline {
+  stroke: var(--series);
+  stroke-width: 2.5;
+  fill: none;
+}
+.plot .axis {
+  grid-column: 2;
+}
+.scale {
+  flex-direction: column;
+  align-items: flex-end;
+}
+.pair {
+  width: 35%;
+}
+.pair i {
+  display: block;
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  margin-block: var(--ds-space-half);
+}
+@media (max-width: 620px) {
+  .ribbon {
+    font-size: var(--ds-text-compact-size);
+  }
+  .axis,
+  .scale {
+    font-size: var(--ds-text-compact-size);
+  }
+  .track {
+    height: var(--ds-space-5);
+  }
+}
+.takeaway {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-body-size);
+}
+.takeaway strong {
+  color: var(--ds-text-primary);
+}
+@media (max-width: 620px) {
+  .views.views {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .views.views button {
+    white-space: normal;
+    height: 100%;
+    padding-inline: var(--ds-space-1);
+    line-height: var(--ds-text-meta-line);
+  }
+  .compact.compact {
+    min-width: 0;
+    font-size: var(--ds-text-compact-size);
+  }
+  .compact.compact :is(th, td, button) {
+    padding-inline: var(--ds-space-1);
+    white-space: normal;
+    font-size: inherit;
+  }
+  .compact .pair {
+    display: none;
+  }
+  .compact button {
+    max-width: 11ch;
+    overflow-wrap: anywhere;
+  }
+}
+
+.sparse {
+  fill: var(--ds-surface-slate);
+  stroke: var(--series);
+  stroke-width: 1.5;
+}
+@media (max-width: 620px) {
+  .ribbon {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0;
+  }
+  .ribbon > button {
+    padding-block: var(--ds-space-1);
+  }
+  .ribbon strong {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .ribbon .track,
+  .ribbon .axis {
+    grid-column: 1 / -1;
+  }
+  .ribbon:first-child > span {
+    display: none;
+  }
+  .track button {
+    box-shadow: none;
+  }
+}

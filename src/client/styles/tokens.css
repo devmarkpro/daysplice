@@ -185,6 +185,7 @@
   --ds-ruler-width-compact: 56px;
   --ds-ruler-width: 68px;
   --ds-mark-size: 34px;
+  --ds-insight-plot-height: clamp(140px, 17vw, 220px);
   --ds-preset-cobalt: #3467df;
   --ds-preset-iris: #8653df;
   --ds-preset-berry: #d14474;

@@ -4,6 +4,12 @@
 
 [Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
+## Explore reports
+
+Open `/demo?view=reports` to explore sample activity without connecting to ActivityWatch.
+Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
+The demo has one week of data, so the comparison offers a three-day example within that week.
+
 ## Project status
 
 Day, week, rules, visual reports, CSV export, read-only local MCP reads, and UI-approved MCP edit and rule proposals (#5–#25). The portable local web client and Fastify service expose `/api/v1/health`, `/api/v1/devices`, `/api/v1/activity`, `/api/v1/timeline`, `/api/v1/reports/summary`, `/api/v1/session`, `/api/v1/edits/*` (including UI-session-authenticated `/api/v1/edits/proposals*`), and scoped-token `/api/v1/mcp/*` over loopback, paired with a standalone local stdio MCP server (`npm run mcp`, documented in [docs/MCP.md](docs/MCP.md)). Open `/` for live ActivityWatch review or `/demo` for the labeled synthetic demo with zero ActivityWatch traffic. People can switch between **Day**, **Week**, and **Reports** while sharing date/range, device, timezone, project, category, and **Edited** / **Observed** filters; edit entries via forms or direct drag/keyboard gestures; organize work with independent projects, reusable global categories, browser website attribution, and deterministic rules with dry-run previews; explore distribution rings, category and focus heatmaps, daily focus lines, treemaps, Sankey flows, accessible tables, interval drill-down, and filtered CSV exports; connect a local stdio MCP client with default redaction of titles, URLs, notes, and rule patterns; and review, approve, reject, audit, and undo authorized MCP entry, project, category, and rule-revision proposals (sharing the UI dry-run engine, manual-override preservation, and all-history scope warning) from the **Agent approvals** UI panel.
