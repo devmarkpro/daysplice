@@ -44,8 +44,8 @@
   --ds-fill-slate: var(--ds-fill-unassigned);
 
   /* Focus score scale: separate blue-to-orange ramp with labeled midpoint 50 (docs/DESIGN.md) */
-  --ds-focus-marker-light: #ffffff;
-  --ds-focus-marker-dark: #000000;
+  --ds-heatmap-marker-light: #ffffff;
+  --ds-heatmap-marker-dark: #000000;
   --ds-focus-scale-0: #1e4ed8;
   --ds-focus-scale-25: #5a9cf6;
   --ds-focus-scale-50: #8fa1bc;
@@ -174,7 +174,7 @@
   --ds-text-total-line: 36px;
   --ds-page-gutter: clamp(12px, 2.2vw, 52px);
   --ds-panel-gap: clamp(14px, 1.4vw, 28px);
-  --ds-week-ruler-width: 78px;
+  --ds-week-ruler-width: 92px;
   --ds-week-column-min: 100px;
   --ds-soft-accent: color-mix(in srgb, var(--ds-accent-apricot) 10%, var(--ds-surface-slate));
   --ds-shadow-panel: 0 2px 5px rgb(15 35 39 / 4%);
@@ -198,10 +198,9 @@
   --ds-shadow-divider: 0 1px var(--ds-divider-quiet);
   --ds-backdrop-blur: 3px;
   --ds-report-jump-offset: calc(var(--ds-masthead-height) + 80px);
-  --ds-strip-mask: repeating-linear-gradient(90deg, black 0 6px, transparent 6px 8px);
   --ds-rail-width: clamp(306px, 24vw, 440px);
   --ds-week-rail-compact: clamp(224px, 24vw, 280px);
-  --ds-week-column-compact: 80px;
+  --ds-week-column-compact: 78px;
   --ds-summary-column-min: 300px;
   --ds-picker-width: 240px;
   --ds-picker-compact: 185px;

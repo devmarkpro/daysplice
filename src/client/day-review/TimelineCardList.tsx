@@ -810,7 +810,6 @@ function ManualEntrySpanRow({
         className={styles.cardShell}
         style={colorStyle}
         data-kind="manual-entry"
-        data-has-category={assignedCategory !== undefined}
         data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
@@ -1179,9 +1178,8 @@ function ActiveSpanRow({
     >
       <div
         className={styles.cardShell}
-        style={colorStyle}
+        style={{ ...colorStyle, "--tool-tone": identity.tone } as React.CSSProperties}
         data-kind="active"
-        data-has-category={assignedCategory !== undefined}
         data-muted={isFiltered && !isFilterMatch}
         data-expanded={isExpanded}
         data-selected={isSelected}
@@ -1196,7 +1194,7 @@ function ActiveSpanRow({
           gesture={gesture}
           onToggle={onToggle}
         >
-          <span className={styles.cardIcon} data-tone="active" style={{ color: identity.tone }}>
+          <span className={styles.cardIcon} data-tone="active">
             <DayReviewIcon name={identity.icon} />
           </span>
           <span className={styles.cardMain}>

@@ -13,4 +13,8 @@ Daysplice SHALL support creating and selecting a project or global category with
 
 #### Scenario: Refresh fails after creating an assignment
 - **WHEN** creating an item succeeds but the following Day or Week refresh fails
-- **THEN** the editor keeps the draft, blocks stale saves and lets the person retry the read without creating the item again
+- **THEN** the editor keeps the draft and the selected item name, blocks stale saves and lets the person retry the read without creating the item again
+
+#### Scenario: Another tab changed the entry
+- **WHEN** a catalog operation refreshes an entry that another tab changed or deleted
+- **THEN** the editor warns the person and prevents the draft from overwriting the newer entry or its private note

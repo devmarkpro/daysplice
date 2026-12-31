@@ -3,6 +3,8 @@ import { DayMap } from "./DayMap.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  CategoryV1,
+  ProjectV1,
   DiscoveredDeviceV1,
   ReportSourceIntervalV1,
   SavedTimelineEntryV1,
@@ -176,12 +178,16 @@ export function DayReview({
   const weekScrollPosRef = useRef<WeekScrollPosition | null>(null);
 
   const [selectedInterval, setSelectedInterval] = useState<SelectedIntervalRef | null>(null);
+  const dirtyDraft = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [editorState, setEditorState] = useState<{
     readonly scope: string;
     readonly session: EntryEditorSession;
     readonly deviceId: string;
     readonly zone: string;
     readonly entries: readonly SavedTimelineEntryV1[];
+    readonly projects: readonly ProjectV1[];
+    readonly categories: readonly CategoryV1[];
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
@@ -243,6 +249,7 @@ export function DayReview({
   })();
 
   const deviceList = review.devices.status === "ready" ? review.devices.data.devices : [];
+  const [colorBy, setColorBy] = useState<"category" | "tool">("tool");
   const panelRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const [hideSummary, setHideSummary] = useState(false);
@@ -723,11 +730,14 @@ export function DayReview({
       deviceId: readyTimeline.device.deviceId,
       zone: readyTimeline.reportingTimeZone,
       entries: readyTimeline.edited.entries,
+      projects: catalogProjects,
+      categories: catalogCategories,
     });
   }
 
   function closeEditor(options?: { readonly restoreFocus?: boolean }): void {
     review.clearMutationError();
+    setConfirmDiscard(false);
     setEditorState(null);
     const trigger = lastEditorTriggerRef.current;
     lastEditorTriggerRef.current = null;
@@ -983,6 +993,10 @@ export function DayReview({
       />
     );
   } else if (activeEditorSession !== null && editorState !== null) {
+    function requestClose() {
+      if (dirtyDraft.current) setConfirmDiscard(true);
+      else closeEditor();
+    }
     const needsRefresh = readyTimeline === null || activeError !== null;
     let editorKey: string;
     if (activeEditorSession.mode === "create") {
@@ -1002,7 +1016,20 @@ export function DayReview({
     }
 
     editorOrErrorContent = (
-      <WorkspaceDialog label="Entry editor" busy={isEditBusy} onDismiss={() => closeEditor()}>
+      <WorkspaceDialog label="Entry editor" busy={isEditBusy} onDismiss={requestClose}>
+        {confirmDiscard && (
+          <WorkspaceDialog compact label="Discard changes?" onDismiss={() => setConfirmDiscard(false)}>
+            <div className={styles.appearance}>
+              <h2 className={styles.editorTitle}>Discard changes?</h2>
+              <p className={styles.editorSubtitle}>You’ll lose your unsaved entry changes. New projects and categories will stay in your catalog.</p>
+              <div className={styles.editorActions}>
+                <button type="button" className={styles.primaryButton} onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => closeEditor()}>Discard changes</button>
+              </div>
+            </div>
+          </WorkspaceDialog>
+        )}
+        <div className={styles.srOnly} role="status">{review.statusAnnouncement?.text}</div>
         {needsRefresh && (
           <div className={styles.refreshAlert} role="alert">
             <strong>We couldn't refresh the timeline. Your draft is here.</strong>
@@ -1011,25 +1038,33 @@ export function DayReview({
               <button type="button" className={styles.primaryButton} disabled={isEditBusy}
                 onClick={review.refreshTimeline}>Retry refresh</button>
               <button type="button" className={styles.secondaryButton} disabled={isEditBusy}
-                onClick={() => closeEditor()}>Discard draft</button>
+                onClick={requestClose}>Discard draft</button>
             </div>
           </div>
         )}
         <fieldset className={styles.draftGuard} disabled={needsRefresh}>
           <EntryEditorPanel
             key={editorKey}
+            dirtyDraft={dirtyDraft}
+            onDismiss={requestClose}
             session={activeEditorSession}
             deviceId={editorState.deviceId}
             reportingTimeZone={editorState.zone}
             savedEntries={readyTimeline?.edited.entries ?? editorState.entries}
-            projects={catalogProjects}
-            categories={catalogCategories}
+            projects={needsRefresh ? editorState.projects : catalogProjects}
+            categories={needsRefresh ? editorState.categories : catalogCategories}
             isMutating={isEditBusy || isLoading}
             mutationError={review.mutationError}
-            onCancel={() => closeEditor()}
+            onSaved={() => closeEditor()}
             onReload={() => review.refreshTimeline()}
-            createProject={review.createProject}
-            createCategory={review.createCategory}
+            createProject={(request, select) => review.createProject(request, (project) => {
+              setEditorState({ ...editorState, projects: [...catalogProjects, project], categories: catalogCategories });
+              select(project.id);
+            })}
+            createCategory={(request, select) => review.createCategory(request, (category) => {
+              setEditorState({ ...editorState, projects: catalogProjects, categories: [...catalogCategories, category] });
+              select(category.id);
+            })}
             clearError={review.clearMutationError}
             onCreate={(payload) => review.createEntry(payload)}
             onUpdate={(entryId, payload) => review.updateEntry(entryId, payload)}
@@ -1406,30 +1441,15 @@ export function DayReview({
           </div>
           <div className={styles.sourceTools}>
             {review.mode === "demo" && (
-              <span className={styles.demoPill} data-testid="demo-badge">Demo · Synthetic data</span>
+              <>
+                <span className={styles.demoPill} data-testid="demo-badge">Demo data</span>
+                <button type="button" className={styles.toolButton}
+                  onClick={() => {
+                    setReportReturnContext(null);
+                    review.setMode("live");
+                  }}>Exit demo</button>
+              </>
             )}
-            <div className={styles.modeSwitch} role="group" aria-label="Data source mode">
-              <button
-                type="button"
-                aria-pressed={review.mode === "live"}
-                onClick={() => {
-                  setReportReturnContext(null);
-                  review.setMode("live");
-                }}
-              >
-                Live
-              </button>
-              <button
-                type="button"
-                aria-pressed={review.mode === "demo"}
-                onClick={() => {
-                  setReportReturnContext(null);
-                  review.setMode("demo");
-                }}
-              >
-                Demo
-              </button>
-            </div>
             <AppearanceControl />
           </div>
         </div>
@@ -1578,6 +1598,7 @@ export function DayReview({
           <section
             ref={panelRef}
             className={styles.timelinePanel}
+            data-color-by={colorBy}
             aria-label={
               review.rangeView === "reports"
                 ? review.viewBasis === "edited"
@@ -1651,11 +1672,20 @@ export function DayReview({
                 </div>
               </div>
               {review.rangeView !== "reports" && (
+                <label className={styles.colorControl}>
+                  Color by
+                  <select value={colorBy} onChange={(event) => setColorBy(event.target.value === "category" ? "category" : "tool")}>
+                    <option value="category">Category</option>
+                    <option value="tool">Tool</option>
+                  </select>
+                </label>
+              )}
+              {review.rangeView !== "reports" && (
                 <details className={styles.help}>
                   <summary><DayReviewIcon name="info" />How to review</summary>
                   <div>
                     <p>Observed is the original capture. Edited includes your changes. Window titles and notes stay hidden until expanded.</p>
-                    {review.rangeView === "day" && <p>Pick a time on the strip to jump there. Colors match the tools in your summary. Thin lines show gaps.</p>}
+                    {review.rangeView === "day" && <p>Pick a time on the strip to jump there. Colors follow your Color by selection. Thin lines show gaps.</p>}
                     {review.viewBasis === "edited" && (
                       <p>Drag a block to move it or pull either edge to resize. With the keyboard, use Alt + arrows to move, Alt + [ or ] to adjust the start and Alt + minus or equals for the end. Enter applies, Escape cancels.</p>
                     )}
@@ -1679,6 +1709,8 @@ export function DayReview({
                 zone={readyTimeline.reportingTimeZone}
                 filter={review.organizationFilter}
                 panel={panelRef}
+                colorBy={colorBy}
+                categories={catalogCategories}
               />
             )}
             {(readyTimeline !== null || readyReport !== null) && (

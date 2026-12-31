@@ -148,7 +148,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createProject: (
     request: Omit<CreateProjectRequestV1, "expectedRevision">,
-    onCreated?: (id: string) => void,
+    onCreated?: (project: ProjectV1) => void,
   ) => Promise<boolean>;
   readonly updateProject: (
     projectId: string,
@@ -156,7 +156,7 @@ export interface DayReviewController {
   ) => Promise<boolean>;
   readonly createCategory: (
     request: Omit<CreateCategoryRequestV1, "expectedRevision">,
-    onCreated?: (id: string) => void,
+    onCreated?: (category: CategoryV1) => void,
   ) => Promise<boolean>;
   readonly updateCategory: (
     categoryId: string,
@@ -1139,7 +1139,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createProject = useCallback(
-    (request: Omit<CreateProjectRequestV1, "expectedRevision">, onCreated?: (id: string) => void) =>
+    (request: Omit<CreateProjectRequestV1, "expectedRevision">, onCreated?: (project: ProjectV1) => void) =>
       runMutation(
         async (csrf, expectedRevision) => {
           const result = await activeClient.createProject(
@@ -1149,7 +1149,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
             },
             csrf,
           );
-          if (result.project) onCreated?.(result.project.id);
+          if (result.project) onCreated?.(result.project);
           return result;
         },
         `Created project "${request.name.trim()}".`,
@@ -1181,7 +1181,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const createCategory = useCallback(
-    (request: Omit<CreateCategoryRequestV1, "expectedRevision">, onCreated?: (id: string) => void) =>
+    (request: Omit<CreateCategoryRequestV1, "expectedRevision">, onCreated?: (category: CategoryV1) => void) =>
       runMutation(
         async (csrf, expectedRevision) => {
           const result = await activeClient.createCategory(
@@ -1191,7 +1191,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
             },
             csrf,
           );
-          if (result.category) onCreated?.(result.category.id);
+          if (result.category) onCreated?.(result.category);
           return result;
         },
         `Created global category "${request.name.trim()}".`,
@@ -1507,6 +1507,12 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const setMode = useCallback((nextMode: ReviewMode) => {
     setMutationError(null);
     setStatusAnnouncement(null);
+    // A reload must not silently switch a demo session back to a real device.
+    try {
+      window.history.replaceState(null, "", nextMode === "demo" ? "/demo" : "/");
+    } catch {
+      // Restricted webviews can still switch the in-memory client.
+    }
     setModeState(nextMode);
   }, []);
 

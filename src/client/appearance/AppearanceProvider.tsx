@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  AppearanceContext, readableAccent, readAppearance, storageKey, type Appearance,
+  AppearanceContext, appearanceSchema, readableAccent, readAppearance, storageKey, type Appearance,
 } from "./appearance.ts";
 
 function subscribe(listener: () => void) {
@@ -35,6 +35,7 @@ export function AppearanceProvider({ children }: { readonly children: ReactNode 
   }, [mode, accent, preference.density, preference.surface]);
 
   function update(next: Appearance) {
+    if (!appearanceSchema.safeParse(next).success) return;
     setPreference(next);
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));

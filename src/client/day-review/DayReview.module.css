@@ -376,7 +376,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   height: var(--ds-space-6);
   background: var(--ds-bg-ink);
   border-radius: var(--ds-radius-small);
-  mask-image: var(--ds-strip-mask);
 }
 .dayMap button {
   position: relative;
@@ -648,22 +647,24 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   cursor: default;
 }
 
+.cardShell:is([data-kind="active"], [data-kind="manual-entry"]),
+.weekBlock:is([data-kind="active"], [data-kind="manual-entry"]) {
+  --interval-color: var(--org-tone, var(--ds-category-unassigned));
+  background: var(--org-fill, var(--ds-fill-unassigned));
+  border: 1px solid var(--interval-color);
+  border-left-width: var(--ds-indicator-size);
+}
+
+:where(.timelinePanel[data-color-by="tool"]) :is(.cardShell, .weekBlock):is([data-kind="active"], [data-kind="manual-entry"]) {
+  --interval-color: var(--tool-tone, var(--ds-accent-apricot));
+  background: color-mix(in srgb, var(--interval-color) 9%, var(--ds-surface-slate));
+}
+
 .cardShell[data-kind="active"] {
-  background: var(--ds-fill-unassigned);
-  border: 1px solid var(--ds-category-unassigned);
-  border-left-width: var(--ds-space-1);
-}
-
-.cardShell[data-kind="manual-entry"] {
+  border-block-width: 0;
+  border-right-width: 0;
   background: var(--ds-surface-slate);
-  border: 1px solid var(--ds-edge-strong);
-  border-left: var(--ds-space-1) solid var(--ds-accent-apricot);
-}
-
-.cardShell[data-has-category="true"] {
-  background: var(--org-fill);
-  border: 1px solid var(--org-tone);
-  border-left: var(--ds-space-1) solid var(--org-tone);
+  box-shadow: var(--ds-shadow-divider);
 }
 
 .cardShell[data-muted="true"],
@@ -1387,24 +1388,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   font-size: var(--ds-text-meta-size);
   line-height: 1.25;
   font-weight: 600;
-}
-
-.weekBlock[data-kind="active"] {
-  background: var(--ds-fill-unassigned);
-  border: 1px solid var(--ds-category-unassigned);
-  border-left-width: var(--ds-space-1);
-}
-
-.weekBlock[data-kind="manual-entry"] {
-  background: var(--ds-surface-slate);
-  border: 1px solid var(--ds-edge-strong);
-  border-left: var(--ds-space-1) solid var(--ds-accent-apricot);
-}
-
-.weekBlock[data-has-category="true"] {
-  background: var(--org-fill);
-  border: 1px solid var(--org-tone);
-  border-left: var(--ds-space-1) solid var(--org-tone);
 }
 
 .weekBlock[data-muted="true"] {
@@ -2723,7 +2706,16 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 
 @media (max-width: 960px), (max-height: 679px) {
-  .timelineViewport, .weekViewport { max-height: max(var(--ds-short-calendar-min), 80dvh); }
+  .weekViewport { max-height: max(var(--ds-short-calendar-min), 80dvh); }
+  .timelineViewport { overflow: visible; }
+  .dayMap {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--ds-surface-slate);
+    box-shadow: var(--ds-shadow-divider);
+  }
+  .timelineRow { scroll-margin-block-start: var(--ds-masthead-height); }
 }
 
 .filterBar { background: var(--ds-surface-slate); padding: var(--ds-space-2) var(--ds-space-5) var(--ds-space-3); }
@@ -2732,12 +2724,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .filterSummary { flex-wrap: wrap; }
 .timelineList { gap: var(--ds-space-1); }
 .rulerTick { padding-top: calc((var(--ds-row-size) - var(--ds-text-meta-line)) / 2); }
-.cardShell[data-kind="active"]:not([data-has-category="true"], [data-muted="true"], [data-selected="true"], [data-expanded="true"], [data-conflict-target="true"]) {
-  background: var(--ds-surface-slate);
-  border: 0 solid var(--ds-edge-strong);
-  border-radius: 0;
-  box-shadow: var(--ds-shadow-divider);
-}
 .cardShell:has(.quickEdit) { display: flex; align-items: center; }
 .cardShell:has(.quickEdit) .cardTrigger { flex: 1; min-width: 0; }
 .quickEdit { flex: none; position: relative; z-index: 3; padding-inline: var(--ds-space-2); margin-right: var(--ds-space-1); }
@@ -2781,11 +2767,10 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 .timelinePanel > .statePanel { flex: 1; justify-content: center; }
 .dialog .editorForm > .editorActions { margin-bottom: calc(-1 * var(--ds-space-3)); }
-.weekBlock[data-kind="active"][data-has-category="false"][data-muted="false"]:not([aria-pressed="true"], [data-continuation-selected="true"], [data-conflict-target="true"]) {
-  border: 1px solid var(--ds-divider-quiet);
-  border-left: var(--ds-indicator-size) solid var(--tool-tone);
-  background: color-mix(in srgb, var(--tool-tone) 11%, var(--ds-surface-slate));
-}
+.timelineRow[data-landed="true"] { outline: var(--ds-focus-ring); outline-offset: var(--ds-space-half); }
+.colorControl { display: flex; align-items: center; gap: var(--ds-space-1); color: var(--ds-text-secondary); font-size: var(--ds-text-meta-size); }
+.colorControl select { font: inherit; }
+.cardIcon:is([data-tone="active"], [data-tone="manual"]) { color: var(--interval-color); }
 .weekContainer, .weekViewport { border-radius: 0 0 var(--ds-radius-panel) var(--ds-radius-panel); }
 
 .dialog {
@@ -2906,9 +2891,8 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .filterSelect { width: 100%; }
 }
 @media (max-width: 620px) {
-  .demoPill { display: none; }
+  .sourceTools .toolButton { font-size: var(--ds-text-meta-size); }
   .navigation .icon { display: none; }
-  .sourceTools .modeSwitch button { padding-inline: var(--ds-space-2); }
   .cardIcon { width: var(--ds-space-6); height: var(--ds-space-6); border-radius: var(--ds-radius-small); }
   .quickEdit { padding: var(--ds-space-1); }
   .cardChevron { margin: 0; }
@@ -2953,7 +2937,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .cardShell:has(.quickEdit) { flex-wrap: wrap; }
 }
 
-.focusButton, .weekJump select {
+.focusButton, .weekJump select, .colorControl select {
   min-height: var(--ds-select-compact-height);
   color: var(--ds-text-secondary);
   border-radius: var(--ds-radius-block);

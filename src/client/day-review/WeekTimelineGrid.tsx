@@ -1396,7 +1396,6 @@ export function WeekTimelineGrid({
                     type="button"
                     className={styles.weekBlock}
                     data-kind={span.kind}
-                    data-has-category={assignedCategory !== undefined}
                     data-muted={isFiltered && !isFilterMatch}
                     data-draggable={gestureTarget !== null}
                     data-dragging={isDraggingThis}

@@ -94,7 +94,7 @@ export default function EChartsFocusHeatmap({
         const totalTransitions = cell.contextChanges + cell.distractions;
 
         if (cell.status === "active" && cell.focusScore !== null) {
-          const colors = focusColorsForScore(cell.focusScore, scale);
+          const colors = focusColorsForScore(cell.focusScore, scale, theme);
           fillColor = colors.fill;
           markerColor = colors.marker;
           borderColor = totalTransitions > 0 ? theme.textPrimary : theme.bgInk;

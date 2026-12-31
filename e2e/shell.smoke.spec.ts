@@ -64,6 +64,7 @@ test("built single-process loopback server checks health without ActivityWatch, 
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry connection" })).toBeVisible();
 
+    await expect(page.getByRole("group", { name: "Data source mode" })).toHaveCount(0);
     // Switching to Demo mode renders labeled synthetic activity without contacting ActivityWatch
     const demoButton = page.getByRole("button", { name: "Open Demo mode" });
     await demoButton.focus();
@@ -73,6 +74,9 @@ test("built single-process loopback server checks health without ActivityWatch, 
     await expect(page.getByTestId("demo-badge")).toContainText("Demo");
     await expect(page.getByTestId("observed-active-total")).toHaveText("6h 20m");
 
+    await expect(page).toHaveURL(`${server.baseUrl}/demo`);
+    await page.reload();
+    await expect(page.getByTestId("demo-badge")).toBeVisible();
     // Verify no horizontal overflow at narrow effective width (390px at 200% zoom = 195px)
     await page.setViewportSize({ width: 195, height: 640 });
     const hasOverflow = await page.evaluate(
@@ -80,6 +84,10 @@ test("built single-process loopback server checks health without ActivityWatch, 
     );
     expect(hasOverflow).toBe(false);
 
+    await page.getByRole("button", { name: "Exit demo" }).click();
+    await expect(page).toHaveURL(`${server.baseUrl}/`);
+    await expect(page.getByTestId("demo-badge")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "ActivityWatch is unavailable" })).toBeVisible();
     expect(pageErrors).toEqual([]);
   } finally {
     const exitCode = await server.stop();

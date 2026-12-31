@@ -12,6 +12,7 @@ import {
   useManagedHeatmap,
 } from "./echartsHeatmapShared.ts";
 import {
+  categoryMarkerInk,
   colorVarForCategoryColor,
   escapeTooltipHtml,
   hexColorWithAlpha,
@@ -92,6 +93,7 @@ export default function EChartsCategoryHeatmap({
       seriesData: model.cells.map((cell) => {
         const isSelected = selectedCellKey === cell.cellKey;
         let fillColor = theme.bgInk;
+        let markerColor = theme.textPrimary;
         let borderColor = theme.dividerQuiet;
         const hasUnknown = cell.unknownMs > 0;
 
@@ -101,7 +103,9 @@ export default function EChartsCategoryHeatmap({
             cell.dominantCategory.color,
           );
           const baseHex = readCssToken(tokenName, theme.accentApricot);
-          fillColor = hexColorWithAlpha(baseHex, 0.28 + 0.72 * cell.fillRatio);
+          const opacity = 0.28 + 0.72 * cell.fillRatio;
+          fillColor = hexColorWithAlpha(baseHex, opacity);
+          if (cell.isMixed) markerColor = categoryMarkerInk(baseHex, opacity, theme);
           borderColor = cell.isMixed ? theme.textPrimary : theme.bgInk;
         } else if (cell.status === "unknown") {
           fillColor = theme.surfaceSlate;
@@ -115,16 +119,13 @@ export default function EChartsCategoryHeatmap({
           borderColor = theme.accentApricot;
         }
 
-        const lowFill = cell.fillRatio < 0.45;
         return {
           value: [cell.slotIndex, cell.dayIndex, cell.activeMs],
           visualMap: false,
           label: {
             show: cell.isMixed,
             formatter: "+",
-            color: lowFill ? theme.textPrimary : theme.bgInk,
-            textBorderColor: lowFill ? theme.bgInk : "transparent",
-            textBorderWidth: lowFill ? 1 : 0,
+            color: markerColor,
             fontWeight: 700,
             fontSize: model.binMinutes === 30 ? theme.microFontSize : theme.compactFontSize,
           },

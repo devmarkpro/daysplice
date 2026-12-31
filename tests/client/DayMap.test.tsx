@@ -8,7 +8,7 @@ import { EMPTY_ORGANIZATION_FILTER } from "../../src/domain/index.ts";
 afterEach(cleanup);
 
 it("visibly distinguishes both occurrences of a repeated hour on the strip", () => {
-  render(<DayMap panel={createRef()} zone="America/New_York" filter={EMPTY_ORGANIZATION_FILTER} spans={[
+  render(<DayMap colorBy="tool" categories={[]} panel={createRef()} zone="America/New_York" filter={EMPTY_ORGANIZATION_FILTER} spans={[
     {
       kind: "idle", start: "2026-11-01T05:00:00Z", end: "2026-11-01T07:00:00Z",
       durationMs: 7_200_000, sourceEventIds: ["idle-example"], continuesBefore: false, continuesAfter: false,

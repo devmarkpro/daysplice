@@ -62,8 +62,14 @@ export function AppearanceControl() {
                     onClick={() => update({ ...preference, accent })} />
                 ))}
                 <label>
-                  <input type="color" aria-label="Custom accent" value={preference.accent}
-                    onChange={(event) => update({ ...preference, accent: event.target.value })} />
+                  <input type="color" aria-label="Custom accent" defaultValue={preference.accent} key={preference.accent}
+                    ref={(input) => {
+                      if (!input) return;
+                      // Native change fires when the picker commits, not on every drag.
+                      const commit = () => update({ ...preference, accent: input.value });
+                      input.addEventListener("change", commit);
+                      return () => input.removeEventListener("change", commit);
+                    }} />
                   Custom
                 </label>
               </div>

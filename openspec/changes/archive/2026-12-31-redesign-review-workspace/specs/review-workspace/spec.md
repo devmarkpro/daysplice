@@ -5,15 +5,27 @@ Daysplice SHALL use the available desktop workspace for Day and Week and preserv
 
 #### Scenario: Wide display and narrow display
 - **WHEN** a person views Day or Week on a wide desktop and then a phone
-- **THEN** the timeline grows with the desktop width and height and the phone has no page-level horizontal overflow
+- **THEN** the timeline grows with the desktop width and height and the phone has no page-level horizontal overflow or nested Day scroller
 
 #### Scenario: Find and correct an interval
 - **WHEN** a person navigates from the day overview to an interval and opens its edit action
-- **THEN** the editor shows the interval without shifting the timeline or revealing private details automatically and cancellation returns focus to the trigger
+- **THEN** the row has a visible landing marker and the editor shows the interval without shifting the timeline or revealing private details automatically and cancellation returns focus to the trigger
 
 #### Scenario: Escape while saving a draft
 - **WHEN** an entry, catalog item or rule update is still saving and the person presses Escape repeatedly
 - **THEN** the editor stays open, a failed request leaves the draft and error visible, and Escape works again once the request settles
+
+#### Scenario: Keep or discard entry changes
+- **WHEN** a person opens a blank entry, types a label and presses Escape or Cancel
+- **THEN** the blank label initially explains why Save is disabled and the changed draft stays open unless the person confirms discarding it
+
+#### Scenario: Change the color key
+- **WHEN** a person switches from tool to category colors and changes from Day to Week
+- **THEN** the strip, Day rows and Week blocks use the same selected color key
+
+#### Scenario: Explore sample data
+- **WHEN** a person opens Demo from the unavailable service screen and reloads
+- **THEN** the demo stays labeled until they exit it and the regular header has no data source switch
 
 ### Requirement: Navigate report sections
 Daysplice SHALL let a person jump between report sections without losing the selected filters or their place as charts load.
@@ -27,8 +39,8 @@ Daysplice SHALL offer system, light and dark modes, presets and a customizable a
 
 #### Scenario: Customize and reset
 - **WHEN** a person chooses a mode and custom color and reloads the browser
-- **THEN** the appearance persists across review views until the person changes it or restores the system defaults
+- **THEN** the saved surface applies before the client bundle runs and the appearance persists across review views until the person changes it or restores the system defaults
 
-#### Scenario: Read focus transitions across themes
-- **WHEN** a focus heatmap cell contains a transition count and the person switches between light and dark themes
+#### Scenario: Read heatmap markers across themes
+- **WHEN** a heatmap cell contains a transition count or mixed-category marker and the person switches between light and dark themes
 - **THEN** the marker has at least 4.5:1 contrast against the cell in both themes

@@ -282,6 +282,8 @@ describe("Day View CRUD editing (#9)", () => {
     expect(screen.getByRole("button", { name: "Save entry" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+
     // 3. Split the 09:00 – 10:00 entry with invalid split time check, then split into two different labels
     fireEvent.click(screen.getByRole("button", { name: /Architecture workshop.*1h/ }));
     fireEvent.click(screen.getByRole("button", { name: "Split Architecture workshop" }));
@@ -418,12 +420,12 @@ describe("Day View CRUD editing (#9)", () => {
     });
     expect(seenPatchBodies[0]).toEqual({
       label: "Fall-back deploy",
-      note: "Exact seconds check",
       expectedRevision: 1,
     });
     const updatedStored = repo
       .listDeviceState("workstation-alpha")
       .entries.find((e) => e.id === dstEntry.entry?.id);
+    expect(updatedStored?.note).toBe("Exact seconds check");
     expect(updatedStored?.start).toBe("2026-11-01T06:30:15.000Z");
     expect(updatedStored?.end).toBe("2026-11-01T07:15:45.000Z");
 

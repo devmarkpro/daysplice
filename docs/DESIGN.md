@@ -11,14 +11,19 @@ On the old desktop layout the timeline stopped growing at 620 px high, even if t
 Day and Week now use the remaining desktop height and keep independent scroll positions.
 The summary scrolls separately so a long list of applications doesn't push the calendar off screen.
 Use **Full width timeline** to give the calendar the whole row.
-On small screens the summary follows the calendar and the dates scroll behind a fixed ruler.
+On phones, Day scrolls with the page and the time strip stays in reach above the rows.
+The summary follows the calendar and Week dates scroll behind a fixed ruler.
+
+The regular workspace has no data source switch.
+When ActivityWatch is unavailable or there are no watchers, **Open Demo mode** takes you to `/demo`.
+The header identifies sample data on every screen size and **Exit demo** returns to the local workspace.
 
 The sliced D in the header and browser tab comes from the same local SVG.
-The cuts in the day strip repeat that shape.
+Each cut in the day strip marks an actual interval boundary.
 Use the system sans with tabular digits, quiet dividers between rows and the accent for the main action and selection.
 Keep a visible focus ring even when a block is selected.
 
-**Appearance** follows the system by default.
+**Appearance** follows the system by default and applies the saved surface before the app renders.
 Choose light or dark, a cool, neutral or warm surface, a preset or custom accent and comfortable or compact day rows.
 Only these choices go into `daysplice.appearance.v1` in local browser storage.
 We adjust the accent for contrast when rendering and keep the original value so switching themes doesn't change the person's choice.
@@ -31,7 +36,11 @@ Focus has a separate blue to orange scale with a labeled midpoint.
 The strip above Day shows the elapsed time between the first and last intervals, including gaps.
 Select a point to jump to that part of the list, or use the time labels with a keyboard.
 An uncovered stretch leads to the next interval.
-Tool colors match the application list, thin marks identify gaps and the accent identifies manual time.
+A short outline shows where you landed.
+**Color by** switches the strip, Day rows and Week blocks together.
+Tool colors match the application list, with the accent for manual time.
+Category colors match the category list, with a neutral color for unassigned time.
+Thin marks identify gaps.
 The list gives the exact times, duration and assignment for each interval, including short events that don't fit on the strip.
 Tool icons come from the app name or site host, without looking up an icon online.
 
@@ -46,6 +55,9 @@ Expand the row to inspect sources, assign fields, split, merge, restore or delet
 Keep titles and notes out of the DOM until the person asks to see them.
 A failed save keeps the draft, and a collision requires an explicit choice before saving.
 The editor opens over the timeline so cancelling can return focus to the same interval.
+If you changed the draft, Escape or Cancel asks whether to discard it.
+**Keep editing** has focus by default.
+If another tab changes the same entry, the editor keeps your draft but blocks saving over the newer version.
 
 Use **New project** or **New category** in the editor to choose a name and color.
 Creating the item saves a separate catalog revision and selects its returned ID.

@@ -22,13 +22,18 @@ test("Day and Week grow with the desktop and keep the phone page within its view
       expect(await viewport.evaluate((el) => el.clientWidth)).toBeGreaterThan(1700);
       await button(page, "Full width timeline").click();
       if (view === "Week") {
+        expect(await page.getByLabel("Jump to time in week").evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(80);
         await page.getByLabel("Jump to time in week").selectOption({ index: 5 });
         expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
       }
-      for (const width of [1024, 390, 195]) {
+      for (const width of [1024, 961, 390, 195]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-        if (width === 1024) expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        if (view === "Day" && width < 960) {
+          expect(await viewport.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+        }
+        await expect(page.getByTestId("demo-badge")).toBeVisible();
+        if (width >= 961) expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       }
     }
   } finally {
@@ -47,6 +52,9 @@ test("day map jumps into the list and direct editing preserves position and priv
     await button(page, "Jump to 09:30").press("Enter");
     await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
     await expect(edit).toBeInViewport();
+    await button(page, "Jump to 09:30").click({ position: { x: 4, y: 8 } });
+    await expect(page.locator('[data-landed="true"]')).toContainText("Code Studio");
+    await expect(page.locator('[data-landed="true"]')).toHaveCSS("outline-style", "solid");
     const before = await viewport.boundingBox();
     const offset = await viewport.evaluate((el) => el.scrollTop);
     await edit.click();
@@ -122,6 +130,12 @@ test("failed inline creation cannot submit the draft and Escape cancels just the
     await expect(panel.getByRole("alert")).toHaveCount(0);
     await expect(button(page, "Save entry")).toBeEnabled();
     await button(page, "Cancel").click();
+    await expect(button(page, "Keep editing")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel.getByLabel("Label")).toHaveValue("Draft remains");
+    await panel.getByLabel("Label").press("Escape");
+    await button(page, "Discard changes").click();
+    await expect(button(page, "New entry")).toBeFocused();
     await expect(button(page, "Undo last edit")).toBeDisabled();
   } finally {
     await server.stop();
@@ -189,6 +203,7 @@ for (const view of ["day", "week"]) {
       await expect(button(page, "Retry refresh")).toBeVisible({ timeout: 2500 });
       await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
       await expect(button(page, "Save entry")).toBeDisabled();
+      await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
       await button(page, "Retry refresh").click();
       await expect(button(page, "Save entry")).toBeEnabled();
       await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
@@ -309,6 +324,7 @@ for (const editing of ["entry", "project"] as const) {
       await expect(panel.getByRole("alert")).toBeVisible();
       await expect(input).toHaveValue("Keep this example");
       await input.press("Escape");
+      if (entry) await button(page, "Discard changes").click();
       await expect(panel).toHaveCount(0);
       await button(page, entry ? "New entry" : "Projects & categories").click();
       await expect(panel).toBeVisible();
@@ -346,6 +362,110 @@ test("report section jumps keep a single history entry for changing filters", as
     await expect(filter).toHaveValue(selected);
     await page.reload();
     await expect(filter).toHaveValue(selected);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("an inline catalog conflict cannot overwrite an entry changed in another tab", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+  const other = await page.context().newPage();
+  try {
+    const url = `${server.baseUrl}/?date=2026-03-09&device=workstation-alpha`;
+    await page.goto(url);
+    await button(page, "New entry").click();
+    const editor = page.getByTestId("entry-editor-panel");
+    await editor.getByLabel("Label").fill("Synthetic work");
+    await editor.getByLabel(/Notes/).fill("Earlier example");
+    await button(page, "Save entry").click();
+    await button(page, "Edit saved entry at 09:00").click();
+    await editor.getByLabel("Label").fill("First tab draft");
+    await other.goto(url);
+    await button(other, "Edit saved entry at 09:00").click();
+    await button(other, "Show saved note").click();
+    await other.getByLabel(/Notes/).fill("Later example");
+    await button(other, "Save changes").click();
+    await expect(other.getByTestId("entry-editor-panel")).toHaveCount(0);
+    await button(page, "New project").click();
+    await editor.getByLabel("New project name").fill("Skylark");
+    await button(page, "Create project").click();
+    await expect(editor.getByRole("alert").first()).toBeVisible();
+    await button(page, "Cancel project").click();
+    await expect(editor.getByLabel("Label")).toHaveValue("First tab draft");
+    await expect(editor).not.toContainText("Later example");
+    await expect(button(page, "Save changes")).toBeDisabled();
+    await expect(editor.getByRole("alert")).toContainText("changed");
+    await button(page, "Cancel").click();
+    await button(page, "Discard changes").click();
+    await button(page, "Edit saved entry at 09:00").click();
+    await button(page, "Show saved note").click();
+    await expect(editor.getByLabel(/Notes/)).toHaveValue("Later example");
+  } finally {
+    await other.close();
+    await server.stop();
+    await fake.close();
+  }
+});
+
+test("new entries explain the required label and protect changes on native cancel", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    await button(page, "New entry").click();
+    const dialog = page.getByRole("dialog", { name: "Entry editor" });
+    const input = dialog.getByLabel("Label", { exact: true });
+    await expect(input).toHaveAccessibleDescription("Enter a label to save this entry.");
+    await input.fill("Design");
+    await dialog.dispatchEvent("cancel", { cancelable: true });
+    await button(page, "Keep editing").click();
+    await expect(input).toHaveValue("Design");
+    await input.fill("");
+    await input.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("saved appearance applies before the client bundle runs", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.addInitScript(() => localStorage.setItem("daysplice.appearance.v1", JSON.stringify({
+      mode: "light", density: "compact", surface: "warm", accent: "#152535",
+    })));
+    await page.route("**/assets/*.js", (route) => route.request().url().endsWith("/appearance-boot.js") ? route.continue() : route.abort());
+    await page.goto(`${server.baseUrl}/demo`);
+    await expect(page.locator("#root")).toBeEmpty();
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+    await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+    await expect(page.locator("html")).toHaveAttribute("data-surface", "warm");
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--ds-accent-apricot"))).toBe("#152535");
+  } finally {
+    await server.stop();
+  }
+});
+
+
+test("tool and category colors agree across the strip, rows and Week", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo`);
+    const selector = page.getByRole("combobox", { name: "Color by" });
+    const segment = page.getByRole("group", { name: "Jump to time" }).locator("rect").first();
+    const card = page.getByRole("region", { name: "Day timeline" }).locator('[data-kind="active"]').first();
+    const tool = await segment.evaluate((el) => getComputedStyle(el).fill);
+    await expect(card).toHaveCSS("border-left-color", tool);
+    await selector.selectOption("category");
+    const category = await segment.evaluate((el) => getComputedStyle(el).fill);
+    expect(category).not.toBe(tool);
+    await expect(card).toHaveCSS("border-left-color", category);
+    await button(page, "Week").click();
+    await expect(selector).toHaveValue("category");
+    const calendar = page.getByTestId("week-timeline-grid").getByRole("button", { name: /Calendar/ }).first();
+    await expect(calendar).toHaveCSS("border-left-color", category);
+    await selector.selectOption("tool");
+    await expect(calendar).toHaveCSS("border-left-color", tool);
   } finally {
     await server.stop();
   }

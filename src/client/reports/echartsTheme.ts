@@ -3,6 +3,8 @@ import { readCssToken } from "../styles/readCssToken.ts";
 import type { OrganizationColorV1 } from "../../contracts/index.ts";
 
 export interface ReportChartThemeTokens {
+  readonly lightMarker: string;
+  readonly darkMarker: string;
   readonly bgInk: string;
   readonly surfaceSlate: string;
   readonly dividerQuiet: string;
@@ -84,6 +86,8 @@ export function isCanvas2dAvailable(): boolean {
 
 export function readReportChartTheme(): ReportChartThemeTokens {
   return {
+    lightMarker: readCssToken("--ds-heatmap-marker-light"),
+    darkMarker: readCssToken("--ds-heatmap-marker-dark"),
     bgInk: readCssToken("--ds-bg-ink"),
     surfaceSlate: readCssToken("--ds-surface-slate"),
     dividerQuiet: readCssToken("--ds-divider-quiet"),
@@ -119,16 +123,26 @@ export function readReportChartTheme(): ReportChartThemeTokens {
  * Converts a `#RRGGBB` CSS token hex color + opacity [0..1] into an `rgba(...)` string for heatmap fill scaling.
  */
 export function hexColorWithAlpha(hexOrCss: string, alpha: number): string {
-  const clamped = Math.max(0.18, Math.min(1, alpha));
-  const match = /^#([0-9a-f]{6})$/i.exec(hexOrCss.trim());
-  if (match?.[1] === undefined) {
-    return hexOrCss;
-  }
-  const value = Number.parseInt(match[1], 16);
-  const r = (value >> 16) & 255;
-  const g = (value >> 8) & 255;
-  const b = value & 255;
-  return `rgba(${String(r)}, ${String(g)}, ${String(b)}, ${clamped.toFixed(2)})`;
+  const rgb = parseHexRgb(hexOrCss);
+  return rgb ? `rgba(${rgb.join(", ")}, ${fillOpacity(alpha)})` : hexOrCss;
+}
+
+function fillOpacity(alpha: number) {
+  return Number(Math.max(0.18, Math.min(1, alpha)).toFixed(2));
+}
+
+function markerInk(rgb: readonly number[], theme: ReportChartThemeTokens) {
+  // Choose the stronger of black and white, including on translucent cells.
+  return relativeLuminance(rgb) > 0.179 ? theme.darkMarker : theme.lightMarker;
+}
+
+export function categoryMarkerInk(color: string, alpha: number, theme: ReportChartThemeTokens) {
+  const fill = parseHexRgb(color);
+  const backdrop = parseHexRgb(theme.bgInk);
+  if (!fill || !backdrop) return theme.textPrimary;
+  const opacity = fillOpacity(alpha);
+  return markerInk(fill.map((channel, index) =>
+    Math.round(channel * opacity + (backdrop[index] ?? 0) * (1 - opacity))), theme);
 }
 
 export interface FocusChartScaleTokens {
@@ -137,8 +151,6 @@ export interface FocusChartScaleTokens {
   readonly scale50: string;
   readonly scale75: string;
   readonly scale100: string;
-  readonly lightMarker: string;
-  readonly darkMarker: string;
   readonly lineContext: string;
   readonly lineDistraction: string;
 }
@@ -150,8 +162,6 @@ export function readFocusChartScaleTokens(): FocusChartScaleTokens {
     scale50: readCssToken("--ds-focus-scale-50"),
     scale75: readCssToken("--ds-focus-scale-75"),
     scale100: readCssToken("--ds-focus-scale-100"),
-    lightMarker: readCssToken("--ds-focus-marker-light"),
-    darkMarker: readCssToken("--ds-focus-marker-dark"),
     lineContext: readCssToken("--ds-focus-line-context"),
     lineDistraction: readCssToken("--ds-focus-line-distraction"),
   };
@@ -166,7 +176,7 @@ function parseHexRgb(hex: string): readonly [number, number, number] | null {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-export function focusColorsForScore(score: number, scale: FocusChartScaleTokens) {
+export function focusColorsForScore(score: number, scale: FocusChartScaleTokens, theme: ReportChartThemeTokens) {
   const clamped = Math.max(0, Math.min(100, score));
   const stops = [scale.scale0, scale.scale25, scale.scale50, scale.scale75, scale.scale100];
   const segmentPos = (clamped / 100) * (stops.length - 1);
@@ -177,16 +187,13 @@ export function focusColorsForScore(score: number, scale: FocusChartScaleTokens)
   const fromRgb = parseHexRgb(fromHex);
   const toRgb = parseHexRgb(toHex);
   if (fromRgb === null || toRgb === null) {
-    return { fill: fromHex, marker: scale.darkMarker };
+    return { fill: fromHex, marker: theme.darkMarker };
   }
   const r = Math.round(fromRgb[0] + (toRgb[0] - fromRgb[0]) * t);
   const g = Math.round(fromRgb[1] + (toRgb[1] - fromRgb[1]) * t);
   const b = Math.round(fromRgb[2] + (toRgb[2] - fromRgb[2]) * t);
-  // The focus ramp is independent of the page theme. Prefer white only where
-  // it reaches 4.5:1; black meets that threshold on the remaining cells.
-  const whiteContrast = 1.05 / (relativeLuminance([r, g, b]) + 0.05);
   return {
     fill: `rgb(${String(r)}, ${String(g)}, ${String(b)})`,
-    marker: whiteContrast >= 4.5 ? scale.lightMarker : scale.darkMarker,
+    marker: markerInk([r, g, b], theme),
   };
 }

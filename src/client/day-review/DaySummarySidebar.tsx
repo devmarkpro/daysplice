@@ -421,7 +421,7 @@ export function DaySummarySidebar({
       <section className={styles.sideCard} aria-labelledby="service-status-heading">
         <div className={styles.sideCardHeader}>
           <h2 id="service-status-heading">
-            {mode === "demo" ? "Demo dataset" : "Local service"}
+            {mode === "demo" ? "Sample activity" : "Local service"}
           </h2>
           <span
             className={styles.statusBadge}
