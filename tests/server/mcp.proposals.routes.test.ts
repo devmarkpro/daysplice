@@ -3,17 +3,22 @@ import {
   DEFAULT_MCP_READ_SCOPES,
   EDIT_PROPOSALS_ENDPOINT_PATH,
   EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
+  EDITED_TIMELINE_ENDPOINT_PATH,
   MCP_CAPABILITIES_ENDPOINT_PATH,
   MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
   parseApproveAgentProposalResponseV1,
+  parseEditedTimelineResponseV1,
   parseMcpCapabilitiesResponseV1,
   parseMcpProposalResponseV1,
   parseMcpProposalsListResponseV1,
   parseRejectAgentProposalResponseV1,
   parseRevisionsResponseV1,
+  parseRulesPreviewResponseV1,
   parseUiAgentProposalsResponseV1,
+  RULES_APPLY_SCOPE_WARNING,
   SESSION_ENDPOINT_PATH,
 } from "../../src/contracts/index.ts";
 import { createApp } from "../../src/server/app.ts";
@@ -24,6 +29,7 @@ import {
 } from "../../src/server/auth/index.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
+import { createStandardWebBuckets } from "../helpers/fakeActivityWatch.ts";
 import {
   createLogCollector,
   createServerTestHarness,
@@ -637,5 +643,536 @@ describe("Fastify MCP proposal and UI-authenticated approval route security (#24
     expect(logText).not.toContain(orgOnlyToken.token);
     expect(logText).not.toContain(privateNote);
     expect(logText).not.toContain(privateRationale);
+  });
+
+  it("previews and approves MCP rule revisions with UI parity, scope warning, pattern redaction, stale rule/input rejection, cancel, expiry, audit, and rollback (#25)", async () => {
+    let clockMs = Date.parse("2026-03-09T15:00:00.000Z");
+    const fakeAw = await harness.createFakeAw({
+      buckets: createStandardWebBuckets("work-laptop"),
+      eventsByBucket: {
+        "aw-watcher-window_work-laptop": [
+          {
+            id: 1,
+            timestamp: "2026-03-09T09:00:00.000Z",
+            duration: 3600,
+            data: { app: "Code Studio", title: "atlas/api.ts" },
+          },
+          {
+            id: 2,
+            timestamp: "2026-03-09T10:00:00.000Z",
+            duration: 3600,
+            data: { app: "Code Studio", title: "orbit/ui.ts" },
+          },
+          {
+            id: 4,
+            timestamp: "2026-03-09T11:00:00.000Z",
+            duration: 900,
+            data: { app: "Google Chrome", title: "Docs" },
+          },
+        ],
+        "aw-watcher-afk_work-laptop": [
+          {
+            id: 3,
+            timestamp: "2026-03-09T09:00:00.000Z",
+            duration: 8100,
+            data: { status: "not-afk" },
+          },
+        ],
+        "aw-watcher-web-chrome_work-laptop": [],
+      },
+    });
+    const repo = createInMemoryTimelineRepository({ now: () => new Date(clockMs) });
+    const atlas = repo.createProject({ name: "Atlas", color: "indigo" }).project;
+    const orbit = repo.createProject({ name: "Orbit", color: "teal" }).project;
+    const devCat = repo.listOrganization().categories.find((c) => c.name === "Development");
+    expect(atlas).toBeDefined();
+    expect(orbit).toBeDefined();
+    expect(devCat).toBeDefined();
+
+    // Seed a manual override on the second hour (10:00-11:00) so manual override conflict = 1
+    repo.setSpanFieldOverride({
+      deviceId: "work-laptop",
+      start: "2026-03-09T10:00:00.000Z",
+      end: "2026-03-09T11:00:00.000Z",
+      project: { mode: "manual", value: orbit?.id ?? null },
+    });
+
+    const rulesToken = generateLocalMcpToken();
+    const rulesWithPatternsToken = generateLocalMcpToken();
+    const writeRulesNoTimelineToken = generateLocalMcpToken();
+    const entriesOnlyToken = generateLocalMcpToken();
+    const bootstrapSecret = "ui-bootstrap-secret-rules-proposals-25";
+    const logs = createLogCollector();
+
+    const app = harness.trackApp(
+      await createApp(
+        resolveServerConfig({
+          dataDir: harness.createTempDir(),
+          serveClient: false,
+          reportingTimeZone: "UTC",
+          activityWatchUrl: fakeAw.url,
+          uiBootstrapSecret: bootstrapSecret,
+          mcpProposalTtlMs: 30_000,
+          logger: true,
+          now: () => new Date(clockMs),
+          mcpTokens: [
+            {
+              id: "tok-rules",
+              label: "Rules Agent",
+              tokenSha256: rulesToken.tokenSha256,
+              scopes: [...DEFAULT_MCP_READ_SCOPES, "write:rules"],
+            },
+            {
+              id: "tok-rules-patterns",
+              label: "Rules+Patterns Agent",
+              tokenSha256: rulesWithPatternsToken.tokenSha256,
+              scopes: [...DEFAULT_MCP_READ_SCOPES, "write:rules", "read:rule-patterns"],
+            },
+            {
+              id: "tok-rules-no-timeline",
+              label: "Rules No Timeline",
+              tokenSha256: writeRulesNoTimelineToken.tokenSha256,
+              scopes: ["read:rules", "write:rules"],
+            },
+            {
+              id: "tok-entries-only",
+              label: "Entries Only",
+              tokenSha256: entriesOnlyToken.tokenSha256,
+              scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries"],
+            },
+          ],
+        }),
+        { timelineRepository: repo, logStream: logs.stream },
+      ),
+    );
+
+    const host = "127.0.0.1:43110";
+    const origin = `http://${host}`;
+    const uiSessionRes = await app.inject({
+      method: "POST",
+      url: SESSION_ENDPOINT_PATH,
+      headers: { host, origin, [UI_BOOTSTRAP_HEADER_NAME]: bootstrapSecret },
+    });
+    const cookieHeader = String(uiSessionRes.headers["set-cookie"] ?? "").split(";")[0] ?? "";
+    const csrfToken = (uiSessionRes.json() as { csrfToken: string }).csrfToken;
+
+    const sampleQuery = { kind: "local-day" as const, deviceId: "work-laptop", localDate: "2026-03-09" };
+    const secretPattern = "Code Studio";
+    const candidateRules = [
+      {
+        id: "rule-code-atlas",
+        name: "Code Studio -> Atlas",
+        enabled: true,
+        priority: 10,
+        matchMode: "all" as const,
+        conditions: [{ field: "app" as const, operator: "equals" as const, value: secretPattern }],
+        projectId: atlas?.id ?? null,
+        categoryId: devCat?.id ?? null,
+      },
+    ];
+
+    // 1. Scope isolation: missing write:rules or missing read:timeline both fail with 403
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: MCP_PROPOSALS_ENDPOINT_PATH,
+          headers: { host, authorization: `Bearer ${entriesOnlyToken.token}` },
+          payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: candidateRules } },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: MCP_PROPOSALS_ENDPOINT_PATH,
+          headers: { host, authorization: `Bearer ${writeRulesNoTimelineToken.token}` },
+          payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: candidateRules } },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // 2. Blind-oracle defense: title rule requires read:titles and url rule requires read:urls (403 without sensitive read scope!)
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: MCP_PROPOSALS_ENDPOINT_PATH,
+          headers: { host, authorization: `Bearer ${rulesToken.token}` },
+          payload: {
+            operation: "replace-rules",
+            payload: {
+              query: sampleQuery,
+              rules: [
+                {
+                  id: "oracle-title-rule",
+                  name: "Probe title",
+                  enabled: true,
+                  priority: 0,
+                  matchMode: "all",
+                  conditions: [{ field: "title", operator: "contains", value: "salary" }],
+                  projectId: atlas?.id ?? null,
+                  categoryId: null,
+                },
+              ],
+            },
+          },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: MCP_PROPOSALS_ENDPOINT_PATH,
+          headers: { host, authorization: `Bearer ${rulesToken.token}` },
+          payload: {
+            operation: "replace-rules",
+            payload: {
+              query: sampleQuery,
+              rules: [
+                {
+                  id: "oracle-url-rule",
+                  name: "Probe url",
+                  enabled: true,
+                  priority: 0,
+                  matchMode: "all",
+                  conditions: [{ field: "url", operator: "contains", value: "https://example.com/private" }],
+                  projectId: atlas?.id ?? null,
+                  categoryId: null,
+                },
+              ],
+            },
+          },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // 2b. Invalid candidate rules (URL query string) fail fast with 400 without queuing any proposal
+    const invalidRes = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+      payload: {
+        operation: "replace-rules",
+        payload: {
+          query: sampleQuery,
+          rules: [
+            {
+              id: "bad-rule",
+              name: "Bad domain rule",
+              enabled: true,
+              priority: 0,
+              matchMode: "all",
+              conditions: [{ field: "site", operator: "domain-matches", value: "not a domain!!" }],
+              projectId: atlas?.id ?? null,
+              categoryId: null,
+            },
+          ],
+        },
+      },
+    });
+    expect(invalidRes.statusCode).toBe(400);
+    expect(repo.listAgentProposals().proposals).toHaveLength(0);
+
+    // 3. EXACT dry-run parity between UI POST /api/v1/edits/rules/preview and MCP POST /api/v1/mcp/proposals
+    const uiPreviewRes = await app.inject({
+      method: "POST",
+      url: EDIT_RULES_PREVIEW_ENDPOINT_PATH,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: { query: sampleQuery, rules: candidateRules },
+    });
+    expect(uiPreviewRes.statusCode).toBe(200);
+    const uiPreview = parseRulesPreviewResponseV1(uiPreviewRes.json());
+
+    const mcpPropRes = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+      payload: {
+        operation: "replace-rules",
+        payload: { query: sampleQuery, rules: candidateRules },
+        rationale: "Auto-assign Code Studio while keeping manual Orbit override.",
+        idempotencyKey: "rules-sample-1",
+      },
+    });
+    expect(mcpPropRes.statusCode).toBe(201);
+    const mcpProp = parseMcpProposalResponseV1(mcpPropRes.json());
+    const rp = mcpProp.proposal.preview.rulesPreview;
+    expect(rp).toBeDefined();
+    expect(rp?.scopeWarning).toBe(RULES_APPLY_SCOPE_WARNING);
+    expect(rp?.summary).toEqual(uiPreview.summary);
+    expect(rp?.summary.manualOverrideConflictCount).toBe(1);
+    expect(rp?.summary.changedSpanCount).toBe(2);
+    expect(rp?.examples).toHaveLength(uiPreview.examples.length);
+    for (let idx = 0; idx < uiPreview.examples.length; idx += 1) {
+      expect(rp?.examples[idx]?.before).toEqual(uiPreview.examples[idx]?.before);
+      expect(rp?.examples[idx]?.after.projectId).toEqual(uiPreview.examples[idx]?.after.projectId);
+      expect(rp?.examples[idx]?.after.categoryId).toEqual(uiPreview.examples[idx]?.after.categoryId);
+      expect(rp?.examples[idx]?.blockedByManualOverride).toEqual(
+        uiPreview.examples[idx]?.blockedByManualOverride,
+      );
+    }
+
+    // Pattern redaction on MCP response (without read:rule-patterns), full patterns in UI list
+    expect(rp?.proposedRules[0]?.conditions[0]?.value).toBeNull();
+    expect(rp?.proposedRules[0]?.conditions[0]?.valueRedacted).toBe(true);
+    expect(rp?.examples[0]?.after.explanation.project.matchedConditions[0]?.patternRedacted).toBe(true);
+    expect(rp?.examples[0]?.after.explanation.project.matchedConditions[0]?.pattern).toBeNull();
+
+    const uiProposals = parseUiAgentProposalsResponseV1(
+      (
+        await app.inject({
+          method: "GET",
+          url: EDIT_PROPOSALS_ENDPOINT_PATH,
+          headers: { host, origin, cookie: cookieHeader },
+        })
+      ).json(),
+    );
+    expect(
+      uiProposals.proposals[0]?.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.value,
+    ).toBe(secretPattern);
+
+    // 4. Stale ActivityWatch input evidence drift -> approval rejected with 409 revision-conflict!
+    const originalWindowEvents = [
+      ...(fakeAw.behavior.eventsByBucket?.["aw-watcher-window_work-laptop"] ?? []),
+    ];
+    fakeAw.behavior.eventsByBucket = {
+      ...fakeAw.behavior.eventsByBucket,
+      "aw-watcher-window_work-laptop": [
+        ...originalWindowEvents,
+        {
+          id: 99,
+          timestamp: "2026-03-09T12:00:00.000Z",
+          duration: 1800,
+          data: { app: "Code Studio", title: "new-arrival.ts" },
+        },
+      ],
+    };
+    const driftedApprove = await app.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${mcpProp.proposal.id}/approve`,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: {
+        previewHash: mcpProp.proposal.previewHash,
+        expectedRevision: mcpProp.proposal.baseRevision,
+      },
+    });
+    expect(driftedApprove.statusCode).toBe(409);
+    expect(parseApiErrorResponseV1(driftedApprove.json()).code).toBe("revision-conflict");
+    expect(repo.listRules().rules).toHaveLength(0);
+
+    // 4b. Transient ActivityWatch outage during approval maps to 503 activitywatch-unavailable (not 409 revision-conflict)
+    fakeAw.behavior.bucketsStatusOverride = 503;
+    const outageApprove = await app.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${mcpProp.proposal.id}/approve`,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: {
+        previewHash: mcpProp.proposal.previewHash,
+        expectedRevision: mcpProp.proposal.baseRevision,
+      },
+    });
+    expect(outageApprove.statusCode).toBe(503);
+    expect(parseApiErrorResponseV1(outageApprove.json()).code).toBe("activitywatch-unavailable");
+    fakeAw.behavior.bucketsStatusOverride = undefined;
+
+    // 4c. Refreshing the same ruleset against drifted ActivityWatch evidence creates a distinct proposal (not 409 duplicate)
+    const refreshedAfterDrift = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+      payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: candidateRules } },
+    });
+    expect(refreshedAfterDrift.statusCode).toBe(201);
+    const refreshedId = parseMcpProposalResponseV1(refreshedAfterDrift.json()).proposal.id;
+    await app.inject({
+      method: "POST",
+      url: `${MCP_PROPOSALS_ENDPOINT_PATH}/${refreshedId}/cancel`,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+    });
+
+    // Restore original ActivityWatch sample events so fresh approval succeeds
+    fakeAw.behavior.eventsByBucket = {
+      ...fakeAw.behavior.eventsByBucket,
+      "aw-watcher-window_work-laptop": originalWindowEvents,
+    };
+
+    // 4c2. Web watcher transitioning from empty-success -> failed (webIncompleteRanges drift) is ALSO rejected with 409!
+    fakeAw.behavior.bucketStatusOverrides = { "aw-watcher-web-chrome_work-laptop": 500 };
+    const webDriftedApprove = await app.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${mcpProp.proposal.id}/approve`,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: {
+        previewHash: mcpProp.proposal.previewHash,
+        expectedRevision: mcpProp.proposal.baseRevision,
+      },
+    });
+    expect(webDriftedApprove.statusCode).toBe(409);
+    expect(parseApiErrorResponseV1(webDriftedApprove.json()).code).toBe("revision-conflict");
+    fakeAw.behavior.bucketStatusOverrides = undefined;
+
+    // 4d. Removing ALL configured MCP tokens (0 tokens) STILL blocks approving lingering proposals (403 forbidden)
+    const zeroTokenApp = harness.trackApp(
+      await createApp(
+        resolveServerConfig({
+          dataDir: harness.createTempDir(),
+          serveClient: false,
+          reportingTimeZone: "UTC",
+          activityWatchUrl: fakeAw.url,
+          uiBootstrapSecret: bootstrapSecret,
+          mcpTokens: [],
+          now: () => new Date(clockMs),
+        }),
+        { timelineRepository: repo },
+      ),
+    );
+    const zeroUi = await zeroTokenApp.inject({
+      method: "POST",
+      url: SESSION_ENDPOINT_PATH,
+      headers: { host, origin, [UI_BOOTSTRAP_HEADER_NAME]: bootstrapSecret },
+    });
+    const zeroCookie = String(zeroUi.headers["set-cookie"] ?? "").split(";")[0] ?? "";
+    const zeroCsrf = (zeroUi.json() as { csrfToken: string }).csrfToken;
+    const approveZeroTokens = await zeroTokenApp.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${mcpProp.proposal.id}/approve`,
+      headers: { host, origin, cookie: zeroCookie, [UI_CSRF_HEADER_NAME]: zeroCsrf },
+      payload: {
+        previewHash: mcpProp.proposal.previewHash,
+        expectedRevision: mcpProp.proposal.baseRevision,
+      },
+    });
+    expect(approveZeroTokens.statusCode).toBe(403);
+
+    // 5. Agent cancels a second rule proposal; a third expires past TTL
+    const withPatternsRes = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesWithPatternsToken.token}` },
+      payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: candidateRules } },
+    });
+    expect(withPatternsRes.statusCode).toBe(201);
+    const withPatterns = parseMcpProposalResponseV1(withPatternsRes.json());
+    expect(withPatterns.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.value).toBe(
+      secretPattern,
+    );
+
+    const cancelRes = await app.inject({
+      method: "POST",
+      url: `${MCP_PROPOSALS_ENDPOINT_PATH}/${withPatterns.proposal.id}/cancel`,
+      headers: { host, authorization: `Bearer ${rulesWithPatternsToken.token}` },
+    });
+    expect(cancelRes.statusCode).toBe(200);
+    expect(parseMcpProposalResponseV1(cancelRes.json()).proposal.status).toBe("cancelled");
+
+    // 6. Authenticated UI approves original proposal -> reclassifies 09:00-10:00 while preserving Orbit override on 10:00-11:00
+    const approvedRes = await app.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${mcpProp.proposal.id}/approve`,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: {
+        previewHash: mcpProp.proposal.previewHash,
+        expectedRevision: mcpProp.proposal.baseRevision,
+      },
+    });
+    expect(approvedRes.statusCode).toBe(200);
+    const approved = parseApproveAgentProposalResponseV1(approvedRes.json());
+    expect(approved.proposal.status).toBe("approved");
+
+    const timelineAfterApprove = parseEditedTimelineResponseV1(
+      (
+        await app.inject({
+          method: "GET",
+          url: `${EDITED_TIMELINE_ENDPOINT_PATH}?deviceId=work-laptop&date=2026-03-09`,
+          headers: { host, origin },
+        })
+      ).json(),
+    );
+    const activeSpansAfter = timelineAfterApprove.edited.spans.filter((s) => s.kind === "active");
+    expect(activeSpansAfter).toHaveLength(3);
+    expect(activeSpansAfter[0]?.projectId).toBe(atlas?.id);
+    expect(activeSpansAfter[0]?.projectSource).toBe("rule");
+    expect(activeSpansAfter[1]?.projectId).toBe(orbit?.id);
+    expect(activeSpansAfter[1]?.projectSource).toBe("manual");
+
+    // 7. Undo rolls back ruleset while keeping manual Orbit override intact & records undoneByRevision
+    const undoRes = await app.inject({
+      method: "POST",
+      url: EDIT_UNDO_ENDPOINT_PATH,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: { expectedRevision: approved.mutation.revision },
+    });
+    expect(undoRes.statusCode).toBe(200);
+    expect(repo.listRules().rules).toHaveLength(0);
+    const timelineAfterUndo = parseEditedTimelineResponseV1(
+      (
+        await app.inject({
+          method: "GET",
+          url: `${EDITED_TIMELINE_ENDPOINT_PATH}?deviceId=work-laptop&date=2026-03-09`,
+          headers: { host, origin },
+        })
+      ).json(),
+    );
+    const activeSpansUndo = timelineAfterUndo.edited.spans.filter((s) => s.kind === "active");
+    expect(activeSpansUndo[0]?.projectId ?? null).toBeNull();
+    expect(activeSpansUndo[1]?.projectId).toBe(orbit?.id);
+    expect(activeSpansUndo[1]?.projectSource).toBe("manual");
+
+    // 8. Expiry check on a fresh rule proposal
+    const expRuleRes = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+      payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: candidateRules } },
+    });
+    const expRule = parseMcpProposalResponseV1(expRuleRes.json());
+    clockMs += 31_000;
+    const expApproveRes = await app.inject({
+      method: "POST",
+      url: `${EDIT_PROPOSALS_ENDPOINT_PATH}/${expRule.proposal.id}/approve`,
+      headers: { host, origin, cookie: cookieHeader, [UI_CSRF_HEADER_NAME]: csrfToken },
+      payload: {
+        previewHash: expRule.proposal.previewHash,
+        expectedRevision: expRule.proposal.baseRevision,
+      },
+    });
+    expect(expApproveRes.statusCode).toBe(409);
+    expect(parseApiErrorResponseV1(expApproveRes.json()).code).toBe("proposal-expired");
+
+    // 8b. Oversized 150-rule x 10-condition proposal returns 413 response-too-large and commits ZERO pending proposals
+    const hugeRules = Array.from({ length: 150 }, (_, idx) => ({
+      id: `huge-r-${String(idx)}`,
+      name: `Huge R ${String(idx)}`,
+      enabled: true,
+      priority: idx,
+      matchMode: "all" as const,
+      conditions: Array.from({ length: 10 }, (__, cIdx) => ({
+        field: "app" as const,
+        operator: "contains" as const,
+        value: `p-${String(idx)}-${String(cIdx)}-${"y".repeat(150)}`,
+      })),
+      projectId: atlas?.id ?? null,
+      categoryId: null,
+    }));
+    const oversizedRes = await app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: { host, authorization: `Bearer ${rulesToken.token}` },
+      payload: { operation: "replace-rules", payload: { query: sampleQuery, rules: hugeRules } },
+    });
+    expect(oversizedRes.statusCode).toBe(413);
+    expect(parseApiErrorResponseV1(oversizedRes.json()).code).toBe("response-too-large");
+    expect(repo.listAgentProposals({ status: "pending" }).proposals).toHaveLength(0);
+
+    // 9. Logs redact tokens, serialized rule condition values, and rationales
+    const logText = logs.getText();
+    expect(logText).not.toContain(rulesToken.token);
+    expect(logText).not.toContain("Auto-assign Code Studio");
+    expect(logText).not.toContain(`"value":"${secretPattern}"`);
   });
 });

@@ -921,6 +921,8 @@ export function DayReview({
         key={review.mode}
         mode={review.mode}
         reportingTimeZone={reportingTimeZone ?? "UTC"}
+        projects={catalogProjects}
+        categories={catalogCategories}
         refreshVersion={review.rulesRefreshVersion}
         isMutating={isEditBusy}
         canUndo={readyTimeline?.canUndo ?? false}

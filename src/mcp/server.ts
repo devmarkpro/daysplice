@@ -25,6 +25,7 @@ import {
   mcpProposeCategoryEditToolInputV1Schema,
   mcpProposeEntryEditToolInputV1Schema,
   mcpProposeProjectEditToolInputV1Schema,
+  mcpProposeRuleRevisionToolInputV1Schema,
   mcpReportSummaryResponseV1Schema,
   mcpRulesResponseV1Schema,
   type CreateAgentProposalRequestV1,
@@ -33,6 +34,7 @@ import {
   type McpProposeCategoryEditToolInputV1,
   type McpProposeEntryEditToolInputV1,
   type McpProposeProjectEditToolInputV1,
+  type McpProposeRuleRevisionToolInputV1,
 } from "../contracts/index.ts";
 import { McpApiClientError, type DayspliceMcpApiClient } from "./apiClient.ts";
 
@@ -51,6 +53,8 @@ const PROPOSAL_WRITE_ANNOTATIONS = {
 } as const;
 
 const MAX_TOOL_INPUT_ELEMENTS = 128;
+// Derived from schema max: 200 rules * (10 rule fields + 10 conditions * 4 fields) + envelope headroom
+const MAX_RULES_TOOL_INPUT_ELEMENTS = 12_000;
 
 const WRITE_TOOL_NAME_RE =
   /(?:^|[_-])(create|update|delete|remove|edit|write|replace|merge|split|hide|restore|undo|approve|apply|propose|set|put|post|patch|mutate|save|insert|drop)(?:$|[_-])/i;
@@ -64,6 +68,7 @@ export interface CreateDayspliceMcpServerOptions {
 interface RegisteredReadToolEntry {
   readonly inputSchema: z.ZodType;
   readonly outputSchema: z.ZodType;
+  readonly maxInputElements: number;
   readonly execute: (validatedInput: unknown, signal?: AbortSignal) => Promise<Record<string, unknown>>;
 }
 
@@ -305,6 +310,34 @@ function toCategoryProposalEnvelope(
   });
 }
 
+function toRuleRevisionProposalEnvelope(
+  args: McpProposeRuleRevisionToolInputV1,
+): CreateAgentProposalRequestV1 {
+  const meta = buildProposalMeta(args);
+  const query =
+    args.date !== undefined
+      ? {
+          kind: "local-day" as const,
+          deviceId: args.deviceId,
+          localDate: args.date,
+        }
+      : {
+          kind: "half-open-range" as const,
+          deviceId: args.deviceId,
+          start: args.start ?? "",
+          end: args.end ?? "",
+        };
+  return validateAndParseProposalEnvelope({
+    operation: "replace-rules",
+    payload: {
+      query,
+      rules: args.rules,
+      ...(args.maxExamples !== undefined ? { maxExamples: args.maxExamples } : {}),
+    },
+    ...meta,
+  });
+}
+
 function countInputElementsBounded(value: unknown, maxLimit: number): number {
   let count = 0;
   const stack: unknown[] = [value];
@@ -339,10 +372,11 @@ async function runValidatedReadTool(
   signal?: AbortSignal,
 ): Promise<CallToolResult> {
   const argsObj = rawArgs === undefined ? {} : rawArgs;
-  if (countInputElementsBounded(argsObj, MAX_TOOL_INPUT_ELEMENTS) > MAX_TOOL_INPUT_ELEMENTS) {
+  const maxElements = entry.maxInputElements;
+  if (countInputElementsBounded(argsObj, maxElements) > maxElements) {
     return buildErrorResult(
       "invalid-request",
-      `Invalid arguments for tool "${toolName}": exceeded maximum complexity of ${String(MAX_TOOL_INPUT_ELEMENTS)} elements.`,
+      `Invalid arguments for tool "${toolName}": exceeded maximum complexity of ${String(maxElements)} elements.`,
     );
   }
 
@@ -385,7 +419,7 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
       capabilities: {
         tools: {},
       },
-      maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      maxToolInputElements: MAX_RULES_TOOL_INPUT_ELEMENTS,
       instructions: [
         allowWriteProposals
           ? "Daysplice local MCP server (read + write-proposal mode). Agents may only preview and queue proposals; every change requires explicit human approval in the Daysplice UI. Raw ActivityWatch stays immutable."
@@ -410,10 +444,12 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
     outputSchema: TOutput,
     annotations: typeof READ_ONLY_ANNOTATIONS | typeof PROPOSAL_WRITE_ANNOTATIONS,
     execute: (input: z.infer<TInput>, signal?: AbortSignal) => Promise<z.infer<TOutput>>,
+    maxInputElements = MAX_TOOL_INPUT_ELEMENTS,
   ): void {
     const entry: RegisteredReadToolEntry = {
       inputSchema,
       outputSchema,
+      maxInputElements,
       execute: (validatedInput, signal) =>
         execute(validatedInput as z.infer<TInput>, signal) as Promise<Record<string, unknown>>,
     };
@@ -569,6 +605,18 @@ export function createDayspliceMcpServer(options: CreateDayspliceMcpServerOption
       mcpProposalResponseV1Schema,
       PROPOSAL_WRITE_ANNOTATIONS,
       (args, signal) => options.apiClient.createProposal(toCategoryProposalEnvelope(args), signal),
+    );
+
+    registerManagedTool(
+      "daysplice_propose_rule_revision",
+      "Propose Daysplice Assignment Rules Revision (UI Approval Required)",
+      "Run the exact read-only dry-run ruleset preview over a sample local day or half-open range (max 14 days / 336 hours) and queue the candidate ruleset for human approval in the Daysplice UI (requires write:rules, read:rules, and read:timeline scopes). Preview dates limit only the sample; approving applies at read time to all history while preserving manual overrides. Never commits without UI approval.",
+      mcpProposeRuleRevisionToolInputV1Schema,
+      mcpProposalResponseV1Schema,
+      PROPOSAL_WRITE_ANNOTATIONS,
+      (args, signal) =>
+        options.apiClient.createProposal(toRuleRevisionProposalEnvelope(args), signal),
+      MAX_RULES_TOOL_INPUT_ELEMENTS,
     );
 
     registerReadTool(

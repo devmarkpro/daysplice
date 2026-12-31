@@ -996,7 +996,7 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
           id: "editor-agent",
           label: "Editor Agent",
           tokenSha256: writeToken.tokenSha256,
-          scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
+          scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization", "write:rules"],
         },
       ],
       { uiBootstrapSecret: bootstrapSecret },
@@ -1041,14 +1041,14 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     expect(parseToolErrorEnvelope(blockedInRoProcess).code).toBe("read-only-mode");
     expect(repo.listAgentProposals().proposals).toHaveLength(0);
 
-    // 2. Authorized write-proposal client registers 13 tools (8 read + 5 proposal tools) and NO approve tool
+    // 2. Authorized write-proposal client registers 14 tools (8 read + 6 proposal tools) and NO approve tool
     const client = await connectInMemoryMcpClient({
       serviceUrl: address.baseUrl,
       token: writeToken.token,
       allowWriteProposals: true,
     });
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(13);
+    expect(listed.tools).toHaveLength(14);
     expect(listed.tools.some((t) => t.name.includes("approve"))).toBe(false);
 
     const selfApproveAttempt = await client.callTool({
@@ -1232,5 +1232,123 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
       repo.listDeviceState("work-laptop").entries.some((e) => e.label === "MCP Design Review"),
     ).toBe(false);
     expect(repo.listRevisions().revisions.some((r) => r.actorKind === "mcp-approved")).toBe(true);
+
+    // 8. MCP rule revision proposal (#25): propose via daysplice_propose_rule_revision, approve in UI, verify reclassification + rollback
+    const ruleProposal = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_propose_rule_revision",
+          arguments: {
+            deviceId: "work-laptop",
+            date: "2026-03-09",
+            rules: [
+              {
+                id: "rule-mcp-vscode",
+                name: "MCP Code Studio Rule",
+                enabled: true,
+                priority: 5,
+                matchMode: "all",
+                conditions: [{ field: "app", operator: "equals", value: "Code Studio" }],
+                projectId: atlasId,
+                categoryId: meetingId,
+              },
+            ],
+            rationale: "Route Code Studio work to Atlas.",
+            idempotencyKey: "mcp-rule-rev-1",
+          },
+        })
+      ).structuredContent,
+    );
+    expect(ruleProposal.proposal.domain).toBe("rules");
+    expect(ruleProposal.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.value).toBeNull();
+    expect(
+      ruleProposal.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.valueRedacted,
+    ).toBe(true);
+
+    const approveRuleRes = await fetch(
+      `${address.baseUrl}${EDIT_PROPOSALS_ENDPOINT_PATH}/${ruleProposal.proposal.id}/approve`,
+      {
+        method: "POST",
+        headers: {
+          origin: address.baseUrl,
+          cookie,
+          [UI_CSRF_HEADER_NAME]: csrfToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          previewHash: ruleProposal.proposal.previewHash,
+          expectedRevision: ruleProposal.proposal.baseRevision,
+        }),
+      },
+    );
+    expect(approveRuleRes.status).toBe(200);
+    const rulesAfterApprove = parseMcpRulesResponseV1(
+      (await client.callTool({ name: "daysplice_list_rules", arguments: {} })).structuredContent,
+    );
+    expect(rulesAfterApprove.rules.some((r) => r.name === "MCP Code Studio Rule")).toBe(true);
+
+    const undoRuleRes = await fetch(`${address.baseUrl}${EDIT_UNDO_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        origin: address.baseUrl,
+        cookie,
+        [UI_CSRF_HEADER_NAME]: csrfToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ expectedRevision: rulesAfterApprove.revision }),
+    });
+    expect(undoRuleRes.status).toBe(200);
+    expect(repo.listRules().rules.some((r) => r.name === "MCP Code Studio Rule")).toBe(false);
+
+    // 8b. Complexity bounds: non-rule tools still enforce 128-element cap while daysplice_propose_rule_revision accepts multi-rule drafts >128 elements
+    const bloatedNonRuleArgs: Record<string, unknown> = {
+      operation: "create-project",
+      name: "Oversized",
+      color: "teal",
+    };
+    for (let i = 0; i < 140; i += 1) {
+      bloatedNonRuleArgs[`extra_${String(i)}`] = i;
+    }
+    const rejectedComplexNonRule = await client.callTool({
+      name: "daysplice_propose_project_edit",
+      arguments: bloatedNonRuleArgs,
+    });
+    expect(parseToolErrorEnvelope(rejectedComplexNonRule).code).toBe("invalid-request");
+
+    const multiRules = Array.from({ length: 15 }, (_, idx) => ({
+      id: `multi-rule-${String(idx)}`,
+      name: `Multi Rule ${String(idx)}`,
+      enabled: true,
+      priority: idx,
+      matchMode: "all" as const,
+      conditions: [
+        { field: "app" as const, operator: "equals" as const, value: `App ${String(idx)}` },
+        { field: "site" as const, operator: "contains" as const, value: `site-${String(idx)}.example.com` },
+      ],
+      projectId: atlasId,
+      categoryId: meetingId,
+    }));
+    const multiRuleProp = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_propose_rule_revision",
+          arguments: {
+            deviceId: "work-laptop",
+            date: "2026-03-09",
+            rules: multiRules,
+          },
+        })
+      ).structuredContent,
+    );
+    expect(multiRuleProp.proposal.preview.rulesPreview?.proposedRules).toHaveLength(15);
+    const cancelledMulti = parseMcpProposalResponseV1(
+      (
+        await client.callTool({
+          name: "daysplice_cancel_proposal",
+          arguments: { proposalId: multiRuleProp.proposal.id },
+        })
+      ).structuredContent,
+    );
+    expect(cancelledMulti.proposal.status).toBe("cancelled");
   });
 });

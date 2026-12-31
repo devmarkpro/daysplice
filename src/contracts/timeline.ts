@@ -42,14 +42,14 @@ export const isoCalendarDateV1Schema = z.iso
   .date()
   .refine(isRealCalendarDate, "Expected a valid calendar date in YYYY-MM-DD format.");
 
-export const timelineLocalDayQueryV1Schema = z.object({
+export const timelineLocalDayQueryV1Schema = z.strictObject({
   kind: z.literal("local-day"),
   deviceId: z.string().min(1).max(256),
   localDate: isoCalendarDateV1Schema,
 });
 
 export const timelineHalfOpenRangeQueryV1Schema = z
-  .object({
+  .strictObject({
     kind: z.literal("half-open-range"),
     deviceId: z.string().min(1).max(256),
     start: z.iso.datetime({ offset: true }),

@@ -20,6 +20,7 @@ import {
   parseMcpReportSummaryResponseV1,
   parseMcpRulesResponseV1,
   parseUiAgentProposalsResponseV1,
+  RULES_APPLY_SCOPE_WARNING,
 } from "../../src/contracts/index.ts";
 
 function readContractFixture(fileName: string): Record<string, unknown> {
@@ -115,6 +116,27 @@ describe("MCP v1 contract fixtures and strict schemas (#23)", () => {
     const badCaps = readContractFixture("mcp-capabilities.v1.json");
     badCaps["writesEnabled"] = true;
     expect(() => parseMcpCapabilitiesResponseV1(badCaps)).toThrow(/writesEnabled/);
+
+    // Parse rule revision proposal fixture (#25) and enforce pattern/value redaction invariants
+    const ruleProp = parseMcpProposalResponseV1(readContractFixture("mcp-rule-proposal.v1.json"));
+    expect(ruleProp.proposal.domain).toBe("rules");
+    expect(ruleProp.proposal.operation).toBe("replace-rules");
+    expect(ruleProp.proposal.preview.rulesPreview?.scopeWarning).toBe(RULES_APPLY_SCOPE_WARNING);
+    expect(
+      ruleProp.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.valueRedacted,
+    ).toBe(true);
+    expect(ruleProp.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.value).toBeNull();
+
+    const leakedRuleProp = readContractFixture("mcp-rule-proposal.v1.json");
+    const leakedRulesPreview = (
+      (leakedRuleProp["proposal"] as Record<string, unknown>)["preview"] as Record<string, unknown>
+    )["rulesPreview"] as Record<string, unknown>;
+    const leakedRule = (leakedRulesPreview["proposedRules"] as Record<string, unknown>[])[0];
+    const leakedCond = (leakedRule?.["conditions"] as Record<string, unknown>[])[0];
+    if (leakedCond !== undefined) {
+      leakedCond["value"] = "Code Studio";
+    }
+    expect(() => parseMcpProposalResponseV1(leakedRuleProp)).toThrow(/value must be null/);
   });
 
   it("rejects forged extra arguments, oversized ranges, and out-of-bounds limits on tool inputs", () => {

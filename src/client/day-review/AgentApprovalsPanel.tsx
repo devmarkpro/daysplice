@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AgentProposalOperationV1,
   AgentProposalRecordV1,
+  AgentRulesProposalPreviewV1,
   ApiErrorCodeV1,
   ApproveAgentProposalRequestV1,
   ApproveAgentProposalResponseV1,
+  CategoryV1,
+  McpRulesetPreviewExampleV1,
+  ProjectV1,
   RejectAgentProposalRequestV1,
   RejectAgentProposalResponseV1,
   RevisionsResponseV1,
@@ -14,12 +18,15 @@ import {
   formatDurationMs,
   formatLocalDateInTimeZone,
   formatLocalTimeInTimeZone,
+  formatOrganizationLabel,
 } from "../../domain/index.ts";
 import styles from "./AgentApprovalsPanel.module.css";
 
 export interface AgentApprovalsPanelProps {
   readonly mode: "live" | "demo";
   readonly reportingTimeZone: string;
+  readonly projects?: readonly ProjectV1[];
+  readonly categories?: readonly CategoryV1[];
   readonly refreshVersion: number;
   readonly isMutating: boolean;
   readonly canUndo: boolean;
@@ -59,6 +66,7 @@ const OPERATION_LABELS: Readonly<Record<AgentProposalOperationV1, string>> = {
   "update-project": "Update project",
   "create-category": "Create category",
   "update-category": "Update category",
+  "replace-rules": "Replace assignment rules",
 };
 
 const TIMESTAMP_DIFF_FIELDS = new Set<string>([
@@ -93,7 +101,220 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   override: "Field override",
   reason: "Correction reason",
   sourceAnchors: "Source anchors",
+  rulesCount: "Ruleset size",
+  matchedSpans: "Matched spans",
+  changedSpans: "Changed spans",
+  manualOverrideConflicts: "Manual overrides",
 };
+
+function formatDomainBadge(domain: AgentProposalRecordV1["domain"]): string {
+  if (domain === "rules") {
+    return "Rules";
+  }
+  return domain === "organization" ? "Projects & categories" : "Entries";
+}
+
+function formatRuleFieldAssignment(
+  state: { readonly projectId: string | null; readonly categoryId: string | null },
+  projectNameById: ReadonlyMap<string, string>,
+  categoryNameById: ReadonlyMap<string, string>,
+): string {
+  const proj =
+    state.projectId !== null ? (projectNameById.get(state.projectId) ?? state.projectId) : "Unassigned";
+  const cat =
+    state.categoryId !== null
+      ? (categoryNameById.get(state.categoryId) ?? state.categoryId)
+      : "Unassigned";
+  return `${proj} / ${cat}`;
+}
+
+function formatExampleFieldWhy(
+  field: McpRulesetPreviewExampleV1["after"]["explanation"]["project"],
+  rulesExpanded: boolean,
+): string {
+  if (rulesExpanded || field.source !== "rule") {
+    return field.reason;
+  }
+  const count = field.matchedConditions.length;
+  const condLabel = count === 1 ? "1 condition" : `${String(count)} conditions`;
+  return field.ruleName !== null
+    ? `Matched rule "${field.ruleName}" (${condLabel}; expand proposed rules to view patterns)`
+    : `Matched rule (${condLabel}; expand proposed rules to view patterns)`;
+}
+
+function RuleProposalPreviewBlock({
+  proposalId,
+  rulesPreview,
+  rulesCountBefore,
+  rulesCountAfter,
+  reportingTimeZone,
+  projectNameById,
+  categoryNameById,
+  rulesExpanded,
+  onToggleRules,
+}: {
+  readonly proposalId: string;
+  readonly rulesPreview: AgentRulesProposalPreviewV1;
+  readonly rulesCountBefore: string | null;
+  readonly rulesCountAfter: string | null;
+  readonly reportingTimeZone: string;
+  readonly projectNameById: ReadonlyMap<string, string>;
+  readonly categoryNameById: ReadonlyMap<string, string>;
+  readonly rulesExpanded: boolean;
+  readonly onToggleRules: () => void;
+}) {
+  const isClearingAllRules = rulesPreview.proposedRules.length === 0;
+  return (
+    <div className={styles.rulesPreviewBlock} data-testid={`proposal-rules-preview-${proposalId}`}>
+      <div
+        className={styles.scopeWarningBanner}
+        role="note"
+        data-testid="proposal-rules-scope-warning"
+      >
+        {rulesPreview.scopeWarning}
+      </div>
+
+      {rulesCountBefore !== null && rulesCountAfter !== null && (
+        <p className={styles.metaText} data-testid="proposal-rules-size-diff">
+          Ruleset replacement: {rulesCountBefore} → {rulesCountAfter}
+          {isClearingAllRules
+            ? " (clears all automatic rules; existing manual overrides remain intact)"
+            : ""}
+        </p>
+      )}
+
+      <div className={styles.rulesMetricGrid}>
+        <div className={styles.rulesMetricCard}>
+          <span className={styles.metaText}>Sampled active spans</span>
+          <strong className={styles.rulesMetricValue} data-testid="proposal-rules-total-spans">
+            {String(rulesPreview.summary.totalActiveSpans)}
+          </strong>
+        </div>
+        <div className={styles.rulesMetricCard}>
+          <span className={styles.metaText}>Matched spans</span>
+          <strong className={styles.rulesMetricValue} data-testid="proposal-rules-matched-spans">
+            {String(rulesPreview.summary.matchedSpanCount)}
+          </strong>
+        </div>
+        <div className={styles.rulesMetricCard}>
+          <span className={styles.metaText}>Changed spans</span>
+          <strong className={styles.rulesMetricValue} data-testid="proposal-rules-changed-spans">
+            {String(rulesPreview.summary.changedSpanCount)}
+          </strong>
+          <span className={styles.metaText}>
+            {String(rulesPreview.summary.changedProjectCount)} project ·{" "}
+            {String(rulesPreview.summary.changedCategoryCount)} category
+          </span>
+        </div>
+        <div className={styles.rulesMetricCard}>
+          <span className={styles.metaText}>Manual override conflicts</span>
+          <strong
+            className={styles.rulesMetricValue}
+            data-testid="proposal-rules-override-conflicts"
+          >
+            {String(rulesPreview.summary.manualOverrideConflictCount)}
+          </strong>
+          <span className={styles.metaText}>Manual overrides stay intact</span>
+        </div>
+      </div>
+
+      {rulesPreview.examples.length > 0 ? (
+        <div className={styles.auditTableWrap}>
+          <table
+            className={`${styles.diffTable} ${styles.rulesExamplesTable}`}
+            aria-label="Rule preview before and after examples"
+            data-testid="proposal-rules-examples-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Interval</th>
+                <th scope="col">Activity</th>
+                <th scope="col">Before</th>
+                <th scope="col">After</th>
+                <th scope="col">Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rulesPreview.examples.map((ex, idx) => {
+                const blocked =
+                  ex.blockedByManualOverride.project || ex.blockedByManualOverride.category;
+                const activityText = ex.site !== undefined ? `${ex.site} (${ex.app})` : ex.app;
+                const whyParts = [
+                  `Project: ${formatExampleFieldWhy(ex.after.explanation.project, rulesExpanded)}`,
+                  `Category: ${formatExampleFieldWhy(ex.after.explanation.category, rulesExpanded)}`,
+                ];
+                return (
+                  <tr key={`${proposalId}:ex:${String(idx)}:${ex.start}`}>
+                    <td>
+                      {formatProposalTimestamp(ex.start, reportingTimeZone)} ({formatDurationMs(ex.durationMs)})
+                    </td>
+                    <td>{activityText}</td>
+                    <td>{formatRuleFieldAssignment(ex.before, projectNameById, categoryNameById)}</td>
+                    <td>
+                      {formatRuleFieldAssignment(ex.after, projectNameById, categoryNameById)}
+                      {blocked && (
+                        <div>
+                          <span className={styles.overrideBadge}>Manual override preserved</span>
+                        </div>
+                      )}
+                    </td>
+                    <td>{whyParts.join(" · ")}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className={styles.metaText}>
+          No assignment changes or manual-override conflicts detected in this sample range.
+        </p>
+      )}
+
+      <div className={styles.disclosureRow}>
+        <button
+          type="button"
+          className={styles.secondaryButton}
+          aria-expanded={rulesExpanded}
+          onClick={onToggleRules}
+        >
+          {rulesExpanded
+            ? `Hide proposed rules (${String(rulesPreview.proposedRules.length)})`
+            : `Show proposed rules (${String(rulesPreview.proposedRules.length)})`}
+        </button>
+      </div>
+
+      {rulesExpanded && (
+        <div className={styles.disclosureBox} data-testid="proposal-rules-content">
+          <strong>Proposed assignment rules (untrusted agent text):</strong>
+          {rulesPreview.proposedRules.length === 0 ? (
+            <p className={styles.metaText}>Empty ruleset (clears all automatic rules).</p>
+          ) : (
+            <ol className={styles.rulesDisclosureList}>
+              {rulesPreview.proposedRules.map((rule) => (
+                <li key={rule.id} className={styles.rulesDisclosureItem}>
+                  <span>
+                    #{String(rule.priority)} · {rule.name} ({rule.enabled ? "enabled" : "disabled"},{" "}
+                    match {rule.matchMode}) → Project: {rule.projectName ?? "Unchanged"} · Category:{" "}
+                    {rule.categoryName ?? "Unchanged"}
+                  </span>
+                  <span className={styles.metaText}>
+                    {rule.conditions
+                      .map(
+                        (cond) =>
+                          `${cond.field} ${cond.operator} ${cond.value ?? "[redacted]"}${cond.caseSensitive === true ? " (case-sensitive)" : ""}`,
+                      )
+                      .join(rule.matchMode === "all" ? " AND " : " OR ")}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function formatDiffFieldLabel(field: string): string {
   return FIELD_LABELS[field] ?? field;
@@ -124,6 +345,8 @@ function formatDiffFieldValue(field: string, value: string | null, timeZone: str
 export function AgentApprovalsPanel({
   mode,
   reportingTimeZone,
+  projects = [],
+  categories = [],
   refreshVersion,
   isMutating,
   canUndo,
@@ -144,6 +367,13 @@ export function AgentApprovalsPanel({
   const [expandedNotes, setExpandedNotes] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedRationales, setExpandedRationales] = useState<ReadonlySet<string>>(
     () => new Set(),
+  );
+  const [expandedRuleLists, setExpandedRuleLists] = useState<ReadonlySet<string>>(() => new Set());
+  const projectNameById = new Map(
+    projects.map((project) => [project.id, formatOrganizationLabel(project) ?? project.name]),
+  );
+  const categoryNameById = new Map(
+    categories.map((category) => [category.id, formatOrganizationLabel(category) ?? category.name]),
   );
 
   const requestSeqRef = useRef(0);
@@ -390,7 +620,7 @@ export function AgentApprovalsPanel({
                           {OPERATION_LABELS[proposal.operation]}
                         </span>
                         <span className={styles.pill}>
-                          {proposal.domain === "organization" ? "Projects & categories" : "Entries"}
+                          {formatDomainBadge(proposal.domain)}
                         </span>
                         {isStale && (
                           <span className={`${styles.pill} ${styles.pillError}`}>
@@ -431,7 +661,28 @@ export function AgentApprovalsPanel({
                       <span>Preview digest: {proposal.previewHash.slice(0, 12)}…</span>
                     </div>
 
-                    {proposal.preview.changes.length > 0 && (
+                    {proposal.preview.rulesPreview !== undefined && (
+                      <RuleProposalPreviewBlock
+                        proposalId={proposal.id}
+                        rulesPreview={proposal.preview.rulesPreview}
+                        rulesCountBefore={
+                          proposal.preview.changes.find((c) => c.field === "rulesCount")?.before ??
+                          null
+                        }
+                        rulesCountAfter={
+                          proposal.preview.changes.find((c) => c.field === "rulesCount")?.after ??
+                          null
+                        }
+                        reportingTimeZone={reportingTimeZone}
+                        projectNameById={projectNameById}
+                        categoryNameById={categoryNameById}
+                        rulesExpanded={expandedRuleLists.has(proposal.id)}
+                        onToggleRules={() => toggleSetKey(setExpandedRuleLists, proposal.id)}
+                      />
+                    )}
+
+                    {proposal.preview.changes.length > 0 &&
+                      proposal.preview.rulesPreview === undefined && (
                       <div className={styles.auditTableWrap}>
                         <table className={styles.diffTable} aria-label="Proposed field changes">
                           <thead>

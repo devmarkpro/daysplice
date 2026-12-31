@@ -1,6 +1,9 @@
 import { createDayspliceClient, type ClientTransport } from "../../src/client/api/index.ts";
 import { createApp } from "../../src/server/app.ts";
-import { createUiSessionManager } from "../../src/server/auth/index.ts";
+import {
+  createUiSessionManager,
+  type McpTokenConfigInput,
+} from "../../src/server/auth/index.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
 import { startFakeActivityWatch } from "./fakeActivityWatch.ts";
@@ -8,6 +11,7 @@ import { startFakeActivityWatch } from "./fakeActivityWatch.ts";
 export async function createLiveClientTestHarness(options?: {
   readonly nowIso?: string;
   readonly reportingTimeZone?: string;
+  readonly mcpTokens?: readonly McpTokenConfigInput[];
 }) {
   const nowIso = options?.nowIso ?? "2026-03-09T18:00:00.000Z";
   const reportingTimeZone = options?.reportingTimeZone ?? "America/New_York";
@@ -23,6 +27,7 @@ export async function createLiveClientTestHarness(options?: {
       reportingTimeZone,
       activityWatchUrl: fakeAw.url,
       now: () => new Date(nowIso),
+      ...(options?.mcpTokens !== undefined ? { mcpTokens: options.mcpTokens } : {}),
     }),
     { timelineRepository: repo, uiSessionManager: uiSessions },
   );
@@ -49,6 +54,7 @@ export async function createLiveClientTestHarness(options?: {
   };
 
   return {
+    app,
     client: createDayspliceClient(transport),
     repo,
     fakeAw,

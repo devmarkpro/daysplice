@@ -6,6 +6,7 @@ import {
   parseEntryConflictResponseV1,
   timelineHttpQueryV1Schema,
   type ApiErrorResponseV1,
+  type AssignmentRuleDraftInputV1,
   type TimelineQueryV1,
   type TimelineResponseQueryV1,
 } from "../../contracts/index.ts";
@@ -14,6 +15,7 @@ import {
   createDefaultGlobalCategories,
   MAX_REPORT_RANGE_DAYS,
   MAX_REPORT_RANGE_MS,
+  previewAssignmentRuleset,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
   resolveObservedTimelineRange,
@@ -22,6 +24,7 @@ import {
   type ReconstructedEditedTimeline,
   type ReconstructedObservedTimeline,
   type ReportBasis,
+  type RulesetPreviewResult,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import {
@@ -30,6 +33,8 @@ import {
   type DeviceActivityEvidence,
 } from "../activitywatch/index.ts";
 import {
+  sha256Hex,
+  stableJsonStringify,
   StorageConflictError,
   StorageDuplicateProposalError,
   StorageNotFoundError,
@@ -37,8 +42,10 @@ import {
   StorageProposalAlreadyResolvedError,
   StorageProposalExpiredError,
   StorageProposalQueueFullError,
+  StorageProposalTooLargeError,
   StorageRevisionConflictError,
   type DeviceEditState,
+  type PrecomputedRulesDryRun,
   type TimelineStorageRepository,
 } from "../storage/index.ts";
 
@@ -143,6 +150,15 @@ export function sendStorageError(reply: FastifyReply, error: unknown): FastifyRe
       parseApiErrorResponseV1({
         contractVersion: CONTRACT_VERSION,
         code: "proposal-queue-full",
+        message: error.message,
+      }),
+    );
+  }
+  if (error instanceof StorageProposalTooLargeError) {
+    return reply.code(413).send(
+      parseApiErrorResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        code: "response-too-large",
         message: error.message,
       }),
     );
@@ -502,4 +518,194 @@ export async function readReportSummaryForQuery(
     deviceState: read.deviceState,
     report,
   };
+}
+
+export function computeSampleEvidenceHash(input: {
+  readonly deviceId: string;
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly evidence: DeviceActivityEvidence;
+  readonly uncertainIdleRanges: readonly { readonly start: string; readonly end: string }[];
+}): string {
+  return sha256Hex(
+    stableJsonStringify({
+      deviceId: input.deviceId,
+      rangeStart: input.rangeStart,
+      rangeEnd: input.rangeEnd,
+      state: input.evidence.state,
+      windowEvents: input.evidence.windowEvents,
+      idleEvents: input.evidence.idleEvents,
+      webEvents: input.evidence.webEvents ?? [],
+      uncertainIdleRanges: input.uncertainIdleRanges,
+      incompleteRanges: input.evidence.incompleteRanges,
+      webIncompleteRanges: input.evidence.webIncompleteRanges ?? [],
+      truncated: input.evidence.truncated,
+    }),
+  );
+}
+
+export type RulesDryRunComputeResult =
+  | { readonly ok: false; readonly reply: FastifyReply }
+  | {
+      readonly ok: true;
+      readonly preview: RulesetPreviewResult;
+      readonly dryRun: PrecomputedRulesDryRun;
+    };
+
+export async function computeRulesDryRunPreview(
+  input: {
+    readonly query: TimelineQueryV1;
+    readonly rules: readonly AssignmentRuleDraftInputV1[];
+    readonly maxExamples?: number;
+  },
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+    readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+    readonly maxRangeMs?: number;
+    readonly maxRangeErrorMessage?: string;
+  },
+): Promise<RulesDryRunComputeResult> {
+  const evidenceRead = await readObservedEvidenceForQuery(input.query, reply, options);
+  if (!evidenceRead.ok) {
+    return evidenceRead;
+  }
+
+  // Strictly read-only: NEVER calls getRepositoryForWrite() or modifies storage.
+  // Read current rules and device state synchronously back-to-back with no intervening await.
+  const repo = options.getRepositoryForRead();
+  const currentRules = repo !== null ? repo.listRules().rules : [];
+  const deviceState = readDeviceEditStateForRange(repo, evidenceRead.deviceId, {
+    start: evidenceRead.resolvedRange.rangeStart,
+    end: evidenceRead.resolvedRange.rangeEnd,
+  });
+
+  const preview = previewAssignmentRuleset({
+    query: evidenceRead.domainQuery,
+    windowEvents: evidenceRead.evidence.windowEvents,
+    idleEvents: evidenceRead.evidence.idleEvents,
+    ...(evidenceRead.evidence.webEvents !== undefined
+      ? { webEvents: evidenceRead.evidence.webEvents }
+      : {}),
+    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
+    currentRules,
+    candidateRules: input.rules,
+    entries: deviceState.entries,
+    hiddenSpans: deviceState.hiddenSpans,
+    fieldOverrides: deviceState.fieldOverrides,
+    projects: deviceState.projects,
+    categories: deviceState.categories,
+    ...(input.maxExamples !== undefined ? { maxExamples: input.maxExamples } : {}),
+  });
+
+  const range = {
+    start: evidenceRead.resolvedRange.rangeStart,
+    end: evidenceRead.resolvedRange.rangeEnd,
+    durationMs: evidenceRead.resolvedRange.rangeDurationMs,
+  };
+  const sampleEvidenceHash = computeSampleEvidenceHash({
+    deviceId: evidenceRead.deviceId,
+    rangeStart: range.start,
+    rangeEnd: range.end,
+    evidence: evidenceRead.evidence,
+    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
+  });
+
+  return {
+    ok: true,
+    preview,
+    dryRun: {
+      reportingTimeZone: options.reportingTimeZone,
+      deviceId: evidenceRead.deviceId,
+      baseRevision: deviceState.revision,
+      range,
+      sampleEvidenceHash,
+      summary: preview.summary,
+      examples: preview.examples,
+    },
+  };
+}
+
+export type SampleEvidenceFreshnessResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly kind: "drifted"; readonly message: string }
+  | { readonly ok: false; readonly kind: "adapter-error"; readonly error: ActivityWatchAdapterError };
+
+export async function verifyLiveSampleEvidenceHash(
+  query: TimelineQueryV1,
+  expectedHash: string,
+  reply: FastifyReply,
+  options: {
+    readonly reportingTimeZone: string;
+    readonly activityWatchAdapter: ActivityWatchAdapter;
+  },
+): Promise<SampleEvidenceFreshnessResult> {
+  const domainQuery = toDomainTimelineQuery(query, options.reportingTimeZone);
+  let resolvedRange;
+  try {
+    resolvedRange = resolveObservedTimelineRange(domainQuery);
+  } catch {
+    return {
+      ok: false,
+      kind: "drifted",
+      message: "Sampled activity query is no longer valid. Request a fresh rule preview.",
+    };
+  }
+
+  const { signal, cleanup } = createResponseAbortSignal(reply);
+  try {
+    const result = await options.activityWatchAdapter.readDeviceEvidence(
+      {
+        deviceId: query.deviceId,
+        start: resolvedRange.rangeStart,
+        end: resolvedRange.rangeEnd,
+      },
+      signal,
+    );
+    if (!result.found) {
+      return {
+        ok: false,
+        kind: "drifted",
+        message:
+          "Sampled ActivityWatch device is no longer available. Reject and request a fresh rule preview.",
+      };
+    }
+
+    const uncertainIdleRanges = result.evidence.incompleteRanges
+      .filter((entry) => entry.watcher === "afk")
+      .map((entry) => ({ start: entry.start, end: entry.end }));
+
+    const currentHash = computeSampleEvidenceHash({
+      deviceId: query.deviceId,
+      rangeStart: resolvedRange.rangeStart,
+      rangeEnd: resolvedRange.rangeEnd,
+      evidence: result.evidence,
+      uncertainIdleRanges,
+    });
+    if (currentHash !== expectedHash) {
+      return {
+        ok: false,
+        kind: "drifted",
+        message:
+          "Sampled ActivityWatch activity changed since this rule preview was generated. Reject and request a fresh dry-run preview.",
+      };
+    }
+    return { ok: true };
+  } catch (error: unknown) {
+    if (error instanceof ActivityWatchAdapterError) {
+      return { ok: false, kind: "adapter-error", error };
+    }
+    return {
+      ok: false,
+      kind: "adapter-error",
+      error: new ActivityWatchAdapterError(
+        "activitywatch-unavailable",
+        503,
+        "Could not reach ActivityWatch to verify sampled evidence freshness. Retry once ActivityWatch is available.",
+      ),
+    };
+  } finally {
+    cleanup();
+  }
 }

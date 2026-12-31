@@ -7,9 +7,11 @@ import {
   MCP_MAX_PENDING_PROPOSALS,
   MCP_MAX_PENDING_PROPOSALS_PER_TOKEN,
   MCP_MAX_PREVIEW_CONFLICTS,
+  MCP_MAX_PROPOSAL_STORED_BYTES,
   MCP_MAX_RANGE_DAYS,
   MCP_MAX_RANGE_MS,
   MCP_MAX_RETAINED_RESOLVED_PROPOSALS,
+  RULES_APPLY_SCOPE_WARNING,
   type AgentProposalAffectedRangeV1,
   type AgentProposalDomainV1,
   type AgentProposalOperationV1,
@@ -17,13 +19,20 @@ import {
   type AgentProposalPreviewV1,
   type AgentProposalRecordV1,
   type AgentProposalStatusV1,
+  type AgentRulesProposalPreviewV1,
   type CreateAgentProposalRequestV1,
   type EntryConflictSummaryV1,
   type FieldOverrideActionV1,
+  type McpBaseReadScopeV1,
+  type McpProposedRuleSummaryV1,
+  type McpRulesetPreviewExampleV1,
+  type McpSpanAssignmentExplanationV1,
+  type McpWriteProposalScopeV1,
 } from "../../contracts/index.ts";
 import {
   findConflictingEntries,
   formatDurationMs,
+  redactMcpSpanAssignmentExplanation,
   sortAssignmentRules,
   sortCatalogItems,
   type AssignmentRule,
@@ -42,6 +51,7 @@ import {
   executeDeleteSpanFieldOverride,
   executeHideSpan,
   executeMergeEntries,
+  executeReplaceRules,
   executeRestoreSpan,
   executeSetSpanFieldOverride,
   executeSplitEntry,
@@ -57,13 +67,16 @@ import {
   StorageProposalAlreadyResolvedError,
   StorageProposalExpiredError,
   StorageProposalQueueFullError,
+  StorageProposalTooLargeError,
   StorageRevisionConflictError,
+  type AgentProposalSampleBinding,
   type AgentProposalsListState,
   type ApproveAgentProposalCommand,
   type ApproveAgentProposalResult,
   type CancelAgentProposalCommand,
   type CreateAgentProposalCommand,
   type ListAgentProposalsOptions,
+  type PrecomputedRulesDryRun,
   type RejectAgentProposalCommand,
   type RepositoryMutationResult,
 } from "./repository.ts";
@@ -112,7 +125,7 @@ export interface ProposalBackend {
   pruneOldResolvedProposals(maxRetained: number): void;
 }
 
-function stableJsonStringify(value: unknown): string {
+export function stableJsonStringify(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
@@ -127,11 +140,11 @@ function stableJsonStringify(value: unknown): string {
   return `{${pairs.join(",")}}`;
 }
 
-function sha256Hex(input: string): string {
+export function sha256Hex(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
 
-function constantTimeHexEqual(left: string, right: string): boolean {
+export function constantTimeHexEqual(left: string, right: string): boolean {
   const leftBuf = Buffer.from(left.toLowerCase(), "utf8");
   const rightBuf = Buffer.from(right.toLowerCase(), "utf8");
   if (leftBuf.length !== rightBuf.length) {
@@ -143,6 +156,9 @@ function constantTimeHexEqual(left: string, right: string): boolean {
 export function getProposalDomainForOperation(
   operation: AgentProposalOperationV1,
 ): AgentProposalDomainV1 {
+  if (operation === "replace-rules") {
+    return "rules";
+  }
   if (
     operation === "create-project" ||
     operation === "update-project" ||
@@ -156,39 +172,104 @@ export function getProposalDomainForOperation(
 
 export function getRequiredWriteScopeForOperation(
   operation: AgentProposalOperationV1,
-): "write:entries" | "write:organization" {
-  return getProposalDomainForOperation(operation) === "organization"
-    ? "write:organization"
-    : "write:entries";
+): McpWriteProposalScopeV1 {
+  const domain = getProposalDomainForOperation(operation);
+  if (domain === "rules") {
+    return "write:rules";
+  }
+  return domain === "organization" ? "write:organization" : "write:entries";
 }
 
-export function getRequiredReadScopeForOperation(
+export function getRequiredReadScopesForOperation(
   operation: AgentProposalOperationV1,
-): "read:timeline" | "read:organization" {
-  return getProposalDomainForOperation(operation) === "organization"
-    ? "read:organization"
-    : "read:timeline";
+): readonly McpBaseReadScopeV1[] {
+  const domain = getProposalDomainForOperation(operation);
+  if (domain === "rules") {
+    return ["read:rules", "read:timeline", "read:organization"];
+  }
+  return domain === "organization" ? ["read:organization"] : ["read:timeline"];
+}
+
+function redactStoredExplanationPatterns(
+  explanation: McpSpanAssignmentExplanationV1,
+): McpSpanAssignmentExplanationV1 {
+  const redactField = (
+    field: McpSpanAssignmentExplanationV1["project"],
+  ): McpSpanAssignmentExplanationV1["project"] => {
+    const matchedConditions = field.matchedConditions.map((cond) => ({
+      field: cond.field,
+      operator: cond.operator,
+      pattern: null,
+      patternRedacted: true,
+      summary: `${cond.field} ${cond.operator} [redacted]`,
+    }));
+    let reason = field.reason;
+    if (field.source === "rule") {
+      const count = matchedConditions.length;
+      const condLabel = count === 1 ? "1 condition" : `${String(count)} conditions`;
+      reason =
+        field.ruleName !== null
+          ? `Matched rule "${field.ruleName}" (${condLabel}; patterns redacted)`
+          : `Matched rule (${condLabel}; patterns redacted)`;
+    }
+    return {
+      ...field,
+      matchedConditions,
+      reason,
+    };
+  };
+  return {
+    project: redactField(explanation.project),
+    category: redactField(explanation.category),
+  };
+}
+
+function redactRulesPreviewForMcp(
+  rulesPreview: AgentRulesProposalPreviewV1,
+  allowRulePatterns: boolean,
+): AgentRulesProposalPreviewV1 {
+  if (allowRulePatterns) {
+    return rulesPreview;
+  }
+  return {
+    ...rulesPreview,
+    examples: rulesPreview.examples.map((example) => ({
+      ...example,
+      after: {
+        ...example.after,
+        explanation: redactStoredExplanationPatterns(example.after.explanation),
+      },
+    })),
+    proposedRules: rulesPreview.proposedRules.map((rule) => ({
+      ...rule,
+      conditions: rule.conditions.map((cond) => ({
+        field: cond.field,
+        operator: cond.operator,
+        value: null,
+        valueRedacted: true,
+        ...(cond.caseSensitive !== undefined ? { caseSensitive: cond.caseSensitive } : {}),
+      })),
+    })),
+  };
 }
 
 export function redactAgentProposalForMcp(
   proposal: AgentProposalRecordV1,
-  allowNotes: boolean,
+  policy: { readonly allowNotes: boolean; readonly allowRulePatterns: boolean },
 ): AgentProposalRecordV1 {
-  if (allowNotes) {
-    return {
-      ...proposal,
-      preview: {
-        ...proposal.preview,
-        noteRedacted: false,
-      },
-    };
-  }
+  const redactedRulesPreview =
+    proposal.preview.rulesPreview !== undefined
+      ? redactRulesPreviewForMcp(proposal.preview.rulesPreview, policy.allowRulePatterns)
+      : undefined;
+
   return {
     ...proposal,
     preview: {
       ...proposal.preview,
-      proposedNote: null,
-      noteRedacted: true,
+      ...(policy.allowNotes
+        ? { noteRedacted: false }
+        : { proposedNote: null, noteRedacted: true }),
+      ...(redactedRulesPreview !== undefined ? { rulesPreview: redactedRulesPreview } : {}),
     },
   };
 }
@@ -583,6 +664,15 @@ function executeProposalCommand(
         },
         nowIso,
       );
+    case "replace-rules":
+      return executeReplaceRules(
+        backend,
+        {
+          rules: request.payload.rules,
+          expectedRevision,
+        },
+        nowIso,
+      );
   }
 }
 
@@ -684,6 +774,47 @@ function canonicalizeSemanticPayload(
   } else if (operation === "split-entry") {
     result["secondLabel"] ??= null;
     result["secondNote"] ??= null;
+  } else if (operation === "replace-rules") {
+    const query = result["query"];
+    if (typeof query === "object" && query !== null && "kind" in query) {
+      const typed = query as Record<string, unknown>;
+      if (typed["kind"] === "half-open-range") {
+        result["query"] = {
+          ...typed,
+          start: normalizeOptionalIso(typed["start"]),
+          end: normalizeOptionalIso(typed["end"]),
+        };
+      }
+    }
+    const rawRules = result["rules"];
+    if (Array.isArray(rawRules)) {
+      const normalizedRules = rawRules
+        .map((item) => {
+          const r = item as Record<string, unknown>;
+          const rawConds = Array.isArray(r["conditions"]) ? r["conditions"] : [];
+          return {
+            id: typeof r["id"] === "string" ? r["id"].trim() : "",
+            name: typeof r["name"] === "string" ? r["name"].trim() : "",
+            enabled: r["enabled"] === true,
+            priority: typeof r["priority"] === "number" ? r["priority"] : 0,
+            matchMode: r["matchMode"],
+            projectId: r["projectId"] ?? null,
+            categoryId: r["categoryId"] ?? null,
+            conditions: rawConds.map((c) => {
+              const cond = c as Record<string, unknown>;
+              return {
+                field: cond["field"],
+                operator: cond["operator"],
+                value: typeof cond["value"] === "string" ? cond["value"].trim() : "",
+                caseSensitive: cond["caseSensitive"] === true,
+              };
+            }),
+          };
+        })
+        .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id));
+      result["rules"] = normalizedRules;
+    }
+    delete result["maxExamples"];
   }
   return result;
 }
@@ -808,6 +939,7 @@ function buildProposalPreview(
   source: MutationBackend,
   request: CreateAgentProposalRequestV1,
   dryRunResult: RepositoryMutationResult,
+  rulesDryRun?: PrecomputedRulesDryRun,
 ): AgentProposalPreviewV1 {
   const changes: AgentProposalPreviewFieldV1[] = [];
   let summary = "";
@@ -818,6 +950,7 @@ function buildProposalPreview(
   let proposedNote: string | null = null;
   let conflicts: readonly EntryConflictSummaryV1[] = [];
   let conflictResolution: AgentProposalPreviewV1["conflictResolution"] = null;
+  let rulesPreview: AgentRulesProposalPreviewV1 | undefined;
 
   switch (request.operation) {
     case "create-entry": {
@@ -1189,6 +1322,114 @@ function buildProposalPreview(
       summary = `Update global category "${targetLabel}"`;
       break;
     }
+    case "replace-rules": {
+      if (rulesDryRun === undefined) {
+        throw new RangeError(
+          "A read-only dry-run rules preview is required before proposing a ruleset revision.",
+        );
+      }
+      const existingCount = source.listRules().length;
+      const nextRules = dryRunResult.rules ?? [];
+      const nextCount = nextRules.length;
+      deviceId = rulesDryRun.deviceId;
+      targetLabel = nextCount === 1 ? "1 assignment rule" : `${String(nextCount)} assignment rules`;
+      affectedRange = {
+        start: rulesDryRun.range.start,
+        end: rulesDryRun.range.end,
+        durationMs: rulesDryRun.range.durationMs,
+      };
+      const projectedExamples: McpRulesetPreviewExampleV1[] = rulesDryRun.examples.map((ex) => {
+        const redactedExp = redactMcpSpanAssignmentExplanation(ex.after.explanation, true);
+        return {
+          start: ex.start,
+          end: ex.end,
+          durationMs: ex.durationMs,
+          app: ex.app,
+          ...(ex.site !== undefined ? { site: ex.site } : {}),
+          before: ex.before,
+          after: {
+            projectId: ex.after.projectId,
+            categoryId: ex.after.categoryId,
+            projectSource: ex.after.projectSource,
+            categorySource: ex.after.categorySource,
+            projectRuleId: ex.after.projectRuleId,
+            categoryRuleId: ex.after.categoryRuleId,
+            explanation: {
+              project: {
+                ...redactedExp.project,
+                matchedConditions: [...redactedExp.project.matchedConditions],
+              },
+              category: {
+                ...redactedExp.category,
+                matchedConditions: [...redactedExp.category.matchedConditions],
+              },
+            },
+          },
+          changedFields: [...ex.changedFields],
+          blockedByManualOverride: { ...ex.blockedByManualOverride },
+        };
+      });
+      const proposedRules: McpProposedRuleSummaryV1[] = nextRules.map((rule) => ({
+        id: rule.id,
+        name: rule.name,
+        enabled: rule.enabled,
+        priority: rule.priority,
+        matchMode: rule.matchMode,
+        conditions: rule.conditions.map((cond) => ({
+          field: cond.field,
+          operator: cond.operator,
+          value: cond.value,
+          valueRedacted: false,
+          ...(cond.caseSensitive !== undefined ? { caseSensitive: cond.caseSensitive } : {}),
+        })),
+        projectId: rule.projectId,
+        projectName: rule.projectId !== null ? lookupProjectName(source, rule.projectId) : null,
+        categoryId: rule.categoryId,
+        categoryName: rule.categoryId !== null ? lookupCategoryName(source, rule.categoryId) : null,
+      }));
+      rulesPreview = {
+        reportingTimeZone: rulesDryRun.reportingTimeZone,
+        deviceId: rulesDryRun.deviceId,
+        range: rulesDryRun.range,
+        sampleEvidenceHash: rulesDryRun.sampleEvidenceHash,
+        scopeWarning: RULES_APPLY_SCOPE_WARNING,
+        summary: {
+          ...rulesDryRun.summary,
+          ruleMatchCounts: [...rulesDryRun.summary.ruleMatchCounts],
+        },
+        examples: projectedExamples,
+        proposedRules,
+      };
+      const ruleWord = nextCount === 1 ? "rule" : "rules";
+      const existingWord = existingCount === 1 ? "rule" : "rules";
+      const changedWord = rulesDryRun.summary.changedSpanCount === 1 ? "span" : "spans";
+      const overrideWord =
+        rulesDryRun.summary.manualOverrideConflictCount === 1 ? "override" : "overrides";
+      changes.push(
+        {
+          field: "rulesCount",
+          before: `${String(existingCount)} ${existingWord}`,
+          after: `${String(nextCount)} ${ruleWord}`,
+        },
+        {
+          field: "matchedSpans",
+          before: null,
+          after: `${String(rulesDryRun.summary.matchedSpanCount)} of ${String(rulesDryRun.summary.totalActiveSpans)} sampled`,
+        },
+        {
+          field: "changedSpans",
+          before: null,
+          after: `${String(rulesDryRun.summary.changedSpanCount)} (${String(rulesDryRun.summary.changedProjectCount)} project · ${String(rulesDryRun.summary.changedCategoryCount)} category)`,
+        },
+        {
+          field: "manualOverrideConflicts",
+          before: null,
+          after: `${String(rulesDryRun.summary.manualOverrideConflictCount)} (manual overrides preserved)`,
+        },
+      );
+      summary = `Replace assignment ruleset (${String(nextCount)} ${ruleWord}): ${String(rulesDryRun.summary.changedSpanCount)} changed ${changedWord}, ${String(rulesDryRun.summary.manualOverrideConflictCount)} manual ${overrideWord} preserved on ${deviceId}`;
+      break;
+    }
   }
 
   return {
@@ -1203,6 +1444,7 @@ function buildProposalPreview(
     conflicts: [...conflicts],
     conflictResolution,
     rawActivityWatchImmutable: true,
+    ...(rulesPreview !== undefined ? { rulesPreview } : {}),
   };
 }
 
@@ -1271,6 +1513,7 @@ export function executeCreateAgentProposal(
       domain,
       operation: command.request.operation,
       baseRevision: currentRevision,
+      sampleEvidenceHash: command.rulesDryRun?.sampleEvidenceHash ?? null,
       request: {
         ...semanticRequestRest,
         payload: semanticPayload,
@@ -1295,6 +1538,14 @@ export function executeCreateAgentProposal(
     throw new StorageProposalQueueFullError(MCP_MAX_PENDING_PROPOSALS);
   }
 
+  if (
+    command.request.operation === "replace-rules" &&
+    command.rulesDryRun !== undefined &&
+    command.rulesDryRun.baseRevision !== currentRevision
+  ) {
+    throw new StorageRevisionConflictError(command.rulesDryRun.baseRevision, currentRevision);
+  }
+
   // Dry-run against a cloned in-memory view of the current repository state (zero persistent writes!)
   const dryRunBackend = createDryRunMutationBackend(mutationBackend);
   const dryRunResult = executeProposalCommand(
@@ -1303,13 +1554,27 @@ export function executeCreateAgentProposal(
     currentRevision,
     nowIso,
   );
-  const preview = buildProposalPreview(mutationBackend, command.request, dryRunResult);
+  const preview = buildProposalPreview(
+    mutationBackend,
+    command.request,
+    dryRunResult,
+    command.rulesDryRun,
+  );
   if (preview.conflicts.length > MCP_MAX_PREVIEW_CONFLICTS) {
     throw new RangeError(
       `Proposed edit overlaps ${String(preview.conflicts.length)} saved entries, exceeding the ${String(MCP_MAX_PREVIEW_CONFLICTS)}-conflict preview limit. Narrow the interval before proposing.`,
     );
   }
   const validatedPreview = agentProposalPreviewV1Schema.parse(preview);
+
+  // Enforce a strict byte limit on stored proposal JSON BEFORE persisting so oversized
+  // payloads can never commit ghost proposals or breach the 256 KiB MCP response cap.
+  const serializedProposalBytes =
+    Buffer.byteLength(JSON.stringify(command.request), "utf8") +
+    Buffer.byteLength(JSON.stringify(validatedPreview), "utf8");
+  if (serializedProposalBytes > MCP_MAX_PROPOSAL_STORED_BYTES) {
+    throw new StorageProposalTooLargeError(MCP_MAX_PROPOSAL_STORED_BYTES);
+  }
 
   const ttlMs = command.ttlMs ?? MCP_DEFAULT_PROPOSAL_TTL_MS;
   const expiresAt = new Date(nowMs + ttlMs).toISOString();
@@ -1591,6 +1856,20 @@ export function createAgentProposalRepositoryMethods(
     getAgentProposal(proposalId: string): AgentProposalRecordV1 | null {
       const found = proposalBackend.getProposalById(proposalId);
       return found !== undefined ? toPublicProposalRecord(found, now().getTime()) : null;
+    },
+    getAgentProposalSampleBinding(proposalId: string): AgentProposalSampleBinding | null {
+      const found = proposalBackend.getProposalById(proposalId);
+      if (
+        found === undefined ||
+        found.command.operation !== "replace-rules" ||
+        found.preview.rulesPreview === undefined
+      ) {
+        return null;
+      }
+      return {
+        query: found.command.payload.query,
+        sampleEvidenceHash: found.preview.rulesPreview.sampleEvidenceHash,
+      };
     },
     approveAgentProposal(
       proposalId: string,

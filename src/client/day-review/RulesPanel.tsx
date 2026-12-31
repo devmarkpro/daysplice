@@ -1,16 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type {
-  AssignmentRuleConditionV1,
-  AssignmentRuleDraftInputV1,
-  AssignmentRuleFieldV1,
-  AssignmentRuleOperatorV1,
-  AssignmentRuleV1,
-  CategoryV1,
-  PreviewRulesRequestV1,
-  ProjectV1,
-  ReplaceRulesRequestV1,
-  RulesPreviewResponseV1,
-  RulesResponseV1,
+import {
+  RULES_APPLY_SCOPE_WARNING,
+  type AssignmentRuleConditionV1,
+  type AssignmentRuleDraftInputV1,
+  type AssignmentRuleFieldV1,
+  type AssignmentRuleOperatorV1,
+  type AssignmentRuleV1,
+  type CategoryV1,
+  type PreviewRulesRequestV1,
+  type ProjectV1,
+  type ReplaceRulesRequestV1,
+  type RulesPreviewResponseV1,
+  type RulesResponseV1,
 } from "../../contracts/index.ts";
 import {
   ASSIGNMENT_RULE_FIELDS,
@@ -1241,11 +1242,7 @@ export function RulesPanel({
 
       <div className={styles.noticeBanner} role="note" data-testid="rules-scope-explanation">
         <DayReviewIcon name="info" />
-        <span>
-          <strong>Preview dates limit the sample only.</strong> Applying updates the live ruleset
-          for all history and future activity. <strong>Undo</strong> in the toolbar restores the
-          previous revision and preserves manual overrides.
-        </span>
+        <span>{RULES_APPLY_SCOPE_WARNING}</span>
       </div>
 
       {loadState === "loading" && (

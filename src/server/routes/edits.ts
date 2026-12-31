@@ -58,23 +58,22 @@ import {
   type RulesResponseV1,
   type UiAgentProposalsResponseV1,
 } from "../../contracts/index.ts";
-import {
-  createDefaultGlobalCategories,
-  previewAssignmentRuleset,
-} from "../../domain/index.ts";
+import { createDefaultGlobalCategories } from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { McpTokenManager, UiSessionManager } from "../auth/index.ts";
-import type {
-  RepositoryMutationResult,
-  TimelineStorageRepository,
+import {
+  constantTimeHexEqual,
+  type RepositoryMutationResult,
+  type TimelineStorageRepository,
 } from "../storage/index.ts";
 import {
+  computeRulesDryRunPreview,
   getOptionalWebIncompleteRangesField,
-  readDeviceEditStateForRange,
   readEditedTimelineForQuery,
-  readObservedEvidenceForQuery,
+  sendAdapterError,
   sendInvalidRequest,
   sendStorageError,
+  verifyLiveSampleEvidenceHash,
 } from "./routeHelpers.ts";
 
 export interface EditRouteOptions {
@@ -253,50 +252,28 @@ async function handlePreviewRules(
     return sendInvalidRequest(reply, "Invalid rules preview payload.");
   }
 
-  const evidenceRead = await readObservedEvidenceForQuery(parsed.data.query, reply, options);
-  if (!evidenceRead.ok) {
-    return evidenceRead.reply;
+  const computed = await computeRulesDryRunPreview(
+    {
+      query: parsed.data.query,
+      rules: parsed.data.rules,
+      ...(parsed.data.maxExamples !== undefined ? { maxExamples: parsed.data.maxExamples } : {}),
+    },
+    reply,
+    options,
+  );
+  if (!computed.ok) {
+    return computed.reply;
   }
-
-  // Strictly read-only: NEVER calls getRepositoryForWrite() or modifies storage.
-  const repo = options.getRepositoryForRead();
-  const deviceState = readDeviceEditStateForRange(repo, evidenceRead.deviceId, {
-    start: evidenceRead.resolvedRange.rangeStart,
-    end: evidenceRead.resolvedRange.rangeEnd,
-  });
-  const currentRules = repo !== null ? repo.listRules().rules : [];
-
-  const preview = previewAssignmentRuleset({
-    query: evidenceRead.domainQuery,
-    windowEvents: evidenceRead.evidence.windowEvents,
-    idleEvents: evidenceRead.evidence.idleEvents,
-    ...(evidenceRead.evidence.webEvents !== undefined
-      ? { webEvents: evidenceRead.evidence.webEvents }
-      : {}),
-    uncertainIdleRanges: evidenceRead.uncertainIdleRanges,
-    currentRules,
-    candidateRules: parsed.data.rules,
-    entries: deviceState.entries,
-    hiddenSpans: deviceState.hiddenSpans,
-    fieldOverrides: deviceState.fieldOverrides,
-    projects: deviceState.projects,
-    categories: deviceState.categories,
-    ...(parsed.data.maxExamples !== undefined ? { maxExamples: parsed.data.maxExamples } : {}),
-  });
 
   return parseRulesPreviewResponseV1({
     contractVersion: CONTRACT_VERSION,
-    reportingTimeZone: options.reportingTimeZone,
-    deviceId: evidenceRead.deviceId,
-    baseRevision: deviceState.revision,
-    range: {
-      start: evidenceRead.resolvedRange.rangeStart,
-      end: evidenceRead.resolvedRange.rangeEnd,
-      durationMs: evidenceRead.resolvedRange.rangeDurationMs,
-    },
-    validation: preview.validation,
-    summary: preview.summary,
-    examples: preview.examples,
+    reportingTimeZone: computed.dryRun.reportingTimeZone,
+    deviceId: computed.dryRun.deviceId,
+    baseRevision: computed.dryRun.baseRevision,
+    range: computed.dryRun.range,
+    validation: computed.preview.validation,
+    summary: computed.dryRun.summary,
+    examples: [...computed.dryRun.examples],
   });
 }
 
@@ -369,7 +346,14 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
           continue;
         }
         seenIds.add(item.id);
-        mergedProposals.push(item);
+        // Strip heavy rulesPreview examples/proposedRules from resolved history rows so periodic
+        // UI badge polling stays lightweight while pending cards keep full review details.
+        if (item.status !== "pending" && item.preview.rulesPreview !== undefined) {
+          const { rulesPreview: _omittedResolvedPreview, ...compactPreview } = item.preview;
+          mergedProposals.push({ ...item, preview: compactPreview });
+        } else {
+          mergedProposals.push(item);
+        }
         if (mergedProposals.length >= MCP_MAX_CATALOG_LIMIT) {
           break;
         }
@@ -817,21 +801,74 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
         try {
           const repo = await options.getRepositoryForWrite();
           const existing = repo.getAgentProposal(proposalId);
+          const checkTokenActive = (): FastifyReply | null => {
+            if (
+              existing !== null &&
+              existing.status === "pending" &&
+              options.mcpTokens !== undefined &&
+              !options.mcpTokens.isTokenActive(existing.tokenId)
+            ) {
+              return reply.code(403).send(
+                parseApiErrorResponseV1({
+                  contractVersion: CONTRACT_VERSION,
+                  code: "forbidden",
+                  message:
+                    "The MCP token that created this proposal has been revoked or expired. Reject the proposal instead.",
+                }),
+              );
+            }
+            return null;
+          };
+
+          const preTokenError = checkTokenActive();
+          if (preTokenError !== null) {
+            return preTokenError;
+          }
+
+          // For rule revision proposals, verify sampled ActivityWatch input evidence has not drifted
+          // when the proposal is pending, previewHash matches, and storage revision matches.
           if (
             existing !== null &&
             existing.status === "pending" &&
-            options.mcpTokens !== undefined &&
-            options.mcpTokens.getTokenCount() > 0 &&
-            !options.mcpTokens.isTokenActive(existing.tokenId)
+            existing.operation === "replace-rules" &&
+            constantTimeHexEqual(parsed.data.previewHash, existing.previewHash) &&
+            parsed.data.expectedRevision === existing.baseRevision &&
+            repo.getState().currentRevision === existing.baseRevision
           ) {
-            return reply.code(403).send(
-              parseApiErrorResponseV1({
-                contractVersion: CONTRACT_VERSION,
-                code: "forbidden",
-                message:
-                  "The MCP token that created this proposal has been revoked or expired. Reject the proposal instead.",
-              }),
+            const sampleBinding = repo.getAgentProposalSampleBinding(proposalId);
+            if (sampleBinding === null) {
+              return reply.code(409).send(
+                parseApiErrorResponseV1({
+                  contractVersion: CONTRACT_VERSION,
+                  code: "revision-conflict",
+                  message:
+                    "Rule proposal is missing its sampled activity binding and cannot be verified. Reject and request a fresh preview.",
+                }),
+              );
+            }
+            const freshness = await verifyLiveSampleEvidenceHash(
+              sampleBinding.query,
+              sampleBinding.sampleEvidenceHash,
+              reply,
+              options,
             );
+            if (!freshness.ok) {
+              if (freshness.kind === "adapter-error") {
+                return sendAdapterError(reply, freshness.error);
+              }
+              return reply.code(409).send(
+                parseApiErrorResponseV1({
+                  contractVersion: CONTRACT_VERSION,
+                  code: "revision-conflict",
+                  message: freshness.message,
+                }),
+              );
+            }
+            // Re-verify token activity after async ActivityWatch verification
+            const postTokenError = checkTokenActive();
+            if (postTokenError !== null) {
+              return postTokenError;
+            }
           }
           const result = repo.approveAgentProposal(proposalId, {
             previewHash: parsed.data.previewHash,
