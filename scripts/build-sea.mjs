@@ -254,14 +254,14 @@ async function main() {
   });
 
   if (process.platform === "darwin") {
-    process.stdout.write("Applying macOS ad-hoc code signature (codesign --sign - --force)...\n");
-    execFileSync("codesign", ["--sign", "-", "--force", OUTPUT_BINARY_PATH], {
+    process.stdout.write("Applying macOS ad-hoc code signature (/usr/bin/codesign --sign - --force)...\n");
+    execFileSync("/usr/bin/codesign", ["--sign", "-", "--force", OUTPUT_BINARY_PATH], {
       stdio: "inherit",
     });
   }
 
   if (process.platform !== "win32") {
-    fs.chmodSync(OUTPUT_BINARY_PATH, 0o755);
+    fs.chmodSync(OUTPUT_BINARY_PATH, 0o700);
   }
 
   const digest = sha256File(OUTPUT_BINARY_PATH);
