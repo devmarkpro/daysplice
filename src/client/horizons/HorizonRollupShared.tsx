@@ -295,7 +295,13 @@ export function HorizonStackedBarChart({
                   onKeyDown={(event) => handleKeyDown(event, idx)}
                 >
                   {item.hasCoverageGap && (
-                    <span className={styles.sharedCoverageCap} aria-hidden="true" />
+                    <span
+                      className={styles.sharedCoverageCap}
+                      style={{
+                        bottom: `calc(${String(heightPct)}% + var(--ds-space-half))`,
+                      }}
+                      aria-hidden="true"
+                    />
                   )}
                   {item.filteredActiveMs > 0 && (
                     <span

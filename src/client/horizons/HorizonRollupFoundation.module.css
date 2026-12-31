@@ -659,6 +659,7 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: flex-end;
+  padding-top: calc(var(--ds-space-tight) + var(--ds-space-1));
   padding-bottom: var(--ds-text-body-line);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-compact-size);
@@ -677,6 +678,7 @@
 .sharedChartGridLines {
   position: relative;
   height: var(--ds-quarter-trend-height);
+  margin-top: calc(var(--ds-space-tight) + var(--ds-space-1));
   border-bottom: 1px solid var(--ds-edge-strong);
   background-image:
     linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px),
@@ -699,17 +701,19 @@
 }
 
 .sharedBarButton {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: stretch;
   height: 100%;
   padding: 0 var(--ds-space-half);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--ds-radius-swatch) var(--ds-radius-swatch) 0 0;
   background: transparent;
   cursor: pointer;
   min-width: 0;
+  box-sizing: border-box;
 }
 
 .sharedBarButton:hover {
@@ -717,7 +721,7 @@
 }
 
 .sharedBarButton[data-selected="true"] {
-  border: var(--ds-selection);
+  box-shadow: inset 0 0 0 2px var(--ds-accent-apricot);
   background-color: var(--ds-soft-accent);
 }
 
@@ -727,9 +731,11 @@
 }
 
 .sharedCoverageCap {
-  width: 100%;
+  position: absolute;
+  left: var(--ds-space-half);
+  right: var(--ds-space-half);
   height: var(--ds-space-tight);
-  margin-bottom: var(--ds-space-half);
+  box-sizing: border-box;
   border-radius: var(--ds-space-half);
   border: 1px dashed var(--ds-accent-apricot);
   background-image: repeating-linear-gradient(
@@ -739,12 +745,13 @@
     var(--ds-bg-ink) var(--ds-space-half),
     var(--ds-bg-ink) var(--ds-space-1)
   );
-  flex: none;
+  pointer-events: none;
 }
 
 .sharedStackColumn {
   display: flex;
   flex-direction: column-reverse;
+  flex: none;
   width: 100%;
   min-height: var(--ds-radius-swatch);
   border-radius: var(--ds-space-half) var(--ds-space-half) 0 0;
@@ -817,11 +824,14 @@
 
   .sharedBarButton {
     padding: 0;
-    border: 0;
+  }
+
+  .sharedCoverageCap {
+    left: 0;
+    right: 0;
   }
 
   .sharedBarButton[data-selected="true"] {
-    border: 0;
     box-shadow: inset 0 0 0 1px var(--ds-accent-apricot);
   }
 }
