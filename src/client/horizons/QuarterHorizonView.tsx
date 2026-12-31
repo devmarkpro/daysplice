@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { RollupSummaryResponseV1 } from "../../contracts/index.ts";
+import { useMemo, useState } from "react";
+import type { RollupGranularityV1, RollupSummaryResponseV1 } from "../../contracts/index.ts";
 import {
   buildQuarterViewModel,
   formatDurationMs,
@@ -13,21 +13,23 @@ import {
   HorizonBreakdownSection,
   HorizonColorLegend,
   HorizonCoverageBanner,
-  HorizonDailyTable,
-  HorizonGroupedPeriodTable,
   HorizonInspectorMetricsAndBreakdowns,
+  HorizonPeriodTableSection,
+  HorizonPresentationSwitches,
   HorizonSegmentList,
+  HorizonStackedBarChart,
   HorizonStackedStrip,
   HorizonSummaryStrip,
-  buildMonthlyTableRows,
-  buildWeeklyTableRows,
   formatCoverageGapLabel,
+  formatSignedDurationDelta,
+  parseSafeFourDigitYear,
   segmentColorVar,
+  type StackedBarChartItem,
 } from "./HorizonRollupShared.tsx";
 import styles from "./QuarterHorizonView.module.css";
 
 export type QuarterDisplayMode = "visual" | "table";
-export type QuarterTableTab = "week" | "month" | "day";
+export type QuarterTableTab = RollupGranularityV1;
 
 export interface QuarterHorizonViewProps {
   readonly rollup: RollupSummaryResponseV1;
@@ -42,12 +44,6 @@ export interface QuarterHorizonViewProps {
   readonly onOpenWeek: (localDate: string) => void;
   readonly onOpenMonth: (monthKey: string) => void;
   readonly onOpenQuarter: (quarterKey: string) => void;
-}
-
-function formatSignedDurationDelta(deltaMs: number): string {
-  if (deltaMs === 0) return "0m";
-  const prefix = deltaMs > 0 ? "+" : "−";
-  return `${prefix}${formatDurationMs(Math.abs(deltaMs))}`;
 }
 
 export function QuarterHorizonView({
@@ -73,7 +69,6 @@ export function QuarterHorizonView({
     readonly yearText: string;
     readonly quarterNum: 1 | 2 | 3 | 4;
   } | null>(null);
-  const weekBarRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const quarterKey =
     rollup.query.horizon === "quarter"
@@ -114,13 +109,8 @@ export function QuarterHorizonView({
       : model.quarter;
 
   function commitQuarterDraft(): void {
-    const trimmed = yearDraft.trim();
-    if (!/^\d{4}$/.test(trimmed)) {
-      setPickerDraft(null);
-      return;
-    }
-    const parsedYear = Number(trimmed);
-    if (parsedYear < 2 || parsedYear > 9998) {
+    const parsedYear = parseSafeFourDigitYear(yearDraft);
+    if (parsedYear === null) {
       setPickerDraft(null);
       return;
     }
@@ -143,35 +133,25 @@ export function QuarterHorizonView({
       ? (model.weeks.find((w) => w.weekKey === selectedWeekKey) ?? null)
       : null;
 
-  function selectWeek(weekKey: string, focusBar = false): void {
-    setSelectionState({ scope, weekKey });
-    if (focusBar) {
-      weekBarRefs.current.get(weekKey)?.focus();
-    }
-  }
-
-  function handleWeekKeyDown(event: KeyboardEvent<HTMLButtonElement>, idx: number): void {
-    const weeks = model.weeks;
-    if (weeks.length === 0) return;
-
-    let targetKey: string | null;
-    if (event.key === "ArrowRight") {
-      targetKey = weeks[Math.min(weeks.length - 1, idx + 1)]?.weekKey ?? null;
-    } else if (event.key === "ArrowLeft") {
-      targetKey = weeks[Math.max(0, idx - 1)]?.weekKey ?? null;
-    } else if (event.key === "Home") {
-      targetKey = weeks[0]?.weekKey ?? null;
-    } else if (event.key === "End") {
-      targetKey = weeks[weeks.length - 1]?.weekKey ?? null;
-    } else {
-      return;
-    }
-
-    if (targetKey !== null) {
-      event.preventDefault();
-      selectWeek(targetKey, true);
-    }
-  }
+  const weekChartItems: StackedBarChartItem[] = model.weeks.map((week, idx) => {
+    const topSeg = week.dominantSegment;
+    return {
+      key: week.weekKey,
+      tickLabel: week.weekKey.slice(5),
+      isMajorTick: idx % 2 === 0,
+      filteredActiveMs: week.filteredActiveMs,
+      hasCoverageGap: week.hasCoverageGap,
+      segments: week.segments,
+      testId: `quarter-week-bar-${week.weekKey}`,
+      ariaLabel: `${week.weekKey} (${week.clippedStartDate} to ${week.clippedEndDate}): ${
+        week.filteredActiveMs > 0
+          ? `${formatDurationMs(week.filteredActiveMs)} active${
+              topSeg !== null ? `, top ${topSeg.name}` : ""
+            }`
+          : "no active time"
+      }${week.hasCoverageGap ? ", partial or unknown coverage" : ""}`,
+    };
+  });
 
   const hasCoverageGap = model.weeks.some((w) => w.hasCoverageGap);
   const averageWeekMeta =
@@ -185,24 +165,24 @@ export function QuarterHorizonView({
     <>
       <div className={baseStyles.controlsPanel}>
         <div className={baseStyles.controlsRow}>
-          <div className={styles.controlsMetaGroup}>
+          <div className={baseStyles.controlsMetaGroup}>
             <p className={baseStyles.metaText}>
               {rollup.range.startDate} to {rollup.range.endDate} · {String(rollup.range.dayCount)}{" "}
               days · {rollup.reportingTimeZone}
             </p>
             <form
-              className={styles.quarterPickerForm}
+              className={baseStyles.pickerForm}
               onSubmit={(event) => {
                 event.preventDefault();
                 commitQuarterDraft();
               }}
             >
-              <label className={styles.pickerLabel}>
+              <label className={baseStyles.pickerLabel}>
                 <span>Year</span>
                 <input
                   type="text"
                   inputMode="numeric"
-                  className={styles.yearInput}
+                  className={baseStyles.yearInput}
                   aria-label="Jump to quarter year"
                   value={yearDraft}
                   onChange={(event) =>
@@ -214,10 +194,10 @@ export function QuarterHorizonView({
                   }
                 />
               </label>
-              <label className={styles.pickerLabel}>
+              <label className={baseStyles.pickerLabel}>
                 <span>Quarter</span>
                 <select
-                  className={styles.quarterSelect}
+                  className={baseStyles.periodSelect}
                   aria-label="Jump to quarter"
                   value={String(quarterNumDraft)}
                   onChange={(event) =>
@@ -245,37 +225,14 @@ export function QuarterHorizonView({
             ))}
           </div>
 
-          <div className={styles.controlsSwitchGroup}>
-            <div className={baseStyles.modeSwitch} role="group" aria-label="Quarter color key">
-              {(["category", "project"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={colorBy === key}
-                  onClick={() => onChangeColorBy(key)}
-                >
-                  {key === "category" ? "Category" : "Project"}
-                </button>
-              ))}
-            </div>
-
-            <div className={baseStyles.modeSwitch} role="group" aria-label="Quarter display mode">
-              <button
-                type="button"
-                aria-pressed={displayMode === "visual"}
-                onClick={() => onChangeDisplayMode("visual")}
-              >
-                Charts + table
-              </button>
-              <button
-                type="button"
-                aria-pressed={displayMode === "table"}
-                onClick={() => onChangeDisplayMode("table")}
-              >
-                Table only
-              </button>
-            </div>
-          </div>
+          <HorizonPresentationSwitches
+            labelPrefix="Quarter"
+            visualLabel="Charts + table"
+            colorBy={colorBy}
+            displayMode={displayMode}
+            onChangeColorBy={onChangeColorBy}
+            onChangeDisplayMode={onChangeDisplayMode}
+          />
         </div>
       </div>
 
@@ -298,9 +255,9 @@ export function QuarterHorizonView({
                 </p>
               </div>
               {(busiestMonth !== null || busiestWeek !== null) && (
-                <div className={styles.rhythmPills}>
+                <div className={baseStyles.rhythmPills}>
                   {busiestMonth !== null && (
-                    <span className={styles.rhythmStat}>
+                    <span className={baseStyles.rhythmStat}>
                       <span>Busiest month:</span>
                       <strong>
                         {formatLocalMonthLabel(busiestMonth.monthKey, rollup.reportingTimeZone)} (
@@ -309,7 +266,7 @@ export function QuarterHorizonView({
                     </span>
                   )}
                   {busiestWeek !== null && (
-                    <span className={styles.rhythmStat}>
+                    <span className={baseStyles.rhythmStat}>
                       <span>Peak week:</span>
                       <strong>
                         {busiestWeek.weekKey} ({formatDurationMs(busiestWeek.filteredActiveMs)})
@@ -323,6 +280,7 @@ export function QuarterHorizonView({
             <div className={styles.monthColumnsGrid}>
               {model.months.map((month) => {
                 const monthLabel = formatLocalMonthLabel(month.monthKey, rollup.reportingTimeZone);
+                const gapLabel = formatCoverageGapLabel(month);
                 const momText =
                   month.deltaFromPrevMonthMs === null
                     ? null
@@ -337,29 +295,26 @@ export function QuarterHorizonView({
                 return (
                   <article
                     key={month.monthKey}
-                    className={styles.monthCard}
+                    className={baseStyles.periodCard}
                     data-testid={`quarter-month-card-${month.monthKey}`}
                     data-busiest={month.isBusiestMonth ? "true" : "false"}
                     data-coverage-gap={month.hasCoverageGap ? "true" : "false"}
                   >
-                    <div className={styles.monthCardTop}>
+                    <div className={baseStyles.periodCardTop}>
                       <div>
-                        <h3 className={styles.monthCardTitle}>{monthLabel}</h3>
+                        <h3 className={baseStyles.periodCardTitle}>{monthLabel}</h3>
                         <p className={baseStyles.metaText}>
                           {month.clippedStartDate} – {month.clippedEndDate}
                         </p>
                       </div>
-                      {(() => {
-                        const gapLabel = formatCoverageGapLabel(month);
-                        return gapLabel !== null ? (
-                          <span className={baseStyles.statusBadge} data-coverage="partial">
-                            {gapLabel}
-                          </span>
-                        ) : null;
-                      })()}
+                      {gapLabel !== null && (
+                        <span className={baseStyles.statusBadge} data-coverage="partial">
+                          {gapLabel}
+                        </span>
+                      )}
                     </div>
 
-                    <div className={styles.monthCardValueRow}>
+                    <div className={baseStyles.periodCardValueRow}>
                       <strong className={styles.monthCardTotal}>
                         {formatDurationMs(month.filteredActiveMs)}
                       </strong>
@@ -368,7 +323,7 @@ export function QuarterHorizonView({
                       </span>
                     </div>
 
-                    {momText !== null && <span className={styles.deltaChip}>{momText}</span>}
+                    {momText !== null && <span className={baseStyles.deltaChip}>{momText}</span>}
 
                     <HorizonStackedStrip
                       segments={month.segments}
@@ -381,7 +336,7 @@ export function QuarterHorizonView({
                       <p className={baseStyles.metaText}>No matching active time in this month.</p>
                     )}
 
-                    <div className={styles.monthCardFooter}>
+                    <div className={baseStyles.periodCardFooter}>
                       <span className={baseStyles.metaText}>
                         {String(month.activeDays)} / {String(month.dayCount)} active days
                       </span>
@@ -425,117 +380,24 @@ export function QuarterHorizonView({
               showCoverageGapKey={hasCoverageGap}
             />
 
-            <div className={styles.trendChartWrap}>
-              <div className={styles.trendYAxis} aria-hidden="true">
-                {[...model.weeklyAxis.ticksMs].reverse().map((tickMs) => (
-                  <span key={tickMs}>{tickMs === 0 ? "0m" : formatDurationMs(tickMs)}</span>
-                ))}
-              </div>
-              <div className={styles.trendPlotArea}>
-                <div className={styles.trendGridLines}>
-                  <div
-                    className={styles.trendBarsGrid}
-                    style={{
-                      gridTemplateColumns: `repeat(${String(model.weeks.length)}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {model.weeks.map((week, idx) => {
-                      const isSelected = week.weekKey === selectedWeekKey;
-                      const heightPct =
-                        week.filteredActiveMs > 0
-                          ? Math.min(100, (week.filteredActiveMs / model.weeklyAxis.axisMaxMs) * 100)
-                          : 0;
-                      const topSeg = week.dominantSegment;
-                      const barLabel = `${week.weekKey} (${week.clippedStartDate} to ${week.clippedEndDate}): ${
-                        week.filteredActiveMs > 0
-                          ? `${formatDurationMs(week.filteredActiveMs)} active${
-                              topSeg !== null ? `, top ${topSeg.name}` : ""
-                            }`
-                          : "no active time"
-                      }${week.hasCoverageGap ? ", partial or unknown coverage" : ""}`;
-
-                      return (
-                        <button
-                          key={week.weekKey}
-                          ref={(node) => {
-                            if (node !== null) {
-                              weekBarRefs.current.set(week.weekKey, node);
-                            } else {
-                              weekBarRefs.current.delete(week.weekKey);
-                            }
-                          }}
-                          type="button"
-                          className={styles.weekBarButton}
-                          data-testid={`quarter-week-bar-${week.weekKey}`}
-                          data-selected={isSelected ? "true" : "false"}
-                          aria-pressed={isSelected}
-                          aria-label={barLabel}
-                          tabIndex={isSelected ? 0 : -1}
-                          onClick={() => selectWeek(week.weekKey)}
-                          onKeyDown={(event) => handleWeekKeyDown(event, idx)}
-                        >
-                          {week.hasCoverageGap && (
-                            <span className={styles.weekCoverageCap} aria-hidden="true" />
-                          )}
-                          {week.filteredActiveMs > 0 && (
-                            <span
-                              className={styles.weekStackColumn}
-                              style={{ height: `${String(heightPct)}%` }}
-                              aria-hidden="true"
-                            >
-                              {week.segments.map((seg) => (
-                                <span
-                                  key={seg.key}
-                                  className={styles.weekSegment}
-                                  style={{
-                                    flexGrow: seg.durationMs,
-                                    backgroundColor: segmentColorVar(seg),
-                                  }}
-                                />
-                              ))}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div
-                  className={styles.trendXAxis}
-                  style={{
-                    gridTemplateColumns: `repeat(${String(model.weeks.length)}, minmax(0, 1fr))`,
-                  }}
-                  aria-hidden="true"
-                >
-                  {model.weeks.map((week, idx) => {
-                    const isMajorTick = idx % 2 === 0;
-                    const isSelected = week.weekKey === selectedWeekKey;
-                    const shortWeek = week.weekKey.slice(5); // "W01".."W53"
-                    return (
-                      <span
-                        key={week.weekKey}
-                        className={`${styles.trendXTick}${
-                          !isMajorTick ? ` ${styles.trendXTickMinor}` : ""
-                        }${isSelected ? ` ${styles.trendXTickSelected}` : ""}`}
-                      >
-                        {shortWeek}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <HorizonStackedBarChart
+              groupLabel="Weekly active duration momentum"
+              items={weekChartItems}
+              axis={model.weeklyAxis}
+              selectedKey={selectedWeekKey}
+              onSelectKey={(weekKey) => setSelectionState({ scope, weekKey })}
+            />
 
             {selectedWeek !== null && (
               <section
-                className={styles.weekInspector}
+                className={baseStyles.inspectorPanel}
                 aria-label="Selected week details"
                 data-testid="quarter-week-inspector"
               >
-                <div className={styles.inspectorHeader}>
+                <div className={baseStyles.inspectorHeader}>
                   <div>
-                    <div className={styles.inspectorTitleRow}>
-                      <h3 className={styles.inspectorTitle}>
+                    <div className={baseStyles.inspectorTitleRow}>
+                      <h3 className={baseStyles.inspectorTitle}>
                         {selectedWeek.weekKey} ({selectedWeek.clippedStartDate} –{" "}
                         {selectedWeek.clippedEndDate})
                       </h3>
@@ -556,7 +418,7 @@ export function QuarterHorizonView({
                       days · {String(selectedWeek.percent)}% of quarterly active time
                     </p>
                   </div>
-                  <div className={styles.inspectorActions}>
+                  <div className={baseStyles.inspectorActions}>
                     <button
                       type="button"
                       className={baseStyles.primaryActionButton}
@@ -701,62 +563,17 @@ export function QuarterHorizonView({
         </>
       )}
 
-      <section className={baseStyles.sectionCard} aria-label="Quarterly summary table">
-        <div className={baseStyles.sectionHeader}>
-          <div>
-            <h2 className={baseStyles.sectionTitle}>
-              {tableTab === "week"
-                ? "Weekly totals"
-                : tableTab === "month"
-                  ? "Monthly totals"
-                  : "Daily totals"}
-            </h2>
-            <p className={baseStyles.metaText}>
-              Accessible tabular summary reconciling every{" "}
-              {tableTab === "week"
-                ? "clipped ISO week"
-                : tableTab === "month"
-                  ? "calendar month"
-                  : "local calendar day"}{" "}
-              in this quarter.
-            </p>
-          </div>
-          <div className={baseStyles.modeSwitch} role="group" aria-label="Quarterly table grouping">
-            {(["week", "month", "day"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                aria-pressed={tableTab === tab}
-                onClick={() => onChangeTableTab(tab)}
-              >
-                {tab === "week" ? "Weekly" : tab === "month" ? "Monthly" : "Daily"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className={baseStyles.tableWrap}>
-          {tableTab === "week" ? (
-            <HorizonGroupedPeriodTable
-              tableLabel="Weekly rollup summary"
-              periodColumnLabel="Week"
-              rows={buildWeeklyTableRows(rollup, onOpenWeek)}
-            />
-          ) : tableTab === "month" ? (
-            <HorizonGroupedPeriodTable
-              tableLabel="Monthly rollup summary"
-              periodColumnLabel="Month"
-              rows={buildMonthlyTableRows(rollup, onOpenMonth)}
-            />
-          ) : (
-            <HorizonDailyTable
-              days={rollup.byDay}
-              reportingTimeZone={rollup.reportingTimeZone}
-              onOpenDay={onOpenDay}
-            />
-          )}
-        </div>
-      </section>
+      <HorizonPeriodTableSection
+        sectionLabel="Quarterly summary table"
+        groupAriaLabel="Quarterly table grouping"
+        tabs={["week", "month", "day"]}
+        activeTab={tableTab}
+        onChangeTab={onChangeTableTab}
+        rollup={rollup}
+        onOpenDay={onOpenDay}
+        onOpenWeek={onOpenWeek}
+        onOpenMonth={onOpenMonth}
+      />
 
       <HorizonBreakdownSection rollup={rollup} scope={scope} />
     </>

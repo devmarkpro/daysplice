@@ -152,7 +152,7 @@ export interface BuildMonthCalendarModelInput {
   readonly projects: readonly MonthCatalogItemLike[];
 }
 
-function getMondayFirstWeekdayIndex(isoDate: string): number {
+export function getMondayFirstWeekdayIndex(isoDate: string): number {
   const { year, month, day } = parseIsoDateParts(isoDate);
   const utc = new Date(0);
   utc.setUTCFullYear(year, month - 1, day);

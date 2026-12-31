@@ -1490,6 +1490,11 @@ export function DayReview({
             review.setDate(`${String(year).padStart(4, "0")}-${startMonth}-01`);
             review.setRangeView("quarter");
           }}
+          onOpenYear={(yearKey) => {
+            setHorizonReturnContext(null);
+            review.setDate(`${yearKey}-01-01`);
+            review.setRangeView("year");
+          }}
         />
       );
     }

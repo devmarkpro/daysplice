@@ -419,6 +419,20 @@ export {
   type StackedRollupSegment,
 } from "./monthView.ts";
 export {
+  YEAR_MONTH_SHORT_LABELS,
+  buildYearViewModel,
+  type AnnualHeatmapIntensityLevel,
+  type BuildYearViewModelInput,
+  type YearHeatmapColumn,
+  type YearHeatmapDayCell,
+  type YearHeatmapEmptySlot,
+  type YearHeatmapMonthMarker,
+  type YearHeatmapSlot,
+  type YearMonthColumnModel,
+  type YearQuarterCardModel,
+  type YearViewModel,
+} from "./yearView.ts";
+export {
   buildQuarterViewModel,
   type BuildQuarterViewModelInput,
   type QuarterAllocationMonthCell,

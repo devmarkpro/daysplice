@@ -255,6 +255,8 @@ export {
   ROLLUP_MAX_ATTRIBUTION_ROWS,
   ROLLUP_MAX_DAYS,
   ROLLUP_MAX_INCOMPLETE_RANGES,
+  ROLLUP_MAX_SAFE_YEAR,
+  ROLLUP_MIN_SAFE_YEAR,
   rollupAttributionRowV1Schema,
   rollupBucketCategorySliceV1Schema,
   rollupBucketProjectSliceV1Schema,

@@ -6,14 +6,6 @@
   min-width: 0;
 }
 
-.controlsSwitchGroup {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ds-space-2);
-  min-width: 0;
-}
-
 .monthPickerForm {
   display: inline-flex;
   align-items: center;
@@ -431,129 +423,6 @@
   filter: brightness(1.06);
 }
 
-/* Daily Stacked Breakdown Trend Chart */
-.trendChartWrap {
-  display: grid;
-  grid-template-columns: var(--ds-month-trend-axis-width) minmax(0, 1fr);
-  gap: var(--ds-space-2);
-  align-items: stretch;
-  min-width: 0;
-}
-
-.trendYAxis {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding-bottom: var(--ds-text-body-line);
-  color: var(--ds-text-secondary);
-  font-size: var(--ds-text-compact-size);
-  font-variant-numeric: tabular-nums;
-}
-
-.trendPlotArea {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.trendGridLines {
-  position: relative;
-  height: var(--ds-month-trend-height);
-  border-bottom: 1px solid var(--ds-edge-strong);
-  background-image:
-    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--ds-divider-quiet) 1px, transparent 1px);
-  background-size: 100% 50%, 100% 100%;
-  background-repeat: repeat-y, no-repeat;
-}
-
-.trendBarsGrid {
-  display: grid;
-  height: 100%;
-  gap: var(--ds-radius-swatch);
-  align-items: end;
-  padding: 0 var(--ds-space-half);
-}
-
-.trendBarButton {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: stretch;
-  height: 100%;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--ds-radius-swatch) var(--ds-radius-swatch) 0 0;
-  background: transparent;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.trendBarButton:hover {
-  background: var(--ds-divider-quiet);
-}
-
-.trendBarButton[data-selected="true"] {
-  border-color: var(--ds-accent-apricot);
-  background-color: var(--ds-soft-accent);
-}
-
-.trendUnknownCap {
-  width: 100%;
-  height: var(--ds-space-tight);
-  margin-bottom: var(--ds-space-half);
-  border-radius: var(--ds-space-half);
-  border: 1px dashed var(--ds-accent-apricot);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--ds-surface-slate),
-    var(--ds-surface-slate) var(--ds-space-half),
-    var(--ds-bg-ink) var(--ds-space-half),
-    var(--ds-bg-ink) var(--ds-space-1)
-  );
-  flex: none;
-}
-
-.trendStackColumn {
-  display: flex;
-  flex-direction: column-reverse;
-  width: 100%;
-  min-height: var(--ds-radius-swatch);
-  border-radius: var(--ds-space-half) var(--ds-space-half) 0 0;
-  overflow: hidden;
-}
-
-.trendSegment {
-  width: 100%;
-  min-height: var(--ds-space-half);
-}
-
-.trendXAxis {
-  display: grid;
-  gap: var(--ds-radius-swatch);
-  padding: var(--ds-space-1) var(--ds-space-half) 0 var(--ds-space-half);
-  font-size: var(--ds-text-compact-size);
-  color: var(--ds-text-secondary);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.trendXTick {
-  min-width: 0;
-  overflow: visible;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-
-.trendXTickSelected {
-  color: var(--ds-accent-apricot);
-  font-weight: 700;
-}
-
 /* Responsive tablet / phone (< 760px) */
 @media (max-width: 760px) {
   .calendarHeaderRow,
@@ -611,23 +480,6 @@
   .dayBadges {
     display: none;
   }
-
-  .inspectorBreakdowns {
-    grid-template-columns: 1fr;
-  }
-
-  .trendGridLines {
-    height: var(--ds-month-trend-height-mobile);
-  }
-
-  .trendBarsGrid,
-  .trendXAxis {
-    gap: 1px;
-  }
-
-  .trendXTickMinor {
-    visibility: hidden;
-  }
 }
 
 /* 200% zoom on 390px phone (~195px viewport) */
@@ -667,22 +519,6 @@
 
   .dayInspector {
     padding: var(--ds-space-2);
-  }
-
-  .trendChartWrap {
-    grid-template-columns: var(--ds-month-trend-axis-width-zoom) minmax(0, 1fr);
-    gap: var(--ds-space-1);
-  }
-
-  .trendBarsGrid,
-  .trendXAxis {
-    gap: 0;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .trendBarButton {
-    border-width: 0;
   }
 }
 
