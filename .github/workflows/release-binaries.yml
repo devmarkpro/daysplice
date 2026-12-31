@@ -1,0 +1,220 @@
+name: Release standalone binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-binaries-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-sea:
+    name: Build & verify SEA (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+            ext: ""
+            archive: tar.gz
+          - target: macos-x64
+            runner: macos-15-intel
+            ext: ""
+            archive: tar.gz
+          - target: linux-x64
+            runner: ubuntu-24.04
+            ext: ""
+            archive: tar.gz
+          - target: windows-x64
+            runner: windows-2025
+            ext: ".exe"
+            archive: zip
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Verify release tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.RELEASE_TAG ?? "";
+            if (!/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
+              throw new Error(`Invalid release tag format: "${tag}"`);
+            }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (tag.slice(1) !== pkg.version) {
+              throw new Error(`Release tag "${tag}" does not match package.json version "${pkg.version}".`);
+            }
+          '
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run quality gates before packaging (Linux runner)
+        if: matrix.target == 'linux-x64'
+        env:
+          TZ: UTC
+          DAYSPLICE_AW_URL: http://127.0.0.1:1
+          DAYSPLICE_TIMEZONE: UTC
+        run: |
+          npm run check:spec
+          npm run typecheck
+          npm run lint
+          npm run test
+
+      - name: Build standalone SEA executable
+        run: npm run build:sea
+
+      - name: Verify standalone SEA binary without Node on PATH
+        env:
+          TZ: UTC
+          DAYSPLICE_TIMEZONE: UTC
+        run: npm run verify:sea
+
+      - name: Package platform archive (POSIX)
+        if: matrix.archive == 'tar.gz'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p release-artifacts
+          tar -C dist/sea -czf "release-artifacts/daysplice-${TARGET}.tar.gz" daysplice
+
+      - name: Package platform archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          Compress-Archive -Path dist/sea/daysplice.exe -DestinationPath "release-artifacts/daysplice-$env:TARGET.zip" -Force
+
+      - name: Upload platform binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: daysplice-${{ matrix.target }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+  checksums:
+    name: Generate deterministic SHA256SUMS.txt
+    needs: build-sea
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: daysplice-*
+          merge-multiple: true
+          path: dist-release
+
+      - name: Verify all 4 archives exist and stream-hash SHA256SUMS.txt
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { createHash } = require("node:crypto");
+
+            const dir = "dist-release";
+            const expected = [
+              "daysplice-linux-x64.tar.gz",
+              "daysplice-macos-arm64.tar.gz",
+              "daysplice-macos-x64.tar.gz",
+              "daysplice-windows-x64.zip",
+            ];
+            const present = fs
+              .readdirSync(dir)
+              .filter((f) => f !== "SHA256SUMS.txt")
+              .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+            if (JSON.stringify(present) !== JSON.stringify(expected)) {
+              throw new Error(`Unexpected release archives: expected ${expected.join(", ")}, got ${present.join(", ")}`);
+            }
+
+            async function sha256Stream(filePath) {
+              return new Promise((resolve, reject) => {
+                const hash = createHash("sha256");
+                const stream = fs.createReadStream(filePath);
+                stream.on("data", (chunk) => hash.update(chunk));
+                stream.on("end", () => resolve(hash.digest("hex")));
+                stream.on("error", reject);
+              });
+            }
+
+            (async () => {
+              const lines = [];
+              for (const file of expected) {
+                const digest = await sha256Stream(path.join(dir, file));
+                lines.push(`${digest}  ${file}`);
+              }
+              fs.writeFileSync(path.join(dir, "SHA256SUMS.txt"), `${lines.join("\n")}\n`, "utf8");
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
+          cat dist-release/SHA256SUMS.txt
+
+      - name: Upload combined checksums artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: daysplice-checksums
+          path: dist-release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: checksums
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts and checksums
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: daysplice-*
+          merge-multiple: true
+          path: dist-release
+
+      - name: Publish GitHub Release for verified tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --generate-notes \
+            --title "Daysplice $RELEASE_TAG" \
+            -- \
+            dist-release/daysplice-linux-x64.tar.gz \
+            dist-release/daysplice-macos-arm64.tar.gz \
+            dist-release/daysplice-macos-x64.tar.gz \
+            dist-release/daysplice-windows-x64.zip \
+            dist-release/SHA256SUMS.txt
