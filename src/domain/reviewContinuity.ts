@@ -55,7 +55,7 @@ function browserFallbacks(
     let next = sorted[i + 1];
     while (
       next &&
-      next.start === tail.end &&
+      linked(tail, next) &&
       next.attributionKey === head.attributionKey &&
       isUnassignedApp(next)
     ) {

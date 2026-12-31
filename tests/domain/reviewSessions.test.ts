@@ -156,6 +156,35 @@ describe("session review", () => {
     expect(focus.scoredActiveMs).toBe(1202000);
     expect(focusAcrossBoundary(hour, "browser", 1000).scoredActiveMs).toBe(1201000);
   });
+  it.each([
+    { count: 2, duration: 800, scoredBrowserMs: 1600, switches: 2 },
+    { count: 3, duration: 250, scoredBrowserMs: 0, switches: 0 },
+  ])(
+    "checks the cutoff once across $count browser slices separated by seams",
+    ({ count, duration, scoredBrowserMs, switches }) => {
+      const slices = Array.from({ length: count }, (_, i) => {
+        const from = 600000 + i * (duration + 1);
+        return interval(from, from + duration, "Browser");
+      });
+      const gaps = slices.slice(1).map((slice) => {
+        const end = Date.parse(slice.start) - start;
+        return { ...bounds(end - 1, end), kind: "unknown" as const, localDate: date };
+      });
+      const resume = 600000 + count * (duration + 1) - 1;
+      const data = report(
+        [
+          interval(0, 600000, "docs.test", true),
+          ...slices,
+          interval(resume, resume + 600000, "docs.test", true),
+        ],
+        gaps,
+      );
+      const focus = computeFocusAnalysis({ ...data, settings: { contextBasis: "app-or-site" } });
+      expect(focus.scoredActiveMs).toBe(1200000 + scoredBrowserMs);
+      expect(focus.totalUnknownMs).toBe(count - 1);
+      expect(dayRibbons(data, "tool")[0]?.switches).toBe(switches);
+    },
+  );
   it("detects sustained work across short captures without counting seams as active", () => {
     const spans = Array.from({ length: 40 }, (_, index) => {
       const from = index * 30001;
