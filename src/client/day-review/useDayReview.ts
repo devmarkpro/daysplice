@@ -45,6 +45,8 @@ import {
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import { DayspliceApiError, type DayspliceClient } from "../api/index.ts";
+import { parseWorkspaceRoute, type WorkspaceRoute } from "./workspaceRoute.ts";
+import { useWorkspaceHistory } from "./useWorkspaceHistory.ts";
 import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
 
 export type ReviewMode = "live" | "demo";
@@ -68,6 +70,7 @@ export type AsyncResource<T> =
 
 export interface UseDayReviewOptions {
   readonly liveClient: DayspliceClient;
+  readonly onHistoryRestore: (route: WorkspaceRoute) => void;
   readonly initialMode?: ReviewMode;
   readonly initialDate?: string;
   readonly initialDeviceId?: string;
@@ -241,134 +244,9 @@ function chooseDefaultDeviceId(
   return withWindow?.deviceId ?? devices[0]?.deviceId ?? null;
 }
 
-function readInitialUrlSelection(): {
-  readonly mode?: ReviewMode;
-  readonly date?: string;
-  readonly device?: string;
-  readonly rangeView?: TimelineRangeView;
-  readonly viewBasis?: TimelineViewBasis;
-  readonly projectFilter?: string;
-  readonly categoryFilter?: string;
-  readonly reportPreset?: ReportRangePreset;
-  readonly reportStart?: string;
-  readonly reportEnd?: string;
-} {
-  try {
-    const pathname = window.location.pathname;
-    const params = new URLSearchParams(window.location.search);
-    const modeParam = params.get("mode");
-    const dateParam = params.get("date");
-    const deviceParam = params.get("device");
-    const viewParam = params.get("view");
-    const basisParam = params.get("basis");
-    const projectParam = params.get("project");
-    const categoryParam = params.get("category");
-    const reportPresetParam = params.get("reportPreset");
-    const reportStartParam = params.get("reportStart");
-    const reportEndParam = params.get("reportEnd");
-
-    let mode: ReviewMode | undefined;
-    if (pathname === "/demo" || modeParam === "demo") {
-      mode = "demo";
-    } else if (modeParam === "live") {
-      mode = "live";
-    }
-
-    let rangeView: TimelineRangeView | undefined;
-    if (viewParam === "week" || viewParam === "day" || viewParam === "reports") {
-      rangeView = viewParam;
-    }
-
-    let viewBasis: TimelineViewBasis | undefined;
-    if (basisParam === "edited" || basisParam === "observed") {
-      viewBasis = basisParam;
-    }
-
-    let reportPreset: ReportRangePreset | undefined;
-    if (
-      reportPresetParam === "day" ||
-      reportPresetParam === "week" ||
-      reportPresetParam === "custom"
-    ) {
-      reportPreset = reportPresetParam;
-    }
-
-    const SAFE_DEVICE_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
-    const SAFE_FILTER_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
-    const trimmedDevice = deviceParam?.trim() ?? "";
-    const trimmedProject = projectParam?.trim() ?? "";
-    const trimmedCategory = categoryParam?.trim() ?? "";
-
-    const date = dateParam !== null && isValidIsoDate(dateParam) ? dateParam : undefined;
-    const device = SAFE_DEVICE_ID_RE.test(trimmedDevice) ? trimmedDevice : undefined;
-    const projectFilter = SAFE_FILTER_ID_RE.test(trimmedProject) ? trimmedProject : undefined;
-    const categoryFilter = SAFE_FILTER_ID_RE.test(trimmedCategory) ? trimmedCategory : undefined;
-    const reportStart =
-      reportStartParam !== null && isValidIsoDate(reportStartParam) ? reportStartParam : undefined;
-    const reportEnd =
-      reportEndParam !== null && isValidIsoDate(reportEndParam) ? reportEndParam : undefined;
-
-    return {
-      ...(mode !== undefined ? { mode } : {}),
-      ...(date !== undefined ? { date } : {}),
-      ...(device !== undefined ? { device } : {}),
-      ...(rangeView !== undefined ? { rangeView } : {}),
-      ...(viewBasis !== undefined ? { viewBasis } : {}),
-      ...(projectFilter !== undefined ? { projectFilter } : {}),
-      ...(categoryFilter !== undefined ? { categoryFilter } : {}),
-      ...(reportPreset !== undefined ? { reportPreset } : {}),
-      ...(reportStart !== undefined ? { reportStart } : {}),
-      ...(reportEnd !== undefined ? { reportEnd } : {}),
-    };
-  } catch {
-    return {};
-  }
-}
-
-function syncReportParamsToUrl(
-  preset: ReportRangePreset,
-  customStart: string,
-  customEnd: string,
-  hasCustomDates: boolean,
-): void {
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.set("reportPreset", preset);
-    if (preset === "custom" && hasCustomDates) {
-      url.searchParams.set("reportStart", customStart);
-      url.searchParams.set("reportEnd", customEnd);
-    } else {
-      url.searchParams.delete("reportStart");
-      url.searchParams.delete("reportEnd");
-    }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  } catch {
-    // Ignore restricted history environments
-  }
-}
-
-function syncFilterParamsToUrl(next: TimelineOrganizationFilter): void {
-  try {
-    const url = new URL(window.location.href);
-    if (next.projectId !== null) {
-      url.searchParams.set("project", next.projectId);
-    } else {
-      url.searchParams.delete("project");
-    }
-    if (next.categoryId !== null) {
-      url.searchParams.set("category", next.categoryId);
-    } else {
-      url.searchParams.delete("category");
-    }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  } catch {
-    // Ignore restricted history environments
-  }
-}
-
 export function useDayReview(options: UseDayReviewOptions): DayReviewController {
   const demoClient = useMemo(() => createDemoClient({ sampleRules: true }), []);
-  const urlDefaults = useMemo(() => readInitialUrlSelection(), []);
+  const urlDefaults = useMemo(() => parseWorkspaceRoute(new URL(window.location.href)), []);
 
   const [mode, setModeState] = useState<ReviewMode>(
     () => options.initialMode ?? urlDefaults.mode ?? "live",
@@ -391,7 +269,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     readonly startDate: string;
     readonly endDate: string;
   }>(() => ({
-    touched: urlDefaults.reportStart !== undefined && urlDefaults.reportEnd !== undefined,
+    touched: urlDefaults.reportStart !== null && urlDefaults.reportEnd !== null,
     startDate: urlDefaults.reportStart ?? "",
     endDate: urlDefaults.reportEnd ?? "",
   }));
@@ -417,8 +295,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       (urlDefaults.mode !== "demo" ? (urlDefaults.device ?? null) : null),
     demo:
       options.initialDeviceId ??
-      (urlDefaults.mode === "demo" ? urlDefaults.device : undefined) ??
-      "workstation-alpha",
+      (urlDefaults.mode === "demo" ? urlDefaults.device : null),
   }));
 
   const [dateByMode, setDateByMode] = useState<Readonly<Record<ReviewMode, string | null>>>(() => {
@@ -429,7 +306,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     const validUrl = urlDefaults.date ?? null;
     return {
       live: validInitial ?? (urlDefaults.mode !== "demo" ? validUrl : null),
-      demo: validInitial ?? (urlDefaults.mode === "demo" ? validUrl : null) ?? DEMO_DEFAULT_DATE,
+      demo: validInitial ?? (urlDefaults.mode === "demo" ? validUrl : null),
     };
   });
 
@@ -602,7 +479,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     if (devices.status !== "ready") {
       return null;
     }
-    return chooseDefaultDeviceId(devices.data.devices, preferredDeviceByMode[mode]);
+    const preferred = preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
+    return chooseDefaultDeviceId(devices.data.devices, preferred);
   }, [devices, preferredDeviceByMode, mode]);
 
   const reportingTimeZone =
@@ -1258,16 +1136,6 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, runMutation],
   );
 
-  const filterDirtyRef = useRef(false);
-
-  // Synchronize committed filter changes to URL query parameters outside React state updaters
-  useEffect(() => {
-    if (!filterDirtyRef.current) {
-      return;
-    }
-    syncFilterParamsToUrl(organizationFilter);
-  }, [organizationFilter]);
-
   // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
   // a newly created project or category), preserving archived IDs and __unassigned__.
   const latestCatalogData =
@@ -1285,49 +1153,25 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const loadedProjects = latestCatalogData?.projects;
   const loadedCategories = latestCatalogData?.categories;
 
-  useEffect(() => {
-    if (loadedProjects === undefined && loadedCategories === undefined) {
-      return;
-    }
-    setOrganizationFilter((current) => {
-      let nextProjectId = current.projectId;
-      let nextCategoryId = current.categoryId;
-      if (
-        loadedProjects !== undefined &&
-        nextProjectId !== null &&
-        nextProjectId !== UNASSIGNED_FILTER_VALUE &&
-        !loadedProjects.some((item) => item.id === nextProjectId)
-      ) {
-        nextProjectId = null;
-      }
-      if (
-        loadedCategories !== undefined &&
-        nextCategoryId !== null &&
-        nextCategoryId !== UNASSIGNED_FILTER_VALUE &&
-        !loadedCategories.some((item) => item.id === nextCategoryId)
-      ) {
-        nextCategoryId = null;
-      }
-      if (nextProjectId === current.projectId && nextCategoryId === current.categoryId) {
-        return current;
-      }
-      filterDirtyRef.current = true;
-      return { projectId: nextProjectId, categoryId: nextCategoryId };
-    });
-  }, [loadedProjects, loadedCategories]);
+  function validFilter(id: string | null, items?: readonly { id: string }[]) {
+    if (!items || !id || id === UNASSIGNED_FILTER_VALUE) return id;
+    return items.some((item) => item.id === id) ? id : null;
+  }
+  const projectId = validFilter(organizationFilter.projectId, loadedProjects);
+  const categoryId = validFilter(organizationFilter.categoryId, loadedCategories);
+  if (projectId !== organizationFilter.projectId || categoryId !== organizationFilter.categoryId) {
+    setOrganizationFilter({ projectId, categoryId });
+  }
 
   const setProjectFilter = useCallback((projectId: string | null) => {
-    filterDirtyRef.current = true;
     setOrganizationFilter((current) => ({ ...current, projectId }));
   }, []);
 
   const setCategoryFilter = useCallback((categoryId: string | null) => {
-    filterDirtyRef.current = true;
     setOrganizationFilter((current) => ({ ...current, categoryId }));
   }, []);
 
   const clearOrganizationFilters = useCallback(() => {
-    filterDirtyRef.current = true;
     setOrganizationFilter({ projectId: null, categoryId: null });
   }, []);
 
@@ -1511,62 +1355,33 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const setMode = useCallback((nextMode: ReviewMode) => {
     setMutationError(null);
     setStatusAnnouncement(null);
-    // A reload must not silently switch a demo session back to a real device.
-    try {
-      const url = new URL(window.location.href);
-      url.pathname = nextMode === "demo" ? "/demo" : "/";
-      for (const key of ["mode", "device", "date"]) url.searchParams.delete(key);
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    } catch {
-      // Restricted webviews can still switch the in-memory client.
-    }
     setModeState(nextMode);
   }, []);
 
-  const setViewBasis = useCallback((basis: TimelineViewBasis) => {
-    setViewBasisState(basis);
-    try {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("basis") || basis === "observed") {
-        url.searchParams.set("basis", basis);
-        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-      }
-    } catch {
-      // Ignore restricted history environments
-    }
-  }, []);
-
-  const setReportPreset = useCallback(
-    (preset: ReportRangePreset) => {
-      setReportPresetState(preset);
-      syncReportParamsToUrl(
-        preset,
-        effectiveReportCustomStart,
-        effectiveReportCustomEnd,
-        reportCustomDates.touched,
-      );
-    },
-    [effectiveReportCustomStart, effectiveReportCustomEnd, reportCustomDates.touched],
-  );
-
+  const setViewBasis = setViewBasisState;
+  const setRangeView = setRangeViewState;
+  const setReportPreset = setReportPresetState;
   const setReportCustomDates = useCallback((startDate: string, endDate: string) => {
     setReportPresetState("custom");
     setReportCustomDatesState({ touched: true, startDate, endDate });
-    syncReportParamsToUrl("custom", startDate, endDate, true);
   }, []);
 
-  const setRangeView = useCallback((nextView: TimelineRangeView) => {
-    setRangeViewState(nextView);
-    try {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("view") || nextView !== "day") {
-        url.searchParams.set("view", nextView);
-        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-      }
-    } catch {
-      // Ignore restricted history environments
-    }
-  }, []);
+  useWorkspaceHistory({
+    mode, rangeView, viewBasis, reportPreset,
+    date: dateByMode[mode], device: preferredDeviceByMode[mode],
+    projectFilter: organizationFilter.projectId, categoryFilter: organizationFilter.categoryId,
+    reportStart: effectiveReportCustomStart, reportEnd: effectiveReportCustomEnd,
+  }, (route) => {
+    setMode(route.mode);
+    setRangeView(route.rangeView);
+    setViewBasis(route.viewBasis);
+    setOrganizationFilter({ projectId: route.projectFilter, categoryId: route.categoryFilter });
+    setPreferredDeviceByMode((current) => ({ ...current, [route.mode]: route.device }));
+    setDateByMode((current) => ({ ...current, [route.mode]: route.date }));
+    setReportPreset(route.reportPreset);
+    setReportCustomDatesState({ touched: route.reportPreset === "custom", startDate: route.reportStart ?? "", endDate: route.reportEnd ?? "" });
+    options.onHistoryRestore(route);
+  });
 
   const setDeviceId = useCallback(
     (deviceId: string) => {

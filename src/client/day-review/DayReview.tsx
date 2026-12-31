@@ -163,14 +163,6 @@ export function DayReview({
   initialDeviceId,
   initialRangeView,
 }: DayReviewProps) {
-  const review = useDayReview({
-    liveClient,
-    ...(initialMode !== undefined ? { initialMode } : {}),
-    ...(initialDate !== undefined ? { initialDate } : {}),
-    ...(initialDeviceId !== undefined ? { initialDeviceId } : {}),
-    ...(initialRangeView !== undefined ? { initialRangeView } : {}),
-  });
-
   const newEntryButtonRef = useRef<HTMLButtonElement>(null);
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const lastEditorTriggerRef = useRef<HTMLElement | null>(null);
@@ -195,6 +187,7 @@ export function DayReview({
   const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
   const [pendingProposalCount, setPendingProposalCount] = useState(0);
   const [reportReturnContext, setReportReturnContext] = useState<{
+    readonly mode: ReviewMode;
     readonly returnDate: string | null;
     readonly preset: ReportRangePreset;
     readonly customStartDate: string;
@@ -217,6 +210,25 @@ export function DayReview({
   const organizeButtonRef = useRef<HTMLButtonElement>(null);
   const rulesButtonRef = useRef<HTMLButtonElement>(null);
   const approvalsButtonRef = useRef<HTMLButtonElement>(null);
+
+  const review = useDayReview({
+    liveClient,
+    onHistoryRestore: (route) => {
+      if (route.rangeView === "reports" && route.mode === reportReturnContext?.mode && reportReturnContext) {
+        setRestoredReportSnapshot({ id: ++restoredReportIdRef.current, snapshot: reportReturnContext.snapshot });
+      } else {
+        setRestoredReportSnapshot(null);
+      }
+      setReportReturnContext(null);
+      setSelectedInterval(null);
+      dayScrollYRef.current = null;
+      weekScrollPosRef.current = null;
+    },
+    ...(initialMode !== undefined ? { initialMode } : {}),
+    ...(initialDate !== undefined ? { initialDate } : {}),
+    ...(initialDeviceId !== undefined ? { initialDeviceId } : {}),
+    ...(initialRangeView !== undefined ? { initialRangeView } : {}),
+  });
 
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
@@ -321,6 +333,7 @@ export function DayReview({
     snapshot: ReportUiSnapshot,
   ): void {
     setReportReturnContext({
+      mode: review.mode,
       returnDate: review.selectedDate,
       preset: review.reportPreset,
       customStartDate: review.reportCustomStartDate,

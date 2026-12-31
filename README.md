@@ -4,9 +4,16 @@
 
 [Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
+## Workspace links
+
+Open `/day` for today, `/week/2026-03-09` for a specific week or `/reports/custom/2026-03-12/2026-03-14` for a date range.
+Prefix any of these paths with `/demo` to use the synthetic workspace.
+Back and Forward restore the view, date and filters.
+Existing `?view=` bookmarks still work.
+
 ## Explore reports
 
-Open `/demo?view=reports` to explore sample activity without connecting to ActivityWatch.
+Open `/demo/reports` to explore sample activity without connecting to ActivityWatch.
 Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
 The demo has one week of data, so the comparison offers a three-day example within that week.
 

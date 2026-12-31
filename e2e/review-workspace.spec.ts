@@ -507,7 +507,7 @@ test("leaving Demo keeps shared filters on reload but drops the demo device and 
     await button(page, "Exit demo").click();
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     const url = new URL(page.url());
-    expect(url.pathname).toBe("/");
+    expect(url.pathname).toBe("/day");
     expect(url.searchParams.has("device")).toBe(false);
     expect(url.searchParams.has("date")).toBe(false);
     await page.reload();

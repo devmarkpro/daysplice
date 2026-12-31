@@ -177,7 +177,7 @@ describe("Embedded SEA client asset store and Fastify serving (#57)", () => {
       expect(postRoot.headers["allow"]).toBe("GET, HEAD");
 
       // SPA fallback routes (`/demo`, `/design`) serve embedded index.html with nosniff and no-store
-      for (const spaPath of ["/demo", "/design"]) {
+      for (const spaPath of ["/demo", "/design", "/demo/week/2026-03-09", "/reports/custom/2026-03-10/2026-03-11"]) {
         const res = await app.inject({ method: "GET", url: spaPath, headers: navHeaders });
         expect(res.statusCode).toBe(200);
         expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");

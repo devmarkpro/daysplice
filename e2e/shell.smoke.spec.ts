@@ -74,7 +74,7 @@ test("built single-process loopback server checks health without ActivityWatch, 
     await expect(page.getByTestId("demo-badge")).toContainText("Demo");
     await expect(page.getByTestId("observed-active-total")).toHaveText("6h 20m");
 
-    await expect(page).toHaveURL(`${server.baseUrl}/demo`);
+    await expect(page).toHaveURL(`${server.baseUrl}/demo/day`);
     await page.reload();
     await expect(page.getByTestId("demo-badge")).toBeVisible();
     // Verify no horizontal overflow at narrow effective width (390px at 200% zoom = 195px)
@@ -85,7 +85,7 @@ test("built single-process loopback server checks health without ActivityWatch, 
     expect(hasOverflow).toBe(false);
 
     await page.getByRole("button", { name: "Exit demo" }).click();
-    await expect(page).toHaveURL(`${server.baseUrl}/`);
+    await expect(page).toHaveURL(`${server.baseUrl}/day`);
     await expect(page.getByTestId("demo-badge")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "ActivityWatch is unavailable" })).toBeVisible();
     expect(pageErrors).toEqual([]);

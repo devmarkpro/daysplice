@@ -68,7 +68,11 @@ If the item saves but the next read fails, **Retry refresh** reloads the timelin
 Rename, recolor, archive and restore items in **Projects & categories**.
 Archived items stay on existing entries but aren't offered for new assignments.
 Assigning a field directly on a captured span changes only Edited and doesn't create a fixed entry.
-Filters stay in the URL when changing views.
+View, date and report range belong in the path, with `/demo` identifying the synthetic workspace.
+Changing the view, date or device creates a history entry.
+Project, category and basis stay in the query and update the current visit, as do jumps to sections within Reports.
+Back and Forward restore the visit without reloading the demo client.
+Keep API query parameters separate from workspace navigation.
 
 Week keeps seven local dates aligned.
 The bar under each date represents active time as a fraction of that local day, including 23 and 25 hour days.
