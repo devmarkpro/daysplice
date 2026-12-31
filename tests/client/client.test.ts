@@ -330,4 +330,44 @@ describe("createHttpTransport", () => {
       new DayspliceApiError("Health check failed with status 502.", 502),
     );
   });
+
+  it("blocks cross-origin, protocol-relative, traversal, unlisted paths, and unexpected query params before invoking fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const transport = createHttpTransport({ baseUrl: "http://127.0.0.1:43110" });
+
+    for (const unsafePath of [
+      "https://evil.example/api/v1/health",
+      "//evil.example/api/v1/health",
+      "/api/v1/edits/entries/../../health",
+      "/api/v1/edits/entries/bad%2Fid",
+      "/api/v1/unknown",
+      "/api/v1/reports/summary?deviceId=work-mac&injected=1",
+      "/api/v1/health#fragment",
+    ]) {
+      await expect(transport.request({ method: "GET", path: unsafePath })).rejects.toThrow(
+        /Blocked/,
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Legitimate static, dynamic-ID, split, and filtered query paths pass cleanly
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    await transport.request({
+      method: "GET",
+      path: "/api/v1/reports/summary?deviceId=work-mac&basis=edited&projectId=__unassigned__",
+    });
+    await transport.request({
+      method: "POST",
+      path: "/api/v1/edits/entries/entry-123/split",
+      body: { splitAt: "2026-03-09T09:30:00.000Z" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

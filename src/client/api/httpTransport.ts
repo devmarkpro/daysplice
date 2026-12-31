@@ -1,11 +1,134 @@
+import {
+  DEVICE_ACTIVITY_ENDPOINT_PATH,
+  DEVICES_ENDPOINT_PATH,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
+  EDIT_CORRECT_ENDPOINT_PATH,
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_ENTRIES_MERGE_ENDPOINT_PATH,
+  EDIT_HIDE_ENDPOINT_PATH,
+  EDIT_ORGANIZATION_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_RESTORE_ENDPOINT_PATH,
+  EDIT_REVISIONS_ENDPOINT_PATH,
+  EDIT_RULES_ENDPOINT_PATH,
+  EDIT_RULES_PREVIEW_ENDPOINT_PATH,
+  EDIT_UNDO_ENDPOINT_PATH,
+  EDITED_TIMELINE_ENDPOINT_PATH,
+  HEALTH_ENDPOINT_PATH,
+  REPORTS_SUMMARY_ENDPOINT_PATH,
+  SESSION_ENDPOINT_PATH,
+  TIMELINE_ENDPOINT_PATH,
+} from "../../contracts/index.ts";
 import type { ClientTransport, TransportRequest, TransportResponse } from "./transport.ts";
 
 export interface HttpTransportOptions {
   readonly baseUrl?: string;
 }
 
+const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
+  [HEALTH_ENDPOINT_PATH, HEALTH_ENDPOINT_PATH],
+  [DEVICES_ENDPOINT_PATH, DEVICES_ENDPOINT_PATH],
+  [DEVICE_ACTIVITY_ENDPOINT_PATH, DEVICE_ACTIVITY_ENDPOINT_PATH],
+  [TIMELINE_ENDPOINT_PATH, TIMELINE_ENDPOINT_PATH],
+  [SESSION_ENDPOINT_PATH, SESSION_ENDPOINT_PATH],
+  [EDITED_TIMELINE_ENDPOINT_PATH, EDITED_TIMELINE_ENDPOINT_PATH],
+  [REPORTS_SUMMARY_ENDPOINT_PATH, REPORTS_SUMMARY_ENDPOINT_PATH],
+  [EDIT_REVISIONS_ENDPOINT_PATH, EDIT_REVISIONS_ENDPOINT_PATH],
+  [EDIT_ORGANIZATION_ENDPOINT_PATH, EDIT_ORGANIZATION_ENDPOINT_PATH],
+  [EDIT_ENTRIES_ENDPOINT_PATH, EDIT_ENTRIES_ENDPOINT_PATH],
+  [EDIT_ENTRIES_MERGE_ENDPOINT_PATH, EDIT_ENTRIES_MERGE_ENDPOINT_PATH],
+  [EDIT_HIDE_ENDPOINT_PATH, EDIT_HIDE_ENDPOINT_PATH],
+  [EDIT_CORRECT_ENDPOINT_PATH, EDIT_CORRECT_ENDPOINT_PATH],
+  [EDIT_RESTORE_ENDPOINT_PATH, EDIT_RESTORE_ENDPOINT_PATH],
+  [EDIT_PROJECTS_ENDPOINT_PATH, EDIT_PROJECTS_ENDPOINT_PATH],
+  [EDIT_CATEGORIES_ENDPOINT_PATH, EDIT_CATEGORIES_ENDPOINT_PATH],
+  [EDIT_OVERRIDES_ENDPOINT_PATH, EDIT_OVERRIDES_ENDPOINT_PATH],
+  [EDIT_RULES_ENDPOINT_PATH, EDIT_RULES_ENDPOINT_PATH],
+  [EDIT_RULES_PREVIEW_ENDPOINT_PATH, EDIT_RULES_PREVIEW_ENDPOINT_PATH],
+  [EDIT_UNDO_ENDPOINT_PATH, EDIT_UNDO_ENDPOINT_PATH],
+]);
+
+const DYNAMIC_ID_PREFIXES: readonly string[] = [
+  EDIT_ENTRIES_ENDPOINT_PATH,
+  EDIT_PROJECTS_ENDPOINT_PATH,
+  EDIT_CATEGORIES_ENDPOINT_PATH,
+  EDIT_OVERRIDES_ENDPOINT_PATH,
+];
+
+const SAFE_RESOURCE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+const ALLOWED_QUERY_KEYS: ReadonlySet<string> = new Set([
+  "deviceId",
+  "date",
+  "start",
+  "end",
+  "basis",
+  "projectId",
+  "categoryId",
+]);
+
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+}
+
+function resolveAllowedPathname(rawPath: string): string {
+  const staticMatch = STATIC_API_PATHS.get(rawPath);
+  if (staticMatch !== undefined) {
+    return staticMatch;
+  }
+
+  for (const prefix of DYNAMIC_ID_PREFIXES) {
+    if (!rawPath.startsWith(`${prefix}/`)) {
+      continue;
+    }
+    const remainder = rawPath.slice(prefix.length + 1);
+    if (SAFE_RESOURCE_ID_RE.test(remainder)) {
+      return `${prefix}/${remainder}`;
+    }
+    if (prefix === EDIT_ENTRIES_ENDPOINT_PATH && remainder.endsWith("/split")) {
+      const idPart = remainder.slice(0, -"/split".length);
+      if (SAFE_RESOURCE_ID_RE.test(idPart)) {
+        return `${EDIT_ENTRIES_ENDPOINT_PATH}/${idPart}/split`;
+      }
+    }
+  }
+
+  throw new Error("Blocked unsafe Daysplice API request path.");
+}
+
+function buildValidatedRequestUrl(baseUrl: string, requestPath: string): string {
+  if (!requestPath.startsWith("/api/v1/") || requestPath.includes("#")) {
+    throw new Error("Blocked unsafe Daysplice API request path.");
+  }
+
+  const queryIdx = requestPath.indexOf("?");
+  const rawPathname = queryIdx >= 0 ? requestPath.slice(0, queryIdx) : requestPath;
+  const rawQuery = queryIdx >= 0 ? requestPath.slice(queryIdx + 1) : "";
+
+  const safePathname = resolveAllowedPathname(rawPathname);
+  const safeParams = new URLSearchParams();
+  if (rawQuery.length > 0) {
+    const incoming = new URLSearchParams(rawQuery);
+    for (const [key, value] of incoming.entries()) {
+      if (!ALLOWED_QUERY_KEYS.has(key)) {
+        throw new Error(`Blocked unexpected Daysplice API query parameter "${key}".`);
+      }
+      safeParams.append(key, value);
+    }
+  }
+
+  const querySuffix = safeParams.size > 0 ? `?${safeParams.toString()}` : "";
+  if (baseUrl.length === 0) {
+    return `${safePathname}${querySuffix}`;
+  }
+
+  const parsedBase = new URL(`${baseUrl}/`);
+  const resolved = new URL(`${safePathname}${querySuffix}`, parsedBase.origin);
+  if (resolved.origin !== parsedBase.origin || resolved.pathname !== safePathname) {
+    throw new Error("Blocked cross-origin Daysplice API request.");
+  }
+  return resolved.toString();
 }
 
 export function createHttpTransport(options: HttpTransportOptions = {}): ClientTransport {
@@ -13,7 +136,7 @@ export function createHttpTransport(options: HttpTransportOptions = {}): ClientT
 
   return {
     async request(request: TransportRequest): Promise<TransportResponse> {
-      const url = `${baseUrl}${request.path}`;
+      const url = buildValidatedRequestUrl(baseUrl, request.path);
       const headers: Record<string, string> = {
         Accept: "application/json",
         ...request.headers,

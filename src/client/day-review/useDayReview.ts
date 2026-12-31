@@ -268,12 +268,16 @@ function readInitialUrlSelection(): {
       reportPreset = reportPresetParam;
     }
 
+    const SAFE_DEVICE_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
+    const SAFE_FILTER_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+    const trimmedDevice = deviceParam?.trim() ?? "";
+    const trimmedProject = projectParam?.trim() ?? "";
+    const trimmedCategory = categoryParam?.trim() ?? "";
+
     const date = dateParam !== null && isValidIsoDate(dateParam) ? dateParam : undefined;
-    const device = deviceParam !== null && deviceParam.trim().length > 0 ? deviceParam : undefined;
-    const projectFilter =
-      projectParam !== null && projectParam.trim().length > 0 ? projectParam.trim() : undefined;
-    const categoryFilter =
-      categoryParam !== null && categoryParam.trim().length > 0 ? categoryParam.trim() : undefined;
+    const device = SAFE_DEVICE_ID_RE.test(trimmedDevice) ? trimmedDevice : undefined;
+    const projectFilter = SAFE_FILTER_ID_RE.test(trimmedProject) ? trimmedProject : undefined;
+    const categoryFilter = SAFE_FILTER_ID_RE.test(trimmedCategory) ? trimmedCategory : undefined;
     const reportStart =
       reportStartParam !== null && isValidIsoDate(reportStartParam) ? reportStartParam : undefined;
     const reportEnd =
