@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist/cli",
+    "sourceMap": true
+  },
+  "include": [
+    "src/cli/**/*.ts",
+    "src/server/**/*.ts",
+    "src/contracts/**/*.ts",
+    "src/domain/**/*.ts"
+  ]
+}

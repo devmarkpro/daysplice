@@ -31,11 +31,20 @@ You can also run either side independently with `npm run dev:server` (which star
 
 ### Production build and single-process loopback start
 
-Build the Vite client (`dist/client`), TypeScript server (`dist/server`), and standalone stdio MCP server (`dist/mcp`), then serve the web UI and API from one loopback process:
+Build the Vite client (`dist/client`), TypeScript server (`dist/server`), standalone stdio MCP server (`dist/mcp`), and `daysplice` CLI (`dist/cli`), then serve the web UI and API from one loopback process:
 
 ```sh
 npm run build
 npm start
+```
+
+Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under `package.json` `"bin"`):
+
+```sh
+./dist/cli/cli/main.js --help          # Show CLI commands and options (bare invocation also prints help)
+./dist/cli/cli/main.js serve --open    # Start the loopback UI/API and open it in your browser
+./dist/cli/cli/main.js status --json   # Check local Daysplice service, ActivityWatch, and config.json health
+./dist/cli/cli/main.js config show     # Print resolved OS data paths and secret-free effective settings
 ```
 
 To connect a local stdio MCP client (read-only, calling loopback Fastify with a scoped local token and never opening SQLite), generate a token with `npm run mcp:token`, add its `tokenSha256` to owner-only `config.json`, and run `npm run mcp`. See [docs/MCP.md](docs/MCP.md) for full stdio setup, scopes, tool schemas, capabilities, hosted-model privacy warnings, and error handling.
@@ -49,12 +58,12 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1` only). |
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
-| `DAYSPLICE_DATA_DIR` | `./data` | Injectable local data directory path (also checked for optional owner-only `config.json`). |
+| `DAYSPLICE_DATA_DIR` | `./data` in a source checkout; OS app data dir in standalone `daysplice` CLI | Injectable local data directory path (also checked for optional owner-only `config.json`). |
 | `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, and `mcpTokens`. |
 | `DAYSPLICE_MCP_TOKEN` | None | Optional single local MCP Bearer token (min 32 chars) registered on Fastify or consumed by the stdio MCP process (`DAYSPLICE_MCP_TOKEN_FILE` preferred for MCP). |
 | `DAYSPLICE_MCP_SCOPES` | Safe read-only defaults | Optional comma-separated user-granted scopes for `DAYSPLICE_MCP_TOKEN` on Fastify (sensitive scopes stay OFF unless explicitly listed). |
 | `DAYSPLICE_MCP_TOKEN_FILE` | None | Recommended owner-only (`0600` on POSIX) token file path read by the stdio MCP server (`npm run mcp`). |
-| `DAYSPLICE_URL` | `http://127.0.0.1:43110` | Loopback `http://` Daysplice Fastify origin targeted by the stdio MCP server (`npm run mcp`). |
+| `DAYSPLICE_URL` | `http://127.0.0.1:43110` | Loopback Daysplice Fastify origin targeted by `daysplice status` and the stdio MCP server (`npm run mcp`). |
 | `DAYSPLICE_MCP_TIMEOUT_MS` | `10000` (10s) | Request timeout for loopback Fastify calls made by the stdio MCP server (`500`–`60000` ms). |
 | `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` | `false` | Optional stdio MCP opt-in (`true`) enabling entry, project, category, and rule-revision proposal tools (still requires server `write:entries`/`write:organization`/`write:rules` token scopes and human UI approval). |
 | `DAYSPLICE_MCP_PROPOSAL_TTL_MS` | `600000` (10m) | Expiry TTL for pending MCP edit proposals on Fastify (`10000`–`3600000` ms). |

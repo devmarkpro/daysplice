@@ -1,0 +1,40 @@
+export {
+  buildOpenBrowserCommand,
+  openUrlInBrowser,
+  type BrowserLaunchCommand,
+  type BrowserLaunchResult,
+} from "./browser.ts";
+export {
+  CliUsageError,
+  createDefaultCliIo,
+  formatHostForUrl,
+  sanitizeTerminalText,
+  type CliIo,
+} from "./context.ts";
+export { formatCliHelp, formatCliVersion } from "./help.ts";
+export {
+  assertCliLoopbackUrl,
+  probeDayspliceService,
+  type DayspliceServiceProbeResult,
+} from "./httpClient.ts";
+export { parseCliArgv, type CliParseResult, type ParsedOptionValue } from "./parser.ts";
+export {
+  inspectCliDataPaths,
+  isDayspliceRepoCheckout,
+  isRunningAsSea,
+  resolveCliDataDir,
+  resolveOsAppDataDir,
+  type InspectedCliDataPaths,
+  type ResolveCliDataDirOptions,
+} from "./paths.ts";
+export {
+  CLI_COMMAND_TREE,
+  findCommandSpec,
+  GLOBAL_OPTIONS,
+  type CliCommandSpec,
+  type CliHandlerId,
+  type CliOptionSpec,
+  type CliOptionValueType,
+  type CliPositionalSpec,
+} from "./registry.ts";
+export { runCli } from "./run.ts";
