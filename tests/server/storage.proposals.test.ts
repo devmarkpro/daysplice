@@ -18,6 +18,7 @@ import {
   StorageProposalAlreadyResolvedError,
   StorageProposalExpiredError,
   StorageProposalQueueFullError,
+  StorageProposalTooLargeError,
   StorageRevisionConflictError,
   type TimelineStorageRepository,
 } from "../../src/server/storage/index.ts";
@@ -710,6 +711,300 @@ describe("MCP edit proposal storage, v3->v4 migration backup, binding, audit pro
         }),
       ).toThrow(/exceeding the 64-conflict preview limit/);
       expect(busyRepo.listAgentProposals().proposals).toHaveLength(0);
+    },
+  );
+
+  it.each(["sqlite", "in-memory"] as const)(
+    "handles replace-rules proposals, sampleEvidenceHash binding, approval audit, and Undo preserving manual overrides identically in %s (#25)",
+    async (kind) => {
+      let clockMs = Date.parse("2026-03-09T15:00:00.000Z");
+      const now = () => new Date(clockMs);
+      const repo: TimelineStorageRepository =
+        kind === "sqlite"
+          ? await createSqliteTimelineRepository({ dataDir: createTempDir(), now })
+          : createInMemoryTimelineRepository({ now });
+      openRepos.push(repo);
+
+      const atlas = repo.createProject({ name: "Atlas", color: "indigo" }).project;
+      const devCat = repo.listOrganization().categories.find((c) => c.name === "Development");
+      expect(atlas).toBeDefined();
+      expect(devCat).toBeDefined();
+
+      // Seed a NON-EMPTY prior ruleset so rollback restores real prior rules (not just empty list)
+      const priorRev = repo.replaceRules({
+        rules: [
+          {
+            id: "prior-rule",
+            name: "Prior Terminal Rule",
+            enabled: true,
+            priority: 20,
+            matchMode: "all",
+            conditions: [{ field: "app", operator: "equals", value: "Terminal" }],
+            projectId: atlas?.id ?? null,
+            categoryId: null,
+          },
+        ],
+        expectedRevision: repo.getState().currentRevision,
+      });
+
+      // Existing manual field override must remain intact across rule apply AND undo
+      const manualOv = repo.setSpanFieldOverride({
+        deviceId: "work-laptop",
+        start: "2026-03-09T10:00:00.000Z",
+        end: "2026-03-09T11:00:00.000Z",
+        project: { mode: "manual", value: atlas?.id ?? null },
+        expectedRevision: priorRev.revision,
+      });
+      const baseRevision = manualOv.revision;
+
+      const sampleHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+      const makeDryRun = (rev: number, hash = sampleHash) => ({
+        reportingTimeZone: "UTC",
+        deviceId: "work-laptop",
+        baseRevision: rev,
+        range: {
+          start: "2026-03-09T00:00:00.000Z",
+          end: "2026-03-10T00:00:00.000Z",
+          durationMs: 86_400_000,
+        },
+        sampleEvidenceHash: hash,
+        summary: {
+          totalActiveSpans: 2,
+          matchedSpanCount: 2,
+          changedSpanCount: 1,
+          changedProjectCount: 1,
+          changedCategoryCount: 1,
+          manualOverrideConflictCount: 1,
+          ruleMatchCounts: [
+            {
+              ruleId: "rule-code-atlas",
+              ruleName: "Code Studio -> Atlas/Dev",
+              projectMatches: 1,
+              categoryMatches: 1,
+              totalDurationMs: 3_600_000,
+            },
+          ],
+        },
+        examples: [],
+      });
+
+      const ruleCode = {
+        id: "rule-code-atlas",
+        name: "Code Studio -> Atlas/Dev",
+        enabled: true,
+        priority: 10,
+        matchMode: "all" as const,
+        conditions: [{ field: "app" as const, operator: "equals" as const, value: "Code Studio" }],
+        projectId: atlas?.id ?? null,
+        categoryId: devCat?.id ?? null,
+      };
+      const ruleDocs = {
+        id: "rule-docs-atlas",
+        name: "Docs -> Atlas",
+        enabled: true,
+        priority: 20,
+        matchMode: "all" as const,
+        conditions: [{ field: "site" as const, operator: "equals" as const, value: "docs.example.com" }],
+        projectId: atlas?.id ?? null,
+        categoryId: null,
+      };
+      const candidateRules = [ruleCode, ruleDocs];
+
+      const ruleProp = repo.createAgentProposal({
+        tokenId: "rules-agent",
+        tokenLabel: "Rules Agent",
+        request: {
+          operation: "replace-rules",
+          payload: {
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules: candidateRules,
+          },
+          rationale: "Classify Code Studio sessions automatically.",
+          idempotencyKey: "rules-rev-1",
+        },
+        rulesDryRun: makeDryRun(baseRevision),
+        ttlMs: 60_000,
+      });
+
+      expect(ruleProp.domain).toBe("rules");
+      expect(ruleProp.operation).toBe("replace-rules");
+      expect(ruleProp.preview.rulesPreview?.sampleEvidenceHash).toBe(sampleHash);
+      expect(repo.getAgentProposalSampleBinding(ruleProp.id)).toEqual({
+        query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+        sampleEvidenceHash: sampleHash,
+      });
+      expect(repo.listRules().rules.map((r) => r.id)).toEqual(["prior-rule"]);
+
+      // Reordered rules + trailing whitespace + caseSensitive:false is caught as duplicate!
+      expect(() =>
+        repo.createAgentProposal({
+          tokenId: "rules-agent",
+          tokenLabel: "Rules Agent",
+          request: {
+            operation: "replace-rules",
+            payload: {
+              query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+              rules: [
+                {
+                  ...ruleDocs,
+                  name: "Docs -> Atlas   ",
+                  conditions: [
+                    {
+                      field: "site",
+                      operator: "equals",
+                      value: "docs.example.com  ",
+                      caseSensitive: false,
+                    },
+                  ],
+                },
+                ruleCode,
+              ],
+            },
+          },
+          rulesDryRun: makeDryRun(baseRevision),
+        }),
+      ).toThrow(StorageDuplicateProposalError);
+
+      // Fresh preview with a NEW sampleEvidenceHash (after ActivityWatch drift) is NOT blocked as duplicate -> then cancel & reject!
+      const driftedHash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+      const toCancel = repo.createAgentProposal({
+        tokenId: "rules-agent",
+        tokenLabel: "Rules Agent",
+        request: {
+          operation: "replace-rules",
+          payload: {
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules: candidateRules,
+          },
+        },
+        rulesDryRun: makeDryRun(baseRevision, driftedHash),
+        ttlMs: 60_000,
+      });
+      expect(repo.cancelAgentProposal(toCancel.id, { tokenId: "rules-agent" }).status).toBe(
+        "cancelled",
+      );
+
+      const toReject = repo.createAgentProposal({
+        tokenId: "rules-agent",
+        tokenLabel: "Rules Agent",
+        request: {
+          operation: "replace-rules",
+          payload: {
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules: [ruleCode],
+          },
+        },
+        rulesDryRun: makeDryRun(baseRevision),
+        ttlMs: 60_000,
+      });
+      expect(
+        repo.rejectAgentProposal(toReject.id, { reason: "Skip", uiSessionId: "ui-rules-1" }).status,
+      ).toBe("rejected");
+
+      // Approve atomically -> installs 2 new rules with mcp-approved audit provenance
+      const approved = repo.approveAgentProposal(ruleProp.id, {
+        previewHash: ruleProp.previewHash,
+        expectedRevision: ruleProp.baseRevision,
+        uiSessionId: "ui-rules-1",
+      });
+      expect(approved.proposal.status).toBe("approved");
+      expect(repo.listRules().rules.map((r) => r.id)).toEqual(["rule-code-atlas", "rule-docs-atlas"]);
+      expect(repo.listRevisions().revisions[0]).toMatchObject({
+        operation: "replace-rules",
+        actorKind: "mcp-approved",
+        actorTokenId: "rules-agent",
+        proposalId: ruleProp.id,
+      });
+
+      // Atomic Undo restores NON-EMPTY prior-rule while preserving existing manual field override
+      const undone = repo.undoLatest({ expectedRevision: approved.mutation.revision });
+      expect(repo.listRules().rules.map((r) => r.id)).toEqual(["prior-rule"]);
+      expect(repo.listDeviceState("work-laptop").fieldOverrides).toHaveLength(1);
+      expect(
+        repo.listRevisions().revisions.find((r) => r.revision === approved.mutation.revision)
+          ?.undoneByRevision,
+      ).toBe(undone.revision);
+
+      // Intervening ruleset revision makes a pending rule proposal stale (StorageRevisionConflictError)
+      const staleRuleProp = repo.createAgentProposal({
+        tokenId: "rules-agent",
+        tokenLabel: "Rules Agent",
+        request: {
+          operation: "replace-rules",
+          payload: {
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules: candidateRules,
+          },
+        },
+        rulesDryRun: makeDryRun(undone.revision),
+        ttlMs: 60_000,
+      });
+      const interveningRev = repo.replaceRules({
+        rules: [],
+        expectedRevision: undone.revision,
+      });
+      expect(() =>
+        repo.approveAgentProposal(staleRuleProp.id, {
+          previewHash: staleRuleProp.previewHash,
+          expectedRevision: staleRuleProp.baseRevision,
+          uiSessionId: "ui-rules-1",
+        }),
+      ).toThrow(StorageRevisionConflictError);
+      repo.cancelAgentProposal(staleRuleProp.id, { tokenId: "rules-agent" });
+
+      // Oversized 150-rule x 10-condition proposal (>160 KiB) fails with StorageProposalTooLargeError and leaves ZERO pending proposals
+      const hugeRules = Array.from({ length: 150 }, (_, idx) => ({
+        id: `huge-rule-${String(idx)}`,
+        name: `Huge Rule ${String(idx)}`,
+        enabled: true,
+        priority: idx,
+        matchMode: "all" as const,
+        conditions: Array.from({ length: 10 }, (__, cIdx) => ({
+          field: "app" as const,
+          operator: "contains" as const,
+          value: `pattern-${String(idx)}-${String(cIdx)}-${"x".repeat(160)}`,
+        })),
+        projectId: atlas?.id ?? null,
+        categoryId: null,
+      }));
+      expect(() =>
+        repo.createAgentProposal({
+          tokenId: "rules-agent",
+          tokenLabel: "Rules Agent",
+          request: {
+            operation: "replace-rules",
+            payload: {
+              query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+              rules: hugeRules,
+            },
+          },
+          rulesDryRun: makeDryRun(interveningRev.revision),
+        }),
+      ).toThrow(StorageProposalTooLargeError);
+      expect(repo.listAgentProposals({ status: "pending" }).proposals).toHaveLength(0);
+
+      // Expiry check on a fresh replace-rules proposal
+      const expRuleProp = repo.createAgentProposal({
+        tokenId: "rules-agent",
+        tokenLabel: "Rules Agent",
+        request: {
+          operation: "replace-rules",
+          payload: {
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules: candidateRules,
+          },
+        },
+        rulesDryRun: makeDryRun(interveningRev.revision),
+        ttlMs: 10_000,
+      });
+      clockMs += 15_000;
+      expect(() =>
+        repo.approveAgentProposal(expRuleProp.id, {
+          previewHash: expRuleProp.previewHash,
+          expectedRevision: expRuleProp.baseRevision,
+          uiSessionId: "ui-rules-1",
+        }),
+      ).toThrow(StorageProposalExpiredError);
     },
   );
 });

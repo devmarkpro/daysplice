@@ -3,10 +3,13 @@ export {
   type InMemoryRepositoryOptions,
 } from "./inMemoryRepository.ts";
 export {
+  constantTimeHexEqual,
   getProposalDomainForOperation,
-  getRequiredReadScopeForOperation,
+  getRequiredReadScopesForOperation,
   getRequiredWriteScopeForOperation,
   redactAgentProposalForMcp,
+  sha256Hex,
+  stableJsonStringify,
 } from "./proposalEngine.ts";
 export {
   StorageConflictError,
@@ -16,7 +19,9 @@ export {
   StorageProposalAlreadyResolvedError,
   StorageProposalExpiredError,
   StorageProposalQueueFullError,
+  StorageProposalTooLargeError,
   StorageRevisionConflictError,
+  type AgentProposalSampleBinding,
   type AgentProposalsListState,
   type ApproveAgentProposalCommand,
   type ApproveAgentProposalResult,
@@ -33,6 +38,7 @@ export {
   type ListAgentProposalsOptions,
   type MergeEntriesCommand,
   type OrganizationState,
+  type PrecomputedRulesDryRun,
   type RejectAgentProposalCommand,
   type ReplaceRulesCommand,
   type RepositoryMutationResult,

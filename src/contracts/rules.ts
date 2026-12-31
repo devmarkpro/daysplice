@@ -12,6 +12,9 @@ import { CONTRACT_VERSION } from "./version.ts";
 export const EDIT_RULES_ENDPOINT_PATH = "/api/v1/edits/rules" as const;
 export const EDIT_RULES_PREVIEW_ENDPOINT_PATH = "/api/v1/edits/rules/preview" as const;
 
+export const RULES_APPLY_SCOPE_WARNING =
+  "Preview dates limit the sample only. Applying updates the live ruleset for all history and future activity. Undo restores the previous revision and preserves manual overrides." as const;
+
 export const assignmentRuleMatchModeV1Schema = z.enum(["all", "any"]);
 
 export const assignmentRuleConditionV1Schema = z.object({

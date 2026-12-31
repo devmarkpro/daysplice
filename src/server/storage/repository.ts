@@ -5,6 +5,8 @@ import type {
   EditOperationV1,
   FieldOverrideActionV1,
   RevisionSummaryV1,
+  TimelineQueryV1,
+  TimelineRangeV1,
 } from "../../contracts/index.ts";
 import type {
   AssignmentRule,
@@ -16,6 +18,8 @@ import type {
   HiddenTimelineSpan,
   OrganizationColor,
   Project,
+  RulesetPreviewExample,
+  RulesetPreviewSummary,
   SavedTimelineEntry,
   SourceAnchor,
   SpanFieldOverride,
@@ -89,6 +93,15 @@ export class StorageProposalQueueFullError extends Error {
       `Pending agent proposal queue is full (${String(maxPending)}). Approve, reject, or cancel existing proposals first.`,
     );
     this.name = "StorageProposalQueueFullError";
+  }
+}
+
+export class StorageProposalTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(
+      `Proposed edit payload and preview exceed the ${String(maxBytes)}-byte safety limit. Reduce rule count, conditions, or maxExamples and retry.`,
+    );
+    this.name = "StorageProposalTooLargeError";
   }
 }
 
@@ -256,11 +269,27 @@ export interface RepositoryRevisionsState {
   readonly revisions: readonly RevisionSummaryV1[];
 }
 
+export interface PrecomputedRulesDryRun {
+  readonly reportingTimeZone: string;
+  readonly deviceId: string;
+  readonly baseRevision: number;
+  readonly range: TimelineRangeV1;
+  readonly sampleEvidenceHash: string;
+  readonly summary: RulesetPreviewSummary;
+  readonly examples: readonly RulesetPreviewExample[];
+}
+
+export interface AgentProposalSampleBinding {
+  readonly query: TimelineQueryV1;
+  readonly sampleEvidenceHash: string;
+}
+
 export interface CreateAgentProposalCommand {
   readonly tokenId: string;
   readonly tokenLabel: string;
   readonly request: CreateAgentProposalRequestV1;
   readonly ttlMs?: number;
+  readonly rulesDryRun?: PrecomputedRulesDryRun;
 }
 
 export interface ListAgentProposalsOptions {
@@ -329,6 +358,7 @@ export interface TimelineStorageRepository {
   createAgentProposal(command: CreateAgentProposalCommand): AgentProposalRecordV1;
   listAgentProposals(options?: ListAgentProposalsOptions): AgentProposalsListState;
   getAgentProposal(proposalId: string): AgentProposalRecordV1 | null;
+  getAgentProposalSampleBinding(proposalId: string): AgentProposalSampleBinding | null;
   approveAgentProposal(
     proposalId: string,
     command: ApproveAgentProposalCommand,

@@ -317,3 +317,75 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+
+.rulesPreviewBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+
+.scopeWarningBanner {
+  background: var(--ds-surface-slate);
+  border: 1px solid var(--ds-accent-apricot);
+  border-radius: var(--ds-radius-block);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  color: var(--ds-text-primary);
+}
+
+.rulesMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--ds-report-metric-min), 1fr));
+  gap: var(--ds-space-2);
+}
+
+.rulesMetricCard {
+  background: var(--ds-surface-slate);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-half);
+}
+
+.rulesMetricValue {
+  font-size: var(--ds-text-section-size);
+  line-height: var(--ds-text-section-line);
+  color: var(--ds-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overrideBadge {
+  display: inline-block;
+  margin-top: var(--ds-space-1);
+  padding: var(--ds-space-half) var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-status-ok);
+  color: var(--ds-status-ok);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rulesExamplesTable {
+  min-width: var(--ds-rule-table-min-width);
+}
+
+.rulesDisclosureList {
+  list-style: none;
+  margin: var(--ds-space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.rulesDisclosureItem {
+  border-top: 1px solid var(--ds-divider-quiet);
+  padding-top: var(--ds-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-half);
+}

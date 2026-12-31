@@ -70,6 +70,7 @@ import {
   projectMcpReportBreakdowns,
   projectMcpRules,
   sliceWithMcpBounds,
+  validateAssignmentRuleset,
 } from "../../domain/index.ts";
 import {
   ActivityWatchAdapterError,
@@ -77,13 +78,15 @@ import {
 } from "../activitywatch/index.ts";
 import type { McpTokenManager, VerifiedMcpPrincipal } from "../auth/index.ts";
 import {
-  getRequiredReadScopeForOperation,
+  getRequiredReadScopesForOperation,
   getRequiredWriteScopeForOperation,
   redactAgentProposalForMcp,
   type OrganizationState,
+  type PrecomputedRulesDryRun,
   type TimelineStorageRepository,
 } from "../storage/index.ts";
 import {
+  computeRulesDryRunPreview,
   createResponseAbortSignal,
   getOptionalWebIncompleteRangesField,
   readEditedTimelineForQuery,
@@ -163,6 +166,14 @@ const PROPOSAL_UNTRUSTED_FIELDS = [
   "proposal.preview.changes[].after",
   "proposal.preview.proposedNote",
   "proposal.preview.conflicts[].label",
+  "proposal.preview.rulesPreview.summary.ruleMatchCounts[].ruleName",
+  "proposal.preview.rulesPreview.proposedRules[].name",
+  "proposal.preview.rulesPreview.proposedRules[].projectName",
+  "proposal.preview.rulesPreview.proposedRules[].categoryName",
+  "proposal.preview.rulesPreview.proposedRules[].conditions[].value",
+  "proposal.preview.rulesPreview.examples[].app",
+  "proposal.preview.rulesPreview.examples[].site",
+  "proposal.preview.rulesPreview.examples[].after.explanation",
 ] as const;
 
 const PROPOSALS_LIST_UNTRUSTED_FIELDS = [
@@ -173,6 +184,14 @@ const PROPOSALS_LIST_UNTRUSTED_FIELDS = [
   "proposals[].preview.changes[].after",
   "proposals[].preview.proposedNote",
   "proposals[].preview.conflicts[].label",
+  "proposals[].preview.rulesPreview.summary.ruleMatchCounts[].ruleName",
+  "proposals[].preview.rulesPreview.proposedRules[].name",
+  "proposals[].preview.rulesPreview.proposedRules[].projectName",
+  "proposals[].preview.rulesPreview.proposedRules[].categoryName",
+  "proposals[].preview.rulesPreview.proposedRules[].conditions[].value",
+  "proposals[].preview.rulesPreview.examples[].app",
+  "proposals[].preview.rulesPreview.examples[].site",
+  "proposals[].preview.rulesPreview.examples[].after.explanation",
 ] as const;
 
 const reportSummaryExtraQuerySchema = z.strictObject({
@@ -832,7 +851,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             contractVersion: CONTRACT_VERSION,
             code: "forbidden",
             message:
-              'Local MCP token lacks a write-proposal scope ("write:entries" or "write:organization").',
+              'Local MCP token lacks a write-proposal scope ("write:entries", "write:organization", or "write:rules").',
           }),
         );
       }
@@ -859,10 +878,90 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
           return writeAuth.reply;
         }
 
-        const requiredReadScope = getRequiredReadScopeForOperation(parsedBody.data.operation);
-        const auth = authorizeMcpRoute(options, request, reply, requiredReadScope);
-        if (!auth.ok) {
-          return auth.reply;
+        const requiredReadScopes = getRequiredReadScopesForOperation(parsedBody.data.operation);
+        for (const requiredReadScope of requiredReadScopes) {
+          const readAuth = authorizeMcpRoute(options, request, reply, requiredReadScope);
+          if (!readAuth.ok) {
+            return readAuth.reply;
+          }
+        }
+        const auth = writeAuth;
+
+        let rulesDryRun: PrecomputedRulesDryRun | undefined;
+        if (parsedBody.data.operation === "replace-rules") {
+          // Prevent blind boolean oracle exfiltration of private window titles or URLs:
+          // candidate rules matching title or url require the corresponding sensitive read scope.
+          for (const rule of parsedBody.data.payload.rules) {
+            for (const cond of rule.conditions) {
+              if (cond.field === "title" && !auth.principal.redactionPolicy.allowTitles) {
+                return reply.code(403).send(
+                  parseApiErrorResponseV1({
+                    contractVersion: CONTRACT_VERSION,
+                    code: "forbidden",
+                    message:
+                      'Proposing rules with "title" conditions requires the "read:titles" scope.',
+                  }),
+                );
+              }
+              if (cond.field === "url" && !auth.principal.redactionPolicy.allowUrls) {
+                return reply.code(403).send(
+                  parseApiErrorResponseV1({
+                    contractVersion: CONTRACT_VERSION,
+                    code: "forbidden",
+                    message:
+                      'Proposing rules with "url" conditions requires the "read:urls" scope.',
+                  }),
+                );
+              }
+            }
+          }
+
+          // Fail fast on invalid candidate rulesets before contacting ActivityWatch.
+          const orgState = readOrganizationStateForMcp(options.getRepositoryForRead);
+          const preValidation = validateAssignmentRuleset(parsedBody.data.payload.rules, {
+            projects: orgState.projects,
+            categories: orgState.categories,
+          });
+          if (!preValidation.valid) {
+            const firstIssue = preValidation.issues[0];
+            return sendInvalidRequest(
+              reply,
+              firstIssue !== undefined
+                ? `Invalid candidate assignment rules (${firstIssue.code}): ${firstIssue.message}`
+                : "Invalid candidate assignment rules.",
+            );
+          }
+
+          const computed = await computeRulesDryRunPreview(
+            {
+              query: parsedBody.data.payload.query,
+              rules: parsedBody.data.payload.rules,
+              ...(parsedBody.data.payload.maxExamples !== undefined
+                ? { maxExamples: parsedBody.data.payload.maxExamples }
+                : {}),
+            },
+            reply,
+            {
+              reportingTimeZone: options.reportingTimeZone,
+              activityWatchAdapter: options.activityWatchAdapter,
+              getRepositoryForRead: options.getRepositoryForRead,
+              maxRangeMs: effectiveMaxRangeMs,
+              maxRangeErrorMessage: `MCP rule preview range cannot exceed ${String(MCP_MAX_RANGE_DAYS)} days (336 hours).`,
+            },
+          );
+          if (!computed.ok) {
+            return computed.reply;
+          }
+          if (!computed.preview.validation.valid) {
+            const firstIssue = computed.preview.validation.issues[0];
+            return sendInvalidRequest(
+              reply,
+              firstIssue !== undefined
+                ? `Invalid candidate assignment rules (${firstIssue.code}): ${firstIssue.message}`
+                : "Invalid candidate assignment rules.",
+            );
+          }
+          rulesDryRun = computed.dryRun;
         }
 
         try {
@@ -872,11 +971,9 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             tokenLabel: auth.principal.label,
             request: parsedBody.data,
             ttlMs: options.mcpProposalTtlMs,
+            ...(rulesDryRun !== undefined ? { rulesDryRun } : {}),
           });
-          const redacted = redactAgentProposalForMcp(
-            created,
-            auth.principal.redactionPolicy.allowNotes,
-          );
+          const redacted = redactAgentProposalForMcp(created, auth.principal.redactionPolicy);
           return reply.code(201).send(
             parseMcpProposalResponseV1({
               contractVersion: CONTRACT_VERSION,
@@ -927,7 +1024,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
         const returnedCount = state.proposals.length;
         const truncated = offset + returnedCount < state.totalCount;
         const redactedItems = state.proposals.map((item) =>
-          redactAgentProposalForMcp(item, auth.principal.redactionPolicy.allowNotes),
+          redactAgentProposalForMcp(item, auth.principal.redactionPolicy),
         );
 
         return parseMcpProposalsListResponseV1({
@@ -972,7 +1069,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
 
         return parseMcpProposalResponseV1({
           contractVersion: CONTRACT_VERSION,
-          proposal: redactAgentProposalForMcp(found, auth.principal.redactionPolicy.allowNotes),
+          proposal: redactAgentProposalForMcp(found, auth.principal.redactionPolicy),
           approvalNotice: MCP_PROPOSAL_UI_APPROVAL_NOTICE,
           privacyNotice: buildPrivacyNotice(auth.principal, PROPOSAL_UNTRUSTED_FIELDS),
         });
@@ -1017,10 +1114,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
           });
           return parseMcpProposalResponseV1({
             contractVersion: CONTRACT_VERSION,
-            proposal: redactAgentProposalForMcp(
-              cancelled,
-              auth.principal.redactionPolicy.allowNotes,
-            ),
+            proposal: redactAgentProposalForMcp(cancelled, auth.principal.redactionPolicy),
             approvalNotice: "Proposal cancelled before human approval; no saved data was modified.",
             privacyNotice: buildPrivacyNotice(auth.principal, PROPOSAL_UNTRUSTED_FIELDS),
           });

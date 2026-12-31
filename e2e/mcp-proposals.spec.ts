@@ -15,41 +15,57 @@ import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { makeStandardAwBuckets } from "../tests/helpers/serverTestUtils.ts";
 import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
+function prepareMcpProposalTempConfig(options: {
+  readonly prefix: string;
+  readonly tokenId: string;
+  readonly tokenLabel: string;
+  readonly scopes: readonly string[];
+}): {
+  readonly builtMcpEntry: string;
+  readonly tempDir: string;
+  readonly dataDir: string;
+  readonly tokenFile: string;
+} {
+  const builtMcpEntry = path.resolve(process.cwd(), "dist/mcp/mcp/main.js");
+  expect(fs.existsSync(builtMcpEntry)).toBe(true);
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), options.prefix));
+  const dataDir = path.join(tempDir, "data");
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const token = generateLocalMcpToken();
+  fs.writeFileSync(
+    path.join(dataDir, "config.json"),
+    JSON.stringify({
+      reportingTimeZone: "UTC",
+      mcpTokens: [
+        {
+          id: options.tokenId,
+          label: options.tokenLabel,
+          tokenSha256: token.tokenSha256,
+          scopes: [...options.scopes],
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+  const tokenFile = path.join(tempDir, "mcp.token");
+  fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
+  return { builtMcpEntry, tempDir, dataDir, tokenFile };
+}
+
 test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audit history, undo, UI refresh, and responsive layout (#24)", async ({
   page,
 }) => {
-  const builtMcpEntry = path.resolve(process.cwd(), "dist/mcp/mcp/main.js");
-  expect(fs.existsSync(builtMcpEntry)).toBe(true);
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-e2e-mcp-proposals-"));
+  const { builtMcpEntry, tempDir, dataDir, tokenFile } = prepareMcpProposalTempConfig({
+    prefix: "daysplice-e2e-mcp-proposals-",
+    tokenId: "e2e-editor-agent",
+    tokenLabel: "E2E Editor Agent",
+    scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
+  });
   let fakeAw: Awaited<ReturnType<typeof startFakeActivityWatch>> | null = null;
   let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | null = null;
   let mcpClient: Client | null = null;
 
   try {
-    const token = generateLocalMcpToken();
-    const dataDir = path.join(tempDir, "data");
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
-    fs.writeFileSync(
-      path.join(dataDir, "config.json"),
-      JSON.stringify({
-        reportingTimeZone: "UTC",
-        mcpTokens: [
-          {
-            id: "e2e-editor-agent",
-            label: "E2E Editor Agent",
-            tokenSha256: token.tokenSha256,
-            scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
-          },
-        ],
-      }),
-      { mode: 0o600 },
-    );
-
-    const tokenFile = path.join(tempDir, "mcp.token");
-    fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
-
     fakeAw = await startFakeActivityWatch({
       buckets: makeStandardAwBuckets("work-laptop"),
       eventsByBucket: {
@@ -263,6 +279,219 @@ test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audi
     await expect(page.getByTestId("edited-active-total")).toHaveText("1h");
     await expect(page.getByTestId("observed-active-total")).toHaveText("1h");
     await expect(panel.getByTestId("revisions-audit-table")).toContainText(/Undone by r2/);
+  } finally {
+    if (mcpClient !== null) {
+      await mcpClient.close();
+    }
+    if (server !== null) {
+      await server.stop();
+    }
+    if (fakeAw !== null) {
+      await fakeAw.close();
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("end-to-end MCP rule revision preview parity, scope warning, manual override preservation, UI approval, audit, and rollback (#25)", async ({
+  page,
+}) => {
+  const { builtMcpEntry, tempDir, dataDir, tokenFile } = prepareMcpProposalTempConfig({
+    prefix: "daysplice-e2e-mcp-rules-",
+    tokenId: "e2e-rules-agent",
+    tokenLabel: "E2E Rules Agent",
+    scopes: [...DEFAULT_MCP_READ_SCOPES, "write:organization", "write:entries", "write:rules"],
+  });
+  let fakeAw: Awaited<ReturnType<typeof startFakeActivityWatch>> | null = null;
+  let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | null = null;
+  let mcpClient: Client | null = null;
+
+  try {
+    fakeAw = await startFakeActivityWatch({
+      buckets: makeStandardAwBuckets("work-laptop"),
+      eventsByBucket: {
+        "aw-watcher-window_work-laptop": [
+          {
+            id: 1,
+            timestamp: "2026-03-09T09:00:00.000Z",
+            duration: 3600,
+            data: { app: "Code Studio", title: "atlas/index.ts" },
+          },
+          {
+            id: 2,
+            timestamp: "2026-03-09T10:00:00.000Z",
+            duration: 3600,
+            data: { app: "Code Studio", title: "orbit/app.ts" },
+          },
+        ],
+        "aw-watcher-afk_work-laptop": [
+          {
+            id: 3,
+            timestamp: "2026-03-09T09:00:00.000Z",
+            duration: 7200,
+            data: { status: "not-afk" },
+          },
+        ],
+      },
+    });
+
+    server = await startBuiltLoopbackServer({
+      activityWatchUrl: fakeAw.url,
+      reportingTimeZone: "UTC",
+      dataDir,
+    });
+
+    // Open UI first, create Atlas & Orbit projects and a manual project override on 10:00-11:00
+    await page.goto(`${server.baseUrl}/?date=2026-03-09&device=work-laptop`);
+    const session = await page.evaluate(async () => {
+      const res = await fetch("/api/v1/session");
+      return (await res.json()) as { csrfToken: string };
+    });
+    const seedIds = await page.evaluate(async (csrfToken: string) => {
+      const post = async (url: string, body: unknown) => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-daysplice-csrf": csrfToken },
+          body: JSON.stringify(body),
+        });
+        return (await res.json()) as Record<string, unknown>;
+      };
+      const atlasRes = await post("/api/v1/edits/projects", { name: "Atlas", color: "indigo" });
+      const orbitRes = await post("/api/v1/edits/projects", { name: "Orbit", color: "teal" });
+      const atlasId = ((atlasRes["project"] as Record<string, unknown>)["id"] as string) ?? "";
+      const orbitId = ((orbitRes["project"] as Record<string, unknown>)["id"] as string) ?? "";
+      await post("/api/v1/edits/overrides", {
+        deviceId: "work-laptop",
+        start: "2026-03-09T10:00:00.000Z",
+        end: "2026-03-09T11:00:00.000Z",
+        project: { mode: "manual", value: orbitId },
+      });
+      const org = (await (await fetch("/api/v1/edits/organization")).json()) as {
+        categories: { id: string; name: string }[];
+      };
+      const devId = org.categories.find((c) => c.name === "Development")?.id ?? "";
+      return { atlasId, orbitId, devId };
+    }, session.csrfToken);
+
+    const candidateRules = [
+      {
+        id: "rule-e2e-code",
+        name: "Code Studio -> Atlas / Dev",
+        enabled: true,
+        priority: 10,
+        matchMode: "all" as const,
+        conditions: [{ field: "app" as const, operator: "equals" as const, value: "Code Studio" }],
+        projectId: seedIds.atlasId,
+        categoryId: seedIds.devId,
+      },
+    ];
+
+    // Capture UI dry-run preview over the same sample for exact parity comparison
+    const uiDryRun = await page.evaluate(
+      async ({ csrfToken, rules }) => {
+        const res = await fetch("/api/v1/edits/rules/preview", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-daysplice-csrf": csrfToken },
+          body: JSON.stringify({
+            query: { kind: "local-day", deviceId: "work-laptop", localDate: "2026-03-09" },
+            rules,
+          }),
+        });
+        return (await res.json()) as { summary: Record<string, unknown>; examples: unknown[] };
+      },
+      { csrfToken: session.csrfToken, rules: candidateRules },
+    );
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [builtMcpEntry],
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        DAYSPLICE_URL: server.baseUrl,
+        DAYSPLICE_MCP_TOKEN_FILE: tokenFile,
+        DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS: "true",
+      },
+      stderr: "pipe",
+    });
+    mcpClient = new Client({ name: "daysplice-e2e-rules-client", version: "1.0.0" });
+    await mcpClient.connect(transport);
+
+    const ruleProp = parseMcpProposalResponseV1(
+      (
+        await mcpClient.callTool({
+          name: "daysplice_propose_rule_revision",
+          arguments: {
+            deviceId: "work-laptop",
+            date: "2026-03-09",
+            rules: candidateRules,
+            rationale: "Auto-classify Code Studio work.",
+            idempotencyKey: "e2e-rule-1",
+          },
+        })
+      ).structuredContent,
+    );
+    expect(ruleProp.proposal.preview.rulesPreview?.summary).toEqual(uiDryRun.summary);
+    expect(ruleProp.proposal.preview.rulesPreview?.examples).toHaveLength(uiDryRun.examples.length);
+    for (let i = 0; i < uiDryRun.examples.length; i += 1) {
+      const uiEx = uiDryRun.examples[i] as Record<string, unknown>;
+      const mcpEx = ruleProp.proposal.preview.rulesPreview?.examples[i];
+      expect(mcpEx?.before).toEqual(uiEx["before"]);
+      expect(mcpEx?.blockedByManualOverride).toEqual(uiEx["blockedByManualOverride"]);
+      const uiAfter = uiEx["after"] as Record<string, unknown>;
+      expect(mcpEx?.after.projectId).toEqual(uiAfter["projectId"]);
+      expect(mcpEx?.after.categoryId).toEqual(uiAfter["categoryId"]);
+    }
+    expect(
+      ruleProp.proposal.preview.rulesPreview?.proposedRules[0]?.conditions[0]?.valueRedacted,
+    ).toBe(true);
+
+    // Reload UI and review the rule proposal in Agent approvals
+    await page.reload();
+    await expect(page.getByTestId("agent-approvals-badge")).toHaveText("1");
+    await page.getByRole("button", { name: /Agent approvals/i }).click();
+    const panel = page.getByTestId("agent-approvals-panel");
+    const card = panel.getByTestId(`proposal-card-${ruleProp.proposal.id}`);
+    await expect(card.getByTestId("proposal-rules-scope-warning")).toContainText(
+      "Preview dates limit the sample only",
+    );
+    await expect(card.getByTestId("proposal-rules-override-conflicts")).toHaveText("1");
+    await expect(card.getByTestId("proposal-rules-examples-table")).toContainText(
+      "Manual override preserved",
+    );
+
+    // Expand proposed rules disclosure and verify responsive widths
+    await card.getByRole("button", { name: /Show proposed rules \(1\)/i }).click();
+    await expect(card.getByTestId("proposal-rules-content")).toContainText("app equals Code Studio");
+    await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
+
+    // Approve rule proposal -> timeline splits/reclassifies 09:00-10:00 as Development Atlas while 10:00-11:00 stays Orbit Manual override!
+    await card.getByRole("button", { name: "Approve change" }).click();
+    await expect(panel.getByTestId("no-pending-proposals")).toBeVisible();
+    await expect(panel.getByTestId("revisions-audit-table")).toContainText(
+      "MCP approved (E2E Rules Agent)",
+    );
+    await expect(
+      page.getByRole("button", { name: /Development.*Atlas/i }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Development.*Orbit.*Manual override/i }).first(),
+    ).toBeVisible();
+
+    // Verify Week and Reports views immediately reflect the MCP-approved ruleset
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await expect(page.getByTestId("week-edited-active-total")).toHaveText("2h");
+    await page.getByRole("button", { name: "Reports", exact: true }).click();
+    await expect(page.getByTestId("report-filtered-active-total")).toContainText("2h");
+    await expect(page.getByTestId("report-breakdown-table")).toContainText("Development");
+    await page.getByRole("button", { name: "Day", exact: true }).click();
+
+    // Undo rolls back rule revision while preserving Orbit manual override
+    await panel.getByRole("button", { name: "Undo latest edit" }).click();
+    await expect(page.getByRole("button", { name: /Development.*Atlas/i })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /Orbit.*Manual override/i }).first(),
+    ).toBeVisible();
+    await expect(panel.getByTestId("revisions-audit-table")).toContainText(/Undone by r5/);
   } finally {
     if (mcpClient !== null) {
       await mcpClient.close();

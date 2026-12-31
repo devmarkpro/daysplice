@@ -90,6 +90,7 @@ export const MCP_SENSITIVE_READ_SCOPES = [
 export const MCP_WRITE_PROPOSAL_SCOPES = [
   "write:entries",
   "write:organization",
+  "write:rules",
 ] as const;
 
 export const MCP_ALL_SCOPES = [
@@ -109,6 +110,7 @@ export const MCP_WRITE_PROPOSAL_TOOL_DEFINITIONS = [
   { name: "daysplice_propose_entry_edit", requiredScope: "write:entries", readOnly: false },
   { name: "daysplice_propose_project_edit", requiredScope: "write:organization", readOnly: false },
   { name: "daysplice_propose_category_edit", requiredScope: "write:organization", readOnly: false },
+  { name: "daysplice_propose_rule_revision", requiredScope: "write:rules", readOnly: false },
   { name: "daysplice_list_proposals", requiredScope: null, readOnly: true },
   { name: "daysplice_cancel_proposal", requiredScope: null, readOnly: false },
 ] as const;
@@ -142,6 +144,7 @@ export const mcpToolNameV1Schema = z.enum([
   "daysplice_propose_entry_edit",
   "daysplice_propose_project_edit",
   "daysplice_propose_category_edit",
+  "daysplice_propose_rule_revision",
   "daysplice_list_proposals",
   "daysplice_cancel_proposal",
 ]);
@@ -216,7 +219,7 @@ export const mcpResultBoundsV1Schema = z
     }
   });
 
-function validateExclusiveDateOrHalfOpenRange(
+export function validateExclusiveDateOrHalfOpenRange(
   input: {
     readonly date?: string | undefined;
     readonly start?: string | undefined;

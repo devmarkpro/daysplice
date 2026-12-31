@@ -15,8 +15,11 @@ import {
 import {
   MCP_MAX_CATALOG_LIMIT,
   MCP_MAX_OFFSET,
+  mcpAssignmentRuleConditionV1Schema,
   mcpPrivacyNoticeV1Schema,
   mcpResultBoundsV1Schema,
+  mcpSpanAssignmentExplanationV1Schema,
+  validateExclusiveDateOrHalfOpenRange,
 } from "./mcp.ts";
 import {
   createCategoryRequestV1Schema,
@@ -28,6 +31,17 @@ import {
   updateCategoryRequestV1Schema,
   updateProjectRequestV1Schema,
 } from "./organization.ts";
+import {
+  assignmentRuleDraftInputV1Schema,
+  assignmentRuleMatchModeV1Schema,
+  rulesetPreviewFieldStateV1Schema,
+  rulesetPreviewSummaryV1Schema,
+} from "./rules.ts";
+import {
+  isoCalendarDateV1Schema,
+  timelineQueryV1Schema,
+  timelineRangeV1Schema,
+} from "./timeline.ts";
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
@@ -41,6 +55,7 @@ export const MCP_MAX_PENDING_PROPOSALS = 25 as const;
 export const MCP_MAX_PENDING_PROPOSALS_PER_TOKEN = 15 as const;
 export const MCP_MAX_PREVIEW_CONFLICTS = 64 as const;
 export const MCP_MAX_RETAINED_RESOLVED_PROPOSALS = 500 as const;
+export const MCP_MAX_PROPOSAL_STORED_BYTES = 163_840 as const;
 export const MCP_DEFAULT_PROPOSAL_LIST_LIMIT = 50 as const;
 
 export const MCP_PROPOSAL_UI_APPROVAL_NOTICE =
@@ -50,7 +65,7 @@ const SAFE_PROPOSAL_RESOURCE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_IDEMPOTENCY_KEY_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
-export const agentProposalDomainV1Schema = z.enum(["entries", "organization"]);
+export const agentProposalDomainV1Schema = z.enum(["entries", "organization", "rules"]);
 
 export const agentProposalStatusV1Schema = z.enum([
   "pending",
@@ -98,6 +113,7 @@ export const agentProposalOperationV1Schema = z.enum([
   "update-project",
   "create-category",
   "update-category",
+  "replace-rules",
 ]);
 
 const proposalMetadataFields = {
@@ -184,6 +200,16 @@ export const createAgentProposalRequestV1Schema = z.discriminatedUnion("operatio
     payload: updateCategoryRequestV1Schema,
     ...proposalMetadataFields,
   }),
+  z.strictObject({
+    operation: z.literal("replace-rules"),
+    payload: z.strictObject({
+      query: timelineQueryV1Schema,
+      rules: z.array(assignmentRuleDraftInputV1Schema).max(200),
+      maxExamples: z.number().int().min(1).max(50).optional(),
+      expectedRevision: z.number().int().nonnegative().optional(),
+    }),
+    ...proposalMetadataFields,
+  }),
 ]);
 
 // Flat MCP tool input schemas (broad client JSON-Schema compatibility, strict additionalProperties: false)
@@ -231,6 +257,20 @@ export const mcpProposeCategoryEditToolInputV1Schema = z.strictObject({
   ...proposalMetadataFields,
 });
 
+export const mcpProposeRuleRevisionToolInputV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    date: isoCalendarDateV1Schema.optional(),
+    start: z.iso.datetime({ offset: true }).optional(),
+    end: z.iso.datetime({ offset: true }).optional(),
+    rules: z.array(assignmentRuleDraftInputV1Schema).max(200),
+    maxExamples: z.number().int().min(1).max(50).optional(),
+    ...proposalMetadataFields,
+  })
+  .superRefine((input, ctx) => {
+    validateExclusiveDateOrHalfOpenRange(input, ctx);
+  });
+
 export const mcpListProposalsToolInputV1Schema = z.strictObject({
   status: agentProposalStatusV1Schema.optional(),
   limit: z.number().int().min(1).max(MCP_MAX_CATALOG_LIMIT).optional(),
@@ -257,6 +297,51 @@ export const agentProposalAffectedRangeV1Schema = z
     validateHalfOpenPair(range.start, range.end, ctx, range.durationMs);
   });
 
+export const mcpRulesetPreviewExampleV1Schema = z
+  .strictObject({
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    durationMs: z.number().int().positive(),
+    app: z.string().min(1),
+    site: z.string().min(1).max(260).optional(),
+    before: rulesetPreviewFieldStateV1Schema,
+    after: rulesetPreviewFieldStateV1Schema.extend({
+      explanation: mcpSpanAssignmentExplanationV1Schema,
+    }),
+    changedFields: z.array(z.enum(["project", "category"])),
+    blockedByManualOverride: z.strictObject({
+      project: z.boolean(),
+      category: z.boolean(),
+    }),
+  })
+  .superRefine((example, ctx) => {
+    validateHalfOpenPair(example.start, example.end, ctx, example.durationMs);
+  });
+
+export const mcpProposedRuleSummaryV1Schema = z.strictObject({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  enabled: z.boolean(),
+  priority: z.number().int().nonnegative(),
+  matchMode: assignmentRuleMatchModeV1Schema,
+  conditions: z.array(mcpAssignmentRuleConditionV1Schema).min(1).max(10),
+  projectId: z.string().min(1).max(128).nullable(),
+  projectName: z.string().min(1).max(120).nullable(),
+  categoryId: z.string().min(1).max(128).nullable(),
+  categoryName: z.string().min(1).max(120).nullable(),
+});
+
+export const agentRulesProposalPreviewV1Schema = z.strictObject({
+  reportingTimeZone: z.string().min(1),
+  deviceId: z.string().min(1).max(256),
+  range: timelineRangeV1Schema,
+  sampleEvidenceHash: z.string().regex(SHA256_HEX_RE),
+  scopeWarning: z.string().min(1).max(512),
+  summary: rulesetPreviewSummaryV1Schema,
+  examples: z.array(mcpRulesetPreviewExampleV1Schema).max(50),
+  proposedRules: z.array(mcpProposedRuleSummaryV1Schema).max(200),
+});
+
 export const agentProposalPreviewV1Schema = z
   .strictObject({
     summary: z.string().min(1).max(300),
@@ -270,6 +355,7 @@ export const agentProposalPreviewV1Schema = z
     conflicts: z.array(entryConflictSummaryV1Schema).max(64),
     conflictResolution: conflictResolutionStrategyV1Schema.nullable(),
     rawActivityWatchImmutable: z.literal(true),
+    rulesPreview: agentRulesProposalPreviewV1Schema.optional(),
   })
   .superRefine((preview, ctx) => {
     if (preview.noteRedacted && preview.proposedNote !== null) {
@@ -362,6 +448,12 @@ export type McpProposeProjectEditToolInputV1 = z.infer<
 export type McpProposeCategoryEditToolInputV1 = z.infer<
   typeof mcpProposeCategoryEditToolInputV1Schema
 >;
+export type McpProposeRuleRevisionToolInputV1 = z.infer<
+  typeof mcpProposeRuleRevisionToolInputV1Schema
+>;
+export type McpRulesetPreviewExampleV1 = z.infer<typeof mcpRulesetPreviewExampleV1Schema>;
+export type McpProposedRuleSummaryV1 = z.infer<typeof mcpProposedRuleSummaryV1Schema>;
+export type AgentRulesProposalPreviewV1 = z.infer<typeof agentRulesProposalPreviewV1Schema>;
 export type McpListProposalsToolInputV1 = z.infer<typeof mcpListProposalsToolInputV1Schema>;
 export type McpCancelProposalToolInputV1 = z.infer<typeof mcpCancelProposalToolInputV1Schema>;
 export type AgentProposalPreviewFieldV1 = z.infer<typeof agentProposalPreviewFieldV1Schema>;

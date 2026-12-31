@@ -2,6 +2,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../src/client/App.tsx";
+import {
+  DEFAULT_MCP_READ_SCOPES,
+  MCP_PROPOSALS_ENDPOINT_PATH,
+  parseMcpProposalResponseV1,
+} from "../../src/contracts/index.ts";
+import { generateLocalMcpToken } from "../../src/server/auth/index.ts";
 import { createLiveClientTestHarness } from "../helpers/liveClientHarness.ts";
 
 let activeClose: (() => Promise<void>) | null = null;
@@ -15,9 +21,18 @@ afterEach(async () => {
 
 describe("Agent approvals & audit UI workflow (#24)", () => {
   it("shows live pending badge, keeps notes/rationales collapsed until expanded, approves with immediate UI refresh, rejects, and supports atomic undo with audit provenance", async () => {
+    const localToken = generateLocalMcpToken();
     const harness = await createLiveClientTestHarness({
       nowIso: "2026-03-09T18:00:00.000Z",
       reportingTimeZone: "America/New_York",
+      mcpTokens: [
+        {
+          id: "claude-local",
+          label: "Claude Desktop",
+          tokenSha256: localToken.tokenSha256,
+          scopes: [...DEFAULT_MCP_READ_SCOPES, "write:entries", "write:organization"],
+        },
+      ],
     });
     activeClose = harness.close;
 
@@ -149,5 +164,120 @@ describe("Agent approvals & audit UI workflow (#24)", () => {
     expect(card).toHaveAttribute("data-stale", "true");
     expect(card).toHaveTextContent(/Stale \(previewed at r0, current r1\)/);
     expect(within(card).getByRole("button", { name: "Approve change" })).toBeDisabled();
+  });
+
+  it("renders rule proposal scope warning, dry-run metrics, manual override badges, collapsed proposed rules, approval, and rollback (#25)", async () => {
+    const rulesToken = generateLocalMcpToken();
+    const harness = await createLiveClientTestHarness({
+      nowIso: "2026-03-09T18:00:00.000Z",
+      reportingTimeZone: "America/New_York",
+      mcpTokens: [
+        {
+          id: "rules-agent",
+          label: "Claude Rules",
+          tokenSha256: rulesToken.tokenSha256,
+          scopes: [...DEFAULT_MCP_READ_SCOPES, "write:rules", "read:titles"],
+        },
+      ],
+    });
+    activeClose = harness.close;
+
+    const atlas = harness.repo.createProject({ name: "Atlas", color: "indigo" }).project;
+    const orbit = harness.repo.createProject({ name: "Orbit", color: "teal" }).project;
+    const devCat = harness.repo.listOrganization().categories.find((c) => c.name === "Development");
+    // Real window title from dense-week fixture for workstation-alpha on 2026-03-09
+    const titlePattern = "timeline";
+    // Add a manual override over the morning active block so manualOverrideConflictCount >= 1
+    harness.repo.setSpanFieldOverride({
+      deviceId: "workstation-alpha",
+      start: "2026-03-09T13:00:00.000Z",
+      end: "2026-03-09T15:00:00.000Z",
+      project: { mode: "manual", value: orbit?.id ?? null },
+    });
+
+    // Queue a REAL rule proposal through Fastify so explanation.reason contains real embedded condition patterns
+    const createRes = await harness.app.inject({
+      method: "POST",
+      url: MCP_PROPOSALS_ENDPOINT_PATH,
+      headers: {
+        host: "127.0.0.1:43110",
+        authorization: `Bearer ${rulesToken.token}`,
+      },
+      payload: {
+        operation: "replace-rules",
+        payload: {
+          query: { kind: "local-day", deviceId: "workstation-alpha", localDate: "2026-03-09" },
+          rules: [
+            {
+              id: "rule-ui-test",
+              name: "Atlas Dev Rule",
+              enabled: true,
+              priority: 10,
+              matchMode: "all",
+              conditions: [
+                {
+                  field: "title",
+                  operator: "contains",
+                  value: titlePattern,
+                  caseSensitive: true,
+                },
+              ],
+              projectId: atlas?.id ?? null,
+              categoryId: devCat?.id ?? null,
+            },
+          ],
+        },
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const ruleProp = parseMcpProposalResponseV1(createRes.json()).proposal;
+
+    render(
+      <App
+        client={harness.client}
+        initialMode="live"
+        initialDate="2026-03-09"
+        initialDeviceId="workstation-alpha"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent approvals/i }));
+    const panel = await screen.findByTestId("agent-approvals-panel");
+    const card = await within(panel).findByTestId(`proposal-card-${ruleProp.id}`);
+
+    expect(within(card).getByTestId("proposal-rules-scope-warning")).toHaveTextContent(
+      "Preview dates limit the sample only",
+    );
+    expect(within(card).getByTestId("proposal-rules-size-diff")).toHaveTextContent(
+      "0 rules → 1 rule",
+    );
+    expect(
+      Number(within(card).getByTestId("proposal-rules-total-spans").textContent),
+    ).toBeGreaterThan(0);
+
+    // Real matched condition pattern stays completely hidden in BOTH disclosure AND examples Why column until expanded!
+    expect(panel.textContent).not.toContain(`"${titlePattern}"`);
+    expect(panel.textContent).not.toContain("case-sensitive");
+
+    fireEvent.click(within(card).getByRole("button", { name: /Show proposed rules \(1\)/i }));
+    expect(within(card).getByTestId("proposal-rules-content")).toHaveTextContent(titlePattern);
+    expect(within(card).getByTestId("proposal-rules-content")).toHaveTextContent("(case-sensitive)");
+
+    // Approve in UI -> commits ruleset and records mcp-approved revision
+    fireEvent.click(within(card).getByRole("button", { name: "Approve change" }));
+    await waitFor(() => {
+      expect(within(panel).getByTestId("no-pending-proposals")).toBeInTheDocument();
+    });
+    expect(harness.repo.listRules().rules).toHaveLength(1);
+    expect(within(panel).getByTestId("revisions-audit-table")).toHaveTextContent(
+      "MCP approved (Claude Rules)",
+    );
+
+    // Undo rollback restores 0 rules while keeping the manual Orbit override intact
+    fireEvent.click(within(panel).getByRole("button", { name: "Undo latest edit" }));
+    await waitFor(() => {
+      expect(harness.repo.listRules().rules).toHaveLength(0);
+    });
+    expect(harness.repo.listDeviceState("workstation-alpha").fieldOverrides).toHaveLength(1);
   });
 });
