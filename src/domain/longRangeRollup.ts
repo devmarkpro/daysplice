@@ -376,115 +376,65 @@ function finalizeDayBasis(basis: MutableDayBasis): DailyRollupBasisFacts {
   };
 }
 
-function coalesceIncompleteRangeFacts(
-  ranges: readonly DailyIncompleteRangeFact[],
-): DailyIncompleteRangeFact[] {
+function coalesceKeyedTimeRanges<T extends { readonly start: string; readonly end: string }>(
+  ranges: readonly T[],
+  keyOf: (item: T) => string,
+  rebuild: (item: T, start: string, end: string) => T,
+): T[] {
   if (ranges.length === 0) {
     return [];
   }
   const numeric = ranges
-    .map((entry) => ({
-      watcher: entry.watcher,
-      bucketId: entry.bucketId,
-      reason: entry.reason,
-      startMs: parseIsoInstantMs(entry.start),
-      endMs: parseIsoInstantMs(entry.end),
+    .map((item) => ({
+      item,
+      key: keyOf(item),
+      startMs: parseIsoInstantMs(item.start),
+      endMs: parseIsoInstantMs(item.end),
     }))
     .filter((entry) => entry.endMs > entry.startMs)
     .sort(
       (a, b) =>
-        compareLexicographically(a.watcher, b.watcher) ||
-        compareLexicographically(a.bucketId, b.bucketId) ||
-        compareLexicographically(a.reason, b.reason) ||
-        a.startMs - b.startMs ||
-        a.endMs - b.endMs,
+        compareLexicographically(a.key, b.key) || a.startMs - b.startMs || a.endMs - b.endMs,
     );
 
   const merged: typeof numeric = [];
-  for (const item of numeric) {
+  for (const entry of numeric) {
     const prev = merged[merged.length - 1];
-    if (
-      prev !== undefined &&
-      prev.watcher === item.watcher &&
-      prev.bucketId === item.bucketId &&
-      prev.reason === item.reason &&
-      item.startMs <= prev.endMs
-    ) {
-      merged[merged.length - 1] = { ...prev, endMs: Math.max(prev.endMs, item.endMs) };
+    if (prev !== undefined && prev.key === entry.key && entry.startMs <= prev.endMs) {
+      merged[merged.length - 1] = { ...prev, endMs: Math.max(prev.endMs, entry.endMs) };
     } else {
-      merged.push(item);
+      merged.push(entry);
     }
   }
 
   return merged
     .sort(
       (a, b) =>
-        a.startMs - b.startMs ||
-        a.endMs - b.endMs ||
-        compareLexicographically(a.watcher, b.watcher) ||
-        compareLexicographically(a.bucketId, b.bucketId) ||
-        compareLexicographically(a.reason, b.reason),
+        a.startMs - b.startMs || a.endMs - b.endMs || compareLexicographically(a.key, b.key),
     )
-    .map((entry) => ({
-      watcher: entry.watcher,
-      bucketId: entry.bucketId,
-      start: new Date(entry.startMs).toISOString(),
-      end: new Date(entry.endMs).toISOString(),
-      reason: entry.reason,
-    }));
+    .map((entry) =>
+      rebuild(entry.item, new Date(entry.startMs).toISOString(), new Date(entry.endMs).toISOString()),
+    );
+}
+
+function coalesceIncompleteRangeFacts(
+  ranges: readonly DailyIncompleteRangeFact[],
+): DailyIncompleteRangeFact[] {
+  return coalesceKeyedTimeRanges(
+    ranges,
+    (entry) => `${entry.watcher}\0${entry.bucketId}\0${entry.reason}`,
+    (entry, start, end) => ({ ...entry, start, end }),
+  );
 }
 
 function coalesceWebIncompleteRangeFacts(
   ranges: readonly DailyWebIncompleteRangeFact[],
 ): DailyWebIncompleteRangeFact[] {
-  if (ranges.length === 0) {
-    return [];
-  }
-  const numeric = ranges
-    .map((entry) => ({
-      bucketId: entry.bucketId,
-      reason: entry.reason,
-      startMs: parseIsoInstantMs(entry.start),
-      endMs: parseIsoInstantMs(entry.end),
-    }))
-    .filter((entry) => entry.endMs > entry.startMs)
-    .sort(
-      (a, b) =>
-        compareLexicographically(a.bucketId, b.bucketId) ||
-        compareLexicographically(a.reason, b.reason) ||
-        a.startMs - b.startMs ||
-        a.endMs - b.endMs,
-    );
-
-  const merged: typeof numeric = [];
-  for (const item of numeric) {
-    const prev = merged[merged.length - 1];
-    if (
-      prev !== undefined &&
-      prev.bucketId === item.bucketId &&
-      prev.reason === item.reason &&
-      item.startMs <= prev.endMs
-    ) {
-      merged[merged.length - 1] = { ...prev, endMs: Math.max(prev.endMs, item.endMs) };
-    } else {
-      merged.push(item);
-    }
-  }
-
-  return merged
-    .sort(
-      (a, b) =>
-        a.startMs - b.startMs ||
-        a.endMs - b.endMs ||
-        compareLexicographically(a.bucketId, b.bucketId) ||
-        compareLexicographically(a.reason, b.reason),
-    )
-    .map((entry) => ({
-      bucketId: entry.bucketId,
-      start: new Date(entry.startMs).toISOString(),
-      end: new Date(entry.endMs).toISOString(),
-      reason: entry.reason,
-    }));
+  return coalesceKeyedTimeRanges(
+    ranges,
+    (entry) => `${entry.bucketId}\0${entry.reason}`,
+    (entry, start, end) => ({ ...entry, start, end }),
+  );
 }
 
 /**
@@ -975,206 +925,113 @@ export function assembleLongRangeRollup(input: {
     };
   });
 
-  // Group days into chronological ISO weeks
-  const weekGroups: {
-    readonly weekKey: string;
-    readonly weekStartDate: string;
-    readonly weekEndDate: string;
-    readonly clippedStartDate: string;
-    clippedEndDate: string;
-    dayCount: number;
-    activeDays: number;
-    partialDays: number;
-    missingWatcherDays: number;
-    rangeDurationMs: number;
-    filteredActiveMs: number;
-    totalActiveMs: number;
-    observedActiveMs: number;
-    manualEntryMs: number;
-    idleMs: number;
-    unknownMs: number;
-    hiddenMs: number;
-    readonly byCategoryMap: Map<string, number>;
-    readonly byProjectMap: Map<string, number>;
-  }[] = [];
+  function groupDaysByKey(keySelector: (day: PendingDay) => string) {
+    const groups: {
+      readonly key: string;
+      readonly clippedStartDate: string;
+      clippedEndDate: string;
+      dayCount: number;
+      activeDays: number;
+      partialDays: number;
+      missingWatcherDays: number;
+      rangeDurationMs: number;
+      filteredActiveMs: number;
+      totalActiveMs: number;
+      observedActiveMs: number;
+      manualEntryMs: number;
+      idleMs: number;
+      unknownMs: number;
+      hiddenMs: number;
+      readonly byCategoryMap: Map<string, number>;
+      readonly byProjectMap: Map<string, number>;
+    }[] = [];
 
-  for (const day of pendingDays) {
-    let group = weekGroups[weekGroups.length - 1];
-    if (group === undefined || group.weekKey !== day.weekKey) {
-      const weekDates = getLocalWeekDates(day.localDate);
-      group = {
-        weekKey: day.weekKey,
+    for (const day of pendingDays) {
+      const key = keySelector(day);
+      let group = groups[groups.length - 1];
+      if (group === undefined || group.key !== key) {
+        group = {
+          key,
+          clippedStartDate: day.localDate,
+          clippedEndDate: day.localDate,
+          dayCount: 0,
+          activeDays: 0,
+          partialDays: 0,
+          missingWatcherDays: 0,
+          rangeDurationMs: 0,
+          filteredActiveMs: 0,
+          totalActiveMs: 0,
+          observedActiveMs: 0,
+          manualEntryMs: 0,
+          idleMs: 0,
+          unknownMs: 0,
+          hiddenMs: 0,
+          byCategoryMap: new Map(),
+          byProjectMap: new Map(),
+        };
+        groups.push(group);
+      }
+      group.clippedEndDate = day.localDate;
+      group.dayCount += 1;
+      if (day.filteredActiveMs > 0) group.activeDays += 1;
+      if (day.coverageState === "partial") group.partialDays += 1;
+      if (day.coverageState === "missing-watcher") group.missingWatcherDays += 1;
+      group.rangeDurationMs += day.rangeDurationMs;
+      group.filteredActiveMs += day.filteredActiveMs;
+      group.totalActiveMs += day.totalActiveMs;
+      group.observedActiveMs += day.observedActiveMs;
+      group.manualEntryMs += day.manualEntryMs;
+      group.idleMs += day.idleMs;
+      group.unknownMs += day.unknownMs;
+      group.hiddenMs += day.hiddenMs;
+      for (const [k, v] of day.byCategoryMap.entries()) addDurationToMap(group.byCategoryMap, k, v);
+      for (const [k, v] of day.byProjectMap.entries()) addDurationToMap(group.byProjectMap, k, v);
+    }
+
+    return groups.map((group) => {
+      const shareRatio = filteredActiveMs > 0 ? group.filteredActiveMs / filteredActiveMs : 0;
+      return {
+        key: group.key,
+        clippedStartDate: group.clippedStartDate,
+        clippedEndDate: group.clippedEndDate,
+        dayCount: group.dayCount,
+        activeDays: group.activeDays,
+        partialDays: group.partialDays,
+        missingWatcherDays: group.missingWatcherDays,
+        rangeDurationMs: group.rangeDurationMs,
+        filteredActiveMs: group.filteredActiveMs,
+        totalActiveMs: group.totalActiveMs,
+        observedActiveMs: group.observedActiveMs,
+        manualEntryMs: group.manualEntryMs,
+        idleMs: group.idleMs,
+        unknownMs: group.unknownMs,
+        hiddenMs: group.hiddenMs,
+        shareRatio,
+        percent: Math.round(shareRatio * 100),
+        byCategory: sortCategorySlices(group.byCategoryMap),
+        byProject: sortProjectSlices(group.byProjectMap),
+      };
+    });
+  }
+
+  const byWeek: RollupWeekBucket[] = groupDaysByKey((day) => day.weekKey).map(
+    ({ key, ...metrics }) => {
+      const weekDates = getLocalWeekDates(metrics.clippedStartDate);
+      return {
+        weekKey: key,
         weekStartDate: weekDates[0],
         weekEndDate: weekDates[6],
-        clippedStartDate: day.localDate,
-        clippedEndDate: day.localDate,
-        dayCount: 0,
-        activeDays: 0,
-        partialDays: 0,
-        missingWatcherDays: 0,
-        rangeDurationMs: 0,
-        filteredActiveMs: 0,
-        totalActiveMs: 0,
-        observedActiveMs: 0,
-        manualEntryMs: 0,
-        idleMs: 0,
-        unknownMs: 0,
-        hiddenMs: 0,
-        byCategoryMap: new Map(),
-        byProjectMap: new Map(),
+        ...metrics,
       };
-      weekGroups.push(group);
-    }
-    group.clippedEndDate = day.localDate;
-    group.dayCount += 1;
-    if (day.filteredActiveMs > 0) {
-      group.activeDays += 1;
-    }
-    if (day.coverageState === "partial") {
-      group.partialDays += 1;
-    }
-    if (day.coverageState === "missing-watcher") {
-      group.missingWatcherDays += 1;
-    }
-    group.rangeDurationMs += day.rangeDurationMs;
-    group.filteredActiveMs += day.filteredActiveMs;
-    group.totalActiveMs += day.totalActiveMs;
-    group.observedActiveMs += day.observedActiveMs;
-    group.manualEntryMs += day.manualEntryMs;
-    group.idleMs += day.idleMs;
-    group.unknownMs += day.unknownMs;
-    group.hiddenMs += day.hiddenMs;
-    for (const [k, v] of day.byCategoryMap.entries()) {
-      addDurationToMap(group.byCategoryMap, k, v);
-    }
-    for (const [k, v] of day.byProjectMap.entries()) {
-      addDurationToMap(group.byProjectMap, k, v);
-    }
-  }
+    },
+  );
 
-  const byWeek: RollupWeekBucket[] = weekGroups.map((group) => {
-    const shareRatio = filteredActiveMs > 0 ? group.filteredActiveMs / filteredActiveMs : 0;
-    return {
-      weekKey: group.weekKey,
-      weekStartDate: group.weekStartDate,
-      weekEndDate: group.weekEndDate,
-      clippedStartDate: group.clippedStartDate,
-      clippedEndDate: group.clippedEndDate,
-      dayCount: group.dayCount,
-      activeDays: group.activeDays,
-      partialDays: group.partialDays,
-      missingWatcherDays: group.missingWatcherDays,
-      rangeDurationMs: group.rangeDurationMs,
-      filteredActiveMs: group.filteredActiveMs,
-      totalActiveMs: group.totalActiveMs,
-      observedActiveMs: group.observedActiveMs,
-      manualEntryMs: group.manualEntryMs,
-      idleMs: group.idleMs,
-      unknownMs: group.unknownMs,
-      hiddenMs: group.hiddenMs,
-      shareRatio,
-      percent: Math.round(shareRatio * 100),
-      byCategory: sortCategorySlices(group.byCategoryMap),
-      byProject: sortProjectSlices(group.byProjectMap),
-    };
-  });
-
-  // Group days into chronological calendar months
-  const monthGroups: {
-    readonly monthKey: string;
-    readonly clippedStartDate: string;
-    clippedEndDate: string;
-    dayCount: number;
-    activeDays: number;
-    partialDays: number;
-    missingWatcherDays: number;
-    rangeDurationMs: number;
-    filteredActiveMs: number;
-    totalActiveMs: number;
-    observedActiveMs: number;
-    manualEntryMs: number;
-    idleMs: number;
-    unknownMs: number;
-    hiddenMs: number;
-    readonly byCategoryMap: Map<string, number>;
-    readonly byProjectMap: Map<string, number>;
-  }[] = [];
-
-  for (const day of pendingDays) {
-    let group = monthGroups[monthGroups.length - 1];
-    if (group === undefined || group.monthKey !== day.monthKey) {
-      group = {
-        monthKey: day.monthKey,
-        clippedStartDate: day.localDate,
-        clippedEndDate: day.localDate,
-        dayCount: 0,
-        activeDays: 0,
-        partialDays: 0,
-        missingWatcherDays: 0,
-        rangeDurationMs: 0,
-        filteredActiveMs: 0,
-        totalActiveMs: 0,
-        observedActiveMs: 0,
-        manualEntryMs: 0,
-        idleMs: 0,
-        unknownMs: 0,
-        hiddenMs: 0,
-        byCategoryMap: new Map(),
-        byProjectMap: new Map(),
-      };
-      monthGroups.push(group);
-    }
-    group.clippedEndDate = day.localDate;
-    group.dayCount += 1;
-    if (day.filteredActiveMs > 0) {
-      group.activeDays += 1;
-    }
-    if (day.coverageState === "partial") {
-      group.partialDays += 1;
-    }
-    if (day.coverageState === "missing-watcher") {
-      group.missingWatcherDays += 1;
-    }
-    group.rangeDurationMs += day.rangeDurationMs;
-    group.filteredActiveMs += day.filteredActiveMs;
-    group.totalActiveMs += day.totalActiveMs;
-    group.observedActiveMs += day.observedActiveMs;
-    group.manualEntryMs += day.manualEntryMs;
-    group.idleMs += day.idleMs;
-    group.unknownMs += day.unknownMs;
-    group.hiddenMs += day.hiddenMs;
-    for (const [k, v] of day.byCategoryMap.entries()) {
-      addDurationToMap(group.byCategoryMap, k, v);
-    }
-    for (const [k, v] of day.byProjectMap.entries()) {
-      addDurationToMap(group.byProjectMap, k, v);
-    }
-  }
-
-  const byMonth: RollupMonthBucket[] = monthGroups.map((group) => {
-    const shareRatio = filteredActiveMs > 0 ? group.filteredActiveMs / filteredActiveMs : 0;
-    return {
-      monthKey: group.monthKey,
-      clippedStartDate: group.clippedStartDate,
-      clippedEndDate: group.clippedEndDate,
-      dayCount: group.dayCount,
-      activeDays: group.activeDays,
-      partialDays: group.partialDays,
-      missingWatcherDays: group.missingWatcherDays,
-      rangeDurationMs: group.rangeDurationMs,
-      filteredActiveMs: group.filteredActiveMs,
-      totalActiveMs: group.totalActiveMs,
-      observedActiveMs: group.observedActiveMs,
-      manualEntryMs: group.manualEntryMs,
-      idleMs: group.idleMs,
-      unknownMs: group.unknownMs,
-      hiddenMs: group.hiddenMs,
-      shareRatio,
-      percent: Math.round(shareRatio * 100),
-      byCategory: sortCategorySlices(group.byCategoryMap),
-      byProject: sortProjectSlices(group.byProjectMap),
-    };
-  });
+  const byMonth: RollupMonthBucket[] = groupDaysByKey((day) => day.monthKey).map(
+    ({ key, ...metrics }) => ({
+      monthKey: key,
+      ...metrics,
+    }),
+  );
 
   const coalescedIncomplete = coalesceIncompleteRangeFacts(allIncomplete);
   const coalescedWebIncomplete = coalesceWebIncompleteRangeFacts(allWebIncomplete);

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  isoMonthKeyV1Schema,
   parseRollupSummaryHttpQueryV1,
   parseRollupSummaryResponseV1,
   rollupSummaryHttpQueryV1Schema,
@@ -100,36 +101,19 @@ describe("long-range rollup v1 contract", () => {
       }).success,
     ).toBe(false);
 
-    // Terminal 9999-12-31 ranges rejected at query validation (matching exclusive next-day limits)
-    expect(
-      rollupSummaryHttpQueryV1Schema.safeParse({
-        horizon: "year",
-        year: "9999",
-        deviceId: "workstation-alpha",
-      }).success,
-    ).toBe(false);
-    expect(
-      rollupSummaryHttpQueryV1Schema.safeParse({
-        horizon: "month",
-        month: "9999-12",
-        deviceId: "workstation-alpha",
-      }).success,
-    ).toBe(false);
-    expect(
-      rollupSummaryHttpQueryV1Schema.safeParse({
-        horizon: "quarter",
-        quarter: "9999-Q4",
-        deviceId: "workstation-alpha",
-      }).success,
-    ).toBe(false);
-    expect(
-      rollupSummaryHttpQueryV1Schema.safeParse({
-        horizon: "custom",
-        startDate: "9999-12-30",
-        endDate: "9999-12-31",
-        deviceId: "workstation-alpha",
-      }).success,
-    ).toBe(false);
+    // Boundary years 0000 and 9999 rejected at query validation (matching exclusive-end & ISO week limits),
+    // while bucket key schema still allows any valid YYYY-MM key.
+    expect(isoMonthKeyV1Schema.safeParse("9999-12").success).toBe(true);
+    for (const invalidQuery of [
+      { horizon: "year", year: "9999", deviceId: "workstation-alpha" },
+      { horizon: "year", year: "0000", deviceId: "workstation-alpha" },
+      { horizon: "month", month: "9999-12", deviceId: "workstation-alpha" },
+      { horizon: "quarter", quarter: "9999-Q4", deviceId: "workstation-alpha" },
+      { horizon: "custom", startDate: "9999-12-27", endDate: "9999-12-27", deviceId: "workstation-alpha" },
+      { horizon: "custom", startDate: "0000-01-01", endDate: "0000-01-02", deviceId: "workstation-alpha" },
+    ]) {
+      expect(rollupSummaryHttpQueryV1Schema.safeParse(invalidQuery).success).toBe(false);
+    }
   });
 
   it("rejects rollup responses that violate duration conservation, basis rules, or coverage invariants", () => {

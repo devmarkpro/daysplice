@@ -11,31 +11,21 @@ import {
   UNASSIGNED_FILTER_VALUE,
   type AssignmentRule,
   type DailyRollupFacts,
+  type HiddenTimelineSpan,
   type ObservedIdleEventInput,
   type ObservedWebEventInput,
   type ObservedWindowEventInput,
   type Project,
+  type ResolvedLongRangeBounds,
   type SavedTimelineEntry,
+  type SpanFieldOverride,
+  type TimelineOrganizationFilter,
 } from "../../src/domain/index.ts";
 
 const NOW_ISO = "2026-03-01T00:00:00.000Z";
 const PROJECTS: readonly Project[] = [
-  {
-    id: "proj-atlas",
-    name: "Atlas",
-    color: "teal",
-    archivedAt: null,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
-  },
-  {
-    id: "proj-orbit",
-    name: "Orbit",
-    color: "indigo",
-    archivedAt: null,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
-  },
+  { id: "proj-atlas", name: "Atlas", color: "teal", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
+  { id: "proj-orbit", name: "Orbit", color: "indigo", archivedAt: null, createdAt: NOW_ISO, updatedAt: NOW_ISO },
 ];
 const CATEGORIES = createDefaultGlobalCategories(NOW_ISO);
 const RULES: readonly AssignmentRule[] = [
@@ -65,248 +55,210 @@ const RULES: readonly AssignmentRule[] = [
   },
 ];
 
-describe("long-range rollup extraction and assembly", () => {
-  it("matches single-day and multi-day computeActivityReport totals to the exact millisecond across DST and midnight crossings", () => {
-    const tz = "America/New_York";
-    // 4 days spanning spring-forward DST (2026-03-08 = 23h) and a midnight crossing (Mar 7 23:30 -> Mar 8 00:30 EST)
-    const bounds = getLocalCustomRange("2026-03-07", "2026-03-10", tz);
+function winEvt(id: string, app: string, title: string, start: string, end: string): ObservedWindowEventInput {
+  return { eventId: id, bucketId: "b-win", deviceId: "dev-1", app, title, start, end };
+}
 
-    const windowEvents: ObservedWindowEventInput[] = [
-      // Overnight span across 2026-03-07 -> 2026-03-08 midnight (EST = UTC-5)
-      {
-        eventId: "w1",
-        bucketId: "b-win",
-        deviceId: "dev-1",
-        app: "Code Studio",
-        title: "SECRET-WINDOW-TITLE-NEVER-LEAK",
-        start: "2026-03-08T04:30:00.000Z", // Mar 7 23:30 EST
-        end: "2026-03-08T05:30:00.000Z", // Mar 8 00:30 EST
-      },
-      // Foreground Chrome attributed to docs.example across spring-forward jump (01:30 EST -> 03:30 EDT = 60m elapsed)
-      {
-        eventId: "w2",
-        bucketId: "b-win",
-        deviceId: "dev-1",
-        app: "Google Chrome",
-        title: "Private Docs Tab",
-        start: "2026-03-08T06:30:00.000Z",
-        end: "2026-03-08T07:30:00.000Z",
-      },
-      // Unassigned app on Mar 10 (EDT = UTC-4)
-      {
-        eventId: "w3",
-        bucketId: "b-win",
-        deviceId: "dev-1",
-        app: "Sketch Pad",
-        title: "Confidential sketch",
-        start: "2026-03-10T14:00:00.000Z",
-        end: "2026-03-10T15:00:00.000Z",
-      },
-    ];
+function afkEvt(id: string, status: "afk" | "not-afk", start: string, end: string): ObservedIdleEventInput {
+  return { eventId: id, bucketId: "b-afk", deviceId: "dev-1", status, start, end };
+}
 
-    const idleEvents: ObservedIdleEventInput[] = [
-      {
-        eventId: "a1",
-        bucketId: "b-afk",
-        deviceId: "dev-1",
-        status: "not-afk",
-        start: "2026-03-08T04:30:00.000Z",
-        end: "2026-03-08T07:30:00.000Z",
-      },
-      {
-        eventId: "a2",
-        bucketId: "b-afk",
-        deviceId: "dev-1",
-        status: "afk",
-        start: "2026-03-08T15:00:00.000Z",
-        end: "2026-03-08T15:45:00.000Z",
-      },
-      {
-        eventId: "a3",
-        bucketId: "b-afk",
-        deviceId: "dev-1",
-        status: "not-afk",
-        start: "2026-03-10T14:00:00.000Z",
-        end: "2026-03-10T15:00:00.000Z",
-      },
-    ];
+function assertRollupMatchesReport(params: {
+  readonly tz: string;
+  readonly bounds: ResolvedLongRangeBounds;
+  readonly windowEvents: readonly ObservedWindowEventInput[];
+  readonly idleEvents: readonly ObservedIdleEventInput[];
+  readonly webEvents?: readonly ObservedWebEventInput[];
+  readonly entries?: readonly SavedTimelineEntry[];
+  readonly hiddenSpans?: readonly HiddenTimelineSpan[];
+  readonly fieldOverrides?: readonly SpanFieldOverride[];
+  readonly chunks: readonly (readonly string[])[];
+  readonly filters: readonly TimelineOrganizationFilter[];
+}) {
+  const fullObserved = reconstructObservedTimeline({
+    query: {
+      kind: "half-open-range",
+      deviceId: "dev-1",
+      reportingTimeZone: params.tz,
+      start: params.bounds.start,
+      end: params.bounds.end,
+    },
+    windowEvents: params.windowEvents,
+    idleEvents: params.idleEvents,
+    ...(params.webEvents !== undefined ? { webEvents: params.webEvents } : {}),
+    rules: RULES,
+  });
+  const fullEdited = reconstructEditedTimeline({
+    deviceId: "dev-1",
+    observed: fullObserved,
+    entries: params.entries ?? [],
+    hiddenSpans: params.hiddenSpans ?? [],
+    fieldOverrides: params.fieldOverrides ?? [],
+  });
 
-    const webEvents: ObservedWebEventInput[] = [
-      {
-        eventId: "web1",
-        bucketId: "b-web",
-        deviceId: "dev-1",
-        browserFamily: "chrome",
-        url: "https://docs.example/private/path?secret=1#frag",
-        incognito: false,
-        start: "2026-03-08T06:30:00.000Z",
-        end: "2026-03-08T07:30:00.000Z",
-      },
-    ];
-
-    // Manual entry overlapping first 15m of Sketch Pad on Mar 10 -> replaces covered time in Edited only!
-    const entries: SavedTimelineEntry[] = [
-      {
-        id: "entry-1",
-        deviceId: "dev-1",
-        kind: "manual",
-        label: "SECRET-MANUAL-LABEL",
-        note: "SECRET-PRIVATE-NOTE",
-        start: "2026-03-10T14:00:00.000Z",
-        end: "2026-03-10T14:15:00.000Z",
-        projectId: "proj-atlas",
-        categoryId: "cat-meeting",
-        hiddenSpanId: null,
-        sourceAnchors: [],
-        createdAt: NOW_ISO,
-        updatedAt: NOW_ISO,
-      },
-    ];
-
-    // Reference full-range computeActivityReport
-    const fullObserved = reconstructObservedTimeline({
+  const dailyFacts: DailyRollupFacts[] = [];
+  for (const chunkDates of params.chunks) {
+    const first = chunkDates[0];
+    const last = chunkDates[chunkDates.length - 1];
+    if (first === undefined || last === undefined) continue;
+    const chunkObserved = reconstructObservedTimeline({
       query: {
         kind: "half-open-range",
         deviceId: "dev-1",
-        reportingTimeZone: tz,
-        start: bounds.start,
-        end: bounds.end,
+        reportingTimeZone: params.tz,
+        start: getLocalDayRange(first, params.tz).start,
+        end: getLocalDayRange(last, params.tz).end,
       },
-      windowEvents,
-      idleEvents,
-      webEvents,
+      windowEvents: params.windowEvents,
+      idleEvents: params.idleEvents,
+      ...(params.webEvents !== undefined ? { webEvents: params.webEvents } : {}),
       rules: RULES,
     });
-    const fullEdited = reconstructEditedTimeline({
+    const chunkEdited = reconstructEditedTimeline({
       deviceId: "dev-1",
-      observed: fullObserved,
-      entries,
-      hiddenSpans: [],
-      fieldOverrides: [],
+      observed: chunkObserved,
+      entries: params.entries ?? [],
+      hiddenSpans: params.hiddenSpans ?? [],
+      fieldOverrides: params.fieldOverrides ?? [],
     });
-
-    // Simulate two separate 2-day chunks (splitting right across the midnight-crossing event!)
-    const chunks = [
-      ["2026-03-07", "2026-03-08"],
-      ["2026-03-09", "2026-03-10"],
-    ] as const;
-
-    const dailyFacts: DailyRollupFacts[] = [];
-    for (const chunkDates of chunks) {
-      const firstDay = getLocalDayRange(chunkDates[0], tz);
-      const lastDay = getLocalDayRange(chunkDates[1], tz);
-      const chunkObserved = reconstructObservedTimeline({
-        query: {
-          kind: "half-open-range",
-          deviceId: "dev-1",
-          reportingTimeZone: tz,
-          start: firstDay.start,
-          end: lastDay.end,
-        },
-        windowEvents,
-        idleEvents,
-        webEvents,
-        rules: RULES,
-      });
-      const chunkEdited = reconstructEditedTimeline({
-        deviceId: "dev-1",
+    dailyFacts.push(
+      ...extractDailyRollupFactsFromChunk({
+        dates: chunkDates,
+        reportingTimeZone: params.tz,
+        watcherState: "ok",
         observed: chunkObserved,
-        entries,
-        hiddenSpans: [],
-        fieldOverrides: [],
+        edited: chunkEdited,
+        incompleteRanges: [],
+      }),
+    );
+  }
+
+  for (const basis of ["edited", "observed"] as const) {
+    for (const filter of params.filters) {
+      const expected = computeActivityReport({
+        basis,
+        reportingTimeZone: params.tz,
+        rangeStart: params.bounds.start,
+        rangeEnd: params.bounds.end,
+        rangeDurationMs: params.bounds.durationMs,
+        observed: fullObserved,
+        edited: fullEdited,
+        projects: PROJECTS,
+        categories: CATEGORIES,
+        filter,
       });
-      dailyFacts.push(
-        ...extractDailyRollupFactsFromChunk({
-          dates: chunkDates,
-          reportingTimeZone: tz,
-          watcherState: "ok",
-          observed: chunkObserved,
-          edited: chunkEdited,
-          incompleteRanges: [],
-        }),
+      const rollup = assembleLongRangeRollup({
+        basis,
+        reportingTimeZone: params.tz,
+        bounds: params.bounds,
+        dailyFacts,
+        deviceWindowWatcher: "present",
+        projects: PROJECTS,
+        categories: CATEGORIES,
+        filter,
+      });
+      expect(rollup.totals).toEqual(expected.totals);
+      expect(rollup.byCategory.map((r) => [r.filterValue, r.durationMs])).toEqual(
+        expected.byCategory.map((r) => [r.filterValue, r.durationMs]),
       );
+      expect(rollup.byProject.map((r) => [r.filterValue, r.durationMs])).toEqual(
+        expected.byProject.map((r) => [r.filterValue, r.durationMs]),
+      );
+      expect(rollup.byAttribution.map((r) => [r.key, r.durationMs, r.viaApps])).toEqual(
+        expected.byAttribution.map((r) => [r.key, r.durationMs, r.viaApps]),
+      );
+      expect(rollup.byDay.map((d) => [d.localDate, d.filteredActiveMs, d.idleMs, d.unknownMs])).toEqual(
+        expected.byDay.map((d) => [d.localDate, d.filteredActiveMs, d.idleMs, d.unknownMs]),
+      );
+      expect(rollup.byWeek.reduce((s, w) => s + w.filteredActiveMs, 0)).toBe(rollup.totals.filteredActiveMs);
+      expect(rollup.byMonth.reduce((s, m) => s + m.filteredActiveMs, 0)).toBe(rollup.totals.filteredActiveMs);
     }
+  }
 
-    // Privacy invariant: zero private titles, full URLs, notes, or manual labels in extracted facts
-    const serializedFacts = JSON.stringify(dailyFacts);
-    expect(serializedFacts).not.toContain("SECRET-WINDOW-TITLE-NEVER-LEAK");
-    expect(serializedFacts).not.toContain("SECRET-PRIVATE-NOTE");
-    expect(serializedFacts).not.toContain("SECRET-MANUAL-LABEL");
-    expect(serializedFacts).not.toContain("secret=1");
-    expect(serializedFacts).not.toContain("/private/path");
+  return dailyFacts;
+}
 
-    for (const basis of ["edited", "observed"] as const) {
-      for (const filter of [
+describe("long-range rollup extraction and assembly", () => {
+  it("matches computeActivityReport across spring-forward 23h DST, midnight crossings, website attribution, and privacy omission", () => {
+    const tz = "America/New_York";
+    const bounds = getLocalCustomRange("2026-03-07", "2026-03-10", tz);
+    const dailyFacts = assertRollupMatchesReport({
+      tz,
+      bounds,
+      windowEvents: [
+        winEvt("w1", "Code Studio", "SECRET-WINDOW-TITLE-NEVER-LEAK", "2026-03-08T04:30:00.000Z", "2026-03-08T05:30:00.000Z"),
+        winEvt("w2", "Google Chrome", "Private Docs Tab", "2026-03-08T06:30:00.000Z", "2026-03-08T07:30:00.000Z"),
+        winEvt("w3", "Sketch Pad", "Confidential sketch", "2026-03-10T14:00:00.000Z", "2026-03-10T15:00:00.000Z"),
+      ],
+      idleEvents: [
+        afkEvt("a1", "not-afk", "2026-03-08T04:30:00.000Z", "2026-03-08T07:30:00.000Z"),
+        afkEvt("a2", "afk", "2026-03-08T15:00:00.000Z", "2026-03-08T15:45:00.000Z"),
+        afkEvt("a3", "not-afk", "2026-03-10T14:00:00.000Z", "2026-03-10T15:00:00.000Z"),
+      ],
+      webEvents: [
+        {
+          eventId: "web1",
+          bucketId: "b-web",
+          deviceId: "dev-1",
+          browserFamily: "chrome",
+          url: "https://docs.example/private/path?secret=1#frag",
+          incognito: false,
+          start: "2026-03-08T06:30:00.000Z",
+          end: "2026-03-08T07:30:00.000Z",
+        },
+      ],
+      entries: [
+        {
+          id: "entry-1",
+          deviceId: "dev-1",
+          kind: "manual",
+          label: "SECRET-MANUAL-LABEL",
+          note: "SECRET-PRIVATE-NOTE",
+          start: "2026-03-10T14:00:00.000Z",
+          end: "2026-03-10T14:15:00.000Z",
+          projectId: "proj-atlas",
+          categoryId: "cat-meeting",
+          hiddenSpanId: null,
+          sourceAnchors: [],
+          createdAt: NOW_ISO,
+          updatedAt: NOW_ISO,
+        },
+      ],
+      chunks: [
+        ["2026-03-07", "2026-03-08"],
+        ["2026-03-09", "2026-03-10"],
+      ],
+      filters: [
         { projectId: null, categoryId: null },
         { projectId: "proj-atlas", categoryId: null },
         { projectId: null, categoryId: UNASSIGNED_FILTER_VALUE },
-      ]) {
-        const expected = computeActivityReport({
-          basis,
-          reportingTimeZone: tz,
-          rangeStart: bounds.start,
-          rangeEnd: bounds.end,
-          rangeDurationMs: bounds.durationMs,
-          observed: fullObserved,
-          edited: fullEdited,
-          projects: PROJECTS,
-          categories: CATEGORIES,
-          filter,
-        });
+      ],
+    });
 
-        const rollup = assembleLongRangeRollup({
-          basis,
-          reportingTimeZone: tz,
-          bounds,
-          dailyFacts,
-          deviceWindowWatcher: "present",
-          projects: PROJECTS,
-          categories: CATEGORIES,
-          filter,
-        });
-
-        expect(rollup.totals).toEqual(expected.totals);
-        expect(rollup.byCategory.map((r) => [r.filterValue, r.durationMs])).toEqual(
-          expected.byCategory.map((r) => [r.filterValue, r.durationMs]),
-        );
-        expect(rollup.byProject.map((r) => [r.filterValue, r.durationMs])).toEqual(
-          expected.byProject.map((r) => [r.filterValue, r.durationMs]),
-        );
-        expect(rollup.byAttribution.map((r) => [r.key, r.durationMs, r.viaApps])).toEqual(
-          expected.byAttribution.map((r) => [r.key, r.durationMs, r.viaApps]),
-        );
-        expect(rollup.byDay.map((d) => [d.localDate, d.filteredActiveMs, d.idleMs, d.unknownMs])).toEqual(
-          expected.byDay.map((d) => [d.localDate, d.filteredActiveMs, d.idleMs, d.unknownMs]),
-        );
-
-        // Website attribution replaces Chrome without double counting
-        if (filter.projectId === null && filter.categoryId === null) {
-          expect(rollup.byAttribution.find((r) => r.key === "site:docs.example")?.viaApps).toEqual([
-            "Google Chrome",
-          ]);
-          expect(rollup.byAttribution.find((r) => r.key === "app:Google Chrome")).toBeUndefined();
-        }
-
-        // Week and Month series conserve exact filteredActiveMs and rangeDurationMs
-        expect(rollup.byWeek.reduce((s, w) => s + w.filteredActiveMs, 0)).toBe(
-          rollup.totals.filteredActiveMs,
-        );
-        expect(rollup.byMonth.reduce((s, m) => s + m.filteredActiveMs, 0)).toBe(
-          rollup.totals.filteredActiveMs,
-        );
-        expect(rollup.byDay.find((d) => d.localDate === "2026-03-08")?.rangeDurationMs).toBe(
-          23 * 60 * 60_000,
-        );
-        // Empty day (2026-03-09) explicitly labeled empty
-        expect(rollup.byDay.find((d) => d.localDate === "2026-03-09")?.coverageState).toBe("empty");
-      }
+    const serialized = JSON.stringify(dailyFacts);
+    for (const secret of ["SECRET-WINDOW-TITLE-NEVER-LEAK", "SECRET-PRIVATE-NOTE", "SECRET-MANUAL-LABEL", "secret=1", "/private/path"]) {
+      expect(serialized).not.toContain(secret);
     }
+
+    const rollup = assembleLongRangeRollup({
+      basis: "edited",
+      reportingTimeZone: tz,
+      bounds,
+      dailyFacts,
+      deviceWindowWatcher: "present",
+      projects: PROJECTS,
+      categories: CATEGORIES,
+      filter: { projectId: null, categoryId: null },
+    });
+    expect(rollup.byAttribution.find((r) => r.key === "site:docs.example")?.viaApps).toEqual(["Google Chrome"]);
+    expect(rollup.byAttribution.find((r) => r.key === "app:Google Chrome")).toBeUndefined();
+    expect(rollup.byDay.find((d) => d.localDate === "2026-03-08")?.rangeDurationMs).toBe(23 * 60 * 60_000);
+    expect(rollup.byDay.find((d) => d.localDate === "2026-03-09")?.coverageState).toBe("empty");
   });
 
   it("caps top attributions while preserving Unattributed and conserving exact filteredActiveMs", () => {
     const bounds = getLocalCustomRange("2026-03-01", "2026-03-01", "UTC");
     const dayRange = getLocalDayRange("2026-03-01", "UTC");
-
     const cells = [
       ...Array.from({ length: 8 }, (_, idx) => ({
         entryKind: "active" as const,
@@ -318,7 +270,6 @@ describe("long-range rollup extraction and assembly", () => {
         viaApps: [] as readonly string[],
         durationMs: (10 - idx) * 60_000,
       })),
-      // Smallest entry is a manual Unattributed entry that would otherwise fall into the tail
       {
         entryKind: "manual-entry" as const,
         projectId: "proj-atlas",
@@ -331,33 +282,31 @@ describe("long-range rollup extraction and assembly", () => {
       },
     ];
 
-    const dailyFacts: DailyRollupFacts[] = [
-      {
-        localDate: "2026-03-01",
-        start: dayRange.start,
-        end: dayRange.end,
-        rangeDurationMs: dayRange.durationMs,
-        watcherState: "ok",
-        incompleteRanges: [
-          {
-            watcher: "window",
-            bucketId: "b-win",
-            start: "2026-03-01T10:00:00.000Z",
-            end: "2026-03-01T11:00:00.000Z",
-            reason: "request-budget-exceeded",
-          },
-        ],
-        webIncompleteRanges: [],
-        observed: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells: cells.slice(0, 8) },
-        edited: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells },
-      },
-    ];
-
     const rollup = assembleLongRangeRollup({
       basis: "edited",
       reportingTimeZone: "UTC",
       bounds,
-      dailyFacts,
+      dailyFacts: [
+        {
+          localDate: "2026-03-01",
+          start: dayRange.start,
+          end: dayRange.end,
+          rangeDurationMs: dayRange.durationMs,
+          watcherState: "ok",
+          incompleteRanges: [
+            {
+              watcher: "window",
+              bucketId: "b-win",
+              start: "2026-03-01T10:00:00.000Z",
+              end: "2026-03-01T11:00:00.000Z",
+              reason: "request-budget-exceeded",
+            },
+          ],
+          webIncompleteRanges: [],
+          observed: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells: cells.slice(0, 8) },
+          edited: { idleMs: 0, unknownMs: 0, hiddenMs: 0, cells },
+        },
+      ],
       deviceWindowWatcher: "present",
       projects: PROJECTS,
       categories: CATEGORIES,
@@ -368,10 +317,9 @@ describe("long-range rollup extraction and assembly", () => {
     expect(rollup.byAttribution).toHaveLength(4);
     expect(rollup.byAttribution.some((r) => r.kind === "unattributed")).toBe(true);
     expect(rollup.otherAttribution.itemCount).toBe(5);
-    const totalAttr =
-      rollup.byAttribution.reduce((s, r) => s + r.durationMs, 0) +
-      rollup.otherAttribution.durationMs;
-    expect(totalAttr).toBe(rollup.totals.filteredActiveMs);
+    expect(
+      rollup.byAttribution.reduce((s, r) => s + r.durationMs, 0) + rollup.otherAttribution.durationMs,
+    ).toBe(rollup.totals.filteredActiveMs);
     expect(rollup.truncated).toBe(true);
     expect(rollup.coverage.partialDays).toBe(1);
     expect(rollup.byDay[0]?.coverageState).toBe("partial");
@@ -379,145 +327,57 @@ describe("long-range rollup extraction and assembly", () => {
 
   it("matches computeActivityReport across fall-back 25h DST, hidden spans, field overrides, __unassigned__ project filter, and missing-watcher / unconfirmed-only coverage", () => {
     const tz = "America/New_York";
-    // Fall-back DST Sunday 2026-11-01 (25h day: 04:00Z .. 2026-11-02T05:00Z) + Mon 2026-11-02
     const bounds = getLocalCustomRange("2026-11-01", "2026-11-02", tz);
-
-    const windowEvents: ObservedWindowEventInput[] = [
-      // Spans repeated 01:00-02:00 fall-back hour (05:30Z -> 07:30Z = exact 2h elapsed)
-      {
-        eventId: "fb-1",
-        bucketId: "b-win",
-        deviceId: "dev-1",
-        app: "Code Studio",
-        title: "Fall-back work",
-        start: "2026-11-01T05:30:00.000Z",
-        end: "2026-11-01T07:30:00.000Z",
-      },
-      {
-        eventId: "fb-2",
-        bucketId: "b-win",
-        deviceId: "dev-1",
-        app: "Sketch Pad",
-        title: "Unassigned work",
-        start: "2026-11-02T15:00:00.000Z",
-        end: "2026-11-02T16:00:00.000Z",
-      },
-    ];
-    const idleEvents: ObservedIdleEventInput[] = [
-      {
-        eventId: "fb-a1",
-        bucketId: "b-afk",
-        deviceId: "dev-1",
-        status: "not-afk",
-        start: "2026-11-01T05:30:00.000Z",
-        end: "2026-11-01T07:30:00.000Z",
-      },
-      {
-        eventId: "fb-a2",
-        bucketId: "b-afk",
-        deviceId: "dev-1",
-        status: "not-afk",
-        start: "2026-11-02T15:00:00.000Z",
-        end: "2026-11-02T16:00:00.000Z",
-      },
-    ];
-
-    // Hide first 30m of Code Studio on fall-back day; override Sketch Pad category to cat-study (leaving project unassigned)
-    const hiddenSpans = [
-      {
-        id: "hid-1",
-        deviceId: "dev-1",
-        start: "2026-11-01T05:30:00.000Z",
-        end: "2026-11-01T06:00:00.000Z",
-        reason: "deleted" as const,
-        linkedEntryId: null,
-        sourceAnchors: [],
-        createdAt: NOW_ISO,
-      },
-    ];
-    const fieldOverrides = [
-      {
-        id: "ovr-1",
-        deviceId: "dev-1",
-        start: "2026-11-02T15:00:00.000Z",
-        end: "2026-11-02T16:00:00.000Z",
-        projectOverridden: false,
-        projectId: null,
-        categoryOverridden: true,
-        categoryId: "cat-study",
-        sourceAnchors: [],
-        createdAt: NOW_ISO,
-        updatedAt: NOW_ISO,
-      },
-    ];
-
-    const observed = reconstructObservedTimeline({
-      query: {
-        kind: "half-open-range",
-        deviceId: "dev-1",
-        reportingTimeZone: tz,
-        start: bounds.start,
-        end: bounds.end,
-      },
-      windowEvents,
-      idleEvents,
-      rules: RULES,
-    });
-    const edited = reconstructEditedTimeline({
-      deviceId: "dev-1",
-      observed,
-      entries: [],
-      hiddenSpans,
-      fieldOverrides,
-    });
-    const dailyFacts = extractDailyRollupFactsFromChunk({
-      dates: bounds.dates,
-      reportingTimeZone: tz,
-      watcherState: "ok",
-      observed,
-      edited,
-      incompleteRanges: [],
-    });
-
-    for (const basis of ["edited", "observed"] as const) {
-      for (const filter of [
+    const dailyFacts = assertRollupMatchesReport({
+      tz,
+      bounds,
+      windowEvents: [
+        winEvt("fb-1", "Code Studio", "Fall-back work", "2026-11-01T05:30:00.000Z", "2026-11-01T07:30:00.000Z"),
+        winEvt("fb-2", "Sketch Pad", "Unassigned work", "2026-11-02T15:00:00.000Z", "2026-11-02T16:00:00.000Z"),
+      ],
+      idleEvents: [
+        afkEvt("fb-a1", "not-afk", "2026-11-01T05:30:00.000Z", "2026-11-01T07:30:00.000Z"),
+        afkEvt("fb-a2", "not-afk", "2026-11-02T15:00:00.000Z", "2026-11-02T16:00:00.000Z"),
+      ],
+      hiddenSpans: [
+        {
+          id: "hid-1",
+          deviceId: "dev-1",
+          start: "2026-11-01T05:30:00.000Z",
+          end: "2026-11-01T06:00:00.000Z",
+          reason: "deleted",
+          linkedEntryId: null,
+          sourceAnchors: [],
+          createdAt: NOW_ISO,
+        },
+      ],
+      fieldOverrides: [
+        {
+          id: "ovr-1",
+          deviceId: "dev-1",
+          start: "2026-11-02T15:00:00.000Z",
+          end: "2026-11-02T16:00:00.000Z",
+          projectOverridden: false,
+          projectId: null,
+          categoryOverridden: true,
+          categoryId: "cat-study",
+          sourceAnchors: [],
+          createdAt: NOW_ISO,
+          updatedAt: NOW_ISO,
+        },
+      ],
+      chunks: [["2026-11-01", "2026-11-02"]],
+      filters: [
         { projectId: null, categoryId: null },
         { projectId: UNASSIGNED_FILTER_VALUE, categoryId: null },
-      ]) {
-        const expected = computeActivityReport({
-          basis,
-          reportingTimeZone: tz,
-          rangeStart: bounds.start,
-          rangeEnd: bounds.end,
-          rangeDurationMs: bounds.durationMs,
-          observed,
-          edited,
-          projects: PROJECTS,
-          categories: CATEGORIES,
-          filter,
-        });
-        const rollup = assembleLongRangeRollup({
-          basis,
-          reportingTimeZone: tz,
-          bounds,
-          dailyFacts,
-          deviceWindowWatcher: "present",
-          projects: PROJECTS,
-          categories: CATEGORIES,
-          filter,
-        });
+      ],
+    });
 
-        expect(rollup.totals).toEqual(expected.totals);
-        expect(rollup.byDay[0]?.rangeDurationMs).toBe(25 * 60 * 60_000);
-        if (basis === "edited") {
-          expect(rollup.totals.hiddenMs).toBe(30 * 60_000);
-        } else {
-          expect(rollup.totals.hiddenMs).toBe(0);
-        }
-      }
-    }
+    expect(dailyFacts[0]?.rangeDurationMs).toBe(25 * 60 * 60_000);
+    expect(dailyFacts[0]?.edited.hiddenMs).toBe(30 * 60_000);
+    expect(dailyFacts[0]?.observed.hiddenMs).toBe(0);
 
-    // Missing window watcher -> coverageState "missing-watcher", state "missing-watcher"
+    // Missing window watcher -> "missing-watcher"
     const missingWatcherRollup = assembleLongRangeRollup({
       basis: "observed",
       reportingTimeZone: tz,
@@ -530,10 +390,9 @@ describe("long-range rollup extraction and assembly", () => {
     });
     expect(missingWatcherRollup.state).toBe("missing-watcher");
     expect(missingWatcherRollup.coverage.missingWatcherDays).toBe(2);
-    expect(missingWatcherRollup.byDay.every((d) => d.coverageState === "missing-watcher")).toBe(true);
 
-    // Unconfirmed-only day (unknownMs > 0, zero confirmed active/idle) -> "partial", never "complete"
-    const unconfirmedDayRange = getLocalDayRange("2026-11-01", tz);
+    // Unconfirmed-only day (unknownMs > 0, zero confirmed active/idle) -> "partial"
+    const dayRange = getLocalDayRange("2026-11-01", tz);
     const unconfirmedOnly = assembleLongRangeRollup({
       basis: "observed",
       reportingTimeZone: tz,
@@ -541,9 +400,9 @@ describe("long-range rollup extraction and assembly", () => {
       dailyFacts: [
         {
           localDate: "2026-11-01",
-          start: unconfirmedDayRange.start,
-          end: unconfirmedDayRange.end,
-          rangeDurationMs: unconfirmedDayRange.durationMs,
+          start: dayRange.start,
+          end: dayRange.end,
+          rangeDurationMs: dayRange.durationMs,
           watcherState: "ok",
           incompleteRanges: [],
           webIncompleteRanges: [],

@@ -319,6 +319,55 @@ function buildLaptopBlocks(month: number, day: number, weekday: number): {
   };
 }
 
+function pushActiveAndIdleBlocks(params: {
+  readonly device: DiscoveredDeviceV1;
+  readonly localDate: string;
+  readonly reportingTimeZone: string;
+  readonly activeBlocks: readonly BlockTemplate[];
+  readonly idleSpan: readonly [string, string] | null;
+  readonly windowEvents: ObservedWindowEventInput[];
+  readonly idleEvents: ObservedIdleEventInput[];
+}): void {
+  const { device, localDate, reportingTimeZone, activeBlocks, idleSpan, windowEvents, idleEvents } =
+    params;
+  if (device.windowBucketId === null) {
+    return;
+  }
+  activeBlocks.forEach((block, idx) => {
+    const start = resolveLocalDateTimeToInstantIso(localDate, block.startTime, reportingTimeZone);
+    const end = resolveLocalDateTimeToInstantIso(localDate, block.endTime, reportingTimeZone);
+    windowEvents.push({
+      eventId: `${device.windowBucketId}:syn:${localDate}:${String(idx)}`,
+      bucketId: device.windowBucketId ?? "",
+      deviceId: device.deviceId,
+      app: block.app,
+      title: block.title,
+      start,
+      end,
+    });
+    if (device.afkBucketId !== null) {
+      idleEvents.push({
+        eventId: `${device.afkBucketId}:syn:${localDate}:active:${String(idx)}`,
+        bucketId: device.afkBucketId,
+        deviceId: device.deviceId,
+        status: "not-afk",
+        start,
+        end,
+      });
+    }
+  });
+  if (idleSpan !== null && device.afkBucketId !== null) {
+    idleEvents.push({
+      eventId: `${device.afkBucketId}:syn:${localDate}:idle`,
+      bucketId: device.afkBucketId,
+      deviceId: device.deviceId,
+      status: "afk",
+      start: resolveLocalDateTimeToInstantIso(localDate, idleSpan[0], reportingTimeZone),
+      end: resolveLocalDateTimeToInstantIso(localDate, idleSpan[1], reportingTimeZone),
+    });
+  }
+}
+
 export function generateDemoSyntheticYearEventsForDates(
   device: DiscoveredDeviceV1,
   dates: readonly string[],
@@ -345,7 +394,6 @@ export function generateDemoSyntheticYearEventsForDates(
     const weekday = getUtcDayOfWeek(year, month, day);
 
     if (device.deviceId === "studio-mini") {
-      // Missing idle watcher: produces Unknown spans on Tuesdays & Thursdays
       if (weekday === 2 || weekday === 4) {
         const start = resolveLocalDateTimeToInstantIso(localDate, "10:00", reportingTimeZone);
         const end = resolveLocalDateTimeToInstantIso(localDate, "10:45", reportingTimeZone);
@@ -364,77 +412,28 @@ export function generateDemoSyntheticYearEventsForDates(
 
     if (device.deviceId === "laptop-bravo") {
       const { activeBlocks, idleSpan } = buildLaptopBlocks(month, day, weekday);
-      activeBlocks.forEach((block, idx) => {
-        const start = resolveLocalDateTimeToInstantIso(localDate, block.startTime, reportingTimeZone);
-        const end = resolveLocalDateTimeToInstantIso(localDate, block.endTime, reportingTimeZone);
-        windowEvents.push({
-          eventId: `${device.windowBucketId}:syn:${localDate}:${String(idx)}`,
-          bucketId: device.windowBucketId ?? "",
-          deviceId: device.deviceId,
-          app: block.app,
-          title: block.title,
-          start,
-          end,
-        });
-        if (device.afkBucketId !== null) {
-          idleEvents.push({
-            eventId: `${device.afkBucketId}:syn:${localDate}:active:${String(idx)}`,
-            bucketId: device.afkBucketId,
-            deviceId: device.deviceId,
-            status: "not-afk",
-            start,
-            end,
-          });
-        }
+      pushActiveAndIdleBlocks({
+        device,
+        localDate,
+        reportingTimeZone,
+        activeBlocks,
+        idleSpan,
+        windowEvents,
+        idleEvents,
       });
-      if (idleSpan !== null && device.afkBucketId !== null) {
-        idleEvents.push({
-          eventId: `${device.afkBucketId}:syn:${localDate}:idle`,
-          bucketId: device.afkBucketId,
-          deviceId: device.deviceId,
-          status: "afk",
-          start: resolveLocalDateTimeToInstantIso(localDate, idleSpan[0], reportingTimeZone),
-          end: resolveLocalDateTimeToInstantIso(localDate, idleSpan[1], reportingTimeZone),
-        });
-      }
       continue;
     }
 
-    // workstation-alpha (default primary demo workstation)
     const { activeBlocks, idleSpan, unknownBlock } = buildWorkstationBlocks(month, day, weekday);
-    activeBlocks.forEach((block, idx) => {
-      const start = resolveLocalDateTimeToInstantIso(localDate, block.startTime, reportingTimeZone);
-      const end = resolveLocalDateTimeToInstantIso(localDate, block.endTime, reportingTimeZone);
-      windowEvents.push({
-        eventId: `${device.windowBucketId}:syn:${localDate}:${String(idx)}`,
-        bucketId: device.windowBucketId ?? "",
-        deviceId: device.deviceId,
-        app: block.app,
-        title: block.title,
-        start,
-        end,
-      });
-      if (device.afkBucketId !== null) {
-        idleEvents.push({
-          eventId: `${device.afkBucketId}:syn:${localDate}:active:${String(idx)}`,
-          bucketId: device.afkBucketId,
-          deviceId: device.deviceId,
-          status: "not-afk",
-          start,
-          end,
-        });
-      }
+    pushActiveAndIdleBlocks({
+      device,
+      localDate,
+      reportingTimeZone,
+      activeBlocks,
+      idleSpan,
+      windowEvents,
+      idleEvents,
     });
-    if (idleSpan !== null && device.afkBucketId !== null) {
-      idleEvents.push({
-        eventId: `${device.afkBucketId}:syn:${localDate}:idle`,
-        bucketId: device.afkBucketId,
-        deviceId: device.deviceId,
-        status: "afk",
-        start: resolveLocalDateTimeToInstantIso(localDate, idleSpan[0], reportingTimeZone),
-        end: resolveLocalDateTimeToInstantIso(localDate, idleSpan[1], reportingTimeZone),
-      });
-    }
     if (unknownBlock !== null) {
       const start = resolveLocalDateTimeToInstantIso(
         localDate,

@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../src/client/App.tsx";
 import { createDemoClient } from "../../src/client/day-review/demoClient.ts";
+import { HorizonRollupFoundation } from "../../src/client/horizons/HorizonRollupFoundation.tsx";
+import { parseRollupSummaryResponseV1 } from "../../src/contracts/index.ts";
 
 describe("shared horizon navigation and rollup foundation UI (#64)", () => {
   beforeEach(() => {
@@ -123,5 +127,82 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("clamps default custom start date without throwing when opening /demo/day/0000-01-15", async () => {
+    window.history.replaceState(null, "", "/demo/day/0000-01-15");
+    const client = createDemoClient({ sampleRules: false });
+    render(<App client={client} initialMode="demo" initialDate="0000-01-15" />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/January/);
+    });
+    expect(window.location.pathname).toBe("/demo/day/0000-01-15");
+  });
+
+  it("renders coverage banner for unknown-only partialDays without zero-incomplete text and groups >11 attributions via domain helper", () => {
+    const fixture = parseRollupSummaryResponseV1(
+      JSON.parse(
+        readFileSync(path.resolve(process.cwd(), "fixtures/contracts/rollup-summary.v1.json"), "utf8"),
+      ),
+    );
+    const twelveAttributions = Array.from({ length: 12 }, (_, idx) => ({
+      kind: "app" as const,
+      key: `app:Tool-${String(idx + 1)}`,
+      label: `Tool-${String(idx + 1)}`,
+      viaApps: [],
+      durationMs: 600_000,
+      shareRatio: 1 / 12,
+      percent: 8,
+      activeDays: 1,
+    }));
+    const unknownOnlyRollup = {
+      ...fixture,
+      truncated: false,
+      incompleteRanges: [],
+      coverage: {
+        ...fixture.coverage,
+        completeDays: 0,
+        emptyDays: 0,
+        partialDays: 1,
+        missingWatcherDays: 0,
+        truncated: false,
+        incompleteRangeCount: 0,
+        webIncompleteRangeCount: 0,
+      },
+      totals: {
+        ...fixture.totals,
+        filteredActiveMs: 7_200_000,
+      },
+      byAttribution: twelveAttributions,
+      otherAttribution: { itemCount: 0, durationMs: 0, shareRatio: 0, percent: 0 },
+    };
+
+    render(
+      <HorizonRollupFoundation
+        horizon="month"
+        rollupResource={{ status: "ready", data: unknownOnlyRollup }}
+        customStartDate="2026-03-01"
+        customEndDate="2026-03-31"
+        customRangeError={null}
+        onChangeCustomDates={vi.fn()}
+        onRetry={vi.fn()}
+        onOpenDay={vi.fn()}
+        onOpenWeek={vi.fn()}
+        onOpenMonth={vi.fn()}
+      />,
+    );
+
+    const banner = screen.getByTestId("rollup-coverage-banner");
+    expect(banner).toHaveTextContent("1 partial");
+    expect(banner).not.toHaveTextContent("incomplete read");
+
+    const attrTable = screen.getByRole("table", { name: "Rollup apps and sites" });
+    expect(within(attrTable).getByRole("button", { name: /Expand Other \(2 items\)/ })).toBeInTheDocument();
+    expect(within(attrTable).queryByText("Tool-12")).not.toBeInTheDocument();
+
+    fireEvent.click(within(attrTable).getByRole("button", { name: /Expand Other \(2 items\)/ }));
+    expect(within(attrTable).getByText("Tool-12")).toBeInTheDocument();
+    fireEvent.click(within(attrTable).getByRole("button", { name: "Collapse extra tools" }));
+    expect(within(attrTable).queryByText("Tool-12")).not.toBeInTheDocument();
   });
 });

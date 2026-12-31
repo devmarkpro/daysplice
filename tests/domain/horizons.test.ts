@@ -11,6 +11,7 @@ import {
   getLocalCustomRange,
   getLocalMonthRange,
   getLocalQuarterRange,
+  getLocalWeekDates,
   getLocalYearRange,
   isLeapYear,
   isValidIsoMonthKey,
@@ -156,6 +157,10 @@ describe("calendar horizon bounds and helpers", () => {
     expect(getIsoWeekKeyForDate("2026-12-31")).toBe("2026-W53");
     expect(getIsoWeekKeyForDate("2027-01-01")).toBe("2026-W53");
     expect(getIsoWeekKeyForDate("2024-02-29")).toBe("2024-W09");
+    // Year-safe weekday arithmetic for years 0000-0099 (0099-03-01 is Sunday -> Monday is 0099-02-23)
+    expect(getLocalWeekDates("0099-03-01")[0]).toBe("0099-02-23");
+    // Skipped dateline date (Pacific/Apia skipped 2011-12-30) rejected cleanly before extraction
+    expect(() => getLocalMonthRange("2011-12", "Pacific/Apia")).toThrow();
   });
 
   it("validates custom ranges up to 366 days independent of DST elapsed hours", () => {

@@ -2,6 +2,7 @@ import { assertValidHalfOpenInterval } from "./interval.ts";
 import {
   addCalendarDays,
   assertValidReportingTimeZone,
+  getLocalDayRange,
   getLocalDayStartMs,
   parseIsoDateParts,
 } from "./timeZone.ts";
@@ -317,6 +318,7 @@ export function enumerateCalendarDates(startDate: string, endDate: string): stri
 function resolveCalendarSpanInstants(
   startDate: string,
   endDate: string,
+  dates: readonly string[],
   reportingTimeZone: string,
 ): {
   readonly startMs: number;
@@ -330,10 +332,18 @@ function resolveCalendarSpanInstants(
   const exclusiveEndDate = addCalendarDays(endDate, 1);
   const endMs = getLocalDayStartMs(exclusiveEndDate, reportingTimeZone);
   assertValidHalfOpenInterval({ startMs, endMs });
+  const durationMs = endMs - startMs;
+  // Detect skipped dateline calendar dates (e.g., Pacific/Apia 2011-12-30 with zero elapsed time)
+  // before daily fact extraction so unsupported ranges fail cleanly with RangeError.
+  if (durationMs < dates.length * MS_PER_UTC_DAY - 4 * 60 * 60_000) {
+    for (const localDate of dates) {
+      getLocalDayRange(localDate, reportingTimeZone);
+    }
+  }
   return {
     startMs,
     endMs,
-    durationMs: endMs - startMs,
+    durationMs,
     start: new Date(startMs).toISOString(),
     end: new Date(endMs).toISOString(),
   };
@@ -355,7 +365,7 @@ export function getLocalMonthRange(
   const startDate = `${monthKey}-01`;
   const endDate = `${monthKey}-${padTwo(dayCount)}`;
   const dates = enumerateCalendarDates(startDate, endDate);
-  const instants = resolveCalendarSpanInstants(startDate, endDate, reportingTimeZone);
+  const instants = resolveCalendarSpanInstants(startDate, endDate, dates, reportingTimeZone);
 
   return {
     kind: "month",
@@ -400,7 +410,7 @@ export function getLocalQuarterRange(
   const startDate = `${monthKeys[0]}-01`;
   const endDate = `${monthKeys[2]}-${padTwo(getDaysInMonth(year, lastMonth))}`;
   const dates = enumerateCalendarDates(startDate, endDate);
-  const instants = resolveCalendarSpanInstants(startDate, endDate, reportingTimeZone);
+  const instants = resolveCalendarSpanInstants(startDate, endDate, dates, reportingTimeZone);
 
   return {
     kind: "quarter",
@@ -440,7 +450,7 @@ export function getLocalYearRange(
   const startDate = `${yearKey}-01-01`;
   const endDate = `${yearKey}-12-31`;
   const dates = enumerateCalendarDates(startDate, endDate);
-  const instants = resolveCalendarSpanInstants(startDate, endDate, reportingTimeZone);
+  const instants = resolveCalendarSpanInstants(startDate, endDate, dates, reportingTimeZone);
 
   return {
     kind: "year",
@@ -480,7 +490,7 @@ export function getLocalCustomRange(
     );
   }
   const dates = enumerateCalendarDates(startDate, endDate);
-  const instants = resolveCalendarSpanInstants(startDate, endDate, reportingTimeZone);
+  const instants = resolveCalendarSpanInstants(startDate, endDate, dates, reportingTimeZone);
 
   return {
     kind: "custom",

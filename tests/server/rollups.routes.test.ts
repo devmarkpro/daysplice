@@ -15,25 +15,68 @@ import {
   type DevicesResponseV1,
 } from "../../src/contracts/index.ts";
 import type { ActivityWatchAdapter } from "../../src/server/activitywatch/index.ts";
+import type { CreateAppOptions } from "../../src/server/app.ts";
 import { createUiSessionManager } from "../../src/server/auth/index.ts";
+import type { ServerConfigOverrides } from "../../src/server/config.ts";
 import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../helpers/fakeActivityWatch.ts";
 
 const trackedServices: DayspliceService[] = [];
 const tempDirs: string[] = [];
 
+async function startRollupTestService(
+  overrides: ServerConfigOverrides,
+  appOptions: CreateAppOptions = {},
+) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-test-"));
+  tempDirs.push(dataDir);
+  const service = createDayspliceService(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      dataDir,
+      serveClient: false,
+      reportingTimeZone: "UTC",
+      now: () => new Date("2026-04-01T12:00:00.000Z"),
+      ...overrides,
+    },
+    appOptions,
+  );
+  trackedServices.push(service);
+  const addr = await service.start();
+  const client = createDayspliceClient(createHttpTransport({ baseUrl: addr.baseUrl }));
+  return { dataDir, addr, client };
+}
+
+function buildActiveWindowAndAfkEvents(
+  entries: readonly {
+    readonly id: number | null;
+    readonly timestamp: string;
+    readonly duration: number;
+    readonly app: string;
+    readonly title: string;
+  }[],
+) {
+  return {
+    "aw-watcher-window_work-mac": entries.map((e) => ({
+      id: e.id as unknown as number,
+      timestamp: e.timestamp,
+      duration: e.duration,
+      data: { app: e.app, title: e.title },
+    })),
+    "aw-watcher-afk_work-mac": entries.map((e) => ({
+      id: (e.id === null ? null : e.id + 100) as unknown as number,
+      timestamp: e.timestamp,
+      duration: e.duration,
+      data: { status: "not-afk" },
+    })),
+  };
+}
+
 afterEach(async () => {
-  while (trackedServices.length > 0) {
-    const svc = trackedServices.pop();
-    if (svc !== undefined) {
-      await svc.stop();
-    }
-  }
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir !== undefined) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+  await Promise.all(trackedServices.splice(0).reverse().map((svc) => svc.stop()));
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -43,61 +86,14 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
       clipEventsToQueryRange: true,
       buckets: createStandardWebBuckets("work-mac"),
       eventsByBucket: {
-        "aw-watcher-window_work-mac": [
-          {
-            id: 1,
-            timestamp: "2026-02-20T09:00:00.000Z",
-            duration: 3600,
-            data: { app: "Code Studio", title: "SECRET-FEB-TITLE" },
-          },
+        ...buildActiveWindowAndAfkEvents([
+          { id: 1, timestamp: "2026-02-20T09:00:00.000Z", duration: 3600, app: "Code Studio", title: "SECRET-FEB-TITLE" },
           // Spring-forward DST day in America/New_York (2026-03-08: 01:30 EST -> 03:30 EDT = 60m)
-          {
-            id: 2,
-            timestamp: "2026-03-08T06:30:00.000Z",
-            duration: 3600,
-            data: { app: "Google Chrome", title: "SECRET-WEB-TITLE" },
-          },
-          // Later in March (2026-03-22)
-          {
-            id: 3,
-            timestamp: "2026-03-22T14:00:00.000Z",
-            duration: 1800,
-            data: { app: "Terminal", title: "SECRET-TERM-TITLE" },
-          },
+          { id: 2, timestamp: "2026-03-08T06:30:00.000Z", duration: 3600, app: "Google Chrome", title: "SECRET-WEB-TITLE" },
+          { id: 3, timestamp: "2026-03-22T14:00:00.000Z", duration: 1800, app: "Terminal", title: "SECRET-TERM-TITLE" },
           // "Today" (2026-04-02) - must NEVER be cached
-          {
-            id: 4,
-            timestamp: "2026-04-02T14:00:00.000Z",
-            duration: 1800,
-            data: { app: "Code Studio", title: "SECRET-TODAY-TITLE" },
-          },
-        ],
-        "aw-watcher-afk_work-mac": [
-          {
-            id: 10,
-            timestamp: "2026-02-20T09:00:00.000Z",
-            duration: 3600,
-            data: { status: "not-afk" },
-          },
-          {
-            id: 11,
-            timestamp: "2026-03-08T06:30:00.000Z",
-            duration: 3600,
-            data: { status: "not-afk" },
-          },
-          {
-            id: 12,
-            timestamp: "2026-03-22T14:00:00.000Z",
-            duration: 1800,
-            data: { status: "not-afk" },
-          },
-          {
-            id: 13,
-            timestamp: "2026-04-02T14:00:00.000Z",
-            duration: 1800,
-            data: { status: "not-afk" },
-          },
-        ],
+          { id: 4, timestamp: "2026-04-02T14:00:00.000Z", duration: 1800, app: "Code Studio", title: "SECRET-TODAY-TITLE" },
+        ]),
         "aw-watcher-web-chrome_work-mac": [
           {
             id: 20,
@@ -439,36 +435,10 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
     const fakeAw = await startFakeActivityWatch({
       clipEventsToQueryRange: true,
       buckets: createStandardWebBuckets("work-mac"),
-      eventsByBucket: {
-        "aw-watcher-window_work-mac": [
-          {
-            id: 1,
-            timestamp: "2026-03-02T09:00:00.000Z",
-            duration: 1800,
-            data: { app: "Code Studio", title: "Week 1" },
-          },
-          {
-            id: 2,
-            timestamp: "2026-03-25T09:00:00.000Z",
-            duration: 1800,
-            data: { app: "Code Studio", title: "Week 4 (beyond budget)" },
-          },
-        ],
-        "aw-watcher-afk_work-mac": [
-          {
-            id: 10,
-            timestamp: "2026-03-02T09:00:00.000Z",
-            duration: 1800,
-            data: { status: "not-afk" },
-          },
-          {
-            id: 11,
-            timestamp: "2026-03-25T09:00:00.000Z",
-            duration: 1800,
-            data: { status: "not-afk" },
-          },
-        ],
-      },
+      eventsByBucket: buildActiveWindowAndAfkEvents([
+        { id: 1, timestamp: "2026-03-02T09:00:00.000Z", duration: 1800, app: "Code Studio", title: "Week 1" },
+        { id: 2, timestamp: "2026-03-25T09:00:00.000Z", duration: 1800, app: "Code Studio", title: "Week 4 (beyond budget)" },
+      ]),
     });
 
     try {
@@ -620,22 +590,7 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
       },
     };
 
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-spy-"));
-    tempDirs.push(dataDir);
-    const service = createDayspliceService(
-      {
-        host: "127.0.0.1",
-        port: 0,
-        dataDir,
-        serveClient: false,
-        reportingTimeZone: "UTC",
-        now: () => new Date("2026-04-01T12:00:00.000Z"),
-      },
-      { activityWatchAdapter: spyAdapter },
-    );
-    trackedServices.push(service);
-    const addr = await service.start();
-    const client = createDayspliceClient(createHttpTransport({ baseUrl: addr.baseUrl }));
+    const { client } = await startRollupTestService({}, { activityWatchAdapter: spyAdapter });
 
     // 1) Partial (limit-saturated) day is NOT cached -> retry re-reads!
     const first = await client.getRollupSummary({
@@ -682,20 +637,8 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
       requiredApiKey: "top-secret-aw-key",
       buckets: createStandardWebBuckets("work-mac"),
     });
-    const authDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-auth-"));
-    tempDirs.push(authDataDir);
     try {
-      const authService = createDayspliceService({
-        host: "127.0.0.1",
-        port: 0,
-        dataDir: authDataDir,
-        serveClient: false,
-        reportingTimeZone: "UTC",
-        activityWatchUrl: authFakeAw.url,
-        now: () => new Date("2026-04-01T12:00:00.000Z"),
-      });
-      trackedServices.push(authService);
-      const authAddr = await authService.start();
+      const { addr: authAddr } = await startRollupTestService({ activityWatchUrl: authFakeAw.url });
       const authRes = await fetch(
         `${authAddr.baseUrl}${REPORTS_ROLLUP_ENDPOINT_PATH}?horizon=month&month=2026-03&deviceId=work-mac`,
       );
@@ -711,57 +654,18 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
     const fakeAw = await startFakeActivityWatch({
       clipEventsToQueryRange: true,
       buckets: createStandardWebBuckets("work-mac"),
-      eventsByBucket: {
-        "aw-watcher-window_work-mac": [
-          {
-            id: 1,
-            timestamp: "2026-01-09T10:00:00.000Z",
-            duration: 3600,
-            data: { app: "Code Studio", title: "Cached day 9" },
-          },
-          {
-            id: 2,
-            timestamp: "2026-01-02T10:00:00.000Z",
-            duration: 1800,
-            data: { app: "Terminal", title: "Day 2" },
-          },
-        ],
-        "aw-watcher-afk_work-mac": [
-          {
-            id: 10,
-            timestamp: "2026-01-09T10:00:00.000Z",
-            duration: 3600,
-            data: { status: "not-afk" },
-          },
-          {
-            id: 11,
-            timestamp: "2026-01-02T10:00:00.000Z",
-            duration: 1800,
-            data: { status: "not-afk" },
-          },
-        ],
-      },
+      eventsByBucket: buildActiveWindowAndAfkEvents([
+        { id: 1, timestamp: "2026-01-09T10:00:00.000Z", duration: 3600, app: "Code Studio", title: "Cached day 9" },
+        { id: 2, timestamp: "2026-01-02T10:00:00.000Z", duration: 1800, app: "Terminal", title: "Day 2" },
+      ]),
     });
 
     try {
-      // 1) Pre-warm 2026-01-09 in cache, then query 2026-01-01..2026-01-14 with maxChunksPerRequest=1:
-      //    chunk 1 covers Jan 1-7; chunk 2 (Jan 8-14) exceeds budget, yet cached Jan 9 MUST remain "complete" with 1h!
-      const preserveDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-preserve-"));
-      tempDirs.push(preserveDataDir);
-      const service = createDayspliceService({
-        host: "127.0.0.1",
-        port: 0,
-        dataDir: preserveDataDir,
-        serveClient: false,
-        reportingTimeZone: "UTC",
+      const { client } = await startRollupTestService({
         activityWatchUrl: fakeAw.url,
         activityWatch: { chunkDurationMs: 24 * 60 * 60_000 },
         rollup: { maxChunksPerRequest: 1 },
-        now: () => new Date("2026-04-01T12:00:00.000Z"),
       });
-      trackedServices.push(service);
-      const addr = await service.start();
-      const client = createDayspliceClient(createHttpTransport({ baseUrl: addr.baseUrl }));
 
       const warmJan9 = await client.getRollupSummary({
         horizon: "custom",
@@ -785,36 +689,38 @@ describe("GET /api/v1/reports/rollup (#64)", () => {
       expect(jan9Bucket?.filteredActiveMs).toBe(3600 * 1000);
       expect(spanned.byDay.find((d) => d.localDate === "2026-01-10")?.coverageState).toBe("partial");
 
-      // 2) Sub-day activityWatch.maxRangeMs (6h) still computes a full 24h day cleanly
-      const subDayDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-subday-"));
-      tempDirs.push(subDayDataDir);
-      const subDayService = createDayspliceService({
-        host: "127.0.0.1",
-        port: 0,
-        dataDir: subDayDataDir,
-        serveClient: false,
-        reportingTimeZone: "UTC",
-        activityWatchUrl: fakeAw.url,
-        activityWatch: {
-          maxRangeMs: 6 * 60 * 60_000,
-          chunkDurationMs: 6 * 60 * 60_000,
-        },
-        now: () => new Date("2026-04-01T12:00:00.000Z"),
+      // 2) Sub-day activityWatch.maxRangeMs (6h) computes a full 24h day cleanly:
+      //    - distinct anonymous (null-id) events across separate 6h slices never collide
+      //    - named event crossing the 06:00 slice boundary (05:30-06:30) stitches cleanly
+      const anonAw = await startFakeActivityWatch({
+        clipEventsToQueryRange: true,
+        buckets: createStandardWebBuckets("work-mac"),
+        eventsByBucket: buildActiveWindowAndAfkEvents([
+          { id: null, timestamp: "2026-01-09T01:00:00.000Z", duration: 3600, app: "Code Studio", title: "Early anon" },
+          { id: 42, timestamp: "2026-01-09T05:30:00.000Z", duration: 3600, app: "Terminal", title: "Cross-slice named" },
+          { id: null, timestamp: "2026-01-09T13:00:00.000Z", duration: 3600, app: "Code Studio", title: "Afternoon anon" },
+        ]),
       });
-      trackedServices.push(subDayService);
-      const subDayAddr = await subDayService.start();
-      const subDayClient = createDayspliceClient(
-        createHttpTransport({ baseUrl: subDayAddr.baseUrl }),
-      );
+      try {
+        const { client: subDayClient } = await startRollupTestService({
+          activityWatchUrl: anonAw.url,
+          activityWatch: {
+            maxRangeMs: 6 * 60 * 60_000,
+            chunkDurationMs: 6 * 60 * 60_000,
+          },
+        });
 
-      const subDayRollup = await subDayClient.getRollupSummary({
-        horizon: "custom",
-        startDate: "2026-01-09",
-        endDate: "2026-01-09",
-        deviceId: "work-mac",
-      });
-      expect(subDayRollup.truncated).toBe(false);
-      expect(subDayRollup.totals.filteredActiveMs).toBe(3600 * 1000);
+        const subDayRollup = await subDayClient.getRollupSummary({
+          horizon: "custom",
+          startDate: "2026-01-09",
+          endDate: "2026-01-09",
+          deviceId: "work-mac",
+        });
+        expect(subDayRollup.truncated).toBe(false);
+        expect(subDayRollup.totals.filteredActiveMs).toBe(10800 * 1000); // 1h anon + 1h cross-slice + 1h anon = 3h!
+      } finally {
+        await anonAw.close();
+      }
     } finally {
       await fakeAw.close();
     }

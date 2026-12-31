@@ -15,6 +15,7 @@ import {
   reportBasisV1Schema,
   reportFilterV1Schema,
   reportTotalsV1Schema,
+  validateReportTotalsAndBreakdowns,
 } from "./reports.ts";
 import { isoCalendarDateV1Schema } from "./timeline.ts";
 import { validateHalfOpenPair } from "./validation.ts";
@@ -30,6 +31,16 @@ const ISO_MONTH_KEY_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ISO_QUARTER_KEY_REGEX = /^\d{4}-Q[1-4]$/;
 const ISO_YEAR_KEY_REGEX = /^\d{4}$/;
 const ISO_WEEK_KEY_REGEX = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
+
+// Keep rollup queries inside 0001..9998 so exclusive next-day bounds and ISO Monday-Sunday
+// week metadata never overflow into year -1 or year 10000.
+const MIN_SAFE_ROLLUP_YEAR = 1;
+const MAX_SAFE_ROLLUP_YEAR = 9998;
+
+function hasSafeRollupQueryYear(keyOrDate: string): boolean {
+  const year = Number(keyOrDate.slice(0, 4));
+  return Number.isInteger(year) && year >= MIN_SAFE_ROLLUP_YEAR && year <= MAX_SAFE_ROLLUP_YEAR;
+}
 
 function countContractCalendarDays(startDate: string, endDate: string): number {
   const [sy, sm, sd] = startDate.split("-").map(Number);
@@ -55,25 +66,39 @@ function countContractCalendarDays(startDate: string, endDate: string): number {
 
 export const isoMonthKeyV1Schema = z
   .string()
-  .regex(ISO_MONTH_KEY_REGEX, "Expected an ISO month key in YYYY-MM format.")
-  .refine((value) => value !== "9999-12", "Month 9999-12 exceeds the representable exclusive end date.");
+  .regex(ISO_MONTH_KEY_REGEX, "Expected an ISO month key in YYYY-MM format.");
 
 export const isoQuarterKeyV1Schema = z
   .string()
-  .regex(ISO_QUARTER_KEY_REGEX, "Expected an ISO quarter key in YYYY-Q1..YYYY-Q4 format.")
-  .refine(
-    (value) => value !== "9999-Q4",
-    "Quarter 9999-Q4 exceeds the representable exclusive end date.",
-  );
+  .regex(ISO_QUARTER_KEY_REGEX, "Expected an ISO quarter key in YYYY-Q1..YYYY-Q4 format.");
 
 export const isoYearKeyV1Schema = z
   .string()
-  .regex(ISO_YEAR_KEY_REGEX, "Expected an ISO year key in YYYY format.")
-  .refine((value) => value !== "9999", "Year 9999 exceeds the representable exclusive end date.");
+  .regex(ISO_YEAR_KEY_REGEX, "Expected an ISO year key in YYYY format.");
 
 export const isoWeekKeyV1Schema = z
   .string()
   .regex(ISO_WEEK_KEY_REGEX, "Expected an ISO week key in YYYY-Www format.");
+
+const safeRollupMonthQueryKeySchema = isoMonthKeyV1Schema.refine(
+  hasSafeRollupQueryYear,
+  "Rollup query year must be between 0001 and 9998.",
+);
+
+const safeRollupQuarterQueryKeySchema = isoQuarterKeyV1Schema.refine(
+  hasSafeRollupQueryYear,
+  "Rollup query year must be between 0001 and 9998.",
+);
+
+const safeRollupYearQueryKeySchema = isoYearKeyV1Schema.refine(
+  hasSafeRollupQueryYear,
+  "Rollup query year must be between 0001 and 9998.",
+);
+
+const safeRollupDateQuerySchema = isoCalendarDateV1Schema.refine(
+  hasSafeRollupQueryYear,
+  "Rollup query date year must be between 0001 and 9998.",
+);
 
 export const rollupHorizonV1Schema = z.enum(["month", "quarter", "year", "custom"]);
 export const rollupGranularityV1Schema = z.enum(["day", "week", "month"]);
@@ -91,94 +116,65 @@ const rollupSharedHttpFields = {
   categoryId: z.string().min(1).max(128).optional(),
 };
 
-const rollupHttpMonthQuerySchema = z.strictObject({
-  horizon: z.literal("month"),
-  month: isoMonthKeyV1Schema,
-  ...rollupSharedHttpFields,
-});
-
-const rollupHttpQuarterQuerySchema = z.strictObject({
-  horizon: z.literal("quarter"),
-  quarter: isoQuarterKeyV1Schema,
-  ...rollupSharedHttpFields,
-});
-
-const rollupHttpYearQuerySchema = z.strictObject({
-  horizon: z.literal("year"),
-  year: isoYearKeyV1Schema,
-  ...rollupSharedHttpFields,
-});
-
-const rollupHttpCustomQuerySchema = z
-  .strictObject({
-    horizon: z.literal("custom"),
-    startDate: isoCalendarDateV1Schema,
-    endDate: isoCalendarDateV1Schema,
-    ...rollupSharedHttpFields,
-  })
-  .superRefine((query, ctx) => {
-    if (query.endDate === "9999-12-31") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["endDate"],
-        message: "endDate 9999-12-31 exceeds the representable exclusive end date.",
-      });
-      return;
-    }
-    const dayCount = countContractCalendarDays(query.startDate, query.endDate);
-    if (!Number.isFinite(dayCount) || dayCount < 1) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["endDate"],
-        message: "endDate must be on or after startDate.",
-      });
-      return;
-    }
-    if (dayCount > ROLLUP_MAX_DAYS) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["endDate"],
-        message: `Custom rollup range cannot exceed ${String(ROLLUP_MAX_DAYS)} calendar days.`,
-      });
-    }
-  });
+function validateCustomQueryBounds(
+  query: { readonly startDate: string; readonly endDate: string },
+  ctx: z.RefinementCtx,
+): void {
+  const dayCount = countContractCalendarDays(query.startDate, query.endDate);
+  if (!Number.isFinite(dayCount) || dayCount < 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["endDate"],
+      message: "endDate must be on or after startDate.",
+    });
+    return;
+  }
+  if (dayCount > ROLLUP_MAX_DAYS) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["endDate"],
+      message: `Custom rollup range cannot exceed ${String(ROLLUP_MAX_DAYS)} calendar days.`,
+    });
+  }
+}
 
 export const rollupSummaryHttpQueryV1Schema = z.discriminatedUnion("horizon", [
-  rollupHttpMonthQuerySchema,
-  rollupHttpQuarterQuerySchema,
-  rollupHttpYearQuerySchema,
-  rollupHttpCustomQuerySchema,
-]);
-
-export const rollupResponseQueryV1Schema = z.discriminatedUnion("horizon", [
   z.strictObject({
     horizon: z.literal("month"),
-    month: isoMonthKeyV1Schema,
+    month: safeRollupMonthQueryKeySchema,
+    ...rollupSharedHttpFields,
   }),
   z.strictObject({
     horizon: z.literal("quarter"),
-    quarter: isoQuarterKeyV1Schema,
+    quarter: safeRollupQuarterQueryKeySchema,
+    ...rollupSharedHttpFields,
   }),
   z.strictObject({
     horizon: z.literal("year"),
-    year: isoYearKeyV1Schema,
+    year: safeRollupYearQueryKeySchema,
+    ...rollupSharedHttpFields,
   }),
+  z
+    .strictObject({
+      horizon: z.literal("custom"),
+      startDate: safeRollupDateQuerySchema,
+      endDate: safeRollupDateQuerySchema,
+      ...rollupSharedHttpFields,
+    })
+    .superRefine(validateCustomQueryBounds),
+]);
+
+export const rollupResponseQueryV1Schema = z.discriminatedUnion("horizon", [
+  z.strictObject({ horizon: z.literal("month"), month: isoMonthKeyV1Schema }),
+  z.strictObject({ horizon: z.literal("quarter"), quarter: isoQuarterKeyV1Schema }),
+  z.strictObject({ horizon: z.literal("year"), year: isoYearKeyV1Schema }),
   z
     .strictObject({
       horizon: z.literal("custom"),
       startDate: isoCalendarDateV1Schema,
       endDate: isoCalendarDateV1Schema,
     })
-    .superRefine((query, ctx) => {
-      const dayCount = countContractCalendarDays(query.startDate, query.endDate);
-      if (!Number.isFinite(dayCount) || dayCount < 1 || dayCount > ROLLUP_MAX_DAYS) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["endDate"],
-          message: `Custom rollup query must span 1..${String(ROLLUP_MAX_DAYS)} calendar days.`,
-        });
-      }
-    }),
+    .superRefine(validateCustomQueryBounds),
 ]);
 
 export const rollupRangeV1Schema = z
@@ -192,8 +188,7 @@ export const rollupRangeV1Schema = z
   })
   .superRefine((range, ctx) => {
     validateHalfOpenPair(range.start, range.end, ctx, range.durationMs);
-    const computedDays = countContractCalendarDays(range.startDate, range.endDate);
-    if (computedDays !== range.dayCount) {
+    if (countContractCalendarDays(range.startDate, range.endDate) !== range.dayCount) {
       ctx.addIssue({
         code: "custom",
         path: ["dayCount"],
@@ -215,20 +210,22 @@ export const rollupCoverageSummaryV1Schema = z.strictObject({
   webIncompleteRangeCount: z.number().int().nonnegative(),
 });
 
-export const rollupBucketCategorySliceV1Schema = z.strictObject({
-  categoryId: z.string().min(1).max(128).nullable(),
+const rollupSliceSharedFields = {
   filterValue: z.string().min(1).max(128),
   durationMs: z.number().int().positive(),
+};
+
+export const rollupBucketCategorySliceV1Schema = z.strictObject({
+  categoryId: z.string().min(1).max(128).nullable(),
+  ...rollupSliceSharedFields,
 });
 
 export const rollupBucketProjectSliceV1Schema = z.strictObject({
   projectId: z.string().min(1).max(128).nullable(),
-  filterValue: z.string().min(1).max(128),
-  durationMs: z.number().int().positive(),
+  ...rollupSliceSharedFields,
 });
 
-export const rollupCategoryRowV1Schema = z.strictObject({
-  categoryId: z.string().min(1).max(128).nullable(),
+const rollupOrgRowSharedFields = {
   filterValue: z.string().min(1).max(128),
   name: z.string().min(1).max(120),
   color: organizationColorV1Schema,
@@ -237,18 +234,16 @@ export const rollupCategoryRowV1Schema = z.strictObject({
   shareRatio: z.number().min(0).max(1),
   percent: z.number().int().min(0).max(100),
   activeDays: z.number().int().min(1).max(ROLLUP_MAX_DAYS),
+};
+
+export const rollupCategoryRowV1Schema = z.strictObject({
+  categoryId: z.string().min(1).max(128).nullable(),
+  ...rollupOrgRowSharedFields,
 });
 
 export const rollupProjectRowV1Schema = z.strictObject({
   projectId: z.string().min(1).max(128).nullable(),
-  filterValue: z.string().min(1).max(128),
-  name: z.string().min(1).max(120),
-  color: organizationColorV1Schema,
-  archived: z.boolean(),
-  durationMs: z.number().int().positive(),
-  shareRatio: z.number().min(0).max(1),
-  percent: z.number().int().min(0).max(100),
-  activeDays: z.number().int().min(1).max(ROLLUP_MAX_DAYS),
+  ...rollupOrgRowSharedFields,
 });
 
 export const rollupAttributionRowV1Schema = z.strictObject({
@@ -279,10 +274,7 @@ export const rollupOtherAttributionV1Schema = z
     }
   });
 
-export const rollupDayBucketV1Schema = z.strictObject({
-  localDate: isoCalendarDateV1Schema,
-  weekKey: isoWeekKeyV1Schema,
-  monthKey: isoMonthKeyV1Schema,
+const rollupBucketMetricFields = {
   rangeDurationMs: z.number().int().positive(),
   filteredActiveMs: z.number().int().nonnegative(),
   totalActiveMs: z.number().int().nonnegative(),
@@ -293,57 +285,43 @@ export const rollupDayBucketV1Schema = z.strictObject({
   hiddenMs: z.number().int().nonnegative(),
   shareRatio: z.number().min(0).max(1),
   percent: z.number().int().min(0).max(100),
+  byCategory: z.array(rollupBucketCategorySliceV1Schema),
+  byProject: z.array(rollupBucketProjectSliceV1Schema),
+};
+
+function createGroupDayCountFields(maxDays: number) {
+  return {
+    clippedStartDate: isoCalendarDateV1Schema,
+    clippedEndDate: isoCalendarDateV1Schema,
+    dayCount: z.number().int().min(1).max(maxDays),
+    activeDays: z.number().int().min(0).max(maxDays),
+    partialDays: z.number().int().min(0).max(maxDays),
+    missingWatcherDays: z.number().int().min(0).max(maxDays),
+  };
+}
+
+export const rollupDayBucketV1Schema = z.strictObject({
+  localDate: isoCalendarDateV1Schema,
+  weekKey: isoWeekKeyV1Schema,
+  monthKey: isoMonthKeyV1Schema,
   coverageState: rollupDayCoverageStateV1Schema,
   incomplete: z.boolean(),
   webIncomplete: z.boolean(),
-  byCategory: z.array(rollupBucketCategorySliceV1Schema),
-  byProject: z.array(rollupBucketProjectSliceV1Schema),
+  ...rollupBucketMetricFields,
 });
 
 export const rollupWeekBucketV1Schema = z.strictObject({
   weekKey: isoWeekKeyV1Schema,
   weekStartDate: isoCalendarDateV1Schema,
   weekEndDate: isoCalendarDateV1Schema,
-  clippedStartDate: isoCalendarDateV1Schema,
-  clippedEndDate: isoCalendarDateV1Schema,
-  dayCount: z.number().int().min(1).max(7),
-  activeDays: z.number().int().min(0).max(7),
-  partialDays: z.number().int().min(0).max(7),
-  missingWatcherDays: z.number().int().min(0).max(7),
-  rangeDurationMs: z.number().int().positive(),
-  filteredActiveMs: z.number().int().nonnegative(),
-  totalActiveMs: z.number().int().nonnegative(),
-  observedActiveMs: z.number().int().nonnegative(),
-  manualEntryMs: z.number().int().nonnegative(),
-  idleMs: z.number().int().nonnegative(),
-  unknownMs: z.number().int().nonnegative(),
-  hiddenMs: z.number().int().nonnegative(),
-  shareRatio: z.number().min(0).max(1),
-  percent: z.number().int().min(0).max(100),
-  byCategory: z.array(rollupBucketCategorySliceV1Schema),
-  byProject: z.array(rollupBucketProjectSliceV1Schema),
+  ...createGroupDayCountFields(7),
+  ...rollupBucketMetricFields,
 });
 
 export const rollupMonthBucketV1Schema = z.strictObject({
   monthKey: isoMonthKeyV1Schema,
-  clippedStartDate: isoCalendarDateV1Schema,
-  clippedEndDate: isoCalendarDateV1Schema,
-  dayCount: z.number().int().min(1).max(31),
-  activeDays: z.number().int().min(0).max(31),
-  partialDays: z.number().int().min(0).max(31),
-  missingWatcherDays: z.number().int().min(0).max(31),
-  rangeDurationMs: z.number().int().positive(),
-  filteredActiveMs: z.number().int().nonnegative(),
-  totalActiveMs: z.number().int().nonnegative(),
-  observedActiveMs: z.number().int().nonnegative(),
-  manualEntryMs: z.number().int().nonnegative(),
-  idleMs: z.number().int().nonnegative(),
-  unknownMs: z.number().int().nonnegative(),
-  hiddenMs: z.number().int().nonnegative(),
-  shareRatio: z.number().min(0).max(1),
-  percent: z.number().int().min(0).max(100),
-  byCategory: z.array(rollupBucketCategorySliceV1Schema),
-  byProject: z.array(rollupBucketProjectSliceV1Schema),
+  ...createGroupDayCountFields(31),
+  ...rollupBucketMetricFields,
 });
 
 interface RollupBucketLike {
@@ -359,20 +337,33 @@ interface RollupBucketLike {
   readonly byProject: readonly { readonly durationMs: number }[];
 }
 
+const BUCKET_TOTAL_KEYS = [
+  "rangeDurationMs",
+  "filteredActiveMs",
+  "totalActiveMs",
+  "observedActiveMs",
+  "manualEntryMs",
+  "idleMs",
+  "unknownMs",
+  "hiddenMs",
+] as const;
+
 function validateBucketSeriesConservation(
   seriesName: "byDay" | "byWeek" | "byMonth",
   rows: readonly RollupBucketLike[],
   totals: z.infer<typeof reportTotalsV1Schema>,
   ctx: z.RefinementCtx,
 ): void {
-  let sumRange = 0;
-  let sumFiltered = 0;
-  let sumTotal = 0;
-  let sumObserved = 0;
-  let sumManual = 0;
-  let sumIdle = 0;
-  let sumUnknown = 0;
-  let sumHidden = 0;
+  const sums = {
+    rangeDurationMs: 0,
+    filteredActiveMs: 0,
+    totalActiveMs: 0,
+    observedActiveMs: 0,
+    manualEntryMs: 0,
+    idleMs: 0,
+    unknownMs: 0,
+    hiddenMs: 0,
+  };
 
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i];
@@ -393,87 +384,33 @@ function validateBucketSeriesConservation(
         message: `${seriesName}[${String(i)}].observedActiveMs + manualEntryMs must equal filteredActiveMs.`,
       });
     }
-    const catSum = row.byCategory.reduce((acc, slice) => acc + slice.durationMs, 0);
-    if (catSum !== row.filteredActiveMs) {
+    if (row.byCategory.reduce((acc, s) => acc + s.durationMs, 0) !== row.filteredActiveMs) {
       ctx.addIssue({
         code: "custom",
         path: [seriesName, i, "byCategory"],
         message: `${seriesName}[${String(i)}].byCategory durations must sum to filteredActiveMs.`,
       });
     }
-    const projSum = row.byProject.reduce((acc, slice) => acc + slice.durationMs, 0);
-    if (projSum !== row.filteredActiveMs) {
+    if (row.byProject.reduce((acc, s) => acc + s.durationMs, 0) !== row.filteredActiveMs) {
       ctx.addIssue({
         code: "custom",
         path: [seriesName, i, "byProject"],
         message: `${seriesName}[${String(i)}].byProject durations must sum to filteredActiveMs.`,
       });
     }
-    sumRange += row.rangeDurationMs;
-    sumFiltered += row.filteredActiveMs;
-    sumTotal += row.totalActiveMs;
-    sumObserved += row.observedActiveMs;
-    sumManual += row.manualEntryMs;
-    sumIdle += row.idleMs;
-    sumUnknown += row.unknownMs;
-    sumHidden += row.hiddenMs;
+    for (const key of BUCKET_TOTAL_KEYS) {
+      sums[key] += row[key];
+    }
   }
 
-  if (sumRange !== totals.rangeDurationMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.rangeDurationMs must sum to totals.rangeDurationMs.`,
-    });
-  }
-  if (sumFiltered !== totals.filteredActiveMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.filteredActiveMs must sum to totals.filteredActiveMs.`,
-    });
-  }
-  if (sumTotal !== totals.totalActiveMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.totalActiveMs must sum to totals.totalActiveMs.`,
-    });
-  }
-  if (sumObserved !== totals.observedActiveMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.observedActiveMs must sum to totals.observedActiveMs.`,
-    });
-  }
-  if (sumManual !== totals.manualEntryMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.manualEntryMs must sum to totals.manualEntryMs.`,
-    });
-  }
-  if (sumIdle !== totals.idleMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.idleMs must sum to totals.idleMs.`,
-    });
-  }
-  if (sumUnknown !== totals.unknownMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.unknownMs must sum to totals.unknownMs.`,
-    });
-  }
-  if (sumHidden !== totals.hiddenMs) {
-    ctx.addIssue({
-      code: "custom",
-      path: [seriesName],
-      message: `${seriesName}.hiddenMs must sum to totals.hiddenMs.`,
-    });
+  for (const key of BUCKET_TOTAL_KEYS) {
+    if (sums[key] !== totals[key]) {
+      ctx.addIssue({
+        code: "custom",
+        path: [seriesName],
+        message: `${seriesName}.${key} must sum to totals.${key}.`,
+      });
+    }
   }
 }
 
@@ -509,214 +446,71 @@ export const rollupSummaryResponseV1Schema = z
   })
   .superRefine((response, ctx) => {
     const { totals, coverage, range } = response;
+    const add = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: "custom", path, message });
 
     if (response.truncated !== (response.incompleteRanges.length > 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["truncated"],
-        message: "truncated must equal incompleteRanges.length > 0.",
-      });
+      add(["truncated"], "truncated must equal incompleteRanges.length > 0.");
     }
     if (coverage.truncated !== response.truncated) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage", "truncated"],
-        message: "coverage.truncated must match truncated.",
-      });
+      add(["coverage", "truncated"], "coverage.truncated must match truncated.");
     }
     if (response.truncated !== (coverage.incompleteRangeCount > 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage", "incompleteRangeCount"],
-        message: "coverage.incompleteRangeCount > 0 must match truncated.",
-      });
+      add(["coverage", "incompleteRangeCount"], "coverage.incompleteRangeCount > 0 must match truncated.");
     }
     if (response.incompleteRanges.length > coverage.incompleteRangeCount) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["incompleteRanges"],
-        message: "incompleteRanges.length cannot exceed coverage.incompleteRangeCount.",
-      });
+      add(["incompleteRanges"], "incompleteRanges.length cannot exceed coverage.incompleteRangeCount.");
     }
     const webCount = response.webIncompleteRanges?.length ?? 0;
     if (webCount > coverage.webIncompleteRangeCount) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["webIncompleteRanges"],
-        message: "webIncompleteRanges.length cannot exceed coverage.webIncompleteRangeCount.",
-      });
+      add(["webIncompleteRanges"], "webIncompleteRanges.length cannot exceed coverage.webIncompleteRangeCount.");
     }
     if ((webCount > 0) !== (coverage.webIncompleteRangeCount > 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage", "webIncompleteRangeCount"],
-        message: "webIncompleteRanges presence must match coverage.webIncompleteRangeCount > 0.",
-      });
-    }
-
-    if (totals.rangeDurationMs !== range.durationMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "rangeDurationMs"],
-        message: "totals.rangeDurationMs must match range.durationMs.",
-      });
+      add(["coverage", "webIncompleteRangeCount"], "webIncompleteRanges presence must match coverage.webIncompleteRangeCount > 0.");
     }
     if (coverage.totalDays !== range.dayCount || response.byDay.length !== range.dayCount) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage", "totalDays"],
-        message: "coverage.totalDays and byDay.length must match range.dayCount.",
-      });
+      add(["coverage", "totalDays"], "coverage.totalDays and byDay.length must match range.dayCount.");
     }
     if (
-      coverage.completeDays +
-        coverage.partialDays +
-        coverage.emptyDays +
-        coverage.missingWatcherDays !==
+      coverage.completeDays + coverage.partialDays + coverage.emptyDays + coverage.missingWatcherDays !==
       coverage.totalDays
     ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage"],
-        message:
-          "completeDays + partialDays + emptyDays + missingWatcherDays must equal coverage.totalDays.",
-      });
+      add(["coverage"], "completeDays + partialDays + emptyDays + missingWatcherDays must equal coverage.totalDays.");
     }
-    const actualActiveDays = response.byDay.filter((row) => row.filteredActiveMs > 0).length;
-    if (coverage.activeDays !== actualActiveDays) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["coverage", "activeDays"],
-        message: "coverage.activeDays must match the count of byDay rows with filteredActiveMs > 0.",
-      });
+    if (coverage.activeDays !== response.byDay.filter((row) => row.filteredActiveMs > 0).length) {
+      add(["coverage", "activeDays"], "coverage.activeDays must match byDay rows with filteredActiveMs > 0.");
     }
-
-    if (totals.filteredActiveMs > totals.totalActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "filteredActiveMs"],
-        message: "totals.filteredActiveMs cannot exceed totals.totalActiveMs.",
-      });
-    }
-    if (totals.observedActiveMs + totals.manualEntryMs !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "filteredActiveMs"],
-        message: "observedActiveMs + manualEntryMs must equal filteredActiveMs.",
-      });
-    }
+    validateReportTotalsAndBreakdowns(
+      {
+        basis: response.basis,
+        rangeDurationMs: range.durationMs,
+        totals,
+        byCategory: response.byCategory,
+        byProject: response.byProject,
+        byAttribution: response.byAttribution,
+        otherAttributionDurationMs: response.otherAttribution.durationMs,
+        label: "rollups",
+      },
+      ctx,
+    );
     if (
-      totals.unassignedAnyMs < Math.max(totals.unassignedProjectMs, totals.unassignedCategoryMs) ||
-      totals.unassignedAnyMs >
-        Math.min(totals.filteredActiveMs, totals.unassignedProjectMs + totals.unassignedCategoryMs)
+      response.byDay[0]?.localDate !== range.startDate ||
+      response.byDay[response.byDay.length - 1]?.localDate !== range.endDate
     ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedAnyMs"],
-        message:
-          "unassignedAnyMs must lie between max(unassignedProjectMs, unassignedCategoryMs) and min(filteredActiveMs, unassignedProjectMs + unassignedCategoryMs).",
-      });
-    }
-    if (response.basis === "observed" && (totals.manualEntryMs !== 0 || totals.hiddenMs !== 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["basis"],
-        message: "Observed rollups must have zero manualEntryMs and hiddenMs.",
-      });
-    }
-
-    const sumCategory = response.byCategory.reduce((acc, row) => acc + row.durationMs, 0);
-    if (sumCategory !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byCategory"],
-        message: "byCategory durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unassignedCatRowMs =
-      response.byCategory.find((row) => row.categoryId === null)?.durationMs ?? 0;
-    if (unassignedCatRowMs !== totals.unassignedCategoryMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedCategoryMs"],
-        message: "totals.unassignedCategoryMs must match the Unassigned byCategory row.",
-      });
-    }
-
-    const sumProject = response.byProject.reduce((acc, row) => acc + row.durationMs, 0);
-    if (sumProject !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byProject"],
-        message: "byProject durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unassignedProjRowMs =
-      response.byProject.find((row) => row.projectId === null)?.durationMs ?? 0;
-    if (unassignedProjRowMs !== totals.unassignedProjectMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unassignedProjectMs"],
-        message: "totals.unassignedProjectMs must match the Unassigned byProject row.",
-      });
-    }
-
-    const sumAttr =
-      response.byAttribution.reduce((acc, row) => acc + row.durationMs, 0) +
-      response.otherAttribution.durationMs;
-    if (sumAttr !== totals.filteredActiveMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byAttribution"],
-        message: "byAttribution + otherAttribution durations must sum to totals.filteredActiveMs.",
-      });
-    }
-    const unattributedRowMs =
-      response.byAttribution.find((row) => row.kind === "unattributed")?.durationMs ?? 0;
-    if (unattributedRowMs !== totals.unattributedMs) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["totals", "unattributedMs"],
-        message: "totals.unattributedMs must match the Unattributed byAttribution row.",
-      });
-    }
-
-    const firstDay = response.byDay[0];
-    const lastDay = response.byDay[response.byDay.length - 1];
-    if (firstDay?.localDate !== range.startDate || lastDay?.localDate !== range.endDate) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byDay"],
-        message: "byDay must begin at range.startDate and end at range.endDate.",
-      });
+      add(["byDay"], "byDay must begin at range.startDate and end at range.endDate.");
     }
     for (let i = 1; i < response.byDay.length; i += 1) {
       const prev = response.byDay[i - 1];
       const curr = response.byDay[i];
       if (prev !== undefined && curr !== undefined && curr.localDate <= prev.localDate) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["byDay", i, "localDate"],
-          message: "byDay dates must be strictly ascending.",
-        });
+        add(["byDay", i, "localDate"], "byDay dates must be strictly ascending.");
       }
     }
-
-    const weekDayCount = response.byWeek.reduce((acc, row) => acc + row.dayCount, 0);
-    if (weekDayCount !== range.dayCount) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byWeek"],
-        message: "byWeek.dayCount must sum to range.dayCount.",
-      });
+    if (response.byWeek.reduce((acc, r) => acc + r.dayCount, 0) !== range.dayCount) {
+      add(["byWeek"], "byWeek.dayCount must sum to range.dayCount.");
     }
-    const monthDayCount = response.byMonth.reduce((acc, row) => acc + row.dayCount, 0);
-    if (monthDayCount !== range.dayCount) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["byMonth"],
-        message: "byMonth.dayCount must sum to range.dayCount.",
-      });
+    if (response.byMonth.reduce((acc, r) => acc + r.dayCount, 0) !== range.dayCount) {
+      add(["byMonth"], "byMonth.dayCount must sum to range.dayCount.");
     }
 
     validateBucketSeriesConservation("byDay", response.byDay, totals, ctx);

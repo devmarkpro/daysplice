@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import type { DiscoveredDeviceV1 } from "../../src/contracts/index.ts";
 import type { DailyRollupFacts } from "../../src/domain/index.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
@@ -6,6 +9,17 @@ import {
   computeDeviceBucketFingerprint,
   createDailyRollupCache,
 } from "../../src/server/rollupCache.ts";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 function makeDayFacts(
   localDate: string,
@@ -219,8 +233,11 @@ describe("DailyRollupCache and rollup config", () => {
   });
 
   it("parses and validates DAYSPLICE_ROLLUP_* environment variables in resolveServerConfig", () => {
+    const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-rollup-cfg-"));
+    tempDirs.push(isolatedDir);
+
     const cfg = resolveServerConfig(
-      {},
+      { dataDir: isolatedDir },
       {
         DAYSPLICE_TIMEZONE: "UTC",
         DAYSPLICE_ROLLUP_MAX_CHUNKS: "45",
@@ -235,11 +252,14 @@ describe("DailyRollupCache and rollup config", () => {
     });
 
     expect(() =>
-      resolveServerConfig({}, { DAYSPLICE_TIMEZONE: "UTC", DAYSPLICE_ROLLUP_MAX_CHUNKS: "0" }),
+      resolveServerConfig(
+        { dataDir: isolatedDir },
+        { DAYSPLICE_TIMEZONE: "UTC", DAYSPLICE_ROLLUP_MAX_CHUNKS: "0" },
+      ),
     ).toThrow(/DAYSPLICE_ROLLUP_MAX_CHUNKS/);
     expect(() =>
       resolveServerConfig(
-        {},
+        { dataDir: isolatedDir },
         { DAYSPLICE_TIMEZONE: "UTC", DAYSPLICE_ROLLUP_CACHE_MAX_ENTRIES: "99999" },
       ),
     ).toThrow(/DAYSPLICE_ROLLUP_CACHE_MAX_ENTRIES/);

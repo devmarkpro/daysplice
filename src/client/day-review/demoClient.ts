@@ -7,6 +7,7 @@ import {
   parseHealthResponseV1,
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
+  parseRollupSummaryHttpQueryV1,
   parseRollupSummaryResponseV1,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
@@ -804,6 +805,15 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       let bounds: ResolvedLongRangeBounds;
       let responseQuery: RollupResponseQueryV1;
       try {
+        parseRollupSummaryHttpQueryV1({
+          ...query,
+          ...(query.projectId === null || query.projectId === undefined
+            ? { projectId: undefined }
+            : { projectId: query.projectId }),
+          ...(query.categoryId === null || query.categoryId === undefined
+            ? { categoryId: undefined }
+            : { categoryId: query.categoryId }),
+        });
         if (query.horizon === "month") {
           bounds = getLocalMonthRange(query.month, parsedDemoDataset.reportingTimeZone);
           responseQuery = { horizon: "month", month: query.month };

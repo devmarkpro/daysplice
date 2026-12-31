@@ -1,9 +1,14 @@
 import { useState } from "react";
-import type { RollupGranularityV1, RollupSummaryResponseV1 } from "../../contracts/index.ts";
+import type {
+  OrganizationColorV1,
+  RollupGranularityV1,
+  RollupSummaryResponseV1,
+} from "../../contracts/index.ts";
 import {
   formatDurationMs,
   formatLocalMonthLabel,
   formatShortLocalDateLabel,
+  groupDenseReportItems,
   type LongRangeHorizon,
 } from "../../domain/index.ts";
 import { getOrganizationToneVar } from "../day-review/organizationColors.ts";
@@ -48,6 +53,142 @@ function formatCoverageStateLabel(
   }
 }
 
+interface OrgBreakdownCardProps {
+  readonly title: string;
+  readonly columnLabel: string;
+  readonly sectionLabel: string;
+  readonly tableLabel: string;
+  readonly swatchClass: string | undefined;
+  readonly rows: readonly {
+    readonly filterValue: string;
+    readonly name: string;
+    readonly color: OrganizationColorV1;
+    readonly durationMs: number;
+    readonly percent: number;
+    readonly activeDays: number;
+  }[];
+}
+
+function OrgBreakdownCard({
+  title,
+  columnLabel,
+  sectionLabel,
+  tableLabel,
+  swatchClass,
+  rows,
+}: OrgBreakdownCardProps) {
+  return (
+    <section className={styles.sectionCard} aria-label={sectionLabel}>
+      <h2 className={styles.sectionTitle}>{title}</h2>
+      {rows.length === 0 ? (
+        <p className={styles.metaText}>No matching active time in this horizon.</p>
+      ) : (
+        <div className={styles.tableWrap}>
+          <table className={styles.dataTable} aria-label={tableLabel}>
+            <thead>
+              <tr>
+                <th scope="col">{columnLabel}</th>
+                <th scope="col" className={styles.numericCell}>
+                  Duration
+                </th>
+                <th scope="col" className={styles.numericCell}>
+                  Share
+                </th>
+                <th scope="col" className={styles.numericCell}>
+                  Days
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.filterValue}>
+                  <td>
+                    <span className={styles.nameCell}>
+                      <span
+                        className={swatchClass}
+                        style={{ backgroundColor: getOrganizationToneVar(row.color) }}
+                        aria-hidden="true"
+                      />
+                      <span>{row.name}</span>
+                    </span>
+                  </td>
+                  <td className={styles.numericCell}>{formatDurationMs(row.durationMs)}</td>
+                  <td className={styles.numericCell}>{String(row.percent)}%</td>
+                  <td className={styles.numericCell}>{String(row.activeDays)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface GroupedPeriodRow {
+  readonly key: string;
+  readonly primaryLabel: string;
+  readonly spanText: string;
+  readonly filteredActiveMs: number;
+  readonly percent: number;
+  readonly activeDaysText: string;
+  readonly actionText: string;
+  readonly actionAriaLabel: string;
+  readonly onOpen: () => void;
+}
+
+function GroupedPeriodTable({
+  tableLabel,
+  periodColumnLabel,
+  rows,
+}: {
+  readonly tableLabel: string;
+  readonly periodColumnLabel: string;
+  readonly rows: readonly GroupedPeriodRow[];
+}) {
+  return (
+    <table className={styles.dataTable} aria-label={tableLabel}>
+      <thead>
+        <tr>
+          <th scope="col">{periodColumnLabel}</th>
+          <th scope="col">Span</th>
+          <th scope="col" className={styles.numericCell}>
+            Active
+          </th>
+          <th scope="col" className={styles.numericCell}>
+            Share
+          </th>
+          <th scope="col" className={styles.numericCell}>
+            Active days
+          </th>
+          <th scope="col">Drill down</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.key}>
+            <td>{row.primaryLabel}</td>
+            <td>{row.spanText}</td>
+            <td className={styles.numericCell}>{formatDurationMs(row.filteredActiveMs)}</td>
+            <td className={styles.numericCell}>{String(row.percent)}%</td>
+            <td className={styles.numericCell}>{row.activeDaysText}</td>
+            <td>
+              <button
+                type="button"
+                className={styles.compactButton}
+                aria-label={row.actionAriaLabel}
+                onClick={row.onOpen}
+              >
+                {row.actionText}
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export function HorizonRollupFoundation({
   horizon,
   rollupResource,
@@ -71,7 +212,8 @@ export function HorizonRollupFoundation({
   const scope = rollup ? `${horizon}:${rollup.range.startDate}:${rollup.range.endDate}` : horizon;
   const otherRowsExpanded = expandedOtherScope === scope;
   const showTailNote = showTailNoteScope === scope;
-  const isPending = (rollupResource === null || rollupResource.status === "loading") && customRangeError === null;
+  const isPending =
+    (rollupResource === null || rollupResource.status === "loading") && customRangeError === null;
   const activeGranularity: RollupGranularityV1 =
     granularityOverride !== null && granularityOverride.scope === scope
       ? granularityOverride.value
@@ -82,6 +224,14 @@ export function HorizonRollupFoundation({
           : horizon === "quarter"
             ? "week"
             : "month";
+
+  const groupedAttributions =
+    rollup !== null
+      ? groupDenseReportItems(rollup.byAttribution, rollup.totals.filteredActiveMs, {
+          maxVisible: 10,
+          expanded: otherRowsExpanded,
+        })
+      : [];
 
   return (
     <div className={styles.workspace} data-testid="horizon-rollup-workspace" data-horizon={horizon}>
@@ -162,6 +312,7 @@ export function HorizonRollupFoundation({
       {rollup !== null && (
         <>
           {(rollup.truncated ||
+            rollup.coverage.partialDays > 0 ||
             rollup.state === "missing-watcher" ||
             (rollup.webIncompleteRanges?.length ?? 0) > 0 ||
             rollup.coverage.emptyDays > 0) && (
@@ -170,13 +321,21 @@ export function HorizonRollupFoundation({
                 <strong>Coverage summary:</strong> {String(rollup.coverage.completeDays)} complete ·{" "}
                 {String(rollup.coverage.emptyDays)} empty
                 {rollup.coverage.partialDays > 0
-                  ? ` · ${String(rollup.coverage.partialDays)} partial (${String(rollup.coverage.incompleteRangeCount)} incomplete read ${rollup.coverage.incompleteRangeCount === 1 ? "range" : "ranges"})`
+                  ? ` · ${String(rollup.coverage.partialDays)} partial${
+                      rollup.coverage.incompleteRangeCount > 0
+                        ? ` (${String(rollup.coverage.incompleteRangeCount)} incomplete read ${
+                            rollup.coverage.incompleteRangeCount === 1 ? "range" : "ranges"
+                          })`
+                        : ""
+                    }`
                   : ""}
                 {rollup.coverage.missingWatcherDays > 0
                   ? ` · ${String(rollup.coverage.missingWatcherDays)} missing window watcher`
                   : ""}
                 {rollup.coverage.webIncompleteRangeCount > 0
-                  ? ` · ${String(rollup.coverage.webIncompleteRangeCount)} partial website attribution ${rollup.coverage.webIncompleteRangeCount === 1 ? "range" : "ranges"}`
+                  ? ` · ${String(rollup.coverage.webIncompleteRangeCount)} partial website attribution ${
+                      rollup.coverage.webIncompleteRangeCount === 1 ? "range" : "ranges"
+                    }`
                   : ""}
                 .
               </div>
@@ -331,193 +490,65 @@ export function HorizonRollupFoundation({
                   </tbody>
                 </table>
               ) : activeGranularity === "week" ? (
-                <table className={styles.dataTable} aria-label="Weekly rollup summary">
-                  <thead>
-                    <tr>
-                      <th scope="col">Week</th>
-                      <th scope="col">Span</th>
-                      <th scope="col" className={styles.numericCell}>
-                        Active
-                      </th>
-                      <th scope="col" className={styles.numericCell}>
-                        Share
-                      </th>
-                      <th scope="col" className={styles.numericCell}>
-                        Active days
-                      </th>
-                      <th scope="col">Drill down</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rollup.byWeek.map((row) => (
-                      <tr key={row.weekKey}>
-                        <td>{row.weekKey}</td>
-                        <td>
-                          {row.clippedStartDate} – {row.clippedEndDate}
-                          {row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""}
-                        </td>
-                        <td className={styles.numericCell}>
-                          {formatDurationMs(row.filteredActiveMs)}
-                        </td>
-                        <td className={styles.numericCell}>{String(row.percent)}%</td>
-                        <td className={styles.numericCell}>
-                          {String(row.activeDays)} / {String(row.dayCount)}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className={styles.compactButton}
-                            aria-label={`Open week ${row.weekKey} (${row.clippedStartDate} to ${row.clippedEndDate})`}
-                            onClick={() => onOpenWeek(row.clippedStartDate)}
-                          >
-                            Open week
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <GroupedPeriodTable
+                  tableLabel="Weekly rollup summary"
+                  periodColumnLabel="Week"
+                  rows={rollup.byWeek.map((row) => ({
+                    key: row.weekKey,
+                    primaryLabel: row.weekKey,
+                    spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${
+                      row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""
+                    }`,
+                    filteredActiveMs: row.filteredActiveMs,
+                    percent: row.percent,
+                    activeDaysText: `${String(row.activeDays)} / ${String(row.dayCount)}`,
+                    actionText: "Open week",
+                    actionAriaLabel: `Open week ${row.weekKey} (${row.clippedStartDate} to ${row.clippedEndDate})`,
+                    onOpen: () => onOpenWeek(row.clippedStartDate),
+                  }))}
+                />
               ) : (
-                <table className={styles.dataTable} aria-label="Monthly rollup summary">
-                  <thead>
-                    <tr>
-                      <th scope="col">Month</th>
-                      <th scope="col">Span</th>
-                      <th scope="col" className={styles.numericCell}>
-                        Active
-                      </th>
-                      <th scope="col" className={styles.numericCell}>
-                        Share
-                      </th>
-                      <th scope="col" className={styles.numericCell}>
-                        Active days
-                      </th>
-                      <th scope="col">Drill down</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rollup.byMonth.map((row) => (
-                      <tr key={row.monthKey}>
-                        <td>{formatLocalMonthLabel(row.monthKey, rollup.reportingTimeZone)}</td>
-                        <td>
-                          {row.clippedStartDate} – {row.clippedEndDate}
-                          {row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""}
-                        </td>
-                        <td className={styles.numericCell}>
-                          {formatDurationMs(row.filteredActiveMs)}
-                        </td>
-                        <td className={styles.numericCell}>{String(row.percent)}%</td>
-                        <td className={styles.numericCell}>
-                          {String(row.activeDays)} / {String(row.dayCount)}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className={styles.compactButton}
-                            aria-label={`Open month ${formatLocalMonthLabel(row.monthKey, rollup.reportingTimeZone)}`}
-                            onClick={() => onOpenMonth(row.monthKey)}
-                          >
-                            Open month
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <GroupedPeriodTable
+                  tableLabel="Monthly rollup summary"
+                  periodColumnLabel="Month"
+                  rows={rollup.byMonth.map((row) => {
+                    const monthLabel = formatLocalMonthLabel(row.monthKey, rollup.reportingTimeZone);
+                    return {
+                      key: row.monthKey,
+                      primaryLabel: monthLabel,
+                      spanText: `${row.clippedStartDate} – ${row.clippedEndDate}${
+                        row.partialDays > 0 ? ` (${String(row.partialDays)} partial)` : ""
+                      }`,
+                      filteredActiveMs: row.filteredActiveMs,
+                      percent: row.percent,
+                      activeDaysText: `${String(row.activeDays)} / ${String(row.dayCount)}`,
+                      actionText: "Open month",
+                      actionAriaLabel: `Open month ${monthLabel}`,
+                      onOpen: () => onOpenMonth(row.monthKey),
+                    };
+                  })}
+                />
               )}
             </div>
           </section>
 
           <div className={styles.breakdownGrid}>
-            <section className={styles.sectionCard} aria-label="Categories breakdown">
-              <h2 className={styles.sectionTitle}>Categories</h2>
-              {rollup.byCategory.length === 0 ? (
-                <p className={styles.metaText}>No matching active time in this horizon.</p>
-              ) : (
-                <div className={styles.tableWrap}>
-                  <table className={styles.dataTable} aria-label="Rollup categories">
-                    <thead>
-                      <tr>
-                        <th scope="col">Category</th>
-                        <th scope="col" className={styles.numericCell}>
-                          Duration
-                        </th>
-                        <th scope="col" className={styles.numericCell}>
-                          Share
-                        </th>
-                        <th scope="col" className={styles.numericCell}>
-                          Days
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rollup.byCategory.map((row) => (
-                          <tr key={row.filterValue}>
-                            <td>
-                              <span className={styles.nameCell}>
-                                <span
-                                  className={styles.categoryDot}
-                                  style={{ backgroundColor: getOrganizationToneVar(row.color) }}
-                                  aria-hidden="true"
-                                />
-                                <span>{row.name}</span>
-                              </span>
-                            </td>
-                            <td className={styles.numericCell}>{formatDurationMs(row.durationMs)}</td>
-                            <td className={styles.numericCell}>{String(row.percent)}%</td>
-                            <td className={styles.numericCell}>{String(row.activeDays)}</td>
-                          </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <section className={styles.sectionCard} aria-label="Projects breakdown">
-              <h2 className={styles.sectionTitle}>Projects</h2>
-              {rollup.byProject.length === 0 ? (
-                <p className={styles.metaText}>No matching active time in this horizon.</p>
-              ) : (
-                <div className={styles.tableWrap}>
-                  <table className={styles.dataTable} aria-label="Rollup projects">
-                    <thead>
-                      <tr>
-                        <th scope="col">Project</th>
-                        <th scope="col" className={styles.numericCell}>
-                          Duration
-                        </th>
-                        <th scope="col" className={styles.numericCell}>
-                          Share
-                        </th>
-                        <th scope="col" className={styles.numericCell}>
-                          Days
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rollup.byProject.map((row) => (
-                          <tr key={row.filterValue}>
-                            <td>
-                              <span className={styles.nameCell}>
-                                <span
-                                  className={styles.projectSquare}
-                                  style={{ backgroundColor: getOrganizationToneVar(row.color) }}
-                                  aria-hidden="true"
-                                />
-                                <span>{row.name}</span>
-                              </span>
-                            </td>
-                            <td className={styles.numericCell}>{formatDurationMs(row.durationMs)}</td>
-                            <td className={styles.numericCell}>{String(row.percent)}%</td>
-                            <td className={styles.numericCell}>{String(row.activeDays)}</td>
-                          </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            <OrgBreakdownCard
+              title="Categories"
+              columnLabel="Category"
+              sectionLabel="Categories breakdown"
+              tableLabel="Rollup categories"
+              swatchClass={styles.categoryDot}
+              rows={rollup.byCategory}
+            />
+            <OrgBreakdownCard
+              title="Projects"
+              columnLabel="Project"
+              sectionLabel="Projects breakdown"
+              tableLabel="Rollup projects"
+              swatchClass={styles.projectSquare}
+              rows={rollup.byProject}
+            />
 
             <section className={styles.sectionCard} aria-label="Top apps and sites">
               <h2 className={styles.sectionTitle}>Apps &amp; sites</h2>
@@ -541,108 +572,97 @@ export function HorizonRollupFoundation({
                       </tr>
                     </thead>
                     <tbody>
-                      {(() => {
-                        const visibleLimit = 10;
-                        const collapseTail =
-                          !otherRowsExpanded && rollup.byAttribution.length > visibleLimit + 1;
-                        const shownRows = collapseTail
-                          ? rollup.byAttribution.slice(0, visibleLimit)
-                          : rollup.byAttribution;
-                        const hiddenRows = collapseTail
-                          ? rollup.byAttribution.slice(visibleLimit)
-                          : [];
-                        const hiddenMs = hiddenRows.reduce((acc, item) => acc + item.durationMs, 0);
-                        const hiddenPercent =
-                          rollup.totals.filteredActiveMs > 0
-                            ? Math.round((hiddenMs / rollup.totals.filteredActiveMs) * 100)
-                            : 0;
-
-                        return (
-                          <>
-                            {shownRows.map((row) => (
-                              <tr key={row.key}>
-                                <td>
-                                  <span>{row.label}</span>
-                                  {row.kind === "site" && row.viaApps.length > 0 ? (
-                                    <span className={styles.metaText}>
-                                      {" "}
-                                      via {row.viaApps.join(", ")}
-                                    </span>
-                                  ) : null}
-                                </td>
-                                <td className={styles.numericCell}>
-                                  {formatDurationMs(row.durationMs)}
-                                </td>
-                                <td className={styles.numericCell}>{String(row.percent)}%</td>
-                                <td className={styles.numericCell}>{String(row.activeDays)}</td>
-                              </tr>
-                            ))}
-                            {rollup.byAttribution.length > visibleLimit + 1 && (
-                              <tr>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className={styles.compactButton}
-                                    aria-expanded={otherRowsExpanded}
-                                    onClick={() =>
-                                      setExpandedOtherScope(otherRowsExpanded ? null : scope)
-                                    }
-                                  >
-                                    {otherRowsExpanded
-                                      ? "Collapse extra tools"
-                                      : `Expand Other (${String(hiddenRows.length)} tools)`}
-                                  </button>
-                                </td>
-                                <td className={styles.numericCell}>
-                                  {otherRowsExpanded ? "—" : formatDurationMs(hiddenMs)}
-                                </td>
-                                <td className={styles.numericCell}>
-                                  {otherRowsExpanded ? "—" : `${String(hiddenPercent)}%`}
-                                </td>
-                                <td className={styles.numericCell}>—</td>
-                              </tr>
-                            )}
-                            {rollup.otherAttribution.itemCount > 0 && (
-                              <>
-                                <tr>
-                                  <td>
-                                    <button
-                                      type="button"
-                                      className={styles.compactButton}
-                                      aria-expanded={showTailNote}
-                                      onClick={() =>
-                                        setShowTailNoteScope(showTailNote ? null : scope)
-                                      }
-                                    >
-                                      Other beyond top {String(rollup.byAttribution.length)} (
-                                      {String(rollup.otherAttribution.itemCount)} tools)
-                                    </button>
-                                  </td>
-                                  <td className={styles.numericCell}>
-                                    {formatDurationMs(rollup.otherAttribution.durationMs)}
-                                  </td>
-                                  <td className={styles.numericCell}>
-                                    {String(rollup.otherAttribution.percent)}%
-                                  </td>
-                                  <td className={styles.numericCell}>—</td>
-                                </tr>
-                                {showTailNote && (
-                                  <tr>
-                                    <td colSpan={4} className={styles.metaText}>
-                                      Long-range rollups keep the top{" "}
-                                      {String(rollup.byAttribution.length)} ranked apps and sites
-                                      (plus Unattributed) to keep multi-month payloads fast. Drill
-                                      down into a Week or Day above to inspect the remaining{" "}
-                                      {String(rollup.otherAttribution.itemCount)} lower-duration
-                                      tools.
-                                    </td>
-                                  </tr>
-                                )}
-                              </>
-                            )}
-                          </>
-                        );
-                      })()}
+                      {groupedAttributions.map((entry) =>
+                        entry.isOther ? (
+                          <tr key={entry.key}>
+                            <td>
+                              <button
+                                type="button"
+                                className={styles.compactButton}
+                                aria-expanded={false}
+                                onClick={() => setExpandedOtherScope(scope)}
+                              >
+                                Expand {entry.label}
+                              </button>
+                            </td>
+                            <td className={styles.numericCell}>
+                              {formatDurationMs(entry.durationMs)}
+                            </td>
+                            <td className={styles.numericCell}>{String(entry.percent)}%</td>
+                            <td className={styles.numericCell}>—</td>
+                          </tr>
+                        ) : (
+                          <tr key={entry.key}>
+                            <td>
+                              <span>{entry.label}</span>
+                              {entry.item !== null &&
+                              entry.item.kind === "site" &&
+                              entry.item.viaApps.length > 0 ? (
+                                <span className={styles.metaText}>
+                                  {" "}
+                                  via {entry.item.viaApps.join(", ")}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className={styles.numericCell}>
+                              {formatDurationMs(entry.durationMs)}
+                            </td>
+                            <td className={styles.numericCell}>{String(entry.percent)}%</td>
+                            <td className={styles.numericCell}>
+                              {entry.item !== null ? String(entry.item.activeDays) : "—"}
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                      {otherRowsExpanded && rollup.byAttribution.length > 10 && (
+                        <tr>
+                          <td colSpan={4}>
+                            <button
+                              type="button"
+                              className={styles.compactButton}
+                              aria-expanded={true}
+                              onClick={() => setExpandedOtherScope(null)}
+                            >
+                              Collapse extra tools
+                            </button>
+                          </td>
+                        </tr>
+                      )}
+                      {rollup.otherAttribution.itemCount > 0 && (
+                        <>
+                          <tr>
+                            <td>
+                              <button
+                                type="button"
+                                className={styles.compactButton}
+                                aria-expanded={showTailNote}
+                                onClick={() => setShowTailNoteScope(showTailNote ? null : scope)}
+                              >
+                                Other beyond top {String(rollup.byAttribution.length)} (
+                                {String(rollup.otherAttribution.itemCount)} tools)
+                              </button>
+                            </td>
+                            <td className={styles.numericCell}>
+                              {formatDurationMs(rollup.otherAttribution.durationMs)}
+                            </td>
+                            <td className={styles.numericCell}>
+                              {String(rollup.otherAttribution.percent)}%
+                            </td>
+                            <td className={styles.numericCell}>—</td>
+                          </tr>
+                          {showTailNote && (
+                            <tr>
+                              <td colSpan={4} className={styles.metaText}>
+                                Long-range rollups keep the top{" "}
+                                {String(rollup.byAttribution.length)} ranked apps and sites (plus
+                                Unattributed) to keep multi-month payloads fast. Drill down into a
+                                Week or Day above to inspect the remaining{" "}
+                                {String(rollup.otherAttribution.itemCount)} lower-duration tools.
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      )}
                     </tbody>
                   </table>
                 </div>

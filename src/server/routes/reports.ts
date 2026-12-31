@@ -105,6 +105,39 @@ function resolveRollupBoundsAndResponseQuery(
   };
 }
 
+interface SliceEventLike {
+  readonly eventId: string;
+  readonly bucketId: string;
+  readonly start: string;
+  readonly end: string;
+}
+
+function mergeSliceEvents<T extends SliceEventLike>(
+  target: Map<string, T>,
+  events: readonly T[],
+  sliceIndex: number,
+  anonPayloadFields: (event: T) => readonly unknown[],
+): void {
+  for (const event of events) {
+    const isAnon = event.eventId.startsWith(`${event.bucketId}:anon:`);
+    if (isAnon) {
+      const key = `anon:${JSON.stringify([event.bucketId, event.start, event.end, ...anonPayloadFields(event)])}`;
+      if (!target.has(key)) {
+        target.set(key, { ...event, eventId: `${event.eventId}:s${String(sliceIndex)}` });
+      }
+      continue;
+    }
+    const existing = target.get(event.eventId);
+    if (existing === undefined) {
+      target.set(event.eventId, event);
+    } else {
+      const start = Date.parse(event.start) < Date.parse(existing.start) ? event.start : existing.start;
+      const end = Date.parse(event.end) > Date.parse(existing.end) ? event.end : existing.end;
+      target.set(event.eventId, { ...existing, start, end });
+    }
+  }
+}
+
 /**
  * Coalesces uncached dates into bounded <=maxChunkDays calendar-span windows so scattered
  * uncacheable days (e.g. partial reads) never fragment into more than ceil(N / maxChunkDays) chunks.
@@ -497,6 +530,7 @@ export function registerReportRoutes(
           let chunkWatcherState: "ok" | "empty" | "missing-watcher" =
             device.watchers.window === "missing" ? "missing-watcher" : "empty";
 
+          let sliceIdx = 0;
           let sliceCursorMs = chunkStartMs;
           while (sliceCursorMs < readEndMs) {
             if (signal.aborted) {
@@ -518,6 +552,8 @@ export function registerReportRoutes(
             }
 
             chunksUsed += 1;
+            const currentSlice = sliceIdx;
+            sliceIdx += 1;
             const evidenceResult = await options.activityWatchAdapter.readDeviceEvidence(
               {
                 deviceId: device.deviceId,
@@ -542,16 +578,18 @@ export function registerReportRoutes(
             } else if (evidence.state === "ok" && chunkWatcherState !== "missing-watcher") {
               chunkWatcherState = "ok";
             }
-            for (const event of evidence.windowEvents) {
-              windowEventsById.set(event.eventId, event);
-            }
-            for (const event of evidence.idleEvents) {
-              idleEventsById.set(event.eventId, event);
-            }
+            // Named events stitch clipped bounds across sub-day slices; anonymous events
+            // (`bucket:anon:N`) deduplicate by bucket + bounds + payload with slice-unique IDs.
+            mergeSliceEvents(windowEventsById, evidence.windowEvents, currentSlice, (e) => [
+              e.app,
+              e.title,
+            ]);
+            mergeSliceEvents(idleEventsById, evidence.idleEvents, currentSlice, (e) => [e.status]);
             if (evidence.webEvents !== undefined) {
-              for (const event of evidence.webEvents) {
-                webEventsById.set(event.eventId, event);
-              }
+              mergeSliceEvents(webEventsById, evidence.webEvents, currentSlice, (e) => [
+                e.url ?? null,
+                e.incognito ?? false,
+              ]);
             }
             chunkIncomplete.push(...evidence.incompleteRanges);
             if (evidence.webIncompleteRanges !== undefined) {

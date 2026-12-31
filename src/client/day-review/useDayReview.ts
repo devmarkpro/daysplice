@@ -815,11 +815,17 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   ]);
 
   const customHorizonDates = customHorizonDatesByMode[mode];
+  const defaultCustomStartDate = (() => {
+    if (selectedDate === null) return "";
+    try {
+      return addCalendarDays(selectedDate, -29);
+    } catch {
+      return "0000-01-01";
+    }
+  })();
   const effectiveCustomStartDate = customHorizonDates.touched
     ? customHorizonDates.startDate
-    : selectedDate !== null
-      ? addCalendarDays(selectedDate, -29)
-      : "";
+    : defaultCustomStartDate;
   const effectiveCustomEndDate = customHorizonDates.touched
     ? customHorizonDates.endDate
     : (selectedDate ?? "");
