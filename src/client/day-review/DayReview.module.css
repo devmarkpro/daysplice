@@ -1435,6 +1435,18 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   box-shadow: inset 0 0 0 1px var(--ds-accent-apricot);
 }
 
+@media (forced-colors: active) {
+  /* Forced colors drops shadows. Reserve the outer outline for keyboard focus. */
+  .weekBlock:is([aria-pressed="true"], [data-continuation-selected="true"])::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border: 2px solid Highlight;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+}
+
 .weekBlock[data-continues-before="true"][data-continuation-selected="true"] {
   border-top-style: dashed;
 }

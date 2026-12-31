@@ -149,9 +149,8 @@ for (const view of ["day", "week"]) {
           clickMs: median(samples.map((item) => item.click)),
           maxFormatCalls,
         });
-        // Leave headroom for the inspector, headers and expanded source details,
-        // but fail if a click formats even one endpoint for every active interval.
-        expect(maxFormatCalls).toBeLessThan(count);
+        // Allow extra inspector fields without letting the budget grow with the fixture.
+        expect(maxFormatCalls).toBeLessThan(day ? 100 : 300);
         await expect(page.getByTestId(day ? "edited-active-total" : "week-edited-active-total")).toHaveText(
           day ? "8h" : "56h",
         );
@@ -206,5 +205,28 @@ test("short captures show distinct endpoints in expanded Day and Week details", 
     }
   } finally {
     await fake.close();
+  }
+});
+
+test("forced colors keeps Week selection distinct from keyboard focus", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Uses Chromium's forced-colors emulation");
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.goto(`${server.baseUrl}/demo/week/2026-03-09`);
+    const block = page.getByRole("button", { name: /Mon, Mar 9 09:00.*Code Studio/ });
+    const marker = () => block.evaluate((el) => getComputedStyle(el, "::before").borderTopWidth);
+    const height = await block.evaluate((el) => el.getBoundingClientRect().height);
+    expect(await marker()).toBe("0px");
+    await block.press("Enter");
+    await expect(block).toHaveAttribute("aria-pressed", "true");
+    expect(await marker()).toBe("2px");
+    await expect(block).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Tab");
+    await expect(block).not.toBeFocused();
+    expect(await marker()).toBe("2px");
+    expect(await block.evaluate((el) => el.getBoundingClientRect().height)).toBe(height);
+  } finally {
+    await server.stop();
   }
 });
