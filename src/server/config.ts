@@ -18,6 +18,7 @@ import {
   type McpTokenConfigOrNormalized,
   type NormalizedMcpTokenRecord,
 } from "./auth/mcpTokens.ts";
+import { isSeaRuntime, readSeaEmbeddedVersion } from "./embeddedClient.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
@@ -99,7 +100,15 @@ export interface ServerConfigOverrides {
 }
 
 function findPackageRoot(): string {
-  let current = path.dirname(fileURLToPath(import.meta.url));
+  if (isSeaRuntime()) {
+    return process.cwd();
+  }
+  let current: string;
+  try {
+    current = path.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    return process.cwd();
+  }
   for (let depth = 0; depth < 6; depth += 1) {
     if (fs.existsSync(path.join(current, "package.json"))) {
       return current;
@@ -133,6 +142,10 @@ export function isResolvedServerConfig(
 }
 
 function readPackageVersion(): string {
+  const seaVersion = readSeaEmbeddedVersion();
+  if (seaVersion !== null) {
+    return seaVersion;
+  }
   try {
     const raw = fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8");
     const parsed: unknown = JSON.parse(raw);

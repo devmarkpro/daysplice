@@ -1,0 +1,491 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const execFileAsync = promisify(execFile);
+const BINARY_NAME = process.platform === "win32" ? "daysplice.exe" : "daysplice";
+const SEA_BINARY = path.resolve(
+  process.cwd(),
+  process.argv[2] ?? path.join("dist", "sea", BINARY_NAME),
+);
+
+function buildZeroNodeEnv(emptyPathDir, fakeHomeDir, extraEnv = {}) {
+  const clean = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) {
+      continue;
+    }
+    const upper = key.toUpperCase();
+    if (
+      key.startsWith("DAYSPLICE_") ||
+      upper === "PATH" ||
+      upper === "HOME" ||
+      upper === "XDG_DATA_HOME" ||
+      upper === "APPDATA" ||
+      upper === "USERPROFILE"
+    ) {
+      continue;
+    }
+    clean[key] = value;
+  }
+  // Explicitly set PATH to an empty directory so `node` cannot be discovered on PATH,
+  // and isolate HOME/XDG_DATA_HOME/APPDATA so verification never touches real user data.
+  clean["PATH"] = emptyPathDir;
+  clean["HOME"] = fakeHomeDir;
+  clean["USERPROFILE"] = fakeHomeDir;
+  clean["XDG_DATA_HOME"] = path.join(fakeHomeDir, "xdg-data");
+  clean["APPDATA"] = path.join(fakeHomeDir, "AppData", "Roaming");
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (value !== undefined) {
+      clean[key] = value;
+    }
+  }
+  return clean;
+}
+
+function expectedIsolatedOsDataDir(fakeHomeDir) {
+  if (process.platform === "darwin") {
+    return path.join(fakeHomeDir, "Library", "Application Support", "Daysplice");
+  }
+  if (process.platform === "win32") {
+    return path.join(fakeHomeDir, "AppData", "Roaming", "Daysplice");
+  }
+  return path.join(fakeHomeDir, "xdg-data", "daysplice");
+}
+
+async function runSea(args, options) {
+  try {
+    const { stdout, stderr } = await execFileAsync(SEA_BINARY, [...args], {
+      cwd: options.cwd,
+      env: options.env,
+      timeout: 20_000,
+    });
+    return { exitCode: 0, stdout, stderr };
+  } catch (error) {
+    return {
+      exitCode: typeof error?.code === "number" ? error.code : 1,
+      stdout: error?.stdout ?? "",
+      stderr: error?.stderr ?? "",
+    };
+  }
+}
+
+function httpRequest(urlString, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const req = http.request(
+      urlString,
+      {
+        method: options.method ?? "GET",
+        headers: options.headers ?? {},
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              text: Buffer.concat(chunks).toString("utf8"),
+            });
+          }
+        });
+      },
+    );
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        const timeoutErr = new Error(`HTTP probe timed out after ${String(timeoutMs)}ms: ${urlString}`);
+        req.destroy(timeoutErr);
+        reject(timeoutErr);
+      }
+    }, timeoutMs);
+    req.on("error", (err) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
+    if (options.body !== undefined) {
+      req.write(options.body);
+    }
+    req.end();
+  });
+}
+
+async function startSyntheticAw(privateTitle) {
+  const buckets = {
+    "aw-watcher-window_work-laptop": {
+      id: "aw-watcher-window_work-laptop",
+      type: "currentwindow",
+      client: "aw-watcher-window",
+      hostname: "work-laptop",
+    },
+    "aw-watcher-afk_work-laptop": {
+      id: "aw-watcher-afk_work-laptop",
+      type: "afkstatus",
+      client: "aw-watcher-afk",
+      hostname: "work-laptop",
+    },
+  };
+  const eventsByBucket = {
+    "aw-watcher-window_work-laptop": [
+      {
+        id: 1,
+        timestamp: "2026-03-09T09:00:00.000Z",
+        duration: 1800,
+        data: { app: "VS Code", title: privateTitle },
+      },
+    ],
+    "aw-watcher-afk_work-laptop": [
+      {
+        id: 1,
+        timestamp: "2026-03-09T09:00:00.000Z",
+        duration: 1800,
+        data: { status: "not-afk" },
+      },
+    ],
+  };
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    res.setHeader("Content-Type", "application/json");
+    if (reqUrl.pathname === "/api/0/buckets/" || reqUrl.pathname === "/api/0/buckets") {
+      res.end(JSON.stringify(buckets));
+      return;
+    }
+    const match = /^\/api\/0\/buckets\/([^/]+)\/events$/.exec(reqUrl.pathname);
+    if (match?.[1] !== undefined) {
+      const bucketId = decodeURIComponent(match[1]);
+      res.end(JSON.stringify(eventsByBucket[bucketId] ?? []));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ error: "not found" }));
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  assert(addr !== null && typeof addr === "object");
+  return {
+    url: `http://127.0.0.1:${String(addr.port)}`,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+async function main() {
+  assert(fs.existsSync(SEA_BINARY), `SEA executable not found at ${SEA_BINARY}`);
+  const pkgVersion = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
+  ).version;
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-verify-sea-"));
+  const emptyPathDir = path.join(tempDir, "empty-path");
+  const fakeHomeDir = path.join(tempDir, "home");
+  const workDir = path.join(tempDir, "workdir");
+  const dataDir = path.join(tempDir, "data");
+  const tokenFile = path.join(tempDir, "tokens", "sea.token");
+  fs.mkdirSync(emptyPathDir, { recursive: true });
+  fs.mkdirSync(fakeHomeDir, { recursive: true });
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const zeroNodeEnv = buildZeroNodeEnv(emptyPathDir, fakeHomeDir);
+  const privateTitle = "SEA Synthetic Confidential Title";
+  const fakeAw = await startSyntheticAw(privateTitle);
+
+  let serveChild = null;
+  let mcpClient = null;
+
+  try {
+    // 1. Bare invocation, --help, and --version with zero Node on PATH
+    const bare = await runSea([], { cwd: workDir, env: zeroNodeEnv });
+    assert.equal(bare.exitCode, 0, bare.stderr);
+    assert(bare.stdout.includes("daysplice <command> [options]"));
+
+    const version = await runSea(["--version"], { cwd: workDir, env: zeroNodeEnv });
+    assert.equal(version.exitCode, 0, version.stderr);
+    assert.equal(version.stdout, `daysplice v${pkgVersion} (contract v1.0)\n`);
+
+    // 2. config show --json verifies embeddedClientAssets, isolated OS path default, and secret redaction
+    const sentinelKey = "sea-sentinel-aw-key-999";
+    const sentinelBootstrap = "sea-sentinel-bootstrap-888";
+    const cfgRes = await runSea(["config", "show", "--json"], {
+      cwd: workDir,
+      env: buildZeroNodeEnv(emptyPathDir, fakeHomeDir, {
+        DAYSPLICE_AW_API_KEY: sentinelKey,
+        DAYSPLICE_UI_BOOTSTRAP_SECRET: sentinelBootstrap,
+      }),
+    });
+    assert.equal(cfgRes.exitCode, 0, cfgRes.stderr);
+    assert(!cfgRes.stdout.includes(sentinelKey));
+    assert(!cfgRes.stdout.includes(sentinelBootstrap));
+    const cfgJson = JSON.parse(cfgRes.stdout);
+    assert.equal(cfgJson.ok, true);
+    assert.equal(cfgJson.service.embeddedClientAssets, true);
+    assert.equal(cfgJson.service.clientDistDir, "embedded://node-sea");
+    assert.equal(cfgJson.service.hasActivityWatchApiKey, true);
+    assert.equal(cfgJson.paths.dataDir, expectedIsolatedOsDataDir(fakeHomeDir));
+
+    // 3. Shell completions for zsh, bash, and fish
+    for (const shell of ["zsh", "bash", "fish"]) {
+      const comp = await runSea(["completion", shell], { cwd: workDir, env: zeroNodeEnv });
+      assert.equal(comp.exitCode, 0, `${shell} completion failed: ${comp.stderr}`);
+      assert(comp.stdout.includes("daysplice"));
+      assert(comp.stdout.includes("mcp"));
+    }
+
+    // 4. Provision read-only MCP token via standalone binary
+    const tokRes = await runSea(
+      [
+        "mcp",
+        "token",
+        "create",
+        "--id",
+        "sea-ro",
+        "--label",
+        "SEA Verify Client",
+        "--write-token-file",
+        tokenFile,
+        "--register",
+        "--data-dir",
+        dataDir,
+        "--json",
+      ],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(tokRes.exitCode, 0, tokRes.stderr);
+    const tokJson = JSON.parse(tokRes.stdout);
+    assert.equal(tokJson.token, undefined);
+    assert.equal(tokJson.tokenWrittenToFile, true);
+    assert.equal(tokJson.registered, true);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+      assert.equal(fs.statSync(path.join(dataDir, "config.json")).mode & 0o777, 0o600);
+    }
+
+    // 5. Start `daysplice serve` from isolated workDir (no dist/client on disk!)
+    serveChild = spawn(
+      SEA_BINARY,
+      [
+        "serve",
+        "--port",
+        "0",
+        "--aw-url",
+        fakeAw.url,
+        "--data-dir",
+        dataDir,
+        "--timezone",
+        "UTC",
+      ],
+      {
+        cwd: workDir,
+        env: zeroNodeEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+
+    const baseUrl = await new Promise((resolve, reject) => {
+      let out = "";
+      let err = "";
+      const timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for SEA serve. stdout=${out} stderr=${err}`));
+      }, 15_000);
+      serveChild.stdout.on("data", (chunk) => {
+        out += chunk.toString("utf8");
+        const match = /listening on (http:\/\/[^\s]+)/.exec(out);
+        if (match?.[1] !== undefined) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      });
+      serveChild.stderr.on("data", (chunk) => {
+        err += chunk.toString("utf8");
+      });
+      serveChild.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`SEA serve exited early (${String(code)}): ${err}`));
+      });
+    });
+
+    // 6. Verify embedded UI serving: /, /demo, /design, /assets/*, HEAD, 405, traversal 404, session cookie
+    // Use node:http so Sec-Fetch-* navigation headers are sent verbatim on the wire (Fetch strips Sec-Fetch-*).
+    const navHeaders = {
+      Accept: "text/html,application/xhtml+xml",
+      "Sec-Fetch-Site": "none",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Dest": "document",
+    };
+    const rootRes = await httpRequest(`${baseUrl}/`, { headers: navHeaders });
+    assert.equal(rootRes.status, 200);
+    assert(String(rootRes.headers["content-type"] ?? "").includes("text/html"));
+    assert.equal(rootRes.headers["x-content-type-options"], "nosniff");
+    assert.equal(rootRes.headers["cache-control"], "no-store");
+    const rawSetCookie = rootRes.headers["set-cookie"];
+    const setCookie = Array.isArray(rawSetCookie) ? rawSetCookie.join("; ") : String(rawSetCookie ?? "");
+    assert(setCookie.includes("daysplice_ui_session="), `Missing UI session cookie: ${setCookie}`);
+    assert(setCookie.includes("HttpOnly"));
+    assert(setCookie.includes("SameSite=Strict"));
+    const indexHtml = rootRes.text;
+    assert(indexHtml.includes("Daysplice"));
+
+    for (const spaRoute of ["/demo", "/design"]) {
+      const spaRes = await httpRequest(`${baseUrl}${spaRoute}`, { headers: navHeaders });
+      assert.equal(spaRes.status, 200, `SPA fallback failed for ${spaRoute}`);
+      assert(String(spaRes.headers["content-type"] ?? "").includes("text/html"));
+    }
+
+    const jsAssetMatch = /src="(\/assets\/[^"]+\.js)"/.exec(indexHtml);
+    assert(jsAssetMatch?.[1], "Expected /assets/*.js reference in embedded index.html");
+    const jsAssetRes = await httpRequest(`${baseUrl}${jsAssetMatch[1]}`);
+    assert.equal(jsAssetRes.status, 200);
+    assert(String(jsAssetRes.headers["content-type"] ?? "").includes("text/javascript"));
+    assert.equal(jsAssetRes.headers["x-content-type-options"], "nosniff");
+
+    const headRes = await httpRequest(`${baseUrl}${jsAssetMatch[1]}`, { method: "HEAD" });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.text.length, 0);
+
+    const postAssetRes = await httpRequest(`${baseUrl}${jsAssetMatch[1]}`, { method: "POST" });
+    assert.equal(postAssetRes.status, 405);
+    assert.equal(postAssetRes.headers["allow"], "GET, HEAD");
+
+    for (const traversal of ["/..%2fpackage.json", "/assets/..%2findex.html", "/assets/%2e%2e%2findex.html"]) {
+      const badRes = await httpRequest(`${baseUrl}${traversal}`, { headers: navHeaders });
+      assert.equal(badRes.status, 404, `Expected 404 for traversal ${traversal}`);
+    }
+
+    // 7. Verify /api/v1/health, /api/v1/devices, and authenticated UI edit persisted to real node:sqlite inside SEA
+    const healthRes = await httpRequest(`${baseUrl}/api/v1/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = JSON.parse(healthRes.text);
+    assert.equal(healthJson.appVersion, pkgVersion);
+
+    const devicesRes = await httpRequest(`${baseUrl}/api/v1/devices`);
+    assert.equal(devicesRes.status, 200);
+    const devicesJson = JSON.parse(devicesRes.text);
+    assert.equal(devicesJson.devices.length, 1);
+
+    const sessionCookiePair = setCookie.split(";")[0];
+    const sessionRes = await httpRequest(`${baseUrl}/api/v1/session`, {
+      headers: { Cookie: sessionCookiePair },
+    });
+    assert.equal(sessionRes.status, 200);
+    const sessionJson = JSON.parse(sessionRes.text);
+    assert(typeof sessionJson.csrfToken === "string" && sessionJson.csrfToken.length > 0);
+
+    const editRes = await httpRequest(`${baseUrl}/api/v1/edits/entries`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+        Cookie: sessionCookiePair,
+        "x-daysplice-csrf": sessionJson.csrfToken,
+      },
+      body: JSON.stringify({
+        deviceId: "work-laptop",
+        label: "SEA SQLite Verification Block",
+        start: "2026-03-09T10:00:00.000Z",
+        end: "2026-03-09T10:30:00.000Z",
+      }),
+    });
+    assert.equal(editRes.status, 201, editRes.text);
+    assert(fs.existsSync(path.join(dataDir, "daysplice.sqlite")));
+
+    // 8. Verify `daysplice status --json` against SEA server
+    const statusRes = await runSea(
+      [
+        "status",
+        "--url",
+        baseUrl,
+        "--aw-url",
+        fakeAw.url,
+        "--data-dir",
+        dataDir,
+        "--json",
+      ],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(statusRes.exitCode, 0, statusRes.stdout + statusRes.stderr);
+    const statusJson = JSON.parse(statusRes.stdout);
+    assert.equal(statusJson.healthy, true);
+    assert.equal(statusJson.service.reachable, true);
+    assert.equal(statusJson.activityWatch.deviceCount, 1);
+
+    // 9. Verify real stdio MCP client connected to SEA `daysplice mcp serve` with zero Node on PATH
+    const transport = new StdioClientTransport({
+      command: SEA_BINARY,
+      args: ["mcp", "serve", "--url", baseUrl, "--token-file", tokenFile],
+      cwd: workDir,
+      env: zeroNodeEnv,
+      stderr: "pipe",
+    });
+    mcpClient = new Client({ name: "daysplice-sea-verify", version: "1.0.0" });
+    await mcpClient.connect(transport);
+
+    const tools = await mcpClient.listTools();
+    assert.equal(tools.tools.length, 8);
+
+    const caps = (await mcpClient.callTool({ name: "daysplice_get_capabilities", arguments: {} }))
+      .structuredContent;
+    assert.equal(caps.tokenId, "sea-ro");
+    assert.equal(caps.mode, "read-only");
+
+    const tl = (
+      await mcpClient.callTool({
+        name: "daysplice_get_edited_timeline",
+        arguments: { deviceId: "work-laptop", date: "2026-03-09" },
+      })
+    ).structuredContent;
+    assert.equal(tl.observed.totals.activeMs, 1_800_000);
+    assert.equal(tl.edited.totals.activeMs, 3_600_000); // 30m observed + 30m SQLite manual entry!
+    assert(!JSON.stringify(tl).includes(privateTitle));
+
+    await mcpClient.close();
+    mcpClient = null;
+
+    // 10. Bounded shutdown check (graceful SIGTERM exit 0 on POSIX; clean termination on Windows)
+    const exitResult =
+      serveChild.exitCode !== null
+        ? { code: serveChild.exitCode, signal: serveChild.signalCode }
+        : await new Promise((resolve, reject) => {
+            const shutdownTimer = setTimeout(() => {
+              reject(new Error("Timed out waiting for SEA serve process to exit after SIGTERM."));
+            }, 10_000);
+            serveChild.once("exit", (code, signal) => {
+              clearTimeout(shutdownTimer);
+              resolve({ code, signal });
+            });
+            serveChild.kill("SIGTERM");
+          });
+    if (process.platform === "win32") {
+      assert(exitResult.code !== null || exitResult.signal !== null);
+    } else {
+      assert.equal(exitResult.code, 0);
+    }
+
+    process.stdout.write(`SEA zero-Node verification passed for ${SEA_BINARY}!\n`);
+  } finally {
+    if (mcpClient !== null) {
+      await mcpClient.close().catch(() => undefined);
+    }
+    if (serveChild !== null && serveChild.exitCode === null) {
+      serveChild.kill("SIGKILL");
+    }
+    await fakeAw.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+await main();

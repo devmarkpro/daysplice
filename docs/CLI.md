@@ -2,7 +2,52 @@
 
 Daysplice ships an extensible `daysplice` CLI backed by a single declarative command registry (`src/cli/registry.ts`). Bare `daysplice` prints help instead of starting the server.
 
-## Quick start
+## Standalone zero-Node executable (Node 26 SEA)
+
+Daysplice can be packaged as a single self-contained executable with the CLI, local Fastify service, built web UI assets (served directly from memory via `node:sea` without extracting temporary files), `node:sqlite` storage, shell completions, and stdio MCP server all embedded inside one binary. End users need no separate Node.js or npm installation (ActivityWatch remains a separate installation).
+
+### Install a prebuilt binary from GitHub Releases
+
+Download the archive for your OS/architecture (`macos-arm64`, `macos-x64`, `linux-x64`, or `windows-x64`) along with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/devmarkpro/daysplice/releases), verify the checksum, and place `daysplice` (`daysplice.exe` on Windows) on your `PATH`:
+
+```sh
+# macOS (verify checksum, extract, install)
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+tar -xzf daysplice-macos-arm64.tar.gz
+chmod +x daysplice
+mkdir -p ~/.local/bin && mv daysplice ~/.local/bin/
+daysplice --version
+
+# Linux
+sha256sum -c SHA256SUMS.txt --ignore-missing
+tar -xzf daysplice-linux-x64.tar.gz
+chmod +x daysplice
+mkdir -p ~/.local/bin && mv daysplice ~/.local/bin/
+```
+
+```powershell
+# Windows (PowerShell)
+Get-FileHash .\daysplice-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\daysplice-windows-x64.zip -DestinationPath "$env:LOCALAPPDATA\Daysplice\bin"
+& "$env:LOCALAPPDATA\Daysplice\bin\daysplice.exe" --version
+```
+
+> **OS signing notes:** Prebuilt macOS binaries are ad-hoc signed (`codesign --sign - --force`) rather than Apple Developer notarized, and Windows `.exe` binaries are unsigned. Always verify the SHA-256 checksum against `SHA256SUMS.txt` first; on macOS you may need `xattr -d com.apple.quarantine ~/.local/bin/daysplice` (or **System Settings → Privacy & Security**), and on Windows click **More info → Run anyway** on SmartScreen.
+
+### Build and verify the standalone binary from source
+
+```sh
+npm run build:sea    # Builds dist/client, bundles CLI/server/MCP, runs node --build-sea -> dist/sea/daysplice[.exe] + .sha256
+npm run verify:sea   # Runs the standalone binary with `node` removed from PATH against synthetic ActivityWatch data
+```
+
+### Tradeoffs of Node 26 SEA
+
+- **Executable size:** ~142 MB on macOS arm64 (embeds Node 26 + V8 + ICU + SQLite + built web UI assets).
+- **Per-platform artifacts:** One executable is built per OS/architecture (`macos-arm64`, `macos-x64`, `linux-x64`, `windows-x64`).
+- **Signing & future desktop app:** Ad-hoc signing works locally on macOS; a future desktop milestone can explore Tauri with bundled ActivityWatch and full OS notarization/installers.
+
+## Quick start (from source)
 
 Build the CLI and link `daysplice` onto your `PATH` (make sure `npm prefix -g`/bin is on `PATH`):
 

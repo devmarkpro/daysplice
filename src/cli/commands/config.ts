@@ -4,6 +4,7 @@ import {
   resolveServerConfig,
   toPublicServerConfig,
 } from "../../server/config.ts";
+import { loadSeaEmbeddedClient } from "../../server/embeddedClient.ts";
 import {
   formatHostForUrl,
   getBooleanOption,
@@ -37,6 +38,12 @@ export function runConfigShowCommand(
 
   const ok = configError === null && inspected.configPermissionsOk;
   const appVersion = publicConfig?.appVersion ?? getPackageVersion();
+  let embeddedClientAssets = false;
+  try {
+    embeddedClientAssets = loadSeaEmbeddedClient() !== null;
+  } catch {
+    // Keep default false when SEA embedded manifest cannot be loaded
+  }
 
   const payload = {
     contractVersion: CONTRACT_VERSION,
@@ -62,7 +69,8 @@ export function runConfigShowCommand(
             host: publicConfig.host,
             port: publicConfig.port,
             serveClient: publicConfig.serveClient,
-            clientDistDir: publicConfig.clientDistDir,
+            embeddedClientAssets,
+            clientDistDir: embeddedClientAssets ? "embedded://node-sea" : publicConfig.clientDistDir,
             reportingTimeZone: publicConfig.reportingTimeZone,
             activityWatchUrl: publicConfig.activityWatchUrl,
             hasActivityWatchApiKey: publicConfig.hasActivityWatchApiKey,

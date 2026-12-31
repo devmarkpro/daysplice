@@ -20,6 +20,8 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build:mcp": "tsc -p tsconfig.mcp.json",
     "build:cli": "tsc -p tsconfig.cli.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli/cli/main.js', 0o755))\"",
+    "build:sea": "npm run build:client && node scripts/build-sea.mjs",
+    "verify:sea": "node scripts/verify-sea.mjs",
     "start": "node dist/server/server/main.js",
     "mcp": "node dist/mcp/mcp/main.js",
     "mcp:token": "node dist/server/server/auth/mcpTokenCli.js",
