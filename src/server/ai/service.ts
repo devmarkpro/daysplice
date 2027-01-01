@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { AiPolicyConflict } from "../../shared/aiPolicy.ts";
 import fs from "node:fs";
 import type { z } from "zod";
+import type { GroundingIssue } from "../../domain/aiGrounding.ts";
+import type { OutputIssue } from "./outputIssues.ts";
 import {
   AI_PROVIDER_IDS,
   CONTRACT_VERSION,
@@ -65,6 +67,7 @@ export interface AiStructuredRunRequest<T> {
   readonly promptText: string;
   readonly jsonSchemaString: string;
   readonly outputSchema: z.ZodType<T>;
+  readonly checkGrounding?: (data: T) => GroundingIssue | null;
   readonly model?: AiModelIdV1;
   readonly effort?: AiEffortLevelV1;
   readonly timeoutMs?: number;
@@ -81,6 +84,7 @@ export type AiStructuredRunResult<T> =
   | {
       readonly ok: false;
       readonly error: AiRunErrorV1;
+      readonly outputIssue?: OutputIssue;
       readonly envelope: AiRunEnvelopeV1;
     };
 
@@ -350,9 +354,11 @@ export function createAiService(
     const makeErrorResult = (
       error: AiRunErrorV1,
       providerVersion: string | null,
+      outputIssue?: OutputIssue,
     ): AiStructuredRunResult<T> => ({
       ok: false,
       error,
+      ...(outputIssue ? { outputIssue } : {}),
       envelope: {
         contractVersion: CONTRACT_VERSION,
         runId,
@@ -467,15 +473,22 @@ export function createAiService(
           if (!parsed.ok || rawResult.exitCode !== 0) {
             const code = !parsed.ok && (rawResult.exitCode === 0 || parsed.errorCode === "policy-violation")
               ? parsed.errorCode : provider.classifyFailure(rawResult);
-            return makeErrorResult(createAiRunError(code, provider.id), doctorReport.status.version);
+            return makeErrorResult(createAiRunError(code, provider.id), doctorReport.status.version,
+              code === "invalid-output" ? "json" : undefined);
           }
 
           const validated = request.outputSchema.safeParse(parsed.data);
           if (!validated.success) {
+            const onlyBounds = validated.error.issues.every(({ code }) => code === "too_small" || code === "too_big");
             return makeErrorResult(
               createAiRunError("invalid-output", provider.id),
               doctorReport.status.version,
+              onlyBounds ? "bounds" : "schema",
             );
+          }
+          const issue = request.checkGrounding?.(validated.data);
+          if (issue) {
+            return makeErrorResult(createAiRunError("invalid-output", provider.id), doctorReport.status.version, issue);
           }
 
           return {

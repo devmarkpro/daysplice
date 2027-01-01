@@ -58,6 +58,7 @@ export const codexAiProvider: AiProvider = {
     "--web-search",
     "--no-read-memories",
     "--no-subagents",
+    "--disable",
     "--cd",
   ],
   authEnvPatterns: [
@@ -95,6 +96,11 @@ export const codexAiProvider: AiProvider = {
       "disabled",
       "--no-read-memories",
       "--no-subagents",
+      // A read-only sandbox still offers tools. Avoid starting tool calls we would have to abort.
+      "--disable", "shell_tool",
+      "--disable", "unified_exec",
+      "--disable", "apps",
+      "--disable", "plugins",
       "-C",
       input.emptyCwd,
     ];

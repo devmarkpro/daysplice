@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { generateNarrativeSchema, narrativeScopeSchema, narrativeSchema, NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, type NarrativeScope } from "../../contracts/aiNarrative.ts";
-import { validateNarrative } from "../../domain/aiNarrative.ts";
+import { narrativeIssue } from "../../domain/aiNarrative.ts";
 import { computeFocusAnalysis } from "../../domain/focusMetrics.ts";
 import { AiPolicyConflict, defaultAiPolicy, type AiPacketPreviewStore, type NarrativeReadBounds } from "../../shared/aiPolicy.ts";
 import { formatLocalDateInTimeZone } from "../../domain/timeZone.ts";
@@ -117,9 +117,10 @@ export function registerNarrativeRoutes(api: FastifyInstance, options: AiPolicyR
     if (!parsed.success) return sendInvalidRequest(reply, "Preview this period first.");
     return runApproved(request, reply, options, previews, rebuild, parsed.data.approval, {
       check: (query) => verifyNarrativeScope(query, parsed.data),
-      schema: (s) => narrativeSchema.refine((output) => validateNarrative(output, s.preview.packet)),
+      schema: narrativeSchema,
+      checkGrounding: narrativeIssue,
       jsonSchemaString: reviewJsonSchema,
-      prompt: (s, repair) => reviewPrompt(s.preview.packet, repair),
+      prompt: reviewPrompt,
       save(repo, source, output, run) {
         if (!source.narrative) throw new AiPolicyConflict("packet-changed");
         const artifact = makeNarrative(source, output, run);

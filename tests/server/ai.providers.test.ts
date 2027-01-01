@@ -9,6 +9,7 @@ import {
   type AiRunErrorCodeV1,
 } from "../../src/contracts/index.ts";
 import { createAiService } from "../../src/server/ai/index.ts";
+import { codexAiProvider } from "../../src/server/ai/providers/codex.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import {
   createFakeAiCliExecutable,
@@ -79,6 +80,11 @@ describe("local AI CLI provider adapters across all 4 CLIs and all 10 error clas
         const record = JSON.parse(fs.readFileSync(recordPath, "utf8")) as FakeAiCliInvocationRecord;
         expect(record.stdin).toContain("Daysplice connectivity check");
         expect(record.argv.join(" ")).not.toContain("Daysplice connectivity check");
+        if (providerId === "codex") {
+          const disabled = record.argv.flatMap((arg, i) => arg === "--disable" ? [record.argv[i + 1]] : []);
+          expect(disabled).toEqual(expect.arrayContaining(["shell_tool", "unified_exec", "apps", "plugins"]));
+          expect(codexAiProvider.requiredHelpFlags).toContain("--disable");
+        }
         expect(record.cwdEntries).toEqual([]);
         expect(fs.existsSync(record.cwd)).toBe(false);
       } finally {
@@ -120,6 +126,11 @@ describe("local AI CLI provider adapters across all 4 CLIs and all 10 error clas
       }
     },
   );
+
+  it("still rejects generic Codex tool calls even with tools disabled", () => {
+    const event = { type: "item.started", item: { type: "tool_call", tool: "synthetic" } };
+    expect(codexAiProvider.inspectStreamLine?.(JSON.stringify(event))).toBe("policy-violation");
+  });
 
   it("explains account-specific Codex model rejection and honors the next explicit choice", async () => {
     const dir = makeTempDir("daysplice-codex-model-");

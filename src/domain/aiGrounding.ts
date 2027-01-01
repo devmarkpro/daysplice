@@ -53,33 +53,69 @@ function hasLiteralMeasurement(text: string) {
     normalized.split(/[^\p{L}]+/u).some((word) => numberWords.has(word));
 }
 
-export function groundedText(text: string, disclosed: string[], allowedFacts: Set<string>) {
+export type GroundingIssue = "fact" | "prose" | "measurement" | "citation" | "distraction" | "blocker" | "assignment" | "rule" | "bounds";
+
+function nameInWord(word: string) {
+  let start = 0;
+  let end = word.length;
+  while (start < end && "('’\"“‘".includes(word.charAt(start))) start++;
+  while (end > start && ".,;:!?)'’\"”".includes(word.charAt(end - 1))) end--;
+  return word.slice(start, end).toLowerCase().replace(/['’]s$/u, "");
+}
+
+// A disclosed name like iTerm2 or studio.example is not a measurement or a URL.
+// Match the whole name so a URL, path or unrelated subdomain cannot borrow its evidence.
+function maskCitedNames(text: string, disclosed: string[]) {
+  const names = new Set(disclosed.filter((name) => /^(?:[a-z]{2,}\d+|(?:[a-z0-9-]+\.)+[a-z]{2,})$/i.test(name))
+    .map((name) => name.toLowerCase()));
+  if (!names.size) return text;
+  return text.replace(/\S+/gu, (word) => names.has(nameInWord(word)) ? " " : word);
+}
+
+export function validTitleEdit(edited: string, original: string) {
+  // Match the validated names before allowing user-entered digits, so studio2 and studio3 stay distinct.
+  const names = original.split(/\s+/u).map(nameInWord);
+  const prose = maskCitedNames(edited, names);
+  return groundedText(prose.replace(/\p{N}/gu, "n"), [], new Set());
+}
+
+export function textIssue(text: string, disclosed: string[], allowedFacts: Set<string>): GroundingIssue | null {
   let valid = true;
-  const prose = text.replace(factToken, (_, id: string) => {
+  const prose = maskCitedNames(text, disclosed).replace(factToken, (_, id: string) => {
     if (!allowedFacts.has(id)) valid = false;
     return " ";
   });
-  if (!valid || !isPlain(prose)) return false;
+  if (!valid) return "fact";
+  if (!isPlain(prose)) return "prose";
   // Only a complete identifier in the cited evidence can carry literal digits.
   // A timestamp, a fact value or the number in an opaque handle is not evidence for prose.
   const identifiers = /(?:\b(?:PR|issue|ticket|build)\s+#?|\b[\p{L}]{2,}-|#)\d+\b/giu;
   const evidence = new Set(disclosed.flatMap((s) => s.match(identifiers) ?? []));
   const rest = prose.replace(identifiers, (id) => evidence.has(id) ? " " : id);
-  return !hasLiteralMeasurement(rest);
+  return hasLiteralMeasurement(rest) ? "measurement" : null;
+}
+
+export function groundedText(text: string, disclosed: string[], allowedFacts: Set<string>) {
+  return textIssue(text, disclosed, allowedFacts) === null;
 }
 
 export function validateBrief(brief: AiBriefV1, packet: AiPacketV1) {
+  return checkBrief(brief, packet).blockers;
+}
+
+export function checkBrief(brief: AiBriefV1, packet: AiPacketV1) {
+  const reject = (issue: GroundingIssue) => ({ issue, blockers: null });
   const sessions = new Map(packet.sessions.map((s) => [s.handle, s]));
   const localFacts = new Set(packet.sessions.flatMap((s) => [s.durationFactId, s.startFactId, s.endFactId,
     ...s.tools.map((t) => t.durationFactId)]));
   const common = packet.facts.filter((f) => !localFacts.has(f.id) && !/^[sbm]\d+ /.test(f.label)).map((f) => f.id);
   for (const bullet of [...brief.highlights, ...brief.distractions, ...brief.nextFocus]) {
-    if (new Set(bullet.citations).size !== bullet.citations.length) return null;
+    if (new Set(bullet.citations).size !== bullet.citations.length) return reject("citation");
     const disclosed: string[] = [];
     const allowed = new Set(common);
     for (const id of bullet.citations) {
       const session = sessions.get(id);
-      if (!session) return null;
+      if (!session) return reject("citation");
       disclosed.push(session.label ?? "", session.project ?? "", session.category ?? "",
         ...(session.sanitizedTitles ?? []), ...session.tools.map((t) => t.name));
       for (const ref of [session.durationFactId, session.startFactId, session.endFactId,
@@ -88,19 +124,20 @@ export function validateBrief(brief: AiBriefV1, packet: AiPacketV1) {
         for (const fact of packet.facts) if (fact.label === `${id} distractions`) allowed.add(fact.id);
       }
     }
-    if (!groundedText(bullet.text, disclosed, allowed)) return null;
+    const issue = textIssue(bullet.text, disclosed, allowed);
+    if (issue) return reject(issue);
   }
   for (const bullet of brief.distractions) {
     if (!packet.facts.some((fact) => fact.kind === "count" && (fact.count ?? 0) > 0 &&
-      bullet.citations.some((id) => fact.label === `${id} distractions`) && bullet.text.includes(`{${fact.id}}`))) return null;
+      bullet.citations.some((id) => fact.label === `${id} distractions`) && bullet.text.includes(`{${fact.id}}`))) return reject("distraction");
   }
   const blockers: string[] = [];
   for (const id of new Set(brief.blockerSources)) {
     const note = sessions.get(id)?.note;
-    if (!note || !/^block(?:ed by|er|ers)\s*:\s*\S/i.test(note) || !isPlain(note) || /\p{N}/u.test(note)) return null;
+    if (!note || !/^block(?:ed by|er|ers)\s*:\s*\S/i.test(note) || !isPlain(note) || /\p{N}/u.test(note)) return reject("blocker");
     blockers.push(note);
   }
-  return blockers;
+  return { issue: null, blockers };
 }
 
 export function standupText(draft: Readonly<Record<string, string>>, markdown: boolean) {

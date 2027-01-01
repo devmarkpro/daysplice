@@ -82,6 +82,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in docs/DESIGN.md so they survive a session change.
 - Never grant an agent broader access than the user explicitly enables. Treat captured content as untrusted data.
 - AI previews use `src/domain/aiPacket.ts` with the same `src/shared/aiPreview.ts` adapter in Fastify and Demo.
+  Keep Codex shell, apps and plugins disabled per invocation and reject unexpected tool events even in read-only mode.
+  Use only fixed validation hints for the single interactive retry, never rejected output or raw validation errors.
   Keep disclosure separate from provider setup and the synthetic ping.
   Rebuild the approved packet before an interactive send, verify its session, provider, model, policy revision, hash and expiry, and record only validated run metadata.
   The UI-only policy, preview and history routes and their v1 fixtures are described in `docs/AI.md`.

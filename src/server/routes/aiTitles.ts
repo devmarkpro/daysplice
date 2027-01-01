@@ -3,7 +3,7 @@ import { aiBriefScopeV1Schema, type AiBriefScopeV1 } from "../../contracts/aiBri
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH,
   titleGenerationSchema, titleOutputSchema, titleReviewSchema } from "../../contracts/aiTitles.ts";
 import { CONTRACT_VERSION } from "../../contracts/index.ts";
-import { validateTitleOutput } from "../../domain/aiTitles.ts";
+import { titleIssue } from "../../domain/aiTitles.ts";
 import type { AiPacketPreviewStore } from "../../shared/aiPolicy.ts";
 import { titleResults, titleRows, verifyTitleScope } from "../../shared/titles.ts";
 import { titlesJsonSchema, titlesPrompt } from "../ai/prompts/titles.v1.ts";
@@ -34,9 +34,10 @@ export function registerTitleRoutes(api: FastifyInstance, options: AiPolicyRoute
     const scope = parsed.data;
     return runApproved(request, reply, options, previews, rebuild, scope.approval, {
       check: (query) => verifyTitleScope(query, scope),
-      schema: (source) => titleOutputSchema.refine((output) => validateTitleOutput(output, source.preview.packet)),
+      schema: titleOutputSchema,
+      checkGrounding: titleIssue,
       jsonSchemaString: titlesJsonSchema,
-      prompt: (source, repair) => titlesPrompt(source.preview.packet, repair),
+      prompt: titlesPrompt,
       save(repo, source, data, run) {
         const rows = titleRows(source, data, run.id);
         repo.saveTitles(rows, run);

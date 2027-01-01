@@ -6,8 +6,9 @@ import { projectTimelinePacket } from "../../src/shared/aiTimeline.ts";
 import { afterEach, expect, it } from "vitest";
 import { AI_PACKETS_PREVIEW_ENDPOINT_PATH, SESSION_ENDPOINT_PATH, parseAiPacketPreviewResponseV1, parseUiSessionResponseV1 } from "../../src/contracts/index.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH, titleOutputSchema, titleResultsSchema } from "../../src/contracts/aiTitles.ts";
-import { validateTitleOutput } from "../../src/domain/aiTitles.ts";
+import { titleIssue, validateTitleOutput } from "../../src/domain/aiTitles.ts";
 import { createAiService } from "../../src/server/ai/index.ts";
+import { titlesJsonSchema, titlesPrompt } from "../../src/server/ai/prompts/titles.v1.ts";
 import { createApp } from "../../src/server/app.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository, createSqliteTimelineRepository, DEFAULT_SQLITE_MIGRATIONS } from "../../src/server/storage/index.ts";
@@ -23,7 +24,7 @@ it.each([false, true])("accepts only fresh targets and undoes the batch in a sin
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
-  const events = ["Editor", "Notes", "Design", "Review", "Studio", "Mail", "Chat", "1Password"].map((app, i) => ({
+  const events = ["Editor", "Notes", "studio2.example", "Review", "Studio", "Mail", "Chat", "1Password"].map((app, i) => ({
     id: i + 1, timestamp: at(i * 10), duration: 600, data: { app, title: "Private draft" },
   }));
   const aw = await harness.createFakeAw({ buckets: makeStandardAwBuckets(deviceId), eventsByBucket: {
@@ -58,6 +59,12 @@ it.each([false, true])("accepts only fresh targets and undoes the batch in a sin
     expect(packet.sessions).toHaveLength(5);
     expect(JSON.stringify(packet)).not.toMatch(/Personal observations|My own title|Manual work|1Password|Private draft/);
     const handle = packet.sessions[0]?.handle ?? "";
+    const suggestion = { handle, title: "Revised the draft", summary: "Used {f3}." };
+    expect(titleIssue({ suggestions: [suggestion] }, packet)).toBe("fact");
+    expect(titleIssue({ suggestions: [{ ...suggestion, handle: "s999" }] }, packet)).toBe("citation");
+    const tokens = titlesPrompt(packet).match(/\{f\d+\}/g);
+    expect(tokens).toEqual([`{${packet.sessions[0]?.durationFactId}}`]);
+    expect(JSON.parse(titlesJsonSchema).properties.suggestions.items.properties.title.description).toContain("at most 60 characters");
     for (const title of ["invented 12h", "[See](https://example.org)", "<div>draft", "*bold*"]) {
       expect(validateTitleOutput({ suggestions: [{ handle, title, summary: "Summary" }] }, packet)).toBe(false);
     }
@@ -83,18 +90,23 @@ it.each([false, true])("accepts only fresh targets and undoes the batch in a sin
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json().code).toBe("suggestion-stale");
     const original = repo.listDeviceState(deviceId);
-    const accepted = await accept([{ id: block.id, title: "Edited by hand" }, { id: stale.id }, { id: other.id }]);
+    expect(block.title).toBe("Review studio2.example notes");
+    for (const title of ["Review studio3.example", "Review https://studio2.example", "Review studio2.example/path", "*Review* studio2.example"]) {
+      expect((await accept([{ id: block.id, title }])).statusCode, title).toBe(400);
+    }
+    const editedTitle = "Edited by hand for studio2.example.";
+    const accepted = await accept([{ id: block.id, title: editedTitle }, { id: stale.id }, { id: other.id }]);
     expect(accepted.statusCode, accepted.body.slice(0, 160)).toBe(200);
     expect(accepted.json().changed).toBe(2);
     const state = repo.listDeviceState(deviceId);
     expect(state.revision).toBe(original.revision + 1);
-    expect(state.workBlocks.find((w) => w.id === block.workBlockId)).toMatchObject({ label: "Edited by hand", note: "Personal observations", projectMode: "manual" });
+    expect(state.workBlocks.find((w) => w.id === block.workBlockId)).toMatchObject({ label: editedTitle, note: "Personal observations", projectMode: "manual" });
     expect(state.workBlocks.find((w) => w.start === other.start)).toMatchObject({ label: other.title, note: "", projectMode: "inherit", categoryMode: "inherit", end: other.end });
     expect(state.workBlocks.find((w) => w.start === stale.start)?.label).toBe("Already labeled");
     expect(state.entries).toEqual(original.entries);
     expect(state.fieldOverrides).toEqual(original.fieldOverrides);
     expect(repo.listRevisions().revisions[0]).toMatchObject({ operation: "accept-ai-suggestions", sourceSuggestionId: block.id, sourceProvider: "claude" });
-    expect(JSON.stringify(repo.listAiRuns()) + log.getText()).not.toMatch(/Review design notes|Personal observations|Worked for/);
+    expect(JSON.stringify(repo.listAiRuns()) + log.getText()).not.toMatch(/Review .* notes|Personal observations|Worked for/);
     repo.undoLatest();
     expect(repo.listDeviceState(deviceId).workBlocks).toEqual(original.workBlocks);
     const next = await preview();
