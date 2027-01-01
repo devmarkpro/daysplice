@@ -305,6 +305,25 @@ describe("Captured Work Blocks storage, migration 005, HTTP API, redaction, Roll
       reopened2.listDeviceState("dev-1").workBlocks.find((b) => b.id === blk1.id)
         ?.evidenceFingerprint,
     ).toBeNull();
+
+    // MCP restore-span proposal preview targeting a hidden Work Block reports affectedRange & hidden: true -> false
+    const restoreProp = reopened2.createAgentProposal({
+      tokenId: "tok-agent",
+      tokenLabel: "Agent",
+      request: {
+        operation: "restore-span",
+        payload: { deviceId: "dev-1", hiddenSpanId: blk1.id },
+      },
+    });
+    expect(restoreProp.preview.affectedRange).toMatchObject({
+      start: "2026-03-09T09:00:00.000Z",
+      end: "2026-03-09T09:12:00.000Z",
+    });
+    expect(restoreProp.preview.changes).toContainEqual({
+      field: "hidden",
+      before: "true",
+      after: "false",
+    });
   });
 
   it("enforces auth, log redaction, Rollup privacy, and MCP notes-scope redaction + claimed-only savedEntries over HTTP", async () => {

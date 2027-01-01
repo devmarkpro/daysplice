@@ -1258,6 +1258,22 @@ function buildProposalPreview(
           before: `${hidden.reason} (${formatDurationMs(hiddenRange.durationMs)})`,
           after: "Restored to Observed",
         });
+      } else if (
+        linkedEntry === undefined &&
+        request.payload.entryId === undefined &&
+        request.payload.hiddenSpanId !== undefined
+      ) {
+        const hiddenBlock = source.getWorkBlockById(request.payload.hiddenSpanId);
+        if (hiddenBlock !== undefined && hiddenBlock.deviceId === deviceId && hiddenBlock.hidden) {
+          targetLabel =
+            hiddenBlock.label.trim().length > 0 ? hiddenBlock.label.trim() : "Work Block";
+          affectedRange = makeAffectedRange(hiddenBlock.start, hiddenBlock.end);
+          changes.push({
+            field: "hidden",
+            before: "true",
+            after: "false",
+          });
+        }
       }
       summary =
         targetLabel !== null

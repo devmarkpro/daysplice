@@ -142,8 +142,8 @@
 .errorBox {
   padding: var(--ds-space-2) var(--ds-space-3);
   border-radius: var(--ds-radius-block);
-  border: 1px solid var(--ds-danger-ink, #c93b2b);
-  background: rgba(201, 59, 43, 0.08);
+  border: 1px solid var(--ds-status-error);
+  background: color-mix(in srgb, var(--ds-status-error) 10%, transparent);
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-2);
@@ -152,7 +152,7 @@
 .errorText {
   margin: 0;
   font-size: var(--ds-text-meta-size);
-  color: var(--ds-danger-ink, #c93b2b);
+  color: var(--ds-status-error);
   font-weight: 500;
 }
 
@@ -196,13 +196,13 @@
 }
 
 .dangerButton {
-  border: 1px solid var(--ds-danger-ink, #c93b2b);
+  border: 1px solid var(--ds-status-error);
   background: transparent;
-  color: var(--ds-danger-ink, #c93b2b);
+  color: var(--ds-status-error);
 }
 
 .dangerButton:hover:not(:disabled) {
-  background: rgba(201, 59, 43, 0.12);
+  background: color-mix(in srgb, var(--ds-status-error) 12%, transparent);
 }
 
 .primaryButton:disabled,

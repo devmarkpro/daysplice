@@ -191,6 +191,7 @@
       "end": "2026-03-09T09:45:00.000Z",
       "durationMs": 2700000,
       "label": "Code Studio",
+      "workBlockLabel": "Morning sprint",
       "attributionKind": "app",
       "attributionKey": "app:Code Studio",
       "viaApp": null,

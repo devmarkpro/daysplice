@@ -957,5 +957,85 @@ describe("Captured Work Blocks UI surfaces (#89)", () => {
     expect(onBatchIncomplete.mock.calls[0]?.[0]?.pinWorkBlock).not.toHaveProperty(
       "evidenceFingerprint",
     );
+    cleanup();
+
+    // 6. 1ms Work Block renders without throwing, Snap works on hidden blocks via Observed, dirty Cancel confirms with Keep editing focused, and refreshError preserves draft!
+    const oneMsBlock: CapturedWorkBlockV1 = {
+      ...blockA,
+      id: "blk-1ms",
+      label: "Tiny",
+      start: "2026-03-09T09:00:00.000Z",
+      end: "2026-03-09T09:00:00.001Z",
+      hidden: true,
+    };
+    const onCloseDirty = vi.fn();
+    const onRetry = vi.fn();
+    render(
+      <WorkBlockEditor
+        target={{ mode: "edit", block: oneMsBlock }}
+        deviceId="work-mac"
+        reportingTimeZone="UTC"
+        localDate="2026-03-09"
+        rangeStartIso="2026-03-09T00:00:00.000Z"
+        rangeEndIso="2026-03-10T00:00:00.000Z"
+        projects={PROJECTS}
+        categories={CATEGORIES}
+        editedSpans={[
+          {
+            kind: "hidden",
+            hiddenSpanId: "blk-1ms",
+            reason: "deleted",
+            linkedEntryId: null,
+            start: "2026-03-09T09:00:00.000Z",
+            end: "2026-03-09T09:00:00.001Z",
+            durationMs: 1,
+            originalStart: "2026-03-09T09:00:00.000Z",
+            originalEnd: "2026-03-09T09:00:00.001Z",
+            continuesBefore: false,
+            continuesAfter: false,
+            sourceAnchors: [],
+            sourceStatus: "matched",
+          },
+        ]}
+        observedSpans={[
+          makeActive("obs-1ms", "2026-03-09T09:00:00.000Z", "2026-03-09T09:00:00.001Z", "Terminal"),
+        ] as unknown as TimelineSpanV1[]}
+        fieldOverrides={[]}
+        allDeviceWorkBlocks={[oneMsBlock]}
+        isMutating={false}
+        refreshError="Timeline refresh failed."
+        onRetryRefresh={onRetry}
+        onClose={onCloseDirty}
+        onCreate={vi.fn().mockResolvedValue(true)}
+        onUpdate={vi.fn().mockResolvedValue(true)}
+        onDelete={vi.fn().mockResolvedValue(true)}
+        onSplit={vi.fn().mockResolvedValue(true)}
+        onMerge={vi.fn().mockResolvedValue(true)}
+        onConvertToEntry={vi.fn().mockResolvedValue(true)}
+      />,
+    );
+
+    // 1ms block renders cleanly and explains it cannot be split
+    expect(screen.getByText(/too short \(<2ms\) to split/i)).toBeTruthy();
+    // Refresh error shows Retry refresh and blocks Save
+    expect(screen.getByTestId("work-block-refresh-error")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry refresh" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    // Snap works on hidden block via Observed evidence (no "No active captured activity" error!)
+    fireEvent.click(screen.getByRole("button", { name: "Snap to active evidence" }));
+    expect(screen.queryByText(/No active captured activity/i)).toBeNull();
+
+    // Dirty draft Cancel triggers discard confirmation with Keep editing focused
+    fireEvent.change(screen.getByLabelText("Session label (optional)"), {
+      target: { value: "Changed tiny" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCloseDirty).not.toHaveBeenCalled();
+    expect(screen.getByTestId("work-block-discard-confirm")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep editing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onCloseDirty).toHaveBeenCalledTimes(1);
   });
 });

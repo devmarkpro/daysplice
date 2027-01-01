@@ -72,6 +72,8 @@ export interface WorkBlockEditorProps {
   readonly allDeviceWorkBlocks: readonly CapturedWorkBlockV1[];
   readonly isMutating: boolean;
   readonly mutationError?: MutationError | null;
+  readonly refreshError?: string | null;
+  readonly onRetryRefresh?: () => void;
   readonly onClearError?: () => void;
   readonly onReloadLatest?: () => void;
   readonly loadFullRange?: (
@@ -182,6 +184,8 @@ export function WorkBlockEditor({
   allDeviceWorkBlocks,
   isMutating,
   mutationError = null,
+  refreshError = null,
+  onRetryRefresh,
   onClearError,
   onReloadLatest,
   loadFullRange,
@@ -209,6 +213,7 @@ export function WorkBlockEditor({
   const splitLabelId = useId();
   const convertLabelId = useId();
   const labelRef = useRef<HTMLInputElement>(null);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
 
   const initialStartIso = target.mode === "edit" ? target.block.start : target.startIso;
   const initialEndIso = target.mode === "edit" ? target.block.end : target.endIso;
@@ -255,16 +260,22 @@ export function WorkBlockEditor({
   const [replaceCategoryOverride, setReplaceCategoryOverride] = useState<boolean | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [mergeSectionOpen, setMergeSectionOpen] = useState(false);
   const [mergeConfirmById, setMergeConfirmById] = useState<Readonly<Record<string, boolean>>>({});
 
-  // Split state preserving DST occurrence & cross-midnight date
-  const midpointIso = computeMidpointInstantIso(initialStartIso, initialEndIso);
+  // Split state preserving DST occurrence & cross-midnight date (safe on 1ms blocks where duration < 2ms!)
+  const canSplitInitial = Date.parse(initialEndIso) - Date.parse(initialStartIso) >= 2;
+  const midpointIso = canSplitInitial
+    ? computeMidpointInstantIso(initialStartIso, initialEndIso)
+    : initialStartIso;
   const midpointParts = getLocalDateTimeInputParts(midpointIso, reportingTimeZone);
   const [splitDate, setSplitDate] = useState(midpointParts.localDate);
   const [splitTime, setSplitTime] = useState(midpointParts.localTime);
   const [splitDst, setSplitDst] = useState<DstDisambiguation>(midpointParts.dstOccurrence);
-  const [splitExactIso, setSplitExactIso] = useState<string | null>(midpointIso);
+  const [splitExactIso, setSplitExactIso] = useState<string | null>(
+    canSplitInitial ? midpointIso : null,
+  );
   const [splitSecondLabel, setSplitSecondLabel] = useState("");
   const spansMultipleDates = initialStartParts.localDate !== initialEndParts.localDate;
 
@@ -285,6 +296,12 @@ export function WorkBlockEditor({
   useEffect(() => {
     labelRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (confirmingDiscard) {
+      keepEditingRef.current?.focus();
+    }
+  }, [confirmingDiscard]);
 
   const startAmbiguous = useMemo(
     () => isAmbiguousLocalWallTime(startDate, startTime, reportingTimeZone),
@@ -477,12 +494,38 @@ export function WorkBlockEditor({
     return null;
   }, [useCompleteCache, fullRangeCache, propsCoverRequired, rangeStartIso, rangeEndIso]);
 
-  // Stale revision / concurrent edit guard (Finding 6)
+  const initialLabel = target.mode === "edit" ? target.block.label : (target.suggestedLabel ?? "");
+  const initialNote = target.mode === "edit" ? target.block.note : "";
+  const initialHidden = target.mode === "edit" ? target.block.hidden : false;
+  const initialProjectSelectValue = toFieldSelectValue(initialProjectMode, initialProjectId);
+  const initialCategorySelectValue = toFieldSelectValue(initialCategoryMode, initialCategoryId);
+
+  const isDraftDirty =
+    label !== initialLabel ||
+    note !== initialNote ||
+    projectSelect !== initialProjectSelectValue ||
+    categorySelect !== initialCategorySelectValue ||
+    hidden !== initialHidden ||
+    resolvedStartIso !== initialStartIso ||
+    resolvedEndIso !== initialEndIso;
+
+  function requestClose() {
+    if (isMutating) return;
+    if (isDraftDirty && !confirmingDiscard) {
+      setConfirmingDiscard(true);
+      return;
+    }
+    setConfirmingDiscard(false);
+    onClose();
+  }
+
+  // Stale revision / concurrent edit / failed refresh guard
   const blockChangedExternally =
     target.mode === "edit" &&
     liveBlock !== undefined &&
     (liveBlock === null || liveBlock.updatedAt !== target.block.updatedAt);
   const isStale = mutationError?.code === "revision-conflict" || blockChangedExternally;
+  const writesBlocked = isStale || refreshError !== null;
 
   const parsedProject = fromFieldSelectValue(projectSelect);
   const parsedCategory = fromFieldSelectValue(categorySelect);
@@ -629,8 +672,9 @@ export function WorkBlockEditor({
     if (!rangeValid || resolvedStartIso === null || resolvedEndIso === null) {
       return;
     }
+    // Snap against Observed active evidence so hidden Work Blocks can still snap to underlying captures!
     const snapped = snapRangeToActiveEvidence(
-      effectiveEditedSpans,
+      effectiveObservedSpans,
       Date.parse(resolvedStartIso),
       Date.parse(resolvedEndIso),
     );
@@ -652,7 +696,7 @@ export function WorkBlockEditor({
   }
 
   async function handleSave() {
-    if (isStale || resizeBlockedByMissingEvidence) return;
+    if (writesBlocked || resizeBlockedByMissingEvidence) return;
     if (!rangeValid || resolvedStartIso === null || resolvedEndIso === null) {
       setErrorMessage("End time must be strictly after start time.");
       return;
@@ -719,7 +763,7 @@ export function WorkBlockEditor({
   }
 
   async function handleSplit() {
-    if (target.mode !== "edit" || isStale || !hasCompleteEvidence) return;
+    if (target.mode !== "edit" || writesBlocked || !hasCompleteEvidence || !canSplitInitial) return;
     const splitIso =
       splitExactIso ?? resolveInputIso(splitDate, splitTime, reportingTimeZone, splitDst);
     if (splitIso === null) {
@@ -765,7 +809,7 @@ export function WorkBlockEditor({
     mergedNotePlan: ReturnType<typeof planMergedWorkBlockNote>,
     evidenceComplete: boolean,
   ) {
-    if (target.mode !== "edit" || isStale || !evidenceComplete) return;
+    if (target.mode !== "edit" || writesBlocked || !evidenceComplete) return;
     if (!mergedNotePlan.ok) {
       setErrorMessage(
         `Combined private notes (${String(mergedNotePlan.combinedLength)} characters) exceed the ${String(mergedNotePlan.maxLength)}-character limit. Reveal and shorten the note before merging.`,
@@ -801,7 +845,7 @@ export function WorkBlockEditor({
   }
 
   async function handleConvert() {
-    if (target.mode !== "edit" || isStale || !hasCompleteEvidence) return;
+    if (target.mode !== "edit" || writesBlocked || !hasCompleteEvidence) return;
     const trimmed = convertLabel.trim();
     if (trimmed.length === 0) {
       setErrorMessage("Enter a label before converting to a claimed entry.");
@@ -822,7 +866,7 @@ export function WorkBlockEditor({
   }
 
   async function handleDelete() {
-    if (target.mode !== "edit" || isStale) return;
+    if (target.mode !== "edit" || writesBlocked) return;
     setErrorMessage(null);
     onClearError?.();
     const ok = await onDelete(target.block.id, openedAtRevision);
@@ -835,7 +879,7 @@ export function WorkBlockEditor({
     target.mode === "create" ? "Create Captured Work Block" : "Edit Captured Work Block";
 
   return (
-    <WorkspaceDialog label={dialogTitle} busy={isMutating} onDismiss={onClose}>
+    <WorkspaceDialog label={dialogTitle} busy={isMutating} onDismiss={requestClose}>
       <div className={css.dialogBody} data-testid="work-block-editor">
         <div className={css.header}>
           <div className={css.titleGroup}>
@@ -855,13 +899,69 @@ export function WorkBlockEditor({
             type="button"
             className={css.secondaryButton}
             disabled={isMutating}
-            onClick={onClose}
+            onClick={requestClose}
           >
             Close
           </button>
         </div>
 
-        {isStale && (
+        {confirmingDiscard && (
+          <div className={css.warningBox} role="alert" data-testid="work-block-discard-confirm">
+            <strong>Discard unsaved Work Block changes?</strong>
+            <div className={css.actions}>
+              <button
+                ref={keepEditingRef}
+                type="button"
+                className={css.secondaryButton}
+                disabled={isMutating}
+                onClick={() => setConfirmingDiscard(false)}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className={css.dangerButton}
+                disabled={isMutating}
+                onClick={() => {
+                  setConfirmingDiscard(false);
+                  onClose();
+                }}
+              >
+                Discard changes
+              </button>
+            </div>
+          </div>
+        )}
+
+        {refreshError !== null && (
+          <div className={css.errorBox} role="alert" data-testid="work-block-refresh-error">
+            <p className={css.errorText}>
+              {refreshError} Your draft is kept here until refresh succeeds.
+            </p>
+            <div className={css.actions}>
+              {onRetryRefresh !== undefined && (
+                <button
+                  type="button"
+                  className={css.primaryButton}
+                  disabled={isMutating}
+                  onClick={onRetryRefresh}
+                >
+                  Retry refresh
+                </button>
+              )}
+              <button
+                type="button"
+                className={css.secondaryButton}
+                disabled={isMutating}
+                onClick={onClose}
+              >
+                Discard draft
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isStale && refreshError === null && (
           <div className={css.errorBox} role="alert" data-testid="work-block-stale-banner">
             <p className={css.errorText}>
               {liveBlock === null
@@ -1218,14 +1318,14 @@ export function WorkBlockEditor({
             type="button"
             className={css.secondaryButton}
             disabled={isMutating}
-            onClick={onClose}
+            onClick={requestClose}
           >
             Cancel
           </button>
           <button
             type="button"
             className={css.primaryButton}
-            disabled={isMutating || isStale || !rangeValid || resizeBlockedByMissingEvidence}
+            disabled={isMutating || writesBlocked || !rangeValid || resizeBlockedByMissingEvidence}
             onClick={() => void handleSave()}
           >
             {target.mode === "create" ? "Save Work Block" : "Save changes"}
@@ -1237,88 +1337,94 @@ export function WorkBlockEditor({
             <details className={css.disclosure}>
               <summary>Split Work Block</summary>
               <div className={css.disclosureBody}>
-                <div className={css.grid}>
-                  {spansMultipleDates && (
-                    <div className={css.field}>
-                      <label htmlFor={splitDateId} className={css.label}>
-                        Split date ({reportingTimeZone})
-                      </label>
-                      <input
-                        id={splitDateId}
-                        type="date"
-                        className={css.input}
-                        value={splitDate}
-                        disabled={isMutating || isStale}
-                        onChange={(event) => {
-                          setSplitDate(event.target.value);
-                          setSplitExactIso(null);
-                        }}
-                      />
+                {!canSplitInitial ? (
+                  <p className={css.metaText}>This Work Block is too short (&lt;2ms) to split.</p>
+                ) : (
+                  <>
+                    <div className={css.grid}>
+                      {spansMultipleDates && (
+                        <div className={css.field}>
+                          <label htmlFor={splitDateId} className={css.label}>
+                            Split date ({reportingTimeZone})
+                          </label>
+                          <input
+                            id={splitDateId}
+                            type="date"
+                            className={css.input}
+                            value={splitDate}
+                            disabled={isMutating || writesBlocked}
+                            onChange={(event) => {
+                              setSplitDate(event.target.value);
+                              setSplitExactIso(null);
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className={css.field}>
+                        <label htmlFor={splitTimeId} className={css.label}>
+                          Split at ({splitDate})
+                        </label>
+                        <input
+                          id={splitTimeId}
+                          type="time"
+                          step="1"
+                          className={css.input}
+                          value={splitTime}
+                          disabled={isMutating || writesBlocked}
+                          onChange={(event) => {
+                            setSplitTime(event.target.value);
+                            setSplitExactIso(null);
+                          }}
+                        />
+                      </div>
+                      {splitAmbiguous && (
+                        <div className={css.field}>
+                          <label htmlFor={splitDstId} className={css.label}>
+                            Split DST occurrence
+                          </label>
+                          <select
+                            id={splitDstId}
+                            className={css.select}
+                            value={splitDst}
+                            disabled={isMutating || writesBlocked}
+                            onChange={(event) => {
+                              setSplitDst(event.target.value === "later" ? "later" : "earlier");
+                              setSplitExactIso(null);
+                            }}
+                          >
+                            <option value="earlier">Earlier (first occurrence)</option>
+                            <option value="later">Later (second occurrence)</option>
+                          </select>
+                        </div>
+                      )}
+                      <div className={css.field}>
+                        <label htmlFor={splitLabelId} className={css.label}>
+                          Second block label (optional)
+                        </label>
+                        <input
+                          id={splitLabelId}
+                          type="text"
+                          className={css.input}
+                          maxLength={200}
+                          placeholder="Inherits current label if blank"
+                          value={splitSecondLabel}
+                          disabled={isMutating || writesBlocked}
+                          onChange={(event) => setSplitSecondLabel(event.target.value)}
+                        />
+                      </div>
                     </div>
-                  )}
-                  <div className={css.field}>
-                    <label htmlFor={splitTimeId} className={css.label}>
-                      Split at ({splitDate})
-                    </label>
-                    <input
-                      id={splitTimeId}
-                      type="time"
-                      step="1"
-                      className={css.input}
-                      value={splitTime}
-                      disabled={isMutating || isStale}
-                      onChange={(event) => {
-                        setSplitTime(event.target.value);
-                        setSplitExactIso(null);
-                      }}
-                    />
-                  </div>
-                  {splitAmbiguous && (
-                    <div className={css.field}>
-                      <label htmlFor={splitDstId} className={css.label}>
-                        Split DST occurrence
-                      </label>
-                      <select
-                        id={splitDstId}
-                        className={css.select}
-                        value={splitDst}
-                        disabled={isMutating || isStale}
-                        onChange={(event) => {
-                          setSplitDst(event.target.value === "later" ? "later" : "earlier");
-                          setSplitExactIso(null);
-                        }}
+                    <div className={css.actions}>
+                      <button
+                        type="button"
+                        className={css.secondaryButton}
+                        disabled={isMutating || writesBlocked || !hasCompleteEvidence}
+                        onClick={() => void handleSplit()}
                       >
-                        <option value="earlier">Earlier (first occurrence)</option>
-                        <option value="later">Later (second occurrence)</option>
-                      </select>
+                        Split block
+                      </button>
                     </div>
-                  )}
-                  <div className={css.field}>
-                    <label htmlFor={splitLabelId} className={css.label}>
-                      Second block label (optional)
-                    </label>
-                    <input
-                      id={splitLabelId}
-                      type="text"
-                      className={css.input}
-                      maxLength={200}
-                      placeholder="Inherits current label if blank"
-                      value={splitSecondLabel}
-                      disabled={isMutating || isStale}
-                      onChange={(event) => setSplitSecondLabel(event.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className={css.actions}>
-                  <button
-                    type="button"
-                    className={css.secondaryButton}
-                    disabled={isMutating || isStale || !hasCompleteEvidence}
-                    onClick={() => void handleSplit()}
-                  >
-                    Split block
-                  </button>
-                </div>
+                  </>
+                )}
               </div>
             </details>
 
@@ -1363,7 +1469,7 @@ export function WorkBlockEditor({
                             className={css.secondaryButton}
                             disabled={
                               isMutating ||
-                              isStale ||
+                              writesBlocked ||
                               !cand.evidenceComplete ||
                               noteTooLong ||
                               !confirmed
@@ -1457,7 +1563,7 @@ export function WorkBlockEditor({
                       <button
                         type="button"
                         className={css.dangerButton}
-                        disabled={isMutating || isStale || convertLabel.trim().length === 0}
+                        disabled={isMutating || writesBlocked || convertLabel.trim().length === 0}
                         onClick={() => void handleConvert()}
                       >
                         Convert to claimed entry
@@ -1487,7 +1593,7 @@ export function WorkBlockEditor({
                   <button
                     type="button"
                     className={css.dangerButton}
-                    disabled={isMutating || isStale}
+                    disabled={isMutating || writesBlocked}
                     onClick={() => void handleDelete()}
                   >
                     Delete Work Block

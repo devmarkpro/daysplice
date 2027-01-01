@@ -40,6 +40,10 @@ export function dayOverview<T extends Interval>(spans: readonly T[], zone: strin
       const index = segments.findIndex((segment) => segment.to > fraction);
       return index < 0 ? segments.length - 1 : index;
     },
+    instantAt(fraction: number) {
+      const clamped = Math.min(1, Math.max(0, fraction));
+      return Math.min(start + extent - 1, start + Math.floor(extent * clamped));
+    },
   };
 }
 

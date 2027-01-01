@@ -597,6 +597,7 @@ export async function computeRulesDryRunPreview(
     entries: deviceState.entries,
     hiddenSpans: deviceState.hiddenSpans,
     fieldOverrides: deviceState.fieldOverrides,
+    workBlocks: deviceState.workBlocks,
     projects: deviceState.projects,
     categories: deviceState.categories,
     ...(input.maxExamples !== undefined ? { maxExamples: input.maxExamples } : {}),

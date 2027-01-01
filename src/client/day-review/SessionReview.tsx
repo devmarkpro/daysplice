@@ -558,6 +558,8 @@ function Chapter({
   return (
     <li
       data-story-end={group.first + group.members.length}
+      data-story-start-ms={Date.parse(displayStartIso)}
+      data-story-end-ms={Date.parse(displayEndIso)}
       className={css.chapter}
       data-active={active || hasBlock}
       data-pinned={hasBlock}

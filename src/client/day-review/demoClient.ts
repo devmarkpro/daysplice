@@ -2562,6 +2562,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         entries: entries.filter((e) => e.deviceId === device.deviceId),
         hiddenSpans: hiddenSpans.filter((h) => h.deviceId === device.deviceId),
         fieldOverrides: fieldOverrides.filter((o) => o.deviceId === device.deviceId),
+        workBlocks: workBlocks.filter((b) => b.deviceId === device.deviceId),
         projects,
         categories,
         ...(request.maxExamples !== undefined ? { maxExamples: request.maxExamples } : {}),

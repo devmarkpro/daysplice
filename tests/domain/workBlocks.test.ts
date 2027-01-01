@@ -11,6 +11,7 @@ import {
   findRepairableLegacyCorrections,
   findUnclaimedActiveRunsInRange,
   planMergedWorkBlockNote,
+  previewAssignmentRuleset,
   previewConvertWorkBlockToClaimedEntry,
   projectMcpEditedTimeline,
   reconstructEditedTimeline,
@@ -704,5 +705,98 @@ describe("Captured Work Blocks pure domain (#89)", () => {
     expect(previewMixed.claimedEntryMs).toBe(10 * 60_000);
     expect(previewMixed.activeCapturedMs).toBe(10 * 60_000);
     expect(previewMixed.blockActiveMs).toBe(20 * 60_000);
+
+    // Drift detection stays invariant when an assignment rule splits a coalesced Observed span!
+    const twoWinEvents = [
+      winEvt("rc1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:05:00.000Z", "Code Studio", {
+        bucketId: "aw-watcher-window_work-mac",
+        title: "Match A",
+      }),
+      winEvt("rc2", "2026-03-09T09:05:00.000Z", "2026-03-09T09:10:00.000Z", "Code Studio", {
+        bucketId: "aw-watcher-window_work-mac",
+        title: "Other B",
+      }),
+    ];
+    const afkFull = [afkEvt("af1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z", "not-afk")];
+    const obsBeforeRule = reconstructObservedTimeline({
+      query: { kind: "local-day", deviceId: "work-mac", localDate: "2026-03-09", reportingTimeZone: "UTC" },
+      windowEvents: twoWinEvents,
+      idleEvents: afkFull,
+    });
+    const obsAfterRule = reconstructObservedTimeline({
+      query: { kind: "local-day", deviceId: "work-mac", localDate: "2026-03-09", reportingTimeZone: "UTC" },
+      windowEvents: twoWinEvents,
+      idleEvents: afkFull,
+      rules: [
+        {
+          id: "r-title",
+          name: "Match A",
+          enabled: true,
+          priority: 1,
+          matchMode: "all",
+          conditions: [{ field: "title", operator: "contains", value: "Match A" }],
+          projectId: "proj-atlas",
+          categoryId: null,
+        },
+      ],
+    });
+    expect(obsBeforeRule.spans.filter((s) => s.kind === "active")).toHaveLength(1);
+    expect(obsAfterRule.spans.filter((s) => s.kind === "active")).toHaveLength(2);
+    const savedBeforeRuleFp = computeEvidenceFingerprintForRange(
+      obsBeforeRule.spans,
+      Date.parse("2026-03-09T09:00:00.000Z"),
+      Date.parse("2026-03-09T09:10:00.000Z"),
+    );
+    expect(
+      computeWorkBlockDriftStatus(
+        {
+          start: "2026-03-09T09:00:00.000Z",
+          end: "2026-03-09T09:10:00.000Z",
+          evidenceFingerprint: savedBeforeRuleFp,
+        },
+        obsAfterRule.spans,
+        dayStartMs,
+        dayEndMs,
+      ),
+    ).toBe("matched");
+
+    // previewAssignmentRuleset accounts for manually assigned Work Blocks (preserving them instead of reporting false changes)
+    const manualBlock: CapturedWorkBlock = {
+      ...block,
+      id: "blk-rule-preview",
+      start: "2026-03-09T09:00:00.000Z",
+      end: "2026-03-09T09:10:00.000Z",
+      projectMode: "manual",
+      projectId: "proj-atlas",
+      categoryMode: "inherit",
+      categoryId: null,
+      hidden: false,
+    };
+    const rulePreview = previewAssignmentRuleset({
+      query: { kind: "local-day", deviceId: "work-mac", localDate: "2026-03-09", reportingTimeZone: "UTC" },
+      windowEvents: twoWinEvents,
+      idleEvents: afkFull,
+      currentRules: [],
+      candidateRules: [
+        {
+          id: "r-orbit",
+          name: "Orbit app",
+          enabled: true,
+          priority: 1,
+          matchMode: "all",
+          conditions: [{ field: "app", operator: "equals", value: "Code Studio" }],
+          projectId: "proj-orbit",
+          categoryId: null,
+        },
+      ],
+      entries: [],
+      hiddenSpans: [],
+      fieldOverrides: [],
+      workBlocks: [manualBlock],
+      projects: PROJECTS,
+      categories: CATEGORIES,
+    });
+    expect(rulePreview.summary.changedProjectCount).toBe(0);
+    expect(rulePreview.summary.manualOverrideConflictCount).toBeGreaterThan(0);
   });
 });

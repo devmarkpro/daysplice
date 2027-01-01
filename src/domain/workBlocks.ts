@@ -239,7 +239,11 @@ export function computeEvidenceFingerprintForRange(
   startMs: number,
   endMs: number,
 ): EvidenceFingerprint {
-  const matching: Pick<ActiveObservedSpan, "start" | "end" | "durationMs" | "sources">[] = [];
+  const rawSlices: {
+    startMs: number;
+    endMs: number;
+    sources: ActiveObservedSpan["sources"][number][];
+  }[] = [];
   for (const span of observedSpans) {
     if (span.kind !== "active") {
       continue;
@@ -254,13 +258,24 @@ export function computeEvidenceFingerprintForRange(
       const srcEnd = parseIsoInstantMs(src.end);
       return srcEnd > s && srcStart < e;
     });
-    matching.push({
-      start: new Date(s).toISOString(),
-      end: new Date(e).toISOString(),
-      durationMs: e - s,
-      sources,
-    });
+    const prev = rawSlices[rawSlices.length - 1];
+    // Coalesce contiguous active slices so rule-induced span splitting never changes captureCount!
+    if (prev !== undefined && prev.endMs === s) {
+      prev.endMs = e;
+      for (const src of sources) {
+        prev.sources.push(src);
+      }
+    } else {
+      rawSlices.push({ startMs: s, endMs: e, sources: [...sources] });
+    }
   }
+  const matching: Pick<ActiveObservedSpan, "start" | "end" | "durationMs" | "sources">[] =
+    rawSlices.map((slice) => ({
+      start: new Date(slice.startMs).toISOString(),
+      end: new Date(slice.endMs).toISOString(),
+      durationMs: slice.endMs - slice.startMs,
+      sources: slice.sources,
+    }));
   return computeEvidenceFingerprint(matching);
 }
 
@@ -284,13 +299,12 @@ export function computeWorkBlockDriftStatus(
     return "outside-range";
   }
   const live = computeEvidenceFingerprintForRange(observedSpans, startMs, endMs);
-  if (live.captureCount === 0) {
+  if (live.activeMs === 0) {
     return "missing";
   }
   const saved = block.evidenceFingerprint;
   if (
     live.digest !== saved.digest ||
-    live.captureCount !== saved.captureCount ||
     live.activeMs !== saved.activeMs ||
     live.firstStart !== saved.firstStart ||
     live.lastEnd !== saved.lastEnd

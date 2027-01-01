@@ -65,14 +65,21 @@ export const DayMap = memo(function DayMap({
   }
 
   if (!overview) return null;
-  const { ticks, indexAt } = overview;
+  const { ticks, indexAt, instantAt } = overview;
 
   function jump(fraction: number) {
     const rows = panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
     const index = indexAt(fraction);
-    const chapters = panel.current?.querySelectorAll<HTMLElement>("[data-story-end]");
-    const row =
-      rows?.[index] ?? Array.from(chapters ?? []).find((el) => Number(el.dataset["storyEnd"]) > index);
+    const chapters = Array.from(
+      panel.current?.querySelectorAll<HTMLElement>("[data-story-end]") ?? [],
+    );
+    const targetMs = instantAt(fraction);
+    const chapter =
+      chapters.find((el) => {
+        const endMs = Number(el.dataset["storyEndMs"]);
+        return Number.isFinite(endMs) ? endMs > targetMs : Number(el.dataset["storyEnd"]) > index;
+      }) ?? chapters.at(-1);
+    const row = rows?.[index] ?? chapter;
     if (!row) return;
     clearMarker.current?.();
     row.dataset["landed"] = "true";

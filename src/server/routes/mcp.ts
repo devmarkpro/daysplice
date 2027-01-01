@@ -834,6 +834,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             "byAttribution[].viaApps[]",
             "intervals[].label",
             "intervals[].viaApp",
+            "intervals[].workBlockLabel",
           ]),
         });
       },

@@ -184,8 +184,8 @@ test("live server: creates, reloads, splits, merges across idle, preserves Repor
       await dialog.locator("summary", { hasText: "Convert to claimed entry" }).click();
       await dialog.getByRole("button", { name: "Convert to claimed entry" }).click();
       await expect(dialog).toBeHidden();
-      // Active total grew by 5m (09:25..09:30 idle claimed -> 1h 15m vs 1h 10m), then single Undo reverses!
-      await expect(page.getByTestId("edited-active-total")).not.toHaveText(activeBefore ?? "");
+      // Active total grew by exactly 5m (09:25..09:30 idle claimed -> 1h 10m to 1h 15m), then single Undo reverses!
+      await expect(page.getByTestId("edited-active-total")).toHaveText("1h 15m");
       await page.getByRole("button", { name: "Undo last edit" }).click();
       await expect(page.getByTestId("edited-active-total")).toHaveText(activeBefore ?? "");
       await expect(dayRegion).toContainText("RFC review");

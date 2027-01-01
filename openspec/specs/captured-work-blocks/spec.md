@@ -20,6 +20,10 @@ The system SHALL migrate SQLite cleanly via `005_work_blocks` with pre-migration
 - **WHEN** an authenticated UI session creates, updates (clearing interval exceptions), splits, merges across an idle gap, converts a Work Block to a claimed entry, or repairs a legacy label-only correction on SQLite, restarts the repository, inspects MCP with and without `notes` scope, and invokes Undo
 - **THEN** all changes persist across restart, MCP keeps `savedEntries` claimed-only and redacts `blocks[].note` unless `notes` scope is granted, Rollups omit block labels/notes, and each action reverses atomically in one Undo
 
+#### Scenario: Stale-revision and overlapping-block rejections leave persisted state unchanged and preserve editor drafts
+- **WHEN** a Work Block mutation is submitted against a stale `expectedRevision` or overlaps an existing Work Block on the same device, or a background timeline refresh fails while the editor is open
+- **THEN** the server rejects the write (`409 revision-conflict` or `409 entry-conflict`) without modifying persisted Work Blocks, interval overrides, or the edit revision, and the Work Block editor stays mounted with the unsaved draft retained, blocks conflicting writes, and offers explicit reload/retry recovery
+
 ### Requirement: Unified Work Block editing across Day Sessions, Week Overview, and Day Intervals
 The Edited workspace SHALL render saved Work Blocks as pinned Day Session chapters (with midnight continuations and drift cues), pin suggested sessions on inline assignment, provide a unified Work Block editor (label, collapsed note, exception previews, resize, split, merge across idle, hide, delete, and conversion preview), expose touching blocks in Week drawers, and offer contiguous grouping in Day Intervals multi-select while keeping Observed read-only.
 
