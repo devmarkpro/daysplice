@@ -38,6 +38,14 @@ describe("local macOS app lookup (#143)", () => {
     expect(findMacOsAppBundle("screen-sharing", [coreServices])).toBe(path.join(coreServices, "Screen Sharing.app"));
   });
 
+  it("finds system helpers whose bundle names drop the space in their display names", () => {
+    const coreServices = makeTempDir();
+    fs.mkdirSync(path.join(coreServices, "ControlCenter.app"));
+    fs.mkdirSync(path.join(coreServices, "NotificationCenter.app"));
+    expect(findMacOsAppBundle("control-center", [coreServices])).toBe(path.join(coreServices, "ControlCenter.app"));
+    expect(findMacOsAppBundle("notification-center", [coreServices])).toBe(path.join(coreServices, "NotificationCenter.app"));
+  });
+
   it("never looks inside nested folders or at files named like bundles", () => {
     const root = makeTempDir();
     fs.mkdirSync(path.join(root, "Nested", "Deep.app"), { recursive: true });

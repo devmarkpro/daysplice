@@ -9,7 +9,8 @@ See proposal.md for the motivation.
 
 ### Two more folders, still one level deep
 
-Finder, Dock, Control Center and similar helpers live directly in `/System/Library/CoreServices`, and Archive Utility and Screen Sharing in its `Applications` folder.
+Finder, Dock, Spotlight, Control Center and Notification Center live directly in `/System/Library/CoreServices`, and Archive Utility and Keychain Access in its `Applications` folder.
+The last two helpers' bundles are named without a space, such as `ControlCenter.app`, so they get aliases like the ones that already exist for Chrome and Visual Studio Code.
 Adding both folders keeps the lookup a single directory listing per folder, with no recursive scan of `/System`.
 Helpers inside frameworks, such as the password prompt, are not covered, because finding them needs a recursive scan or a hand-kept list of paths.
 Many of them ship no `.icns` file anyway.
