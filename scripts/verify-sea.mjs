@@ -501,7 +501,7 @@ async function main() {
 
     // 7c. Verify icon loopback security headers and authenticated /api/v1/icons/cache* routes inside SEA
     const blockedIconRes = await httpRequest(`${baseUrl}/api/v1/icons/site/wiki.internal`);
-    assert.equal(blockedIconRes.status, 404);
+    assert.equal(blockedIconRes.status, 204);
     assert.equal(blockedIconRes.headers["x-content-type-options"], "nosniff");
     assert.equal(blockedIconRes.headers["content-security-policy"], "default-src 'none'; sandbox");
     assert.equal(blockedIconRes.headers["cache-control"], "no-store");

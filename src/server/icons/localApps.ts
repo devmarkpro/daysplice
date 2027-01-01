@@ -20,12 +20,20 @@ export interface ExtractedLocalAppIcon {
 
 export type LocalAppIconExtractor = (appKey: string) => Promise<ExtractedLocalAppIcon | null>;
 
-const MACOS_APP_SEARCH_DIRS = (homedir: string): readonly string[] => [
-  "/Applications",
-  "/System/Applications",
-  "/System/Applications/Utilities",
-  path.join(homedir, "Applications"),
-];
+/**
+ * Folders whose direct entries are searched for `.app` bundles. System helpers such as Finder and
+ * Dock live in CoreServices. Each folder is listed once and never scanned recursively.
+ */
+export function defaultMacOsAppSearchDirs(homedir: string): readonly string[] {
+  return [
+    "/Applications",
+    "/System/Applications",
+    "/System/Applications/Utilities",
+    "/System/Library/CoreServices",
+    "/System/Library/CoreServices/Applications",
+    path.join(homedir, "Applications"),
+  ];
+}
 
 const MACOS_BUNDLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   code: ["visual-studio-code"],
@@ -35,9 +43,11 @@ const MACOS_BUNDLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   teams: ["microsoft-teams"],
   iterm2: ["iterm"],
   "zoom-us": ["zoom-us", "zoom"],
+  // Control Center's bundle name drops the space that its display name has.
+  "control-center": ["controlcenter"],
 };
 
-function findMacOsAppBundle(appKey: string, searchDirs: readonly string[]): string | null {
+export function findMacOsAppBundle(appKey: string, searchDirs: readonly string[]): string | null {
   const aliases = Object.hasOwn(MACOS_BUNDLE_ALIASES, appKey)
     ? (MACOS_BUNDLE_ALIASES[appKey] ?? [])
     : [];
@@ -129,7 +139,7 @@ export function createLocalAppIconExtractor(options?: {
   readonly searchDirs?: readonly string[];
 }): LocalAppIconExtractor {
   const platform = options?.platform ?? process.platform;
-  const searchDirs = options?.searchDirs ?? MACOS_APP_SEARCH_DIRS(os.homedir());
+  const searchDirs = options?.searchDirs ?? defaultMacOsAppSearchDirs(os.homedir());
 
   if (platform !== "darwin") {
     return async () => null;

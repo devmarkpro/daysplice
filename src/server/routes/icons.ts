@@ -34,8 +34,10 @@ function sendResolvedIcon(
     .header("X-Content-Type-Options", "nosniff")
     .header("Content-Security-Policy", ICON_SANDBOX_CSP);
 
+  // A miss still fires the image's error event for the glyph fallback, but unlike 404 the browser
+  // doesn't log it as a failed resource on every page load.
   if (resolved.status !== "hit") {
-    return reply.code(404).send();
+    return reply.code(204).send();
   }
 
   const buffer = Buffer.from(resolved.bytes);
