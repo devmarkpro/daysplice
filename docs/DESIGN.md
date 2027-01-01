@@ -305,6 +305,12 @@ Keep the exact time fields, quick adjustments and keyboard controls available as
 Alt and the arrow keys move the block, Alt with either bracket adjusts the start and Alt with minus or equals adjusts the end.
 Enter applies a keyboard change and Escape cancels it.
 
+## Assignment suggestions
+
+Keep suggested assignments and rules inside Rules. Sort assignments by eligible time and use checkboxes to review a selection.
+Show each rule's match count, changes and manual conflicts, with dated examples under **Before and after**.
+Keep the all-history confirmation next to **Accept rule**. Send edits to the existing rule builder.
+
 ## Title my day
 
 Keep **Title my day** beside the session count on Edited Day. Use a short suggestion row below each eligible header, with buttons outside its disclosure control.

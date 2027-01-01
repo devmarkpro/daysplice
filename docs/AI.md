@@ -47,6 +47,22 @@ The receipt expires after ten minutes and belongs to one UI session, provider, m
 Refresh a changed or expired preview before using it again.
 The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-runs.v1.json` under `fixtures/contracts/`.
 
+## Assignment suggestions
+
+In **Rules**, open **Suggest assignments and rules**, choose **Preview assignments**, then **Get suggestions**.
+The packet includes active catalog choices and examples from the selected day. It uses short handles instead of stored IDs.
+Projects and categories follow the Data tab. A proposed rule can use a title or URL only if that value appeared in the preview.
+
+Select the assignments you want and choose **Apply selected**. This fills only unassigned fields, including on pinned work, and keeps explicit clears.
+Use **Undo** once for the whole selection.
+
+Daysplice runs a proposed rule locally over up to 14 days ending on the selected date.
+It shows rules with at least two matches. Compare the sample changes and preserved manual conflicts, then edit the rule or confirm it for all history.
+Applying a rule creates one revision. Undo restores the earlier ruleset.
+See the synthetic example on [desktop](images/suggested-rules.webp) and [phone](images/suggested-rules-mobile.webp).
+
+The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
+
 ## Session titles
 
 Choose **Day → Edited → Sessions → Title my day**. Select **Preview sessions** to see what your CLI would receive and **Suggest titles** to run it.

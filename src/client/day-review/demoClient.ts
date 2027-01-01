@@ -1,5 +1,8 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
+import { assignmentReviewSchema, type AssignmentProposal, type AssignmentOutput } from "../../contracts/aiAssignments.ts";
+import { planAssignments } from "../../domain/aiSuggestions.ts";
+import { assignmentResults, assignmentRows, sampleQuery } from "../../shared/assignments.ts";
 import { titleReviewSchema, type TitleSuggestion } from "../../contracts/aiTitles.ts";
 import { planTitleBlocks, selectTitles } from "../../domain/aiTitles.ts";
 import { titleResults, titleRows, verifyTitleScope } from "../../shared/titles.ts";
@@ -913,7 +916,75 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return result;
   }
 
-  return {
+  const assignmentProposals = new Map<string, AssignmentProposal>();
+  const scopeRows = ({ deviceId, date }: { deviceId: string; date: string }) => [...assignmentProposals.values()]
+    .filter((r) => r.deviceId === deviceId && r.date === date);
+  const drafts = () => rules.map((r) => ({ id: r.id, name: r.name, priority: r.priority, matchMode: r.matchMode,
+    enabled: r.enabled, conditions: [...r.conditions], projectId: r.projectId, categoryId: r.categoryId }));
+  async function inspectAssignments({ deviceId, date }: { deviceId: string; date: string }) {
+    const snapshot = revision;
+    const source = await rebuildPreview({ deviceId, date, feature: "classify-rules", expectedRevision: policy.policyRevision });
+    const result = await assignmentResults(source, scopeRows({ deviceId, date }), async (rule) => {
+      return client.previewRules({ query: sampleQuery(source), rules: [...drafts(), rule], maxExamples: 5 }, "demo");
+    }, true);
+    if (snapshot !== revision) throw new AiPolicyConflict("packet-changed");
+    return { result, source };
+  }
+  const client: DayspliceClient = {
+    async readAssignments(scope) { return (await inspectAssignments(scope)).result; },
+    async generateAssignments(input, _csrf, signal) {
+      const binding = previews.consume("demo", input.approval, Date.now());
+      const { query } = binding;
+      if (query.date !== input.date || query.deviceId !== input.deviceId || query.feature !== "classify-rules" || query.basis === "observed") throw new AiPolicyConflict("packet-changed");
+      const source = await rebuildPreview(query);
+      binding.verify(source.preview, Date.now());
+      const { packet } = source.preview;
+      const proposals: AssignmentOutput["proposals"] = [];
+      const patterns = new Set<string>();
+      for (const session of packet.sessions) {
+        const app = session.tools.find((t) => t.kind === "app")?.name;
+        const field = session.unassigned?.includes("category") ? "category" : session.unassigned?.[0];
+        if (!app || !field || proposals.length > 36) continue;
+        const preferred = /chat|mail|call/i.test(app) ? "Meeting" : /design/i.test(app) ? "Development" : "Research";
+        const choices = packet.catalog?.filter((c) => c.id.startsWith(field === "project" ? "p" : "c"));
+        const choice = (choices?.find((c) => c.name === preferred) ?? choices?.[0])?.id;
+        if (!choice) continue;
+        const rationale = /^[A-Za-z ]{2,50}$/.test(app) ? `The session used ${app}.` : "Based on the app in this session.";
+        const item = { handle: session.handle, field, choice, rationale };
+        proposals.push({ ...item, match: "session", pattern: "" });
+        if (!patterns.has(app) && patterns.size < 3) {
+          proposals.push({ ...item, match: "app", pattern: app });
+          patterns.add(app);
+        }
+      }
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
+        status: "ok", errorCode: null, outputHash: await digestJson(proposals), latencyMs: 0, createdAt: new Date().toISOString() });
+      const rows = await assignmentRows(source, { proposals }, run.id, scopeRows(input));
+      signal?.throwIfAborted();
+      policy = setInspectorPreference(policy, source.preview, input.approval.remember, run.createdAt).policy;
+      runs.unshift(run);
+      for (const row of rows) assignmentProposals.set(row.id, row);
+      return (await inspectAssignments(input)).result;
+    },
+    async reviewAssignments(raw) {
+      const input = assignmentReviewSchema.parse(raw);
+      const { result, source } = await inspectAssignments(input);
+      const selected = result.items.filter((row) => input.ids.includes(row.id));
+      const first = selected[0];
+      if (!first || selected.length !== input.ids.length || (input.action === "assign" && selected.some((s) => s.rule)) ||
+        (input.action === "apply-rule" && first.sample?.previewHash !== input.previewHash)) throw new DayspliceApiError("Refresh the suggestions.", 409, "suggestion-stale");
+      if (input.action === "apply-rule" && first.rule) {
+        await client.replaceRules({ rules: [...drafts(), first.rule], expectedRevision: revision }, "demo");
+      } else if (input.action === "assign") {
+        const ranges = planAssignments(selected, source.spans).map((r) => ({ ...r, sourceAnchors: [...r.sourceAnchors] }));
+        await client.batchAssign({ deviceId: input.deviceId, expectedRevision: revision, ranges, entryUpdates: [] }, "demo");
+      }
+      const latest = revisionLog[0];
+      if (input.action !== "dismiss" && latest) revisionLog[0] = { ...latest, sourceSuggestionId: first.id, sourceProvider: "demo" };
+      for (const { sample: _sample, ...row } of selected) assignmentProposals.set(row.id, { ...row, status: input.action === "dismiss" ? "dismissed" : "accepted" });
+      return { ...result, changed: selected.length, items: [] };
+    },
     async readTitles(scope) {
       const source = await rebuildPreview({ ...scope, feature: "session-titles", expectedRevision: policy.policyRevision });
       return titleResults(forDay(scope), source.targets, true);
@@ -3132,4 +3203,5 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       });
     },
   };
+  return client;
 }

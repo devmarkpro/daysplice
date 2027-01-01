@@ -9,6 +9,7 @@ export type FakeAiCliScenario =
   | "brief-repair"
   | "brief-invalid"
   | "session-titles"
+  | "classify-rules"
   | "hang"
   | "crash"
   | "garbage"
@@ -276,6 +277,15 @@ function emitProviderToolUse() {
       const message = "The selected model is not supported when using this account. " + CFG.secretSentinel;
       process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message } }) + "\\n");
       process.exitCode = 1;
+      break;
+    }
+    case "classify-rules": {
+      const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
+      const choice = packet.catalog.find((c) => c.name === "Research").id;
+      const matches = packet.sessions.filter((s) => s.unassigned.includes("category") && s.tools[0]?.name === "Studio");
+      const proposals = matches.map((s) => ({ handle: s.handle, field: "category", choice, match: "session", pattern: "", rationale: "Used Studio." }));
+      if (proposals.length) proposals.push({ ...proposals[0], match: "app", pattern: "Studio" });
+      emitProviderSuccess({ proposals });
       break;
     }
     case "session-titles": {

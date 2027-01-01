@@ -147,6 +147,9 @@ interface MutationCallbacks {
 
 export interface DayReviewController {
   readonly aiData: {
+    readAssignments: (scope: Parameters<DayspliceClient["readAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readAssignments"]>;
+    generateAssignments: (input: Parameters<DayspliceClient["generateAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateAssignments"]>;
+    reviewAssignments: (input: Parameters<DayspliceClient["reviewAssignments"]>[0]) => ReturnType<DayspliceClient["reviewAssignments"]>;
     readTitles: (scope: Parameters<DayspliceClient["readTitles"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readTitles"]>;
     generateTitles: (input: Parameters<DayspliceClient["generateTitles"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateTitles"]>;
     reviewTitles: (input: Parameters<DayspliceClient["reviewTitles"]>[0]) => ReturnType<DayspliceClient["reviewTitles"]>;
@@ -1755,6 +1758,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
   const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+    readAssignments: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readAssignments(scope, csrf, signal), signal),
+    generateAssignments: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateAssignments(input, csrf, signal), signal),
+    async reviewAssignments(input) {
+      setIsMutating(true);
+      try {
+        const result = await runWithCsrfRetry((csrf) => activeClient.reviewAssignments(input, csrf));
+        if (input.action !== "dismiss") {
+          announce("Applied the selected suggestions. Undo restores the previous assignments or rules.");
+          setMutationRefresh((n) => n + 1);
+        }
+        return result;
+      } finally { setIsMutating(false); }
+    },
     readTitles: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readTitles(scope, csrf, signal), signal),
     generateTitles: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateTitles(input, csrf, signal), signal),
     async reviewTitles(input) {

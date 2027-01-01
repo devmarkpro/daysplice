@@ -1,0 +1,20 @@
+{
+  "output": { "proposals": [
+    { "handle": "s1", "field": "category", "choice": "c1", "match": "session", "pattern": "", "rationale": "The session used Studio." },
+    { "handle": "s1", "field": "category", "choice": "c1", "match": "app", "pattern": "Studio", "rationale": "Studio recurs on this day." }
+  ] },
+  "review": {
+    "action": "assign", "ids": ["cb5696ef-cd11-498d-b28a-ae3b8e8dc89f"], "date": "2026-03-09", "deviceId": "test-studio"
+  },
+  "results": {
+    "contractVersion": "1.0", "changed": 0, "enabled": true, "error": null,
+    "items": [{
+      "deviceId": "test-studio", "date": "2026-03-09", "id": "cb5696ef-cd11-498d-b28a-ae3b8e8dc89f",
+      "kind": "assignment", "providerId": "demo", "runId": "example-run", "status": "pending",
+      "field": "category", "value": "cat-development", "name": "Development", "handle": "s1",
+      "rationale": "The session used Studio.", "start": "2026-03-09T09:00:00.000Z", "end": "2026-03-09T09:15:00.000Z",
+      "targetFingerprint": "e7650ff8b1f12c9bda91c1a97931be2782bbc76ae42fe4a89950aeac2bfa6784",
+      "durationMs": 900000, "rule": null, "sample": null
+    }]
+  }
+}

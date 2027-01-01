@@ -1,6 +1,8 @@
 import { type RevisionSummaryV1, type AiRunLedgerRecordV1 } from "../../contracts/index.ts";
 import { createAiStorage } from "./aiStorage.ts";
 import { createTitleStorage } from "./titleStorage.ts";
+import { createAssignmentStorage } from "./assignmentStorage.ts";
+import type { AssignmentProposal } from "../../contracts/aiAssignments.ts";
 import type { TitleSuggestion } from "../../contracts/aiTitles.ts";
 import {
   compareLexicographically,
@@ -323,8 +325,10 @@ export function createInMemoryTimelineRepository(
   };
 
   let titles = new Map<string, TitleSuggestion>();
+  let assignments = new Map<string, AssignmentProposal>();
   function runTransaction<T>(fn: () => T): T {
     const savedTitles = new Map(titles);
+    const savedAssignments = new Map(assignments);
     const savedRevision = currentRevision;
     const savedEntries = new Map(entries);
     const savedHidden = new Map(hiddenSpans);
@@ -349,6 +353,7 @@ export function createInMemoryTimelineRepository(
       revisions = savedRevisions;
       proposals = savedProposals;
       titles = savedTitles;
+      assignments = savedAssignments;
       throw error;
     }
   }
@@ -361,6 +366,11 @@ export function createInMemoryTimelineRepository(
   }
   const briefs = new Map<string, string>();
   return {
+    ...createAssignmentStorage(backend, runTransaction, {
+      insertRun,
+      read: ({ deviceId, date }) => [...assignments.values()].filter((r) => r.deviceId === deviceId && r.date === date),
+      write: (row) => { assignments.set(row.id, row); },
+    }, now),
     ...createTitleStorage(backend, runTransaction, {
       insertRun,
       read: ({ deviceId, date }) => [...titles.values()].filter((r) => r.deviceId === deviceId && r.date === date),

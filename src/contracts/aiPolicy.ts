@@ -258,6 +258,8 @@ export const aiPacketSessionV1Schema = z.strictObject({
   minimizedUrls: z.array(z.string().min(1).max(512)).optional(),
   note: z.string().min(1).max(500).optional(),
   rulePatterns: z.array(z.string().min(1).max(256)).optional(),
+  unassigned: z.array(z.enum(["project", "category"])).optional(),
+  manualExample: z.boolean().optional(),
 });
 export type AiPacketSessionV1 = z.infer<typeof aiPacketSessionV1Schema>;
 
@@ -274,6 +276,7 @@ export const aiPacketV1Schema = z.strictObject({
   }),
   facts: z.array(aiPacketFactV1Schema),
   sessions: z.array(aiPacketSessionV1Schema),
+  catalog: z.array(z.strictObject({ id: z.string().regex(/^[pc]\d+$/), name: z.string().min(1).max(120) })).max(64).optional(),
 });
 export type AiPacketV1 = z.infer<typeof aiPacketV1Schema>;
 

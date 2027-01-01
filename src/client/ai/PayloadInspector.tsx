@@ -33,6 +33,7 @@ export function PayloadInspector({ preview, busy, onRemember }: {
     <p>{manifest.includedSessionCount} sessions from {manifest.includedSpanCount} included intervals.
       {" "}{manifest.excludedSpanCount} excluded ({formatDurationMs(manifest.excludedDurationMs)}).</p>
     <p>Includes: durations{manifest.disclosedFields.map((key) => `, ${fieldLabels[key].toLowerCase()}`)}.</p>
+    {packet.catalog && <p>{packet.catalog.length} active catalog choices and {packet.sessions.filter((s) => s.manualExample).length} assignment examples from this day.</p>}
     {manifest.excludedSpanCount > 0 && <p>Omitted: {formatDurationMs(manifest.omittedDurationMs)} · Private activity: {formatDurationMs(manifest.privateActivityDurationMs)} · Private browsing: {formatDurationMs(manifest.privateBrowsingDurationMs)}</p>}
     {manifest.compactionSteps.length > 0 && <p>To fit the limit: {manifest.compactionSteps.map((step) => steps[step]).join(". ")}. {manifest.compactedSessionCount} sessions grouped.</p>}
     <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
