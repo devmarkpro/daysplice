@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import type {
   AgentProposalOperationV1,
   AgentProposalRecordV1,
@@ -23,6 +23,7 @@ import {
 import styles from "./AgentApprovalsPanel.module.css";
 
 export interface AgentApprovalsPanelProps {
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly mode: "live" | "demo";
   readonly reportingTimeZone: string;
   readonly projects?: readonly ProjectV1[];
@@ -343,6 +344,7 @@ function formatDiffFieldValue(field: string, value: string | null, timeZone: str
 }
 
 export function AgentApprovalsPanel({
+  headingRef,
   mode,
   reportingTimeZone,
   projects = [],
@@ -516,7 +518,7 @@ export function AgentApprovalsPanel({
     >
       <div className={styles.header}>
         <div className={styles.titleGroup}>
-          <h2 className={styles.title}>Agent approvals &amp; audit</h2>
+          <h2 className={styles.title} ref={headingRef} tabIndex={-1}>Agent approvals &amp; audit</h2>
           <p className={styles.subtitle}>
             Only you can approve MCP proposals from this authenticated UI session. Raw ActivityWatch
             evidence stays immutable, and every approved change can be undone.

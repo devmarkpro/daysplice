@@ -540,3 +540,4 @@ export {
   type RollupWeekBucket,
 } from "./longRangeRollup.ts";
 export { inspectTime, lookupClock, zoomAround, type InspectionInterval, type InspectionWindow } from "./timeInspection.ts";
+export { attentionQueue, type AttentionItem } from "./attentionQueue.ts";

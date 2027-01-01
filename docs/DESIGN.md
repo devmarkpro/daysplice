@@ -149,6 +149,23 @@ Run `npm run test:e2e -- time-inspection` after building to check the agenda, cl
 The working Day references include the clock shortcut in place of a second time zone label at laptop widths.
 Keep the zone visible in the inspector.
 
+## Optional review queue
+
+Keep the [Day queue](images/review-queue.webp) and [Week queue](images/review-queue-week.webp) inside the clock dialog.
+Opening the queue is optional.
+Show the reasons separately without a combined score, warning count or total.
+For example, 15 minutes without a project or category appears under both headings but contributes only 15 minutes to active time.
+
+Count repeated assignments only when the same tool or site has the same explicit project or category on distinct captures.
+Do not count automatic rule matches or the two halves of a single overnight capture as repeated work.
+Filters apply to activity, while idle, unknown time and isolated one-millisecond watcher gaps still describe the full range.
+Keep adjacent pieces of a gap across midnight and gaps in incomplete reads under unknown coverage.
+Keep pending proposals separate and label their scope across devices.
+
+Show six supporting intervals per page.
+Use the original timeline, session and approval controls for the next action, without exposing a private title or note.
+Check the queue in `e2e/review-queue.spec.ts`, the dense gallery in `e2e/workload-gallery.spec.ts` and the approval path in `e2e/mcp-proposals.spec.ts`.
+
 ## Read a busy timeline
 
 [Day sessions](images/day-sessions.webp) and the [Week overview](images/week-overview.webp) use the same resolved intervals as **Intervals**.

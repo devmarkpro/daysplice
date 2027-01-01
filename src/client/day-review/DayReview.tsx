@@ -244,6 +244,9 @@ export function DayReview({
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
+  const approvalHeadingRef = useRef<HTMLHeadingElement>(null);
+  const queueTriggerRef = useRef<HTMLButtonElement>(null);
+  const queueReturn = useRef(false);
   const [pendingProposalCount, setPendingProposalCount] = useState(0);
   const [reportReturnContext, setReportReturnContext] = useState<{
     readonly mode: ReviewMode;
@@ -494,6 +497,16 @@ export function DayReview({
     // Do not restore a previous visit's scroll offset over an explicit ruler jump.
     dayScrollYRef.current = null;
     handleSelectInterval(next);
+  }
+  function openQueueSession(start: string) {
+    dayScrollYRef.current = null;
+    setDayAnchor(start);
+    setScale((previous) => ({ ...previous, day: true }));
+    requestAnimationFrame(() => {
+      const chapter = panelRef.current?.querySelector<HTMLButtonElement>('[data-story-end] > button[aria-expanded="true"]');
+      chapter?.focus({ preventScroll: true });
+      chapter?.scrollIntoView({ block: "center" });
+    });
   }
   useLayoutEffect(() => {
     if (overview || !inspectRequested.current) return;
@@ -1337,6 +1350,7 @@ export function DayReview({
   } else if (approvalsPanelOpen) {
     editorOrErrorContent = (
       <AgentApprovalsPanel
+        headingRef={approvalHeadingRef}
         key={review.mode}
         mode={review.mode}
         reportingTimeZone={reportingTimeZone ?? "UTC"}
@@ -1348,7 +1362,9 @@ export function DayReview({
         onClose={() => {
           review.clearMutationError();
           setApprovalsPanelOpen(false);
-          pendingFocusTargetRef.current = approvalsButtonRef.current ?? moreRef.current;
+          pendingFocusTargetRef.current = (queueReturn.current && queueTriggerRef.current) ||
+            approvalsButtonRef.current || moreRef.current;
+          queueReturn.current = false;
         }}
         onLoadProposals={review.loadAgentProposals}
         onLoadRevisions={review.loadRevisions}
@@ -1847,6 +1863,19 @@ export function DayReview({
     setMoreOpen(false);
   }
 
+  function openApprovals(fromQueue = false) {
+    queueReturn.current = fromQueue;
+    leaveToolMenu(true);
+    closeEditor({ restoreFocus: false });
+    setOrganizationPanelOpen(false);
+    setRulesPanelOpen(false);
+    setApprovalsPanelOpen(true);
+    if (fromQueue) requestAnimationFrame(() => {
+      approvalHeadingRef.current?.focus({ preventScroll: true });
+      approvalHeadingRef.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
   useLayoutEffect(() => {
     if (phone && approvalsPanelOpen) {
       window.scrollTo(0, 0);
@@ -1952,15 +1981,12 @@ export function DayReview({
         }
         disabled={isEditBusy}
         onClick={() => {
-          leaveToolMenu(!approvalsPanelOpen);
           if (approvalsPanelOpen) {
+            leaveToolMenu();
             review.clearMutationError();
             setApprovalsPanelOpen(false);
           } else {
-            closeEditor({ restoreFocus: false });
-            setOrganizationPanelOpen(false);
-            setRulesPanelOpen(false);
-            setApprovalsPanelOpen(true);
+            openApprovals();
           }
         }}
       >
@@ -2321,6 +2347,9 @@ export function DayReview({
                 <TimeInspector key={`${visit}:${review.selectedDate}:${review.viewBasis}:${readyTimeline.revision}`}
                   timeline={readyTimeline} week={slicedWeek} date={review.selectedDate}
                   basis={review.viewBasis} filter={review.organizationFilter}
+                  pending={displayedPendingProposalCount} onApprovals={() => openApprovals(true)}
+                  triggerRef={queueTriggerRef}
+                  onSession={openQueueSession} busy={isEditBusy}
                   selected={selectedInterval} onReveal={inspectMember} />
               )}
               {phoneDay && readyTimeline && (

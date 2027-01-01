@@ -1,12 +1,14 @@
 import { memo, useContext, useMemo, useState, type SubmitEvent } from "react";
 import {
   formatExactDurationMs, formatLocalDateTimePreview, formatShortLocalDateLabel, hasActiveOrganizationFilter,
+  formatLocalWeekRangeLabel,
   inspectTime, lookupClock, zoomAround, type InspectionWindow, type LocalDayRange,
 } from "../../domain/index.ts";
 import { DayReviewIcon } from "./Icons.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
+import { ReviewQueue } from "./ReviewQueue.tsx";
 import { buildAgenda, type AgendaDay, type AgendaItem, type AgendaSource } from "./timeAgenda.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import styles from "./TimeInspector.module.css";
@@ -246,35 +248,48 @@ function InspectorPanel({ source, close }: Pick<AgendaProps, "source" | "close">
   const days = useMemo(() => buildAgenda(source), [source]);
   const peak = Math.max(1, ...days.map((entry) => entry.activeMs));
   const [date, setDate] = useState("timeline" in source ? source.date : null);
+  const [queue, setQueue] = useState(false);
   const day = days.find(({ range }) => range.localDate === date) ?? days[0];
   const catalog = "report" in source ? source.report : source.timeline;
   const basis = "report" in source ? source.report.basis : source.basis;
   const filtered = hasActiveOrganizationFilter("report" in source ? source.report.filter : source.filter);
   const title = "timeline" in source && source.week ? "Week agenda" : "Find time";
+  const week = "timeline" in source && source.week?.week;
+  const dateLabel = queue && week
+    ? formatLocalWeekRangeLabel(week.weekStartDate, week.weekEndDate, catalog.reportingTimeZone)
+    : day && formatShortLocalDateLabel(day.range.localDate, catalog.reportingTimeZone);
   return (
     <WorkspaceDialog label={title} onDismiss={close} sheet>
       <div className={styles.panel}>
         <header className={styles.scales}>
-          <div><h2>{title}</h2>{day && `${formatShortLocalDateLabel(day.range.localDate, catalog.reportingTimeZone)} · `}
+          <div><h2>{title}</h2>{dateLabel && `${dateLabel} · `}
             {basis === "edited" ? "Edited" : "Observed"} · {catalog.reportingTimeZone}{filtered && " · Filtered"}</div>
           <button type="button" className={shared.toolButton} onClick={close}>Close</button>
         </header>
+        {"timeline" in source &&
+          <div className={segments.control} role="group" aria-label="Inspection mode">
+            <button type="button" aria-pressed={!queue} onClick={() => setQueue(false)}>Agenda</button>
+            <button type="button" aria-pressed={queue} onClick={() => setQueue(true)}>Review queue</button>
+          </div>}
         {catalog.truncated && <div role="status">Partial coverage. Some activity may be missing.</div>}
         {"report" in source && source.report.totals.hiddenMs > 0 && !source.report.hiddenCoverage && (
           <div role="status">This report includes hidden time but has no hidden interval details.</div>
         )}
-        {days.length > 1 && <div className={styles.dates} role="group" aria-label="Agenda dates">
-          {days.map(({ range, activeMs }) => {
-            const name = formatShortLocalDateLabel(range.localDate, range.reportingTimeZone);
-            const detail = `${name}, ${duration(activeMs)} active`;
-            return <button key={range.localDate} type="button" aria-label={detail} title={detail}
-              aria-pressed={day?.range.localDate === range.localDate} onClick={() => setDate(range.localDate)}>
-              {name.slice(0, 3)}<strong>{Number(range.localDate.slice(-2))}</strong>
-              <span><i style={{ width: `${100 * activeMs / peak}%` }} /></span>
-            </button>;
-          })}
-        </div>}
-        {day ? <Agenda key={day.range.localDate} source={source} day={day} close={close} /> : <p>No matching dates</p>}
+        {queue && "timeline" in source && <ReviewQueue days={days} source={source} close={close} />}
+        <div className={styles.agenda} hidden={queue}>
+          {days.length > 1 && <div className={styles.dates} role="group" aria-label="Agenda dates">
+            {days.map(({ range, activeMs }) => {
+              const name = formatShortLocalDateLabel(range.localDate, range.reportingTimeZone);
+              const detail = `${name}, ${duration(activeMs)} active`;
+              return <button key={range.localDate} type="button" aria-label={detail} title={detail}
+                aria-pressed={day?.range.localDate === range.localDate} onClick={() => setDate(range.localDate)}>
+                {name.slice(0, 3)}<strong>{Number(range.localDate.slice(-2))}</strong>
+                <span><i style={{ width: `${100 * activeMs / peak}%` }} /></span>
+              </button>;
+            })}
+          </div>}
+          {day ? <Agenda key={day.range.localDate} source={source} day={day} close={close} /> : <p>No matching dates</p>}
+        </div>
       </div>
     </WorkspaceDialog>
   );
@@ -284,7 +299,8 @@ export function TimeInspector(source: AgendaSource) {
   const [open, setOpen] = useState(false);
   const name = "timeline" in source && source.week ? "Week agenda" : "Find time";
   return <>
-    <button type="button" aria-label={name} title={name} aria-haspopup="dialog" className={styles.trigger} data-week={name === "Week agenda"}
+    <button type="button" ref={"timeline" in source ? source.triggerRef : undefined}
+      aria-label={name} title={name} aria-haspopup="dialog" className={styles.trigger} data-week={name === "Week agenda"}
       onClick={() => setOpen(true)}><DayReviewIcon name="clock" />{name === "Week agenda" ? "Agenda" : <span>{name}</span>}</button>
     {open && <InspectorPanel source={source} close={() => setOpen(false)} />}
   </>;

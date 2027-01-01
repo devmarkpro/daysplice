@@ -183,6 +183,21 @@ test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audi
     await expect(page.getByTestId("edited-active-total")).toHaveText("1h");
     await expect(page.getByTestId("agent-approvals-badge")).toHaveText("3");
 
+    await page.getByRole("button", { name: "Find time" }).press("Enter");
+    await page.getByRole("button", { name: "Review queue" }).press("Enter");
+    const queue = page.getByRole("region", { name: "Review queue" });
+    await expect(queue).not.toContainText(privateNote);
+    await queue.getByRole("button", { name: /Pending proposals.*3/ }).press("Enter");
+    const preview = page.getByTestId("agent-approvals-panel");
+    await expect(preview.getByRole("heading", { name: "Agent approvals & audit" })).toBeFocused();
+    await expect(preview.getByTestId("pending-proposals-list").getByRole("listitem").filter({
+      has: page.getByRole("button", { name: "Approve change" }),
+    })).toHaveCount(3);
+    await expect(preview).not.toContainText(privateNote);
+    await expect(page.getByTestId("edited-active-total")).toHaveText("1h");
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Find time" })).toBeFocused();
+
     // 3. Open Agent approvals panel by keyboard, check privacy & responsive widths
     const approvalsBtn = page.getByRole("button", { name: /Agent approvals/i });
     await approvalsBtn.focus();
