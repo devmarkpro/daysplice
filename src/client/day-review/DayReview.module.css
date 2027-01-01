@@ -101,11 +101,11 @@ main.container {
   font-weight: 600;
 }
 
-.navigation button[aria-pressed="true"] {
+.navigation button:is([aria-pressed="true"], [aria-current="true"]) {
   background: radial-gradient(ellipse at bottom, var(--ds-soft-accent), transparent 70%);
 }
 
-.navigation button[aria-pressed="true"]::after {
+.navigation button:is([aria-pressed="true"], [aria-current="true"])::after {
   content: "";
   position: absolute;
   bottom: -1px;
@@ -116,7 +116,7 @@ main.container {
   border-radius: var(--ds-radius-pill);
 }
 
-.navigation button[aria-pressed="true"],
+.navigation button:is([aria-pressed="true"], [aria-current="true"]),
 .navigation button:hover,
 .toolButton[aria-expanded="true"],
 .addAssignment { color: var(--ds-accent-apricot); }
@@ -3041,6 +3041,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .dateHeading, .dateControls, .toolbarRight { width: auto; }
   .dateControls, .toolbarRight { display: contents; }
   .pageTitle { font-size: var(--ds-text-section-size); line-height: var(--ds-text-section-line); }
+  .stepButtons button { padding-inline: var(--ds-space-1); }
+  .datePicker { width: var(--ds-space-6); }
+  .filterBar[data-collapsed="true"] .filterControlGroup { display: none; }
   .phoneTotal {
     display: inline-flex;
     align-items: center;
@@ -3075,7 +3078,5 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   }
   .navigation button { flex-direction: column; gap: var(--ds-space-half); min-height: var(--ds-phone-nav-target); }
   .navigation button .icon { display: block; }
-  .navigation button[aria-pressed="true"]::after { bottom: auto; top: 0; }
-  .stepButtons button { padding-inline: var(--ds-space-1); }
-  .datePicker { width: var(--ds-space-6); }
+  .navigation button:is([aria-pressed="true"], [aria-current="true"])::after { bottom: auto; top: 0; }
 }

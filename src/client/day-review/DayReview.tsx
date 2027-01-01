@@ -366,6 +366,8 @@ export function DayReview({
   const panelRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const { phone, moreOpen, setMoreOpen } = usePhoneNavigation();
+  const toolReturn = useRef<{ location: string; offset: number } | null>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [hideSummary, setHideSummary] = useState(false);
@@ -1712,11 +1714,24 @@ export function DayReview({
     );
   }
 
+  const toolOpen = rulesPanelOpen || approvalsPanelOpen || organizationPanelOpen;
+  function leaveToolMenu() {
+    if (phone && !toolOpen) {
+      toolReturn.current = { location: window.location.href, offset: window.scrollY };
+    }
+    setMoreOpen(false);
+  }
+
   useLayoutEffect(() => {
-    if (!phone || !(rulesPanelOpen || approvalsPanelOpen || organizationPanelOpen)) return;
-    window.scrollTo(0, 0);
-    headingRef.current?.focus({ preventScroll: true });
-  }, [phone, rulesPanelOpen, approvalsPanelOpen, organizationPanelOpen]);
+    if (phone && toolOpen) {
+      window.scrollTo(0, 0);
+      headingRef.current?.focus({ preventScroll: true });
+    } else {
+      const origin = toolReturn.current;
+      toolReturn.current = null;
+      if (phone && origin?.location === window.location.href) window.scrollTo(0, origin.offset);
+    }
+  }, [phone, toolOpen]);
 
   const devicePicker = (
     <div className={styles.deviceControl}>
@@ -1756,7 +1771,7 @@ export function DayReview({
         aria-expanded={organizationPanelOpen}
         disabled={!hasLoadedCatalogContext || isEditBusy}
         onClick={() => {
-          setMoreOpen(false);
+          leaveToolMenu();
           if (organizationPanelOpen) {
             review.clearMutationError();
             setOrganizationPanelOpen(false);
@@ -1786,7 +1801,7 @@ export function DayReview({
               reportingTimeZone === null))
         }
         onClick={() => {
-          setMoreOpen(false);
+          leaveToolMenu();
           if (rulesPanelOpen) {
             review.clearMutationError();
             setRulesPanelOpen(false);
@@ -1812,7 +1827,7 @@ export function DayReview({
         }
         disabled={isEditBusy}
         onClick={() => {
-          setMoreOpen(false);
+          leaveToolMenu();
           if (approvalsPanelOpen) {
             review.clearMutationError();
             setApprovalsPanelOpen(false);
@@ -1840,7 +1855,7 @@ export function DayReview({
   const phoneDay = phone && review.rangeView === "day";
   const dayActive = phoneDay && readyTimeline ? formatDurationMs(readyTimeline[review.viewBasis].totals.activeMs) : null;
   const filtered = hasActiveOrganizationFilter(review.organizationFilter);
-  const showFilters = !phoneDay || filtersOpen || filtered;
+  const showFilters = !phoneDay || filtersOpen;
   const shortDate = phoneDay && review.selectedDate && reportingTimeZone
     ? formatShortLocalDateLabel(review.selectedDate, reportingTimeZone) : headingLabel;
 
@@ -2126,6 +2141,7 @@ export function DayReview({
 
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>
+                {dayActive !== null && <h2 className={styles.srOnly}>Timeline</h2>}
                 {dayActive !== null ? (
                   <button type="button" className={styles.phoneTotal}
                     aria-label={`${review.viewBasis === "edited" ? "Edited" : "Observed"} active time, ${dayActive}. Go to summary`}
@@ -2169,9 +2185,11 @@ export function DayReview({
                 <button type="button" aria-pressed={overview} onClick={()=>changeScale(true)}>{review.rangeView==="week"?"Overview":"Sessions"}</button>
                 <button type="button" aria-pressed={!overview} onClick={()=>changeScale(false)}>Intervals</button>
               </div>}
-              {phoneDay && readyTimeline && !filtered && (
-                <button type="button" className={styles.toolButton} aria-expanded={filtersOpen}
-                  onClick={() => setFiltersOpen(!filtersOpen)}>Filters</button>
+              {phoneDay && readyTimeline && (
+                <button type="button" ref={filterButtonRef} className={styles.toolButton} aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen(!filtersOpen)}>
+                  Filters{filtered && " (active)"}
+                </button>
               )}
               {!isFullWidthView && showFilters && (
                 <label className={styles.colorControl}>
@@ -2217,8 +2235,9 @@ export function DayReview({
                 categories={catalogCategories}
               />
             )}
-            {showFilters && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
+            {(showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
+                collapsed={!showFilters}
                 projects={catalogProjects}
                 categories={catalogCategories}
                 filter={review.organizationFilter}
@@ -2238,7 +2257,10 @@ export function DayReview({
                 }
                 onChangeProjectFilter={review.setProjectFilter}
                 onChangeCategoryFilter={review.setCategoryFilter}
-                onClearFilters={review.clearOrganizationFilters}
+                onClearFilters={() => {
+                  review.clearOrganizationFilters();
+                  filterButtonRef.current?.focus();
+                }}
               />
             )}
 

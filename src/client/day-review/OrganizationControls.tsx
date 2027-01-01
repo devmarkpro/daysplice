@@ -219,6 +219,7 @@ export function OrganizationAssignmentControls({
 }
 
 export interface OrganizationFilterBarProps {
+  readonly collapsed?: boolean;
   readonly projects: readonly ProjectV1[];
   readonly categories: readonly CategoryV1[];
   readonly filter: TimelineOrganizationFilter;
@@ -229,6 +230,7 @@ export interface OrganizationFilterBarProps {
 }
 
 export function OrganizationFilterBar({
+  collapsed = false,
   projects,
   categories,
   filter,
@@ -247,6 +249,7 @@ export function OrganizationFilterBar({
       role="region"
       aria-label="Filter timeline by project and category"
       data-testid="organization-filter-bar"
+      data-collapsed={collapsed}
     >
       <div className={styles.filterControlGroup}>
         <label htmlFor={projectFilterId} className={styles.filterLabel}>

@@ -4,7 +4,7 @@
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;
-  padding: var(--ds-radius-swatch);
+  padding: var(--ds-space-1);
   background: var(--ds-bg-ink);
   gap: var(--ds-space-half);
   border-radius: var(--ds-radius-block);

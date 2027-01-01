@@ -59,6 +59,7 @@ export function CalendarNavigation({ phone, current, onRange, moreRef, open, onO
         {rangeButton("reports")}
         {phone && (
           <button ref={moreRef} type="button" aria-haspopup="dialog" aria-expanded={open}
+            aria-current={longer.some((range) => range === current) ? "true" : undefined}
             aria-label={pending > 0 ? `More (${pending} pending approvals)` : "More"}
             onClick={() => onOpen(true)}>
             <DayReviewIcon name="layers" />More{pending > 0 && ` (${pending})`}
