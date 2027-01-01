@@ -175,7 +175,7 @@ export function DaySummarySidebar({
         aria-labelledby="edited-totals-heading"
       >
         <div className={styles.sideCardHeader}>
-          <h2 id="edited-totals-heading">Edited</h2>
+          <h2 tabIndex={-1} id="edited-totals-heading">Edited</h2>
           {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
         </div>
 
@@ -265,7 +265,7 @@ export function DaySummarySidebar({
         aria-labelledby="observed-totals-heading"
       >
         <div className={styles.sideCardHeader}>
-          <h2 id="observed-totals-heading">Observed</h2>
+          <h2 tabIndex={-1} id="observed-totals-heading">Observed</h2>
           {shortDate !== null && <span className={styles.metaText}>{shortDate}</span>}
         </div>
 

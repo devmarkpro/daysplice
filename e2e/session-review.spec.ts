@@ -406,3 +406,30 @@ test("the current scale and report grouping survive edits that cross the default
     await fake.close();
   }
 });
+
+test("a fragmented phone day starts with its total and actual work", async ({ page }) => {
+  const fake = await noisyDay(3_000, 8);
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+      const sessions = page.getByRole("region", { name: "Day sessions" });
+      const first = sessions.getByRole("listitem").first();
+      await expect(first).toBeVisible();
+      expect(await first.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(320);
+      expect(await sessions.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      const total = page.getByRole("button", { name: /Edited active time/ });
+      await expect(total).toBeInViewport();
+      await expect(total).toContainText(await page.getByTestId("edited-active-total").innerText());
+      await total.press("Enter");
+      await expect(page.locator("#edited-totals-heading")).toBeFocused();
+      await expect(page.locator("#edited-totals-heading")).toBeInViewport();
+      await expect(page.locator("body")).not.toContainText("Private draft");
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+  }
+});

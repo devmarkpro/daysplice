@@ -103,6 +103,7 @@ test("Demo mode navigates Month, Quarter, Year, and Custom horizons with Back/Fo
       }, theme);
       await page.reload();
       for (const horizonName of ["Month", "Quarter", "Year", "Custom"] as const) {
+        if ((page.viewportSize()?.width ?? 0) <= 760) await button(page, "More").click();
         await button(page, horizonName).click();
         await expect(page.getByTestId("horizon-rollup-workspace")).toBeVisible();
         for (const width of [1440, 1024, 961, 390, 195]) {

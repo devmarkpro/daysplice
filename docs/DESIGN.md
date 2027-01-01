@@ -47,6 +47,27 @@ Label a useful refinement **Optional design suggestion** and explain which task 
 For example, if several controls compete with the active duration, suggest which secondary action to de-emphasize.
 Skip taste-only comments and keep suggestions separate from blockers.
 
+## Shared controls
+
+Compose `control` from `src/client/ui/SegmentedControl.module.css` for mutually exclusive choices.
+Keep the label, selection semantics and keyboard handling in the consuming view.
+Use `aria-pressed` for grouped buttons and `aria-selected` for tabs.
+Check the working appearance at `/design/controls` with `npm run dev:client`.
+The development gallery uses local controls without a service connection and shares the app’s saved appearance.
+Keep the fixed `/design` snapshots independent.
+
+## Busy phone check
+
+Open Day on a phone and keep the date, active total, basis and first activity in reach.
+Tap the total to focus the matching breakdown below the list.
+Show the full day total even while filtering and label matching time separately.
+Keep Day, Week and Reports visible and put longer ranges, device and organization tools in More.
+At high zoom or low height the navigation returns to the page flow so it cannot cover the workspace.
+
+After `npm run build`, run `npm run test:e2e -- -g 'fragmented phone|phone basis'`.
+The first check creates 3,000 synthetic captures with short gaps and verifies the first session starts within 320 CSS pixels at 390 by 844.
+The second checks keyboard focus, custom accent, navigation, filters and both themes in the demo.
+
 ## Review workspace
 
 The [desktop](images/review-workspace.webp) and [mobile](images/review-mobile.webp) screenshots use the synthetic demo.

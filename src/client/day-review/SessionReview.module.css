@@ -307,6 +307,7 @@
   }
 }
 @media (max-width: 620px) {
+  .heading { padding-block: var(--ds-space-1); }
   .icon {
     display: none;
   }

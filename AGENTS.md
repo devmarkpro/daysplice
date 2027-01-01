@@ -53,6 +53,10 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 ## Product consistency
 
+- Look for existing patterns under `src/client/ui/` and in the working views before adding a control.
+  Use UI Pro for alternatives and record adopted decisions in `docs/DESIGN.md` and `src/client/styles/tokens.css`.
+  Preview shared controls at `/design/controls` in development and test the working views with the synthetic [busy phone check](docs/DESIGN.md#busy-phone-check).
+
 - For incremental UI work, follow [Daybreak](docs/DESIGN.md#daybreak) and its design review guidance before choosing a visual treatment.
   Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.
   Compare the affected `/demo` views in light and dark modes at desktop and phone widths, including a saved custom accent.

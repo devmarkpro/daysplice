@@ -712,3 +712,125 @@ for (const activation of ["click", "unfocused tap"] as const) {
     }
   });
 }
+
+test("phone basis, filters and keyboard selection carry across Daybreak views", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  const upstream: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) upstream.push(request.url());
+  });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem("daysplice.appearance.v1", JSON.stringify({
+      accent: "#8040bc", mode: "system", density: "comfortable",
+    })));
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+      const select = async (group: RegExp, name: string) => {
+        const choice = page.getByRole("group", { name: group }).getByRole("button", { name, exact: true });
+        await choice.press("Enter");
+        await expect(choice).toHaveAttribute("aria-pressed", "true");
+        await expect(choice).toBeFocused();
+        await expect(choice).toHaveCSS("outline-style", "solid");
+        const selected = await choice.evaluate((el) => getComputedStyle(el).color);
+        expect(selected).toBe(await page.getByTestId("demo-badge").evaluate((el) => getComputedStyle(el).color));
+        await choice.hover();
+        await expect(choice).toHaveCSS("color", selected);
+      };
+      await select(/^Timeline view$/, "Observed");
+      await expect(page.getByRole("button", { name: /Observed active time/ })).toContainText(
+        await page.getByTestId("observed-active-total").innerText(),
+      );
+      await button(page, "Filters").click();
+      await page.getByLabel("Filter by project").selectOption("proj-atlas");
+      await button(page, "Filters (active)").click();
+      await expect(page.getByLabel("Filter by project")).toBeHidden();
+      await expect(page.getByTestId("organization-filter-summary")).toBeVisible();
+      await expect(page.getByRole("button", { name: /Observed active time/ })).toContainText(
+        await page.getByTestId("observed-active-total").innerText(),
+      );
+      await button(page, "More").press("Enter");
+      await expect(page.getByLabel("Device", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button(page, "More")).toBeFocused();
+      await button(page, "More").click();
+      await page.setViewportSize({ width: 1024, height: 844 });
+      await expect(button(page, "Month")).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(button(page, "More")).toHaveAttribute("aria-expanded", "false");
+      await button(page, "More").click();
+      await button(page, "Month").click();
+      await expect(page).toHaveURL(/\/demo\/month\/2026-03\?basis=observed&project=proj-atlas$/);
+      await expect(button(page, "More")).toHaveAttribute("aria-current", "true");
+      await select(/display mode$/, "Table only");
+      await button(page, "Reports").click();
+      await select(/^Report presentation$/, "Table only");
+    }
+    expect(upstream).toEqual([]);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("phone navigation opens reports and tools at the top from deep in Day", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+    await page.getByRole("button", { name: /Edited active time/ }).click();
+    const offset = await page.evaluate(() => window.scrollY);
+    expect(offset).toBeGreaterThan(800);
+    for (const tool of ["Projects & categories", "Rules", "Agent approvals"]) {
+      await button(page, "More").click();
+      await button(page, tool).click();
+      await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+      await button(page, tool === "Projects & categories" ? "Done" : "Close").click();
+      await expect(button(page, "More")).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+    }
+    await button(page, "Reports").click();
+    await expect(page.getByRole("heading", { level: 1, name: /Reports/ })).toBeInViewport();
+    await page.getByLabel("Report sections").getByRole("link", { name: "Breakdown" }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+    await button(page, "More").click();
+    await button(page, "Rules").click();
+    const panel = page.getByTestId("rules-editor-panel");
+    await expect(panel.getByRole("heading", { name: "Assignment rules" })).toBeInViewport();
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(button(page, "More")).toBeFocused();
+    await button(page, "Day").click();
+    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("phone navigation leaves room for the final link and yields at high zoom", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+    await expect(page.getByRole("heading", { name: "Timeline", exact: true })).toBeAttached();
+    const nav = page.getByRole("group", { name: "Calendar range" });
+    await expect(nav).toHaveCSS("position", "fixed");
+    await button(page, "More").press("Enter");
+    await button(page, "Close").press("Enter");
+    await expect(button(page, "More")).toBeFocused();
+    const last = page.getByRole("link", { name: "Design showcase" });
+    await last.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(last).toBeFocused();
+    expect(await last.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+      await nav.evaluate((el) => el.getBoundingClientRect().top),
+    );
+    for (const size of [{ width: 390, height: 440 }, { width: 320, height: 844 }]) {
+      await page.setViewportSize(size);
+      await expect(nav).toHaveCSS("position", "static");
+    }
+  } finally {
+    await server.stop();
+  }
+});

@@ -265,6 +265,8 @@
   --ds-wordmark-size: 21px;
   --ds-small-icon: 15px;
   --ds-masthead-height: 68px;
+  --ds-phone-nav-target: 48px;
+  --ds-phone-nav-space: calc(var(--ds-phone-nav-target) + var(--ds-space-5) + env(safe-area-inset-bottom));
   --ds-coverage-size: 68px;
   --ds-indicator-size: 3px;
   --ds-timeline-min-height: 280px;
