@@ -383,6 +383,8 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     await button(page, "Apply ruleset to all history").click();
     await request;
     await panel.dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await expect(panel).toBeVisible();
     await expect(button(page, "Close")).toBeDisabled();
     await expect(panel.getByLabel("Preview from")).toBeDisabled();
@@ -391,6 +393,10 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     await expect(panel.getByRole("alert")).toBeVisible();
     await expect(card.getByLabel("Rule name")).toHaveValue("Review work");
     await expect(button(page, "Close")).toBeEnabled();
+    await button(page, "Close").click();
+    await expect(button(page, "Keep editing")).toBeFocused();
+    await button(page, "Discard changes").click();
+    await expect(panel).toHaveCount(0);
   } finally {
     response.resolve(undefined);
     await server.stop();

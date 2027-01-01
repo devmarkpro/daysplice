@@ -119,6 +119,7 @@ function CatalogSection({
   const inputId = useId();
   const [newName, setNewName] = useState("");
   const [newColor, setNewColor] = useState<OrganizationColorV1>(defaultColor);
+  const [savedColor, setSavedColor] = useState<OrganizationColorV1>(defaultColor);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<OrganizationColorV1>(defaultColor);
@@ -126,7 +127,7 @@ function CatalogSection({
 
   const editing = items.find((item) => item.id === editingId);
   const changedRow = Boolean(editing && (editName !== editing.name || editColor !== editing.color));
-  const dirty = newName.trim() !== "" || changedRow;
+  const dirty = newName.trim() !== "" || newColor !== savedColor || changedRow;
   const { requestClose: cancelRename, confirmation: discardRename } = useToolDismiss(
     changedRow, isMutating, () => setEditingId(null),
   );
@@ -144,6 +145,7 @@ function CatalogSection({
     const ok = await onCreate({ name: trimmed, color: newColor });
     if (ok) {
       setNewName("");
+      setSavedColor(newColor);
     }
   }
 

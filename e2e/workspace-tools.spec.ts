@@ -133,3 +133,26 @@ test("Escape protects a changed rename and Back keeps the catalog on its origina
     await server.stop();
   }
 });
+
+test("a new project color is a draft until creation succeeds", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+    await button(page, "Projects & categories").click();
+    const indigo = page.getByRole("group", { name: "Color for new project" }).getByRole("button", { name: "Indigo" });
+    await indigo.click();
+    await button(page, "Done").click();
+    await button(page, "Keep editing").click();
+    await expect(indigo).toHaveAttribute("aria-pressed", "true");
+    const name = page.getByLabel("New project name");
+    await name.fill("Sketchbook");
+    await button(page, "Add project").click();
+    await expect(name).toHaveValue("");
+    await expect(button(page, "Edit Sketchbook")).toBeVisible();
+    await expect(indigo).toHaveAttribute("aria-pressed", "true");
+    await button(page, "Done").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await server.stop();
+  }
+});
