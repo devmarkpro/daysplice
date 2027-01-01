@@ -58,8 +58,9 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
     );
 
     const revisions = parseRevisionsResponseV1(readFixture("edit-revisions.v1.json").json);
-    expect(revisions.currentRevision).toBe(2);
-    expect(revisions.revisions).toHaveLength(2);
+    expect(revisions.currentRevision).toBe(3);
+    expect(revisions.revisions).toHaveLength(3);
+    expect(revisions.revisions[0]).toMatchObject({ actorKind: "autopilot", operation: "autopilot-apply", autopilotRunId: "31dae7f2-55cf-4279-99f0-86bec76420e7" });
     expect(parseRevisionsResponseV1(JSON.parse(JSON.stringify(revisions)))).toEqual(revisions);
 
     const conflict = parseEntryConflictResponseV1(readFixture("entry-conflict.v1.json").json);

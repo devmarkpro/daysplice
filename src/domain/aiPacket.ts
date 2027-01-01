@@ -40,6 +40,7 @@ export function disclosureFor(policy: AiDisclosurePolicyV1, feature: AiFeatureId
   }
   return {
     ...fields,
+    workBlockLabels: feature !== "autopilot" && fields.workBlockLabels,
     privateNotes: policy.featureOverrides[feature]?.privateNotes === true,
     minimizedUrlPaths: fields.siteDomains && fields.minimizedUrlPaths,
     rulePatterns: feature === "classify-rules" && fields.rulePatterns,
@@ -146,6 +147,7 @@ function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
 }
 
 interface Chapter {
+  canTitle: boolean;
   unassigned: ("project" | "category")[];
   manualExample: boolean;
   distractions: number;
@@ -173,6 +175,7 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
     return id && spans.every((span) => span[key] === id) ? filter.safe(names.get(id) ?? "", 120) || null : null;
   };
   const chapter: Chapter = {
+    canTitle: !block?.label.trim() && first.kind !== "manual-entry",
     unassigned: [], manualExample: false,
     distractions: 0,
     kind: block ? "work-block" : first.kind === "manual-entry" ? "manual-entry" : "session",
@@ -266,7 +269,7 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
     }
   }
   const catalog: { id: string; name: string; localId: string }[] = [];
-  if (input.feature === "classify-rules") {
+  if (input.feature === "classify-rules" || input.feature === "autopilot") {
     for (const [items, prefix] of [[fields.projects ? input.projects : [], "p"], [fields.categories ? input.categories : [], "c"]] as const) {
       let i = 0;
       for (const item of items) {
@@ -289,7 +292,7 @@ export function buildAiPacket(input: AiPacketInput): {
   const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
   const fields = disclosureFor(policy, feature);
   const { chapters, localDates, counts, catalog, visible } = collectChapters(input, fields);
-  const classify = feature === "classify-rules";
+  const classify = feature === "classify-rules" || feature === "autopilot";
   const choices = new Map(catalog.map((c) => [c.id, c.localId]));
   const visibleCatalog: { id: string; name: string }[] = [];
   let catalogBytes = 0;
@@ -360,6 +363,7 @@ export function buildAiPacket(input: AiPacketInput): {
         ...(note ? { note } : {}),
         ...(detailed && patterns.size ? { rulePatterns: [...patterns] } : {}),
         ...(classify ? { unassigned: chapter.unassigned, manualExample: chapter.manualExample } : {}),
+        ...(feature === "autopilot" ? { canTitle: chapter.canTitle } : {}),
       });
     }
     const packet: AiPacketV1 = { schemaVersion: 1, feature, deviceLabel: "Device A", basis, reportingTimeZone,

@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { autopilotPaths, autoTriggerResponse, type RunAutopilot } from "../contracts/autopilot.ts";
 import {
   DEVICES_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
@@ -74,6 +75,20 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
     reader.releaseLock();
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+export async function triggerAutopilot(url: string, token: string, action: "runs" | "status" | "pause" | "resume", timeout: number, input?: RunAutopilot) {
+  const base = assertCliLoopbackUrl(url);
+  if (new URL(base).pathname !== "/") throw new Error("Use the loopback service origin without a path.");
+  const response = await fetch(`${new URL(base).origin}${autopilotPaths[action]}`, {
+    method: action === "status" ? "GET" : "POST", redirect: "error", signal: AbortSignal.timeout(timeout),
+    headers: { origin: new URL(base).origin, authorization: `Bearer ${token}`, accept: "application/json", ...(input ? { "content-type": "application/json" } : {}) },
+    ...(input ? { body: JSON.stringify(input) } : {}),
+  }).catch(() => null);
+  if (!response) return null;
+  const text = await readBoundedText(response, MAX_CLI_HTTP_RESPONSE_BYTES);
+  if (!response.ok) throw new Error(`Autopilot request rejected (HTTP ${response.status}). Check your trigger file and date.`);
+  return autoTriggerResponse.parse(JSON.parse(text));
 }
 
 async function fetchLoopbackJson(url: string, timeoutMs: number): Promise<unknown> {

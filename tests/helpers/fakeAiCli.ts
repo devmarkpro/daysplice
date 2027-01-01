@@ -11,6 +11,7 @@ export type FakeAiCliScenario =
   | "session-titles"
   | "classify-rules"
   | "narrative"
+  | "autopilot"
   | "hang"
   | "crash"
   | "garbage"
@@ -278,6 +279,20 @@ function emitProviderToolUse() {
       const message = "The selected model is not supported when using this account. " + CFG.secretSentinel;
       process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message } }) + "\\n");
       process.exitCode = 1;
+      break;
+    }
+    case "autopilot": {
+      if (stdin.includes("Summarize where")) {
+        emitProviderSuccess({ highlights: [{ text: "Active time totaled {f1}.", citation: "period" }], suggestions: [] });
+      } else if (stdin.includes("Activity: ")) {
+        const first = JSON.parse(stdin.split("Activity: ").at(-1)).sessions[0];
+        emitProviderSuccess({ highlights: [{ text: "Revised a draft for {" + first.durationFactId + "}.", citations: [first.handle] }], distractions: [], nextFocus: [], blockerSources: [] });
+      } else {
+        const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
+        if (stdin.includes("Synthetic private title") || stdin.includes("Review design notes")) throw new Error("Unexpected disclosure");
+        const anomaly = fs.existsSync(__filename + ".anomaly");
+        emitProviderSuccess({ titles: packet.sessions.filter((s) => s.canTitle).map((s) => ({ handle: anomaly ? "unknown" : s.handle, title: "Review design notes" })), assignments: [], rules: [] });
+      }
       break;
     }
     case "narrative": {

@@ -1,6 +1,7 @@
 import { assertNoCliSecretFlags } from "../mcp/index.ts";
 import { getPackageVersion } from "../server/config.ts";
 import { runAiDoctorCommand, runAiSetupCommand } from "./commands/ai.ts";
+import { runAutopilotCommand } from "./commands/autopilot.ts";
 import { runCompletionCommand } from "./commands/completion.ts";
 import {
   runConfigGetCommand,
@@ -114,6 +115,12 @@ function dispatchHandler(
       return runAiDoctorCommand(options, io);
     case "ai.setup":
       return runAiSetupCommand(options, io);
+    case "ai.autopilot.run":
+    case "ai.autopilot.pause":
+    case "ai.autopilot.resume":
+    case "ai.autopilot.status":
+    case "ai.autopilot.token":
+      return runAutopilotCommand(handlerId, options, io);
     case "mcp.serve":
       return runMcpServeCommand(options, rawArgv, io);
     case "mcp.token.create":

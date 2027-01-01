@@ -16,11 +16,11 @@ export interface TitleTarget {
   targetFingerprint: string;
 }
 
-export function titleCandidates(edited: ReconstructedEditedTimeline, workBlocks: readonly CapturedWorkBlock[], date: string) {
+export function titleCandidates(edited: ReconstructedEditedTimeline, workBlocks: readonly CapturedWorkBlock[], date: string, includeLabeled = false) {
   const groups = reviewSessions(edited.spans, date, EMPTY_ORGANIZATION_FILTER, { workBlocks,
     observedSpans: edited.observed.spans, rangeStartMs: Date.parse(edited.rangeStart), rangeEndMs: Date.parse(edited.rangeEnd) });
   return groups.flatMap(({ block, members, totals, continuesBefore, continuesAfter }) => {
-    if (block?.label.trim() || block?.hidden || continuesBefore || continuesAfter || !totals.active ||
+    if ((!includeLabeled && block?.label.trim()) || block?.hidden || continuesBefore || continuesAfter || !totals.active ||
         members.some(({ span }) => span.kind === "manual-entry" || span.kind === "hidden" || (span.kind === "active" && span.privateBrowsing))) return [];
     const active = members.filter(({ span }) => span.kind === "active");
     const start = active[0]?.span.start;

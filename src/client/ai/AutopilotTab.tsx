@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import { aiDisplayProviderIdV1Schema } from "../../contracts/ai.ts";
+import { autopilotPreferences, type AutoCommand, type AutopilotPreferences, type AutopilotResponse, type AutopilotRun } from "../../contracts/autopilot.ts";
+import { standardPreferences } from "../../domain/autopilot.ts";
+import type { AiDataApi } from "./AiSettingsTabs.tsx";
+import styles from "../settings/SettingsView.module.css";
+import css from "./AiData.module.css";
+
+const labels = { titles: "Label completed sessions", assignments: "Assign unassigned time", rules: "Add up to two verified rules",
+  brief: "Write the Daily Brief", weekly: "Write the Weekly Review" };
+const secondary = styles.secondaryButton;
+const primary = styles.primaryButton;
+function counts(run: AutopilotRun) {
+  return `${run.labels} labels · ${run.assignments} assignments · ${run.rules} rules`;
+}
+
+export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
+  const [draft, setDraft] = useState<AutopilotPreferences>();
+  useEffect(() => { onDirtyChange(!!draft); }, [draft, onDirtyChange]);
+  const [pending, setPending] = useState<{ command: AutoCommand; data: AutopilotResponse }>();
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [day, setDay] = useState(api.demo ? date ?? "2026-03-09" : "");
+  const data = api.autoStatus;
+  async function perform(command: AutoCommand) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const response = await api.autopilot(command);
+      setPending(response.pendingHash ? { command, data: response } : undefined);
+      if (!response.pendingHash) { setMessage(response.message); setDraft(undefined); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Refresh Autopilot and try again."); }
+    finally { setBusy(false); }
+  }
+  if (!data) return <div className={css.panel}><p role="status">{error || "Checking Autopilot settings…"}</p>
+    <button className={secondary} disabled={busy} onClick={() => void perform({ action: "status" })}>Refresh</button></div>;
+  const { settings, runs } = data;
+  const { state, preferences, revision } = settings;
+  async function configure(full: boolean) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const provider = aiDisplayProviderIdV1Schema.safeParse(await api.autoProvider());
+      if (!provider.success) throw new Error("Choose and enable a provider in Providers first.");
+      const deviceId = await api.autoDevice();
+      setDraft(!full && preferences ? { ...preferences, providerId: provider.data, deviceId } : standardPreferences(deviceId, provider.data, full));
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load your provider."); }
+    finally { setBusy(false); }
+  }
+  const prefs = draft ?? preferences;
+  const preview = pending?.data.preview;
+  const rollback = pending?.command.action === "rollback";
+  function confirm() {
+    if (!pending?.data.pendingHash) return;
+    const { command, data: { pendingHash: hash } } = pending;
+    if (command.action === "settings") void perform({ ...command, input: { ...command.input, consentHash: hash } });
+    if (command.action === "run") void perform({ ...command, input: { ...command.input, confirm: hash } });
+    if (command.action === "rollback") void perform({ ...command, input: { ...command.input, confirm: hash } });
+  }
+  return <div className={css.panel}>
+    <h3>Autopilot · {state}</h3>
+    <p>Organize completed work automatically. Turning it off keeps earlier changes. You can still undo a run.</p>
+    {api.demo && <p>Demo uses invented sessions. Scheduled runs require the local service.</p>}
+    {error && <div className={styles.errorBanner} role="alert">{error}</div>}
+    <div role="status">{busy ? "Working…" : message || (data.message.startsWith("Paused.") ? data.message : "")}</div>
+    <fieldset className={css.panel} disabled={busy}>
+      {!pending && !draft && <>
+        <div className={css.line}>
+          <button className={state === "off" ? primary : secondary} onClick={() => void configure(false)}>{preferences ? "Change settings" : "Set up Autopilot"}</button>
+          <button className={secondary} onClick={() => void configure(true)}>Full Autopilot preset</button>
+          {preferences && <><button className={secondary} onClick={() => void perform({ action: state === "paused" ? "resume" : "pause" })}>{state === "paused" ? "Resume" : "Pause"}</button>
+            <button className={secondary} onClick={() => void perform({ action: "settings", input: { expectedRevision: revision, preferences: null } })}>Turn off</button></>}
+        </div>
+        {state === "active" && <div className={css.preview}>
+          <h4>{settings.firstRun ? "Preview your first run" : "Run on demand"}</h4>
+          <p>{preferences?.providerId} · {preferences?.deviceId}. {settings.firstRun ? "Preview before applying changes." : "Runs apply approved changes automatically."}</p>
+          <label>Day (blank for yesterday)<input type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label>
+          <div className={css.line}><button className={primary} onClick={() => void perform({ action: "run", input: { date: day || "yesterday" } })}>
+            {settings.firstRun ? "Preview first run" : "Run Autopilot"}</button>
+            {api.demo && <button className={secondary} onClick={() => void perform({ action: "quarantine-demo" })}>Simulate quarantine</button>}</div>
+        </div>}
+      </>}
+      {draft && !pending && <>
+        <h4>Actions for {draft.deviceId} · {draft.providerId}</h4>
+        <div className={css.fields}>{(Object.keys(labels) as (keyof typeof labels)[]).map((key) => <label key={key} className={css.check}>
+          <input type="checkbox" checked={draft.actions[key]} onChange={(e) => setDraft({ ...draft, actions: { ...draft.actions, [key]: e.target.checked } })} />{labels[key]}</label>)}</div>
+        <h4>Data and schedule</h4>
+        <div className={css.fields}>{([['fullContext', 'Full context: cleaned titles and URL paths'], ['privateNotes', 'Include private notes'], ['onOpen', 'Yesterday when Daysplice opens'], ['nightly', 'Yesterday every night']] as const).map(([key, label]) =>
+          <label key={key} className={css.check}><input type="checkbox" checked={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
+        <div className={css.grid}>
+          {draft.nightly && <label>Nightly time (reporting zone)<input type="time" value={draft.at} onChange={(e) => setDraft({ ...draft, at: e.target.value })} /></label>}
+          <label>Completed sessions<select value={draft.periodicMinutes} onChange={(e) => setDraft({ ...draft, periodicMinutes: Number(e.target.value) as AutopilotPreferences["periodicMinutes"] })}>
+            <option value="0">No periodic runs</option>{[30, 60, 120].map((m) => <option key={m} value={m}>Every {m} minutes</option>)}</select></label>
+          <label>Calls per day<input type="number" min={1} max={24} value={draft.callsPerDay} onChange={(e) => setDraft({ ...draft, callsPerDay: Number(e.target.value) })} /></label>
+          <label>KiB per day<input type="number" min={4} max={2048} value={draft.bytesPerDay / 1024} onChange={(e) => setDraft({ ...draft, bytesPerDay: Number(e.target.value) * 1024 })} /></label>
+        </div>
+        <div className={css.line}><button className={primary} onClick={() => {
+          if (!autopilotPreferences.safeParse(draft).success) { setError("Select an action, a valid time, 1–24 calls and 4–2048 KiB."); return; }
+          void perform({ action: "settings", input: { expectedRevision: revision, preferences: draft } });
+        }}>Review permissions</button><button className={secondary} onClick={() => setDraft(undefined)}>Cancel</button></div>
+      </>}
+      {pending && <div className={css.preview}>
+        <h4>{rollback ? "Review rollback" : preview ? "What Autopilot would do" : "Allow automatic changes?"}</h4>
+        {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
+          <p>{prefs.providerId} on {prefs.deviceId}: {(Object.keys(labels) as (keyof typeof labels)[]).filter((k) => prefs.actions[k]).map((k) => labels[k]).join(" · ")}.</p>
+          <p>On demand{prefs.onOpen && ", on open"}{prefs.nightly && `, nightly at ${prefs.at}`}{!!prefs.periodicMinutes && `, every ${prefs.periodicMinutes} minutes`}. Up to {prefs.callsPerDay} calls and {prefs.bytesPerDay / 1024} KiB per day.</p>
+          <p>Shares durations, permitted times, apps, domains and catalog names{prefs.fullContext && ", cleaned window titles and minimized URL paths"}{prefs.privateNotes ? ", including private notes" : ", excluding private notes"}. Your CLI may send these to a hosted model.</p>
+          <p>Excludes private browsing, password managers and excluded activity. Never changes captured evidence, entries, notes or manual decisions. Review the first run before any edits.</p>
+        </>}
+        {preview && pending.data.details?.filter((detail) => detail.runId === preview.id && (!rollback || (pending.command.action === "rollback" &&
+          (!pending.command.input.itemIds || pending.command.input.itemIds.includes(detail.id))))).map((detail) => <p key={detail.id}>{detail.text}</p>)}
+        <div className={css.line}><button className={primary} onClick={confirm}>{rollback ? "Confirm rollback" : preview ? "Apply this run" : "Enable Autopilot"}</button>
+          <button className={secondary} onClick={() => setPending(undefined)}>Cancel</button></div>
+      </div>}
+      {!pending && !draft && runs.length > 0 && <><h4>Run history</h4>{runs.map((run) => <div key={run.id} className={css.preview}>
+        <strong>{run.date} · {run.status} · {run.trigger}</strong><p>{counts(run)} · {run.calls} calls</p>
+        {(run.reason || run.rejected > 0) && <p>Needs you: {run.reason ?? "check suggestions"} · {run.rejected} rejected</p>}
+        {run.status === "applied" && <><button className={secondary} onClick={() => void perform({ action: "rollback", id: run.id, input: {} })}>Undo this Autopilot run</button>
+          <details><summary>Review individual changes</summary>{run.items.map((item, i) => <div key={item.id} className={css.line}>
+            <span>{data.details?.find((d) => d.id === item.id && d.runId === run.id)?.text ?? `${item.kind} ${i + 1}`}</span>
+            {item.reverted ? <span>Reverted</span> : <button className={secondary} onClick={() => void perform({ action: "rollback", id: run.id, input: { itemIds: [item.id] } })}>Revert {item.kind} {i + 1}</button>}</div>)}</details></>}
+      </div>)}</>}
+    </fieldset>
+  </div>;
+}

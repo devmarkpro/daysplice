@@ -50,6 +50,7 @@ import {
 } from "./repository.ts";
 
 export interface RevisionSnapshot {
+  readonly beforeOwners?: readonly { kind: "label" | "rule" | "assignment"; id: string; runId: string }[];
   readonly beforeEntries: readonly SavedTimelineEntry[];
   readonly afterEntries: readonly SavedTimelineEntry[];
   readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];

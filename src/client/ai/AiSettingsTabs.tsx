@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { DayReviewController, TimelineViewBasis } from "../day-review/useDayReview.ts";
 import { AiDataPolicyTab } from "./AiDataPolicyTab.tsx";
 import { AiHistoryTab } from "./AiHistoryTab.tsx";
+import { AutopilotTab } from "./AutopilotTab.tsx";
 import css from "./AiData.module.css";
 
-const tabs = ["Providers", "Data", "History", "MCP"] as const;
+const tabs = ["Providers", "Data", "Autopilot", "History", "MCP"] as const;
 export type AiDataApi = DayReviewController["aiData"];
 
 export function AiSettingsTabs({ api, date, basis, providers, children, onDirtyChange }: {
@@ -17,6 +18,9 @@ export function AiSettingsTabs({ api, date, basis, providers, children, onDirtyC
 }) {
   const [active, setActive] = useState(0);
   const [openedData, setOpenedData] = useState(false);
+  const [policyDirty, setPolicyDirty] = useState(false);
+  const [autoDirty, setAutoDirty] = useState(false);
+  useEffect(() => { onDirtyChange(policyDirty || autoDirty); }, [policyDirty, autoDirty, onDirtyChange]);
   const [previewEpoch, setPreviewEpoch] = useState(0);
   if (!api) return <>{providers}{children}</>;
   function select(index: number) {
@@ -25,8 +29,9 @@ export function AiSettingsTabs({ api, date, basis, providers, children, onDirtyC
     if (index === 1) setOpenedData(true);
   }
   const panels = [providers,
-    openedData && <AiDataPolicyTab key="data" api={api} date={date} basis={basis} previewEpoch={previewEpoch} onDirtyChange={onDirtyChange} />,
-    active === 2 && <AiHistoryTab key="history" api={api} />, children];
+    openedData && <AiDataPolicyTab key="data" api={api} date={date} basis={basis} previewEpoch={previewEpoch} onDirtyChange={setPolicyDirty} />,
+    <AutopilotTab key="autopilot" api={api} date={date} onDirtyChange={setAutoDirty} />,
+    active === 3 && <AiHistoryTab key="history" api={api} />, children];
   return <>
     <div role="tablist" aria-label="AI and MCP settings" className={css.modeSwitch}>
       {tabs.map((label, index) => <button type="button" key={label} id={`ai-tab-${label}`}

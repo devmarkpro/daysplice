@@ -1,3 +1,4 @@
+import { autopilotPaths } from "../../contracts/autopilot.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../../contracts/aiBrief.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../../contracts/aiAssignments.ts";
@@ -62,6 +63,7 @@ const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
   [AI_TITLES_REVIEW_PATH, AI_TITLES_REVIEW_PATH],
   [AI_GENERATE_BRIEF_PATH, AI_GENERATE_BRIEF_PATH],
   [AI_POLICY_ENDPOINT_PATH, AI_POLICY_ENDPOINT_PATH],
+  ...Object.values(autopilotPaths).map((path) => [path, path] as const),
   [AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH],
   [AI_PACKETS_VERIFY_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH],
   [AI_RUNS_ENDPOINT_PATH, AI_RUNS_ENDPOINT_PATH],
@@ -125,6 +127,7 @@ function normalizeBaseUrl(baseUrl: string): string {
 }
 
 function resolveAllowedPathname(rawPath: string): string {
+  if (/^\/api\/v1\/ai\/autopilot\/runs\/[a-f0-9-]{36}\/rollback$/.test(rawPath)) return rawPath;
   const staticMatch = STATIC_API_PATHS.get(rawPath);
   if (staticMatch !== undefined) {
     return staticMatch;

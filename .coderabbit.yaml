@@ -60,6 +60,11 @@ reviews:
         - Skips lookup-pinned DNS or redirect SSRF IP checks (`isPrivateIpAddress`), follows unbounded redirects, omits the shared 5-second deadline or 64 KiB cap, or accepts raw SVG or payloads failing binary raster magic-byte validation (`detectAllowedRasterIconMime`).
         - Writes outside owner-only `<dataDir>/icon-cache/` (`0700`/`0600`), follows symlinks, skips strict LRU eviction (500 entries / 25 MiB), or caches URLs, window titles, or notes.
         - Spawns a shell (`shell: true`) during local OS app icon extraction.
+    - path: "{src/server/ai/autopilot/**,src/server/routes/autopilot.ts,src/server/storage/autopilotStorage.ts,src/shared/autopilot.ts,src/domain/autopilot.ts,src/cli/commands/autopilot.ts}"
+      instructions: |
+        Check standing consent before provider calls and writes. Require a first preview and a fresh scope, hard limits and private activity exclusions.
+        Keep manual edits intact during apply and selective rollback. Verify composite Undo and provenance on both repositories.
+        Trigger tokens only allow run, status, pause and resume. Keep packet and output text out of run history and CLI responses.
     - path: "src/server/ai/**"
       instructions: |
         This is the isolated Bring-your-own local AI CLI provider runtime (`claude`, `codex`, `agy`, `opencode`). ESLint restricts `node:child_process` strictly to `src/server/ai/process.ts`.

@@ -317,6 +317,11 @@ Keep **Title my day** beside the session count on Edited Day. Use a short sugges
 Put the summary and batch checkboxes in the review panel. The inline title and the panel share one edit so the person can switch between them.
 Mark stale items **Out of date** and keep dismissal available. Use the existing timeline Undo for the whole selection.
 
+## Autopilot
+
+Keep setup, the first preview and run history in the AI settings tab. Show the provider, device and limits beside the confirmation. The header offers Pause while active.
+Use the shared AI panel, wrapping action rows and touch targets. Keep individual changes in a disclosure so long runs stay readable on a phone. Mark generated labels in the session header and show rejected runs in the review queue.
+
 ## Daily brief
 
 Open the Assistant from the Edited day total, where people already check the time they spent.

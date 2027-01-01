@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { AutoCommand, AutopilotResponse } from "../../contracts/autopilot.ts";
 import { DEFAULT_ICON_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
   AiPacketPreviewRequestV1, VerifyAiPacketRequestV1, PutAiDisclosurePolicyRequestV1,
@@ -147,6 +148,11 @@ interface MutationCallbacks {
 
 export interface DayReviewController {
   readonly aiData: {
+    demo: boolean;
+    autoDevice: () => Promise<string>;
+    autopilot: (command: AutoCommand, signal?: AbortSignal) => Promise<AutopilotResponse>;
+    autoStatus: AutopilotResponse | null;
+    autoProvider: () => Promise<string | null>;
     readNarrative: (scope: Parameters<DayspliceClient["readNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readNarrative"]>;
     generateNarrative: (input: Parameters<DayspliceClient["generateNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateNarrative"]>;
     readAssignments: (scope: Parameters<DayspliceClient["readAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readAssignments"]>;
@@ -1759,7 +1765,40 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
-  const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+  const [autoState, setAutoState] = useState<{ client: DayspliceClient; result: AutopilotResponse }>();
+  const autoStatus = autoState?.client === activeClient ? autoState.result : null;
+  const autoRequest = useRef(0);
+  const autoWrite = useRef(0);
+  const autopilot = useCallback(async (command: AutoCommand, signal?: AbortSignal) => {
+    const ticket = ++autoRequest.current;
+    if (command.action !== "status") autoWrite.current++;
+    const result = await runWithCsrfRetry((csrf) => activeClient.autopilot(command, csrf, signal), signal)
+      .finally(() => { if (command.action !== "status") autoWrite.current--; });
+    if (!result.pendingHash && (command.action === "run" || command.action === "rollback")) setMutationRefresh((v) => v + 1);
+    if (!signal?.aborted && ticket === autoRequest.current) {
+      setAutoState((old) => old?.client === activeClient && JSON.stringify(old.result) === JSON.stringify(result) ? old : { client: activeClient, result });
+      if (command.action !== "status" && !result.pendingHash) {
+        if (result.message) announce(result.message);
+      }
+    }
+    return result;
+  }, [activeClient, runWithCsrfRetry, announce]);
+  useEffect(() => {
+    const controller = new AbortController();
+    if (health.status !== "ready") return;
+    const refresh = () => { if (!autoWrite.current) void autopilot({ action: "status" }, controller.signal).catch(() => undefined); };
+    refresh();
+    const interval = mode === "live" ? setInterval(refresh, 60000) : undefined;
+    return () => { controller.abort(); clearInterval(interval); };
+  }, [autopilot, mutationRefresh, mode, health.status]);
+  const aiActions = useMemo<Omit<DayReviewController["aiData"], "autoStatus">>(() => ({
+    demo: mode === "demo", autopilot,
+    async autoDevice() {
+      const deviceId = selectedDeviceId ?? chooseDefaultDeviceId((await activeClient.getDevices()).devices, preferred);
+      if (!deviceId) throw new Error("Connect a device before enabling Autopilot.");
+      return deviceId;
+    },
+    autoProvider: async () => mode === "demo" ? "demo" : (await runWithCsrfRetry(() => activeClient.getAiProviders())).settings.activeProvider,
     readNarrative: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readNarrative(scope, csrf, signal), signal),
     generateNarrative: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateNarrative(input, csrf, signal), signal),
     readAssignments: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readAssignments(scope, csrf, signal), signal),
@@ -1801,7 +1840,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     verify: (input) => runWithCsrfRetry((csrf) => activeClient.verifyAiPacket(input, csrf)),
     history: (signal) => runWithCsrfRetry(() => activeClient.getAiRuns(signal), signal),
     forget: () => runWithCsrfRetry((csrf) => activeClient.clearAiRuns(csrf)),
-  }), [activeClient, preferred, selectedDeviceId, runWithCsrfRetry, announce]);
+  }), [activeClient, preferred, selectedDeviceId, runWithCsrfRetry, announce, mode, autopilot]);
+  const aiData = useMemo(() => ({ ...aiActions, autoStatus }), [aiActions, autoStatus]);
 
   const previewRules = useCallback(
     (request: PreviewRulesRequestV1, signal?: AbortSignal): Promise<RulesPreviewResponseV1> =>

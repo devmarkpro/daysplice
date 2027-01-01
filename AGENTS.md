@@ -7,6 +7,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 ## Commands
 
 - `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
+- `daysplice ai autopilot token create` registers a trigger file. Use `daysplice ai autopilot run|status|pause|resume` with the running service.
 - `npm run build` builds the Vite client (`dist/client`), TypeScript server (`dist/server`), standalone stdio MCP server (`dist/mcp`), and `daysplice` CLI (`dist/cli`).
 - `npm run build:sea` bundles `src/cli/main.ts` with Vite and builds a self-contained zero-Node Node 26 SEA executable (`dist/sea/daysplice` / `dist/sea/daysplice.exe` + `.sha256`) with `dist/client` embedded in memory via `node:sea` (ad-hoc signed on macOS).
 - `npm run verify:sea` verifies the built SEA executable with `node` removed from `PATH` across CLI commands, embedded web UI routes, authenticated `node:sqlite` edits, `status`, and real stdio `mcp serve`.
@@ -88,4 +89,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles and assignment suggestions.
 - Narrative reviews reuse the report rollup reader and send aggregates only. Verify citations and typed metrics against the preview.
   Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/AI.md` for the UI routes.
+- Autopilot runs through `src/server/ai/autopilot/`. Keep standing consent, the first preview, per-call budgets and the final revision check.
+  Migration 009 records ownership and one composite revision. Test rollback after a manual edit on both repositories.
+  `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/CLI.md` for command syntax.
+  Use `fixtures/contracts/autopilot-*.v1.json` for synthetic settings, runs and organize output.
 - Preserve the portability boundaries in docs/STACK.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.

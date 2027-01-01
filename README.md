@@ -11,6 +11,12 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Organize completed work
+
+[Autopilot](docs/AI.md#autopilot) starts off. In **Settings → AI & MCP → Autopilot**, choose the actions and schedule, then preview the first run.
+Use **Pause** to stop future work or **Undo this Autopilot run** to revert untouched changes. Try it offline at `/demo/settings`.
+For scheduled scripts, provision a trigger file with `daysplice ai autopilot token create` and run `daysplice ai autopilot run --date yesterday --json` against the running service.
+
 ## Review a period
 
 Open **Reports → Narrative** or **Narrative review** on a weekly or longer view. Preview the aggregates, generate the review and follow its citations.

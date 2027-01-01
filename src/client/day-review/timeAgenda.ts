@@ -18,6 +18,8 @@ export type AgendaSource = {
   readonly timeline: EditedTimelineResponseV1;
   readonly triggerRef: Ref<HTMLButtonElement>;
   readonly pending: number;
+  readonly autopilot?: readonly { source: "autopilot"; date: string; rejected: number }[];
+  readonly onAutopilot?: () => void;
   readonly onApprovals: () => void;
   readonly onSession: (start: string) => void;
   readonly busy: boolean;

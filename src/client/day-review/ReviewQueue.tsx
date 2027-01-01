@@ -100,6 +100,9 @@ export function ReviewQueue({ source, close, days }: QueueProps & { readonly day
           <span>Pending proposals · All devices</span><strong>{source.pending}</strong><DayReviewIcon name="right" />
         </button>
       )}
+      {!!source.autopilot?.length && <button type="button" className={css.reason} disabled={source.busy} onClick={() => { close(); source.onAutopilot?.(); }}>
+        <span>Needs you · Settings → Autopilot</span><strong>{source.autopilot.length} runs</strong><DayReviewIcon name="right" />
+      </button>}
       {groups.length === 0 && <p role="status">No matching intervals to review. Try another date or filter.</p>}
       {groups.map(({ reason, items, durationMs }) => {
         const open = selected === reason;

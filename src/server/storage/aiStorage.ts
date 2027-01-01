@@ -7,6 +7,7 @@ import { narrativeArtifactSchema } from "../../contracts/aiNarrative.ts";
 import type { NarrativeKey } from "../../shared/narrative.ts";
 
 interface AiBackend {
+  withdrawn(runId: string): boolean;
   getNarrative(key: NarrativeKey): string | undefined;
   saveNarrative(key: NarrativeKey, artifact: string): void;
   getBrief(key: BriefKey): string | undefined;
@@ -27,7 +28,8 @@ export function createAiStorage(backend: AiBackend, transaction: <T>(fn: () => T
     getAiPolicy,
     getNarrative(key) {
       const json = backend.getNarrative(key);
-      return json === undefined ? null : narrativeArtifactSchema.parse(JSON.parse(json));
+      const parsed = json === undefined ? null : narrativeArtifactSchema.parse(JSON.parse(json));
+      return parsed && !backend.withdrawn(parsed.runId) ? parsed : null;
     },
     saveNarrative: (key, artifact, run) => transaction(() => {
       const json = JSON.stringify(narrativeArtifactSchema.parse(artifact));
@@ -38,7 +40,8 @@ export function createAiStorage(backend: AiBackend, transaction: <T>(fn: () => T
     }),
     getBrief(key) {
       const json = backend.getBrief(key);
-      return json === undefined ? null : briefArtifactV1Schema.parse(JSON.parse(json));
+      const parsed = json === undefined ? null : briefArtifactV1Schema.parse(JSON.parse(json));
+      return parsed && !backend.withdrawn(parsed.runId) ? parsed : null;
     },
     saveBrief: (key, artifact, run) => transaction(() => {
       const json = JSON.stringify(briefArtifactV1Schema.parse(artifact));

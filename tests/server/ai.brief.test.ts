@@ -1,4 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes } from "node:crypto";
+import { autopilotPaths as paths, autopilotResponseSchema } from "../../src/contracts/autopilot.ts";
+import { standardPreferences } from "../../src/domain/autopilot.ts";
+import { triggerAutopilot } from "../../src/cli/httpClient.ts";
+import { createAutopilotRunner } from "../../src/server/ai/autopilot/runner.ts";
+import { createActivityWatchAdapter } from "../../src/server/activitywatch/index.ts";
+import { defaultAutopilot } from "../../src/domain/autopilot.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema } from "../../src/contracts/aiNarrative.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +24,7 @@ afterEach(() => harness.cleanup());
 const scope = { deviceId: "test-studio", date: "2026-03-09" };
 const key = { deviceId: scope.deviceId, rangeStart: "2026-03-09T00:00:00.000Z", rangeEnd: "2026-03-10T00:00:00.000Z" };
 
-async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative", sqlite = false, bounded = false) {
+async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative" | "autopilot", sqlite = false, bounded = false) {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
@@ -29,13 +36,16 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
   const log = createLogCollector();
   const pidFilePath = join(dataDir, "running.json");
   const executablePath = createFakeAiCliExecutable(dataDir, "fake-claude", { provider: "claude", scenario, pidFilePath });
+  const token = `dsp_auto_${randomBytes(32).toString("base64url")}`;
   const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url, logger: true,
+    ...(scenario === "autopilot" ? { now: () => new Date("2026-03-10T12:00:00Z") } : {}),
     reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: "claude",
+      autopilot: { triggerTokenSha256: createHash("sha256").update(token).digest("hex") },
       providers: { claude: { executablePath } } },
     ...(bounded ? { activityWatch: { maxRangeMs: 21600000, chunkDurationMs: 21600000 } } : {}) }, {});
   const aiService = createAiService(config, { env: { PATH: "" }, killGraceMs: 100 });
   const app = harness.trackApp(await createApp(config, { aiService, logStream: log.stream, timelineRepository: repo }));
-  const origin = scenario === "hang" ? await app.listen({ host: "127.0.0.1", port: 0 }) : "http://127.0.0.1:43110";
+  const origin = scenario === "hang" || scenario === "autopilot" ? await app.listen({ host: "127.0.0.1", port: 0 }) : "http://127.0.0.1:43110";
   const base = { host: new URL(origin).host, origin };
   const login = await app.inject({ method: "POST", url: SESSION_ENDPOINT_PATH,
     headers: { ...base, "x-daysplice-bootstrap": "example-bootstrap" } });
@@ -49,7 +59,7 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
     return { ...scope, approval: { previewId, packetHash, remember: true },
       style: { language: "English", length: "short", instructions: "Synthetic style only" } };
   }
-  return { dataDir, repo, post, request, log, headers, pidFilePath, executablePath };
+  return { dataDir, repo, post, request, log, headers, pidFilePath, executablePath, app, origin, token, config, aiService };
 }
 
 it("keeps aggregate review available when the optional focus read exceeds the upstream limit", async () => {
@@ -60,6 +70,138 @@ it("keeps aggregate review available when the optional focus read exceeds the up
     expect(preview.statusCode, preview.body.slice(0, 120)).toBe(200);
     expect(parseAiPacketPreviewResponseV1(preview.json()).packet.facts[0]?.durationMs).toBe(1800000);
   } finally { repo.close(); }
+});
+
+it.each(["open", "periodic", "nightly"] as const)("runs %s on the injected local clock, then stops", async (trigger) => {
+  const { repo, config, aiService, app } = await setup("autopilot");
+  let clock = Date.parse(trigger === "periodic" ? "2026-03-09T12:00:00Z" : "2026-03-10T01:00:00Z");
+  const preferences = standardPreferences(scope.deviceId, "claude");
+  preferences.onOpen = trigger === "open";
+  preferences.periodicMinutes = trigger === "periodic" ? 30 : 0;
+  preferences.nightly = trigger === "nightly";
+  repo.putAutopilot({ ...defaultAutopilot(), state: "active", revision: 1, consentHash: "a".repeat(64), firstRun: false, preferences }, 0);
+  const runner = createAutopilotRunner({ now: () => new Date(clock), activityWatchAdapter: createActivityWatchAdapter({
+    activityWatchUrl: config.activityWatchUrl, reportingTimeZone: config.reportingTimeZone, adapterConfig: config.activityWatch }),
+    aiService, getRepositoryForRead: () => repo, getRepositoryForWrite: async () => repo, aiHiddenStrings: [], reportingTimeZone: "UTC" });
+  const call = vi.spyOn(aiService, "runStructured");
+  try {
+    runner.opened();
+    clock += trigger === "open" ? 44999 : trigger === "periodic" ? 1799999 : 7199999;
+    await runner.tick();
+    expect(call).not.toHaveBeenCalled();
+    clock += trigger === "nightly" ? 3600000 : 1;
+    await runner.tick();
+    expect(call.mock.calls[0]?.[0].priority).toBe("background");
+    expect(repo.autopilotRuns()[0]).toMatchObject({ status: "applied", date: scope.date, trigger });
+    runner.opened();
+    clock += 1800001;
+    await runner.tick();
+    expect(call).toHaveBeenCalledTimes(1);
+    await runner.stop();
+    expect((await runner.run({ date: scope.date }, "manual")).outcome).toBe("paused");
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally { await runner.stop(); await app.close(); repo.close(); }
+});
+
+it("retries a failed Brief without adding empty revisions and withdraws the resulting artifact", async () => {
+  const { app, aiService, repo, post } = await setup("autopilot");
+  try {
+    const prefs = standardPreferences(scope.deviceId, "claude");
+    prefs.actions = { titles: false, assignments: false, rules: false, brief: true, weekly: false };
+    repo.putAutopilot({ ...defaultAutopilot(), revision: 1, state: "active", preferences: prefs, consentHash: "b".repeat(64), firstRun: false }, 0);
+    const real = aiService.getAiConfig();
+    const guard = vi.spyOn(aiService, "getAiConfig").mockReturnValue({ ...real, autopilot: { enabled: false } });
+    await post(paths.runs, { date: scope.date });
+    expect(repo.autopilotRuns()).toEqual([]);
+    guard.mockRestore();
+    vi.spyOn(aiService, "runStructured").mockRejectedValueOnce(new Error("Synthetic failure"));
+    await post(paths.runs, { date: scope.date });
+    expect(repo.autopilotRuns()[0]).toMatchObject({ status: "failed", postFingerprint: null });
+    await post(paths.runs, { date: scope.date });
+    const run = repo.autopilotRuns()[0];
+    if (!run) throw new Error("Missing artifact run");
+    expect(run.status).toBe("applied");
+    expect(repo.listRevisions().revisions).toEqual([]);
+    expect(repo.getBrief(key)).not.toBeNull();
+    repo.rollbackAutopilot(run.id, undefined, 0, false);
+    expect(repo.getBrief(key)).toBeNull();
+  } finally { await app.close(); repo.close(); }
+});
+
+it("pauses anomalous output before writing and requires new consent after policy changes", async () => {
+  const { app, headers, post, repo, token, origin, executablePath } = await setup("autopilot");
+  try {
+    const preferences = standardPreferences(scope.deviceId, "claude");
+    const put = (payload: object) => app.inject({ method: "PUT", url: paths.settings, headers, payload });
+    const config = { expectedRevision: 0, preferences };
+    const consentHash = (await put(config)).json().pendingHash;
+    expect((await put({ ...config, consentHash, preferences: { ...preferences, privateNotes: true } })).statusCode).toBe(409);
+    expect((await put({ ...config, consentHash })).statusCode).toBe(200);
+    writeFileSync(`${executablePath}.anomaly`, "synthetic");
+    const response = await post(paths.runs, { date: scope.date });
+    expect(response.json().runs[0]).toMatchObject({ status: "quarantined", rejected: 1, revision: null });
+    expect(repo.getAutopilot().state).toBe("paused");
+    expect(repo.listDeviceState(scope.deviceId)).toMatchObject({ workBlocks: [], fieldOverrides: [], entries: [], hiddenSpans: [], revision: 0 });
+    const policy = repo.getAiPolicy();
+    repo.putAiPolicy({ expectedRevision: 1, fields: { ...policy.fields, windowTitles: true }, privateBrowsingMode: "omit", exclusions: [] });
+    expect((await post(paths.resume, {})).statusCode).toBe(409);
+    expect((await triggerAutopilot(origin, token, "runs", 5000, { date: "yesterday" }))?.exitCode).toBe(4);
+    expect(repo.listAiRuns().totalCount).toBe(1);
+  } finally { await app.close(); repo.close(); }
+});
+
+it.each([false, true])("requires consent, previews once, deduplicates and preserves edits when disabled (sqlite=%s)", async (sqlite) => {
+  const { app, headers, post, repo, token, origin, log, dataDir } = await setup("autopilot", sqlite);
+  const put = (payload: object) => app.inject({ method: "PUT", url: paths.settings, headers, payload });
+  const preferences = standardPreferences(scope.deviceId, "claude");
+  preferences.actions.brief = preferences.actions.weekly = true;
+  const config = { expectedRevision: 0, preferences };
+  const input = { date: scope.date, weekly: true };
+  try {
+    expect(repo.getAutopilot().state).toBe("off");
+    expect((await post(paths.runs, input, { authorization: "Bearer dsp_mcp_test" })).statusCode).toBe(403);
+    expect((await post(paths.runs, input, { "x-daysplice-csrf": "bad" })).statusCode).toBe(401);
+    expect((await post(AI_BRIEF_PATH, scope, { authorization: `Bearer ${token}` })).statusCode).toBe(403);
+    const consentHash = (await put(config)).json().pendingHash;
+    expect(consentHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(repo.getAutopilot().state).toBe("off");
+    expect((await put({ ...config, consentHash: "a".repeat(64) })).statusCode).toBe(409);
+    expect((await put({ ...config, consentHash })).statusCode).toBe(200);
+    expect((await triggerAutopilot(origin, token, "runs", 5000, input))?.exitCode).toBe(4);
+    const preview = await post(paths.runs, input);
+    expect(preview.json().preview?.labels, preview.body.slice(-650)).toBe(1);
+    expect(repo.getState().currentRevision).toBe(0);
+    const applied = await post(paths.runs, { ...input, confirm: preview.json().pendingHash });
+    const run = autopilotResponseSchema.parse(applied.json()).runs[0];
+    expect(run?.status, applied.body.slice(-650)).toBe("applied");
+    expect(run?.artifacts, applied.body.slice(-650)).toHaveLength(2);
+    expect(repo.listRevisions().revisions).toMatchObject([{ operation: "autopilot-apply", actorKind: "autopilot", autopilotRunId: run?.id }]);
+    expect((await triggerAutopilot(origin, token, "runs", 5000, input))?.run?.status).toBe("unchanged");
+    expect(repo.listAiRuns().totalCount).toBe(3);
+    expect((await triggerAutopilot(origin, token, "pause", 5000))?.state).toBe("paused");
+    expect((await put({ expectedRevision: 2, preferences: null })).statusCode).toBe(200);
+    expect(repo.getBrief(key)).not.toBeNull();
+    const block = repo.listDeviceState(scope.deviceId).workBlocks[0];
+    if (!block || !run) throw new Error("Missing generated block");
+    repo.updateWorkBlock(block.id, { label: "Handwritten" });
+    const url = `${paths.runs}/${run.id}/rollback`;
+    const review = (await post(url, {})).json();
+    expect(review.retained).toBe(1);
+    expect((await post(url, { confirm: review.pendingHash })).statusCode).toBe(200);
+    expect(repo.getBrief(key)).toBeNull();
+    expect(repo.listDeviceState(scope.deviceId).workBlocks[0]?.label).toBe("Handwritten");
+    repo.undoLatest();
+    expect(repo.getBrief(key)).not.toBeNull();
+    expect(log.getText() + JSON.stringify([repo.autopilotRuns(), repo.listAiRuns()])).not.toMatch(/Synthetic private|Review design notes|dsp_auto_|Revised a draft/);
+    if (sqlite) {
+      repo.close();
+      const restored = await createSqliteTimelineRepository({ dataDir });
+      try {
+        expect(restored.autopilotRuns()[0]?.status).toBe("applied");
+        expect(restored.getAutopilot().state).toBe("off");
+      } finally { restored.close(); }
+    }
+  } finally { await app.close(); repo.close(); }
 });
 
 it.each([false, true])("requires the approved period and checks saved reviews after edits (sqlite=%s)", async (sqlite) => {

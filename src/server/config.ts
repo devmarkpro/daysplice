@@ -78,6 +78,7 @@ export const localAiProviderConfigFileSchema = z.strictObject({
 export type LocalAiProviderConfigFileData = z.infer<typeof localAiProviderConfigFileSchema>;
 
 export const localAiConfigFileSchema = z.strictObject({
+  autopilot: z.strictObject({ enabled: z.boolean().optional(), triggerTokenSha256: z.string().regex(/^[0-9a-f]{64}$/).optional() }).optional(),
   enabled: z.boolean().optional(),
   activeProvider: aiProviderIdV1Schema.nullable().optional(),
   timeoutMs: z.number().int().min(AI_MIN_TIMEOUT_MS).max(AI_MAX_TIMEOUT_MS).optional(),
@@ -102,6 +103,7 @@ export const localConfigFileSchema = z.strictObject({
 });
 
 export interface AiServerConfig {
+  readonly autopilot?: LocalAiConfigFileData["autopilot"];
   readonly settings: AiProviderSettingsV1;
   readonly executablePaths: Readonly<Record<AiProviderIdV1, string | null>>;
   readonly allowedModels: Readonly<Record<AiProviderIdV1, readonly string[]>>;
@@ -996,6 +998,7 @@ export function resolveAiServerConfig(
   }
 
   return {
+    autopilot: overrideAi?.autopilot ?? localConfigAi?.autopilot,
     settings: {
       enabled: merged.enabled,
       activeProvider: merged.activeProvider,

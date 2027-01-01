@@ -299,12 +299,7 @@ export function createAiService(
           }
         }
 
-        const nextAi: {
-          enabled?: boolean;
-          activeProvider?: AiProviderIdV1 | null;
-          timeoutMs?: number;
-          providers?: LocalAiConfigFileData["providers"];
-        } = {};
+        const nextAi: LocalAiConfigFileData = { ...existingAi };
         const nextEnabled = patch.enabled ?? existingAi?.enabled;
         if (nextEnabled !== undefined) {
           nextAi.enabled = nextEnabled;
