@@ -119,8 +119,9 @@ async function resolveIcnsPathFromBundle(bundlePath: string): Promise<string | n
 }
 
 /**
- * Zero-network local OS app icon extractor. On macOS, extracts a 64x64 PNG from
- * an installed `.app` bundle via native `/usr/bin/sips` (never using a shell).
+ * Zero-network local OS app icon extractor. On macOS, extracts a 128x128 PNG
+ * (falling back to 64x64 when needed to stay within 64 KiB) from an installed
+ * `.app` bundle via native `/usr/bin/sips` (never using a shell).
  * Degrades cleanly to `null` on Linux/Windows or when no matching bundle exists.
  */
 export function createLocalAppIconExtractor(options?: {
@@ -154,21 +155,24 @@ export function createLocalAppIconExtractor(options?: {
     try {
       fs.chmodSync(tempDir, 0o700);
       const outPng = path.join(tempDir, "icon.png");
-      await execFileAsync(
-        "/usr/bin/sips",
-        ["-s", "format", "png", "-Z", "64", icnsPath, "--out", outPng],
-        { timeout: 3_000, maxBuffer: 64 * 1024 },
-      );
-      const stat = fs.lstatSync(outPng);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_ICON_PAYLOAD_BYTES) {
-        return null;
+      // Prefer 128px (crisp 2x Retina in 40px session tiles), falling back to 64px if > 64 KiB
+      for (const maxDim of ["128", "64"] as const) {
+        await execFileAsync(
+          "/usr/bin/sips",
+          ["-s", "format", "png", "-Z", maxDim, icnsPath, "--out", outPng],
+          { timeout: 3_000, maxBuffer: 64 * 1024 },
+        );
+        const stat = fs.lstatSync(outPng);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_ICON_PAYLOAD_BYTES) {
+          continue;
+        }
+        const bytes = new Uint8Array(fs.readFileSync(outPng));
+        const mimeType = detectAllowedRasterIconMime(bytes);
+        if (mimeType !== null) {
+          return { bytes, mimeType };
+        }
       }
-      const bytes = new Uint8Array(fs.readFileSync(outPng));
-      const mimeType = detectAllowedRasterIconMime(bytes);
-      if (mimeType === null) {
-        return null;
-      }
-      return { bytes, mimeType };
+      return null;
     } catch {
       return null;
     } finally {

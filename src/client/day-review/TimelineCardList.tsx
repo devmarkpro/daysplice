@@ -1321,7 +1321,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
           onToggle={onToggle}
         >
           <span className={styles.cardIcon} data-tone="active">
-            <ToolIcon label={primaryLabel} kind={span.site !== undefined ? "site" : "app"} />
+            <ToolIcon label={primaryLabel} kind={span.site !== undefined ? "site" : "app"} size="tile" />
           </span>
           <span className={styles.cardMain}>
             <span className={styles.cardHeadingRow}>

@@ -13,7 +13,7 @@ import styles from "./ToolIcon.module.css";
 export interface ToolIconProps {
   readonly label: string;
   readonly kind: "site" | "app";
-  readonly size?: "default" | "compact";
+  readonly size?: "default" | "compact" | "tile";
   readonly className?: string;
 }
 
@@ -74,7 +74,7 @@ export function ToolIcon({
   const showImageElement = imgSrc !== null && activeStatus !== "error";
   const showRasterLoaded = showImageElement && activeStatus === "loaded";
 
-  const pixelDim = size === "compact" ? 16 : 18;
+  const pixelDim = size === "tile" ? 40 : 18;
   const fallbackElement = settings.enabled && bundledKey !== null
     ? renderBundledToolIcon(bundledKey, styles.bundledSvg)
     : <DayReviewIcon name={identity.icon} />;
