@@ -7,6 +7,12 @@
   "cacheDir": "/srv/daysplice-example/data/icon-cache",
   "entryCount": 14,
   "negativeEntryCount": 2,
+  "failedLookups": [
+    {
+      "reason": "not-found",
+      "count": 2
+    }
+  ],
   "totalBytes": 48120,
   "maxEntries": 500,
   "maxBytes": 26214400,

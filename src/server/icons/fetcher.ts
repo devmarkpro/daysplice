@@ -3,12 +3,14 @@ import dns from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import type { IconSourceV1 } from "../../contracts/index.ts";
+import tls from "node:tls";
+import type { IconLookupFailureReasonV1, IconSourceV1 } from "../../contracts/index.ts";
 import {
   detectAllowedRasterIconMime,
   isAllowedRasterContentType,
   isPrivateIpAddress,
   MAX_ICON_PAYLOAD_BYTES,
+  mostActionableIconLookupFailure,
   normalizePublicIconHost,
   type AllowedRasterIconMime,
 } from "../../domain/index.ts";
@@ -17,6 +19,15 @@ export interface FetchedIconPayload {
   readonly bytes: Uint8Array;
   readonly mimeType: AllowedRasterIconMime;
 }
+
+export type IconFetchOutcome =
+  | ({ readonly status: "fetched" } & FetchedIconPayload)
+  | { readonly status: "failed"; readonly reason: IconLookupFailureReasonV1 }
+  /** Online fetching or icons were turned off while the lookup ran. */
+  | { readonly status: "cancelled" }
+  | { readonly status: "ineligible" };
+
+export type CertificateAuthorityStore = "default" | "system";
 
 export interface FetchSiteIconOptions {
   /** Re-evaluated after DNS lookup and before every provider connection and redirect hop. */
@@ -28,7 +39,7 @@ export interface OnlineIconFetcher {
     domain: string,
     source: IconSourceV1,
     options?: FetchSiteIconOptions,
-  ): Promise<FetchedIconPayload | null>;
+  ): Promise<IconFetchOutcome>;
 }
 
 export interface OnlineIconFetcherOptions {
@@ -42,6 +53,8 @@ export interface OnlineIconFetcherOptions {
   }>;
   /** Test-only escape hatch allowing loopback fake upstream HTTP servers in unit/E2E tests. */
   readonly allowInsecureLoopbackForTest?: boolean;
+  /** Reads PEM roots from a Node certificate store. Defaults to `tls.getCACertificates`. */
+  readonly readCertificateAuthorities?: (store: CertificateAuthorityStore) => readonly string[];
 }
 
 interface ValidatedIpTarget {
@@ -49,11 +62,85 @@ interface ValidatedIpTarget {
   readonly family: 4 | 6;
 }
 
-interface RawPinnedHttpResult {
+interface RawPinnedHttpResponse {
+  readonly kind: "response";
   readonly status: number;
   readonly contentType: string | null;
   readonly location: string | null;
   readonly body: Uint8Array | null;
+}
+
+interface IconRequestFailure {
+  readonly kind: "failed";
+  readonly reason: IconLookupFailureReasonV1;
+}
+
+type RawPinnedHttpResult = RawPinnedHttpResponse | IconRequestFailure;
+
+type SafeOutboundTarget =
+  | { readonly kind: "target"; readonly url: URL; readonly targets: readonly ValidatedIpTarget[] }
+  | IconRequestFailure;
+
+/**
+ * OpenSSL verification codes meaning the chain or name couldn't be trusted. On networks that
+ * re-sign HTTPS these appear whenever the inspecting root is missing from the trusted roots.
+ */
+const UNTRUSTED_CERTIFICATE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "CERT_CHAIN_TOO_LONG",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "CERT_REVOKED",
+  "CERT_SIGNATURE_FAILURE",
+  "CERT_UNTRUSTED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "HOSTNAME_MISMATCH",
+  "INVALID_CA",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+
+const TIMEOUT_ERROR_CODES: ReadonlySet<string> = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT"]);
+
+const NOT_FOUND_STATUSES: ReadonlySet<number> = new Set([404, 410]);
+
+function failure(reason: IconLookupFailureReasonV1): IconRequestFailure {
+  return { kind: "failed", reason };
+}
+
+export function classifyIconRequestError(error: unknown): IconLookupFailureReasonV1 {
+  const code =
+    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+      ? error.code
+      : "";
+  if (UNTRUSTED_CERTIFICATE_ERROR_CODES.has(code)) {
+    return "untrusted-certificate";
+  }
+  if (TIMEOUT_ERROR_CODES.has(code)) {
+    return "timeout";
+  }
+  return "network";
+}
+
+function defaultReadCertificateAuthorities(store: CertificateAuthorityStore): readonly string[] {
+  return tls.getCACertificates(store);
+}
+
+/**
+ * Node verifies against its bundled roots only, while browsers also trust the operating system's
+ * store. Merging both lets icons load on networks whose HTTPS inspection root the OS trusts.
+ * Returns `undefined` to keep Node's defaults when the stores can't be read.
+ */
+export function resolveTrustedCertificateAuthorities(
+  read: (store: CertificateAuthorityStore) => readonly string[],
+): readonly string[] | undefined {
+  try {
+    return [...new Set([...read("default"), ...read("system")])];
+  } catch {
+    return undefined;
+  }
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -105,24 +192,32 @@ async function defaultLookupAddresses(hostname: string): Promise<readonly string
   return results.map((entry) => entry.address);
 }
 
+class IconLookupDeadlineError extends Error {}
+
 async function runWithDeadline<T>(
   work: () => Promise<T>,
   remainingMs: number,
-): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false }> {
+): Promise<
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly reason: IconLookupFailureReasonV1 }
+> {
   if (remainingMs <= 0) {
-    return { ok: false };
+    return { ok: false, reason: "timeout" };
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const value = await Promise.race([
       work(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Icon lookup timed out")), remainingMs);
+        timer = setTimeout(() => reject(new IconLookupDeadlineError("Icon lookup timed out")), remainingMs);
       }),
     ]);
     return { ok: true, value };
-  } catch {
-    return { ok: false };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: error instanceof IconLookupDeadlineError ? "timeout" : classifyIconRequestError(error),
+    };
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -168,14 +263,15 @@ function executePinnedRequest(params: {
   readonly targets: readonly ValidatedIpTarget[];
   readonly maxBytes: number;
   readonly remainingMs: number;
-}): Promise<RawPinnedHttpResult | null> {
+  readonly certificateAuthorities: readonly string[] | undefined;
+}): Promise<RawPinnedHttpResult> {
   if (params.remainingMs <= 0) {
-    return Promise.resolve(null);
+    return Promise.resolve(failure("timeout"));
   }
 
-  return new Promise<RawPinnedHttpResult | null>((resolve) => {
+  return new Promise<RawPinnedHttpResult>((resolve) => {
     let settled = false;
-    const finish = (value: RawPinnedHttpResult | null): void => {
+    const finish = (value: RawPinnedHttpResult): void => {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
@@ -228,18 +324,22 @@ function executePinnedRequest(params: {
       params.url.protocol === "https:"
         ? https.request({
             ...baseOpts,
-            servername: params.url.hostname,
+            // RFC 6066 forbids an IP address in SNI, which only happens for loopback test upstreams.
+            servername: net.isIP(params.url.hostname) === 0 ? params.url.hostname : "",
             rejectUnauthorized: true,
+            ...(params.certificateAuthorities !== undefined
+              ? { ca: [...params.certificateAuthorities] }
+              : {}),
           })
         : http.request(baseOpts);
 
     const timer = setTimeout(() => {
       req.destroy();
-      finish(null);
+      finish(failure("timeout"));
     }, params.remainingMs);
 
-    req.on("error", () => {
-      finish(null);
+    req.on("error", (error) => {
+      finish(failure(classifyIconRequestError(error)));
     });
 
     req.on("response", (res) => {
@@ -256,14 +356,14 @@ function executePinnedRequest(params: {
       if (status >= 300 && status < 400) {
         req.destroy();
         res.destroy();
-        finish({ status, contentType, location, body: null });
+        finish({ kind: "response", status, contentType, location, body: null });
         return;
       }
 
       if (status !== 200 || !isAllowedRasterContentType(contentType)) {
         req.destroy();
         res.destroy();
-        finish({ status, contentType, location, body: null });
+        finish({ kind: "response", status, contentType, location, body: null });
         return;
       }
 
@@ -273,7 +373,7 @@ function executePinnedRequest(params: {
         const declared = Number(contentLengthHeader);
         if (Number.isFinite(declared) && declared > params.maxBytes) {
           req.destroy();
-          finish(null);
+          finish(failure("invalid-response"));
           return;
         }
       }
@@ -286,26 +386,27 @@ function executePinnedRequest(params: {
         total += buf.byteLength;
         if (total > params.maxBytes) {
           req.destroy();
-          finish(null);
+          finish(failure("invalid-response"));
           return;
         }
         chunks.push(buf);
       });
 
       res.on("error", () => {
-        finish(null);
+        finish(failure("network"));
       });
 
       res.on("aborted", () => {
-        finish(null);
+        finish(failure("network"));
       });
 
       res.on("end", () => {
         if (!res.complete) {
-          finish(null);
+          finish(failure("network"));
           return;
         }
         finish({
+          kind: "response",
           status,
           contentType,
           location,
@@ -326,88 +427,95 @@ export function createOnlineIconFetcher(
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const lookupAddresses = options.lookupAddresses ?? defaultLookupAddresses;
   const allowInsecureLoopback = options.allowInsecureLoopbackForTest === true;
+  const readCertificateAuthorities =
+    options.readCertificateAuthorities ?? defaultReadCertificateAuthorities;
   const builders = {
     duckduckgo: options.providerUrlBuilders?.duckduckgo ?? DEFAULT_PROVIDER_URLS.duckduckgo,
     google: options.providerUrlBuilders?.google ?? DEFAULT_PROVIDER_URLS.google,
   };
 
-  async function resolveSafeOutboundTarget(
-    rawUrl: string,
+  // Reading the OS store can take a moment, so it happens on the first online lookup, not at startup.
+  let trustedCertificateAuthorities: { readonly value: readonly string[] | undefined } | null = null;
+  function getTrustedCertificateAuthorities(): readonly string[] | undefined {
+    trustedCertificateAuthorities ??= {
+      value: resolveTrustedCertificateAuthorities(readCertificateAuthorities),
+    };
+    return trustedCertificateAuthorities.value;
+  }
+
+  async function lookupValidatedTargets(
+    parsed: URL,
     deadlineMs: number,
-  ): Promise<{ readonly url: URL; readonly targets: readonly ValidatedIpTarget[] } | null> {
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      return null;
-    }
-
-    if (parsed.username !== "" || parsed.password !== "") {
-      return null;
-    }
-
-    if (allowInsecureLoopback) {
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return null;
-      }
-      // In test mode with an explicit lookupAddresses stub, always invoke and enforce strict public-IP checks
-      if (options.lookupAddresses !== undefined) {
-        const looked = await runWithDeadline(
-          () => lookupAddresses(parsed.hostname),
-          deadlineMs - Date.now(),
-        );
-        if (!looked.ok) {
-          return null;
-        }
-        const targets = toValidatedIpTargets(looked.value, false);
-        return targets !== null ? { url: parsed, targets } : null;
-      }
-      // Without a lookup stub, permit strictly numeric loopback IPs (127.0.0.1 / ::1)
-      const cleanHost = parsed.hostname.trim().replace(/^\[|\]$/g, "");
-      const targets = toValidatedIpTargets([cleanHost], true);
-      return targets !== null ? { url: parsed, targets } : null;
-    }
-
-    if (parsed.protocol !== "https:") {
-      return null;
-    }
-
-    if (normalizePublicIconHost(parsed.hostname) === null) {
-      return null;
-    }
-
+  ): Promise<SafeOutboundTarget> {
     const looked = await runWithDeadline(
       () => lookupAddresses(parsed.hostname),
       deadlineMs - Date.now(),
     );
     if (!looked.ok) {
-      return null;
+      return failure(looked.reason);
+    }
+    const targets = toValidatedIpTargets(looked.value, false);
+    return targets !== null ? { kind: "target", url: parsed, targets } : failure("blocked-address");
+  }
+
+  async function resolveSafeOutboundTarget(
+    rawUrl: string,
+    deadlineMs: number,
+  ): Promise<SafeOutboundTarget> {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return failure("invalid-response");
     }
 
-    const targets = toValidatedIpTargets(looked.value, false);
-    return targets !== null ? { url: parsed, targets } : null;
+    if (parsed.username !== "" || parsed.password !== "") {
+      return failure("blocked-address");
+    }
+
+    if (allowInsecureLoopback) {
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return failure("blocked-address");
+      }
+      // In test mode with an explicit lookupAddresses stub, always invoke and enforce strict public-IP checks
+      if (options.lookupAddresses !== undefined) {
+        return lookupValidatedTargets(parsed, deadlineMs);
+      }
+      // Without a lookup stub, permit strictly numeric loopback IPs (127.0.0.1 / ::1)
+      const cleanHost = parsed.hostname.trim().replace(/^\[|\]$/g, "");
+      const targets = toValidatedIpTargets([cleanHost], true);
+      return targets !== null ? { kind: "target", url: parsed, targets } : failure("blocked-address");
+    }
+
+    if (parsed.protocol !== "https:" || normalizePublicIconHost(parsed.hostname) === null) {
+      return failure("blocked-address");
+    }
+
+    return lookupValidatedTargets(parsed, deadlineMs);
   }
 
   async function fetchSingleCandidate(
     initialUrl: string,
     deadlineMs: number,
     shouldContinue?: () => boolean,
-  ): Promise<FetchedIconPayload | null> {
+  ): Promise<IconFetchOutcome> {
     let currentUrl = initialUrl;
 
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
-      if (Date.now() >= deadlineMs || (shouldContinue !== undefined && !shouldContinue())) {
-        return null;
+      const beforeLookup = checkLookupMayContinue(deadlineMs, shouldContinue);
+      if (beforeLookup !== null) {
+        return beforeLookup;
       }
 
       const resolved = await resolveSafeOutboundTarget(currentUrl, deadlineMs);
-      if (resolved === null) {
-        return null;
+      if (resolved.kind === "failed") {
+        return { status: "failed", reason: resolved.reason };
       }
 
       // Re-check live privacy settings after DNS lookup and right before opening socket
-      if (Date.now() >= deadlineMs || (shouldContinue !== undefined && !shouldContinue())) {
-        return null;
+      const beforeConnect = checkLookupMayContinue(deadlineMs, shouldContinue);
+      if (beforeConnect !== null) {
+        return beforeConnect;
       }
 
       const result = await executePinnedRequest({
@@ -415,36 +523,41 @@ export function createOnlineIconFetcher(
         targets: resolved.targets,
         maxBytes,
         remainingMs: deadlineMs - Date.now(),
+        certificateAuthorities:
+          resolved.url.protocol === "https:" ? getTrustedCertificateAuthorities() : undefined,
       });
-      if (result === null) {
-        return null;
+      if (result.kind === "failed") {
+        return { status: "failed", reason: result.reason };
       }
 
       if (result.status >= 300 && result.status < 400) {
         if (result.location === null || result.location.trim().length === 0 || hop === maxRedirects) {
-          return null;
+          return { status: "failed", reason: "invalid-response" };
         }
         try {
           currentUrl = new URL(result.location, resolved.url).toString();
         } catch {
-          return null;
+          return { status: "failed", reason: "invalid-response" };
         }
         continue;
       }
 
+      if (NOT_FOUND_STATUSES.has(result.status)) {
+        return { status: "failed", reason: "not-found" };
+      }
       if (result.status !== 200 || result.body === null) {
-        return null;
+        return { status: "failed", reason: "invalid-response" };
       }
 
       const detectedMime = detectAllowedRasterIconMime(result.body);
       if (detectedMime === null) {
-        return null;
+        return { status: "failed", reason: "invalid-response" };
       }
 
-      return { bytes: result.body, mimeType: detectedMime };
+      return { status: "fetched", bytes: result.body, mimeType: detectedMime };
     }
 
-    return null;
+    return { status: "failed", reason: "invalid-response" };
   }
 
   return {
@@ -452,30 +565,48 @@ export function createOnlineIconFetcher(
       rawDomain: string,
       source: IconSourceV1,
       fetchOptions?: FetchSiteIconOptions,
-    ): Promise<FetchedIconPayload | null> {
+    ): Promise<IconFetchOutcome> {
       const domain = normalizePublicIconHost(rawDomain);
       if (domain === null) {
-        return null;
+        return { status: "ineligible" };
       }
 
       const sharedDeadlineMs = Date.now() + timeoutMs;
       const shouldContinue = fetchOptions?.shouldContinue;
+      const reasons: IconLookupFailureReasonV1[] = [];
 
       for (const provider of getProviderOrder(source)) {
-        if (
-          Date.now() >= sharedDeadlineMs ||
-          (shouldContinue !== undefined && !shouldContinue())
-        ) {
-          return null;
+        const beforeProvider = checkLookupMayContinue(sharedDeadlineMs, shouldContinue);
+        if (beforeProvider?.status === "cancelled") {
+          return beforeProvider;
         }
-        const url = builders[provider](domain);
-        const result = await fetchSingleCandidate(url, sharedDeadlineMs, shouldContinue);
-        if (result !== null) {
-          return result;
+        if (beforeProvider !== null) {
+          reasons.push(beforeProvider.reason);
+          break;
+        }
+        const outcome = await fetchSingleCandidate(builders[provider](domain), sharedDeadlineMs, shouldContinue);
+        if (outcome.status === "fetched" || outcome.status === "cancelled") {
+          return outcome;
+        }
+        if (outcome.status === "failed") {
+          reasons.push(outcome.reason);
         }
       }
 
-      return null;
+      return { status: "failed", reason: mostActionableIconLookupFailure(reasons) ?? "network" };
     },
   };
+}
+
+function checkLookupMayContinue(
+  deadlineMs: number,
+  shouldContinue: (() => boolean) | undefined,
+): { readonly status: "cancelled" } | { readonly status: "failed"; readonly reason: "timeout" } | null {
+  if (shouldContinue !== undefined && !shouldContinue()) {
+    return { status: "cancelled" };
+  }
+  if (Date.now() >= deadlineMs) {
+    return { status: "failed", reason: "timeout" };
+  }
+  return null;
 }

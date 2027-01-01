@@ -103,6 +103,7 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
       cacheDir: stats.cacheDir,
       entryCount: stats.entryCount,
       negativeEntryCount: stats.negativeEntryCount,
+      failedLookups: stats.failedLookups,
       totalBytes: stats.totalBytes,
       maxEntries: stats.maxEntries,
       maxBytes: stats.maxBytes,
@@ -146,27 +147,29 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
           return { status: "miss" };
         }
 
-        const fetched = await fetcher.fetchSiteIcon(domain, currentSettings.source, {
+        const outcome = await fetcher.fetchSiteIcon(domain, currentSettings.source, {
           shouldContinue: isOnlineFetchAllowedNow,
         });
-        if (fetched !== null) {
+        if (outcome.status === "fetched") {
           if (opGen === clearGeneration) {
             await cache.putPositive({
               kind: "site",
               key: domain,
-              bytes: fetched.bytes,
-              mimeType: fetched.mimeType,
+              bytes: outcome.bytes,
+              mimeType: outcome.mimeType,
               origin: "online",
               expectedClearGeneration: persistedClearGen,
             });
           }
-          return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
+          return { status: "hit", bytes: outcome.bytes, mimeType: outcome.mimeType };
         }
 
         // Under the disk lock, preserve any valid positive entry (from an earlier cache hit or concurrent refresh)
-        // and abort if a local or cross-process clear incremented clearGeneration
-        if (opGen === clearGeneration) {
+        // and abort if a local or cross-process clear incremented clearGeneration. A cancelled lookup is not a
+        // failure, so turning online fetching back on retries it straight away.
+        if (outcome.status === "failed" && opGen === clearGeneration) {
           await cache.putNegative("site", domain, {
+            reason: outcome.reason,
             expectedClearGeneration: persistedClearGen,
             preserveExistingPositive: true,
           });
@@ -232,6 +235,7 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
         if (curatedDomain === null) {
           if (opGen === clearGeneration) {
             await cache.putNegative("app", appKey, {
+              reason: "not-found",
               expectedClearGeneration: persistedClearGen,
               preserveExistingPositive: true,
             });
@@ -239,25 +243,26 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
           return { status: "miss" };
         }
 
-        const fetched = await fetcher.fetchSiteIcon(curatedDomain, currentSettings.source, {
+        const outcome = await fetcher.fetchSiteIcon(curatedDomain, currentSettings.source, {
           shouldContinue: isOnlineFetchAllowedNow,
         });
-        if (fetched !== null) {
+        if (outcome.status === "fetched") {
           if (opGen === clearGeneration) {
             await cache.putPositive({
               kind: "app",
               key: appKey,
-              bytes: fetched.bytes,
-              mimeType: fetched.mimeType,
+              bytes: outcome.bytes,
+              mimeType: outcome.mimeType,
               origin: "online",
               expectedClearGeneration: persistedClearGen,
             });
           }
-          return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
+          return { status: "hit", bytes: outcome.bytes, mimeType: outcome.mimeType };
         }
 
-        if (opGen === clearGeneration) {
+        if (outcome.status === "failed" && opGen === clearGeneration) {
           await cache.putNegative("app", appKey, {
+            reason: outcome.reason,
             expectedClearGeneration: persistedClearGen,
             preserveExistingPositive: true,
           });

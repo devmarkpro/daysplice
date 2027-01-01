@@ -154,28 +154,37 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
         "https://github.com/secret?token=1",
         "github.com/org/repo",
       ]) {
-        expect(await fetcher.fetchSiteIcon(blocked, "auto")).toBeNull();
+        expect(await fetcher.fetchSiteIcon(blocked, "auto")).toEqual({ status: "ineligible" });
       }
       expect(upstream.requests).toHaveLength(0);
 
       // Malicious/invalid payloads from upstream are rejected
-      expect(await fetcher.fetchSiteIcon("svg-spoof.org", "duckduckgo")).toBeNull();
-      expect(await fetcher.fetchSiteIcon("svg-mime.org", "duckduckgo")).toBeNull();
-      expect(await fetcher.fetchSiteIcon("oversized.org", "duckduckgo")).toBeNull();
-      expect(await fetcher.fetchSiteIcon("redirect-metadata.org", "duckduckgo")).toBeNull();
-      expect(await fetcher.fetchSiteIcon("redirect-loop.org", "duckduckgo")).toBeNull();
+      const rejected = (reason: string) => ({ status: "failed", reason });
+      expect(await fetcher.fetchSiteIcon("svg-spoof.org", "duckduckgo")).toEqual(rejected("invalid-response"));
+      expect(await fetcher.fetchSiteIcon("svg-mime.org", "duckduckgo")).toEqual(rejected("invalid-response"));
+      expect(await fetcher.fetchSiteIcon("oversized.org", "duckduckgo")).toEqual(rejected("invalid-response"));
+      expect(await fetcher.fetchSiteIcon("redirect-metadata.org", "duckduckgo")).toEqual(rejected("blocked-address"));
+      expect(await fetcher.fetchSiteIcon("redirect-loop.org", "duckduckgo")).toEqual(rejected("invalid-response"));
 
       // Valid PNG, ICO, and WebP pass magic-byte verification
-      const pngRes = await fetcher.fetchSiteIcon("github.com", "duckduckgo");
-      expect(pngRes?.mimeType).toBe("image/png");
-      const icoRes = await fetcher.fetchSiteIcon("ico-host.org", "duckduckgo");
-      expect(icoRes?.mimeType).toBe("image/x-icon");
-      const webpRes = await fetcher.fetchSiteIcon("webp-host.org", "duckduckgo");
-      expect(webpRes?.mimeType).toBe("image/webp");
+      expect(await fetcher.fetchSiteIcon("github.com", "duckduckgo")).toMatchObject({
+        status: "fetched",
+        mimeType: "image/png",
+      });
+      expect(await fetcher.fetchSiteIcon("ico-host.org", "duckduckgo")).toMatchObject({
+        status: "fetched",
+        mimeType: "image/x-icon",
+      });
+      expect(await fetcher.fetchSiteIcon("webp-host.org", "duckduckgo")).toMatchObject({
+        status: "fetched",
+        mimeType: "image/webp",
+      });
 
       // Mid-stream body failure on primary provider falls back cleanly to Google
-      const streamFallback = await fetcher.fetchSiteIcon("stream-abort.org", "auto");
-      expect(streamFallback?.mimeType).toBe("image/png");
+      expect(await fetcher.fetchSiteIcon("stream-abort.org", "auto")).toMatchObject({
+        status: "fetched",
+        mimeType: "image/png",
+      });
 
       // DNS SSRF defense: private IP returned by DNS lookup is invoked and aborts before connecting
       upstream.resetRequests();
@@ -187,7 +196,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
           duckduckgo: (d) => `${upstream.url}/ddg/${encodeURIComponent(d)}`,
         },
       });
-      expect(await ssrfFetcher.fetchSiteIcon("github.com", "duckduckgo")).toBeNull();
+      expect(await ssrfFetcher.fetchSiteIcon("github.com", "duckduckgo")).toEqual(rejected("blocked-address"));
       expect(lookupSpy).toHaveBeenCalledTimes(1);
       expect(upstream.requests).toHaveLength(0);
 
@@ -201,7 +210,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
         },
       });
       const t0 = Date.now();
-      expect(await slowDnsFetcher.fetchSiteIcon("github.com", "duckduckgo")).toBeNull();
+      expect(await slowDnsFetcher.fetchSiteIcon("github.com", "duckduckgo")).toEqual(rejected("timeout"));
       expect(Date.now() - t0).toBeLessThan(1_000);
     } finally {
       await upstream.close();
@@ -515,7 +524,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
     expect((await entryCache.get("site", "beta.org")).status).toBe("miss");
 
     // TTL expiry (negative & positive)
-    await entryCache.putNegative("site", "dead.org");
+    await entryCache.putNegative("site", "dead.org", { reason: "not-found" });
     expect((await entryCache.get("site", "dead.org")).status).toBe("negative");
     tick += 6_000;
     expect((await entryCache.get("site", "dead.org")).status).toBe("miss");
@@ -563,12 +572,12 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
             await new Promise<void>((resolve) => {
               releaseDelayed = resolve;
             });
-            return { bytes: SYNTHETIC_PNG_V1, mimeType: "image/png" };
+            return { status: "fetched", bytes: SYNTHETIC_PNG_V1, mimeType: "image/png" };
           }
           if (failUpstream) {
-            return null;
+            return { status: "failed", reason: "network" };
           }
-          return { bytes: SYNTHETIC_PNG_V1, mimeType: "image/png" };
+          return { status: "fetched", bytes: SYNTHETIC_PNG_V1, mimeType: "image/png" };
         },
       },
     });
@@ -613,9 +622,9 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
             await new Promise<void>((resolve) => {
               releaseSlowMiss = resolve;
             });
-            return null; // Older normal lookup fails
+            return { status: "failed", reason: "network" }; // Older normal lookup fails
           }
-          return { bytes: SYNTHETIC_PNG_V2, mimeType: "image/png" }; // Bypass refresh succeeds
+          return { status: "fetched", bytes: SYNTHETIC_PNG_V2, mimeType: "image/png" }; // Bypass refresh succeeds
         },
       },
     });

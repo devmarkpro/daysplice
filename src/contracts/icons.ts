@@ -10,6 +10,28 @@ export const ICON_CACHE_REFRESH_ENDPOINT_PATH = "/api/v1/icons/cache/refresh" as
 export const iconCacheRefreshScopeV1Schema = z.enum(["all", "site", "app"]);
 export type IconCacheRefreshScopeV1 = z.infer<typeof iconCacheRefreshScopeV1Schema>;
 
+/**
+ * Ordered from the most to the least actionable. When two providers fail differently, the
+ * earlier reason is reported because the person can usually fix it, while a missing icon is normal.
+ */
+export const ICON_LOOKUP_FAILURE_REASONS = [
+  "untrusted-certificate",
+  "blocked-address",
+  "network",
+  "timeout",
+  "invalid-response",
+  "not-found",
+] as const;
+
+export const iconLookupFailureReasonV1Schema = z.enum(ICON_LOOKUP_FAILURE_REASONS);
+export type IconLookupFailureReasonV1 = z.infer<typeof iconLookupFailureReasonV1Schema>;
+
+export const iconFailedLookupCountV1Schema = z.strictObject({
+  reason: iconLookupFailureReasonV1Schema,
+  count: z.number().int().min(1),
+});
+export type IconFailedLookupCountV1 = z.infer<typeof iconFailedLookupCountV1Schema>;
+
 export const iconCacheStatusResponseV1Schema = z.strictObject({
   contractVersion: z.literal(CONTRACT_VERSION),
   enabled: z.boolean(),
@@ -23,6 +45,26 @@ export const iconCacheStatusResponseV1Schema = z.strictObject({
   maxEntries: z.number().int().min(1),
   maxBytes: z.number().int().min(1),
   lastRefreshedAt: z.iso.datetime().nullable(),
+  /** Counts only, never domains. Defaults to empty so a newer CLI can read an older service. */
+  failedLookups: z.array(iconFailedLookupCountV1Schema).default([]),
+}).superRefine((status, ctx) => {
+  const reasons = status.failedLookups.map((entry) => entry.reason);
+  const ordered = ICON_LOOKUP_FAILURE_REASONS.filter((reason) => reasons.includes(reason));
+  if (reasons.length !== ordered.length || reasons.some((reason, index) => reason !== ordered[index])) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["failedLookups"],
+      message: "Failed lookups must list each reason once, in priority order.",
+    });
+  }
+  const total = status.failedLookups.reduce((sum, entry) => sum + entry.count, 0);
+  if (total > status.negativeEntryCount) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["failedLookups"],
+      message: "Failed lookup counts cannot exceed the negative entry count.",
+    });
+  }
 });
 export type IconCacheStatusResponseV1 = z.infer<typeof iconCacheStatusResponseV1Schema>;
 

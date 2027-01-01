@@ -1,8 +1,10 @@
 import {
   type IconCacheRefreshRequestV1,
+  type IconCacheStatusResponseV1,
 } from "../../contracts/index.ts";
 import {
   formatIconCacheBytes,
+  formatIconFailedLookupReasons,
   normalizeAppIconKey,
   normalizePublicIconHost,
 } from "../../domain/index.ts";
@@ -22,6 +24,14 @@ import {
   type CliIo,
 } from "../context.ts";
 import type { ParsedOptionValue } from "../parser.ts";
+
+function formatFailedLookupsLine(
+  negativeEntryCount: number,
+  failedLookups: IconCacheStatusResponseV1["failedLookups"],
+): string {
+  const reasons = formatIconFailedLookupReasons(failedLookups);
+  return reasons === "" ? String(negativeEntryCount) : `${String(negativeEntryCount)} (${reasons})`;
+}
 
 function createCliIconService(
   options: Readonly<Record<string, ParsedOptionValue>>,
@@ -85,7 +95,7 @@ export function runIconsStatusCommand(
       `  Icon source:    ${status.source}`,
       `  Cache dir:      ${status.cacheDir}`,
       `  Cached icons:   ${String(status.entryCount)} / ${String(status.maxEntries)} (${formatIconCacheBytes(status.totalBytes)} / ${formatIconCacheBytes(status.maxBytes)})`,
-      `  Negative misses:${String(status.negativeEntryCount).padStart(2)}`,
+      `  Failed lookups: ${formatFailedLookupsLine(status.negativeEntryCount, status.failedLookups)}`,
       `  Cache version:  ${String(status.cacheVersion)}`,
       `  Last refreshed: ${status.lastRefreshedAt ?? "never"}`,
       "",

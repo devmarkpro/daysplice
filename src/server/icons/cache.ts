@@ -4,12 +4,20 @@ import path from "node:path";
 import process from "node:process";
 import { z } from "zod";
 import {
+  ICON_LOOKUP_FAILURE_REASONS,
+  iconLookupFailureReasonV1Schema,
+  type IconFailedLookupCountV1,
+  type IconLookupFailureReasonV1,
+} from "../../contracts/index.ts";
+import {
   ALLOWED_RASTER_ICON_MIMES,
   DEFAULT_ICON_CACHE_MAX_BYTES,
   DEFAULT_ICON_CACHE_MAX_ENTRIES,
   DEFAULT_ICON_NEGATIVE_TTL_MS,
   DEFAULT_ICON_POSITIVE_TTL_MS,
+  DEFAULT_ICON_TRANSIENT_NEGATIVE_TTL_MS,
   detectAllowedRasterIconMime,
+  isTransientIconLookupFailure,
   MAX_ICON_PAYLOAD_BYTES,
   type AllowedRasterIconMime,
 } from "../../domain/index.ts";
@@ -34,6 +42,8 @@ const iconCacheIndexEntrySchema = z.strictObject({
   mimeType: z.enum(ALLOWED_RASTER_ICON_MIMES).nullable(),
   sizeBytes: z.number().int().min(0).max(MAX_ICON_PAYLOAD_BYTES),
   origin: z.enum(["local-os", "online"]).nullable(),
+  /** Absent on misses written before reasons existed; those count as expired so they are retried once. */
+  failureReason: iconLookupFailureReasonV1Schema.optional(),
   fetchedAtMs: z.number().int().min(0),
   lastAccessedAtMs: z.number().int().min(0),
 });
@@ -71,6 +81,7 @@ export interface IconCacheStats {
   readonly cacheVersion: number;
   readonly entryCount: number;
   readonly negativeEntryCount: number;
+  readonly failedLookups: readonly IconFailedLookupCountV1[];
   readonly totalBytes: number;
   readonly maxEntries: number;
   readonly maxBytes: number;
@@ -92,7 +103,8 @@ export interface IconDiskCache {
   putNegative(
     kind: IconCacheEntryKind,
     key: string,
-    options?: {
+    options: {
+      readonly reason: IconLookupFailureReasonV1;
       readonly expectedClearGeneration?: number;
       readonly preserveExistingPositive?: boolean;
     },
@@ -110,6 +122,7 @@ export interface IconDiskCacheOptions {
   readonly maxBytes?: number;
   readonly positiveTtlMs?: number;
   readonly negativeTtlMs?: number;
+  readonly transientNegativeTtlMs?: number;
   readonly now?: () => Date;
   readonly platform?: NodeJS.Platform;
 }
@@ -147,8 +160,24 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
   const maxBytes = options.maxBytes ?? DEFAULT_ICON_CACHE_MAX_BYTES;
   const positiveTtlMs = options.positiveTtlMs ?? DEFAULT_ICON_POSITIVE_TTL_MS;
   const negativeTtlMs = options.negativeTtlMs ?? DEFAULT_ICON_NEGATIVE_TTL_MS;
+  const transientNegativeTtlMs =
+    options.transientNegativeTtlMs ?? DEFAULT_ICON_TRANSIENT_NEGATIVE_TTL_MS;
   const now = options.now ?? (() => new Date());
   const platform = options.platform ?? process.platform;
+
+  function entryTtlMs(entry: IconCacheIndexEntry): number {
+    if (!entry.negative) {
+      return positiveTtlMs;
+    }
+    if (entry.failureReason === undefined) {
+      return 0;
+    }
+    return isTransientIconLookupFailure(entry.failureReason) ? transientNegativeTtlMs : negativeTtlMs;
+  }
+
+  function isEntryLive(entry: IconCacheIndexEntry, nowMs: number): boolean {
+    return nowMs - entry.fetchedAtMs < entryTtlMs(entry);
+  }
 
   let cachedIndex: IconCacheIndexData = createEmptyIndex();
   let lastSignature: string | null = null;
@@ -355,11 +384,10 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
     const live: IconCacheIndexEntry[] = [];
 
     for (const entry of index.entries) {
-      const ttl = entry.negative ? negativeTtlMs : positiveTtlMs;
-      if (nowMs - entry.fetchedAtMs >= ttl) {
-        removedShas.push(entry.sha256);
-      } else {
+      if (isEntryLive(entry, nowMs)) {
         live.push(entry);
+      } else {
+        removedShas.push(entry.sha256);
       }
     }
 
@@ -404,13 +432,16 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
     let entryCount = 0;
     let negativeEntryCount = 0;
     let totalBytes = 0;
+    const failureCounts = new Map<IconLookupFailureReasonV1, number>();
     for (const entry of index.entries) {
-      const ttl = entry.negative ? negativeTtlMs : positiveTtlMs;
-      if (nowMs - entry.fetchedAtMs >= ttl) {
+      if (!isEntryLive(entry, nowMs)) {
         continue;
       }
       if (entry.negative) {
         negativeEntryCount += 1;
+        if (entry.failureReason !== undefined) {
+          failureCounts.set(entry.failureReason, (failureCounts.get(entry.failureReason) ?? 0) + 1);
+        }
       } else {
         entryCount += 1;
         totalBytes += entry.sizeBytes;
@@ -421,6 +452,10 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
       cacheVersion: index.cacheVersion,
       entryCount,
       negativeEntryCount,
+      failedLookups: ICON_LOOKUP_FAILURE_REASONS.flatMap((reason) => {
+        const count = failureCounts.get(reason) ?? 0;
+        return count > 0 ? [{ reason, count }] : [];
+      }),
       totalBytes,
       maxEntries,
       maxBytes,
@@ -445,8 +480,7 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
       if (match === undefined) {
         return { status: "miss" };
       }
-      const ttl = match.negative ? negativeTtlMs : positiveTtlMs;
-      if (nowMs - match.fetchedAtMs >= ttl) {
+      if (!isEntryLive(match, nowMs)) {
         return { status: "miss" };
       }
       if (match.negative) {
@@ -531,14 +565,14 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
         () => {
           const index = loadIndexFromDisk();
           if (
-            putOptions?.expectedClearGeneration !== undefined &&
+            putOptions.expectedClearGeneration !== undefined &&
             index.clearGeneration !== putOptions.expectedClearGeneration
           ) {
             return false;
           }
           const prev = index.entries.find((item) => item.kind === kind && item.key === key);
           if (
-            putOptions?.preserveExistingPositive === true &&
+            putOptions.preserveExistingPositive === true &&
             prev !== undefined &&
             !prev.negative &&
             nowMs - prev.fetchedAtMs < positiveTtlMs
@@ -555,6 +589,7 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
             mimeType: null,
             sizeBytes: 0,
             origin: null,
+            failureReason: putOptions.reason,
             fetchedAtMs: nowMs,
             lastAccessedAtMs: nowMs,
           });

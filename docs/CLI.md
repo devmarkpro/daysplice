@@ -135,7 +135,7 @@ daysplice config unset icons.fetchOnline
 
 ### `daysplice icons status`, `refresh`, and `clear`
 
-Inspect, refresh, or clear the bounded owner-only local icon cache (`<data-dir>/icon-cache/`, max 500 entries / 25 MiB LRU, 30-day TTL, 24-hour miss cache):
+Inspect, refresh, or clear the bounded owner-only local icon cache (`<data-dir>/icon-cache/`, max 500 entries / 25 MiB LRU, 30-day TTL, one-hour or 24-hour miss cache):
 
 ```sh
 daysplice icons status
@@ -148,6 +148,10 @@ daysplice icons clear
 
 - **Privacy & SSRF guards:** `--domain` accepts only public registrable domains; full URLs, paths, queries, `localhost`, `.local`/`.internal`/`.lan`/`.corp`/`.home`/`.arpa`/`.test`, and IP addresses are rejected with exit code `2` without making any network requests.
 - **Online toggle:** When `icons.fetchOnline` is `false` (via Settings or `daysplice config set icons.fetchOnline false`), site refreshes skip without making outbound requests while local OS app icons still refresh offline.
+- **Failed lookups:** `status` counts failed lookups by reason (`untrusted-certificate`, `blocked-address`, `network`, `timeout`, `invalid-response`, `not-found`) and never lists the sites.
+  Certificate, connection and timeout failures retry after one hour, and the others after 24 hours.
+- **Certificates:** Icon lookups trust the operating system's certificate store as well as Node's bundled roots, so they work on networks that inspect HTTPS with a root your browser already trusts.
+  An `untrusted-certificate` failure means that root is missing from the system store.
 - **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
 
 ### `daysplice mcp setup`

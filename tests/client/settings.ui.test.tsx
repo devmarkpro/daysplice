@@ -16,6 +16,7 @@ import {
   ICON_CACHE_REFRESH_ENDPOINT_PATH,
   SESSION_ENDPOINT_PATH,
   SETTINGS_ENDPOINT_PATH,
+  type IconFailedLookupCountV1,
   type IconSettingsV1,
 } from "../../src/contracts/index.ts";
 
@@ -29,8 +30,11 @@ function createSettingsLiveTransport(options: {
   readonly failNextPatch?: boolean;
   readonly failDevices?: boolean;
   readonly onRequest?: (req: TransportRequest) => void;
+  /** Cleared by a refresh, as if the person installed the missing root certificate first. */
+  readonly failedLookups?: readonly IconFailedLookupCountV1[];
 } = {}): ClientTransport {
   let icons: IconSettingsV1 = { ...DEFAULT_ICON_SETTINGS_V1 };
+  let failedLookups = options.failedLookups ?? [];
   let shouldFailPatch = options.failNextPatch === true;
   let cacheVersion = 0;
   let entryCount = 4;
@@ -44,7 +48,8 @@ function createSettingsLiveTransport(options: {
     cacheVersion,
     cacheDir: "/srv/daysplice-example/data/icon-cache",
     entryCount,
-    negativeEntryCount: 0,
+    negativeEntryCount: failedLookups.reduce((sum, entry) => sum + entry.count, 0),
+    failedLookups,
     totalBytes,
     maxEntries: 500,
     maxBytes: 26_214_400,
@@ -154,6 +159,7 @@ function createSettingsLiveTransport(options: {
       }
       if (req.path === ICON_CACHE_REFRESH_ENDPOINT_PATH && req.method === "POST") {
         cacheVersion += 1;
+        failedLookups = [];
         return {
           status: 200,
           body: {
@@ -271,6 +277,54 @@ describe("SettingsView and /settings workspace integration (#115)", () => {
       expect(screen.getByTestId("settings-cache-status").textContent).toContain("Cleared 4 cached icons");
     });
     expect(cacheBox.textContent).toContain("0 cached icons");
+  });
+
+  it("explains certificate and connection failures in the icon cache card until a refresh succeeds (#135)", async () => {
+    const client = createDayspliceClient(
+      createSettingsLiveTransport({
+        failedLookups: [
+          { reason: "untrusted-certificate", count: 30 },
+          { reason: "network", count: 2 },
+          { reason: "timeout", count: 1 },
+          { reason: "not-found", count: 1 },
+        ],
+      }),
+    );
+    window.history.replaceState(null, "", "/settings");
+    render(<App client={client} initialMode="live" initialRangeView="settings" />);
+
+    const failures = await screen.findByTestId("settings-icon-failures");
+    expect(failures.textContent).toBe(
+      "34 failed lookups: 30 untrusted certificate, 2 connection failed, 1 timed out, 1 no icon available",
+    );
+    const certificateNote = screen.getByTestId("settings-icon-certificate-note");
+    expect(certificateNote.getAttribute("role")).toBe("note");
+    expect(certificateNote.textContent).toContain("certificate this computer doesn’t trust for 30 lookups");
+    expect(certificateNote.textContent).toContain("install its root certificate in your system’s certificate store");
+    expect(screen.getByTestId("settings-icon-connection-note").textContent).toContain(
+      "3 lookups couldn’t reach the icon service",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh icon cache" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("settings-icon-certificate-note")).toBeNull();
+    });
+    expect(screen.queryByTestId("settings-icon-connection-note")).toBeNull();
+    expect(screen.queryByTestId("settings-icon-failures")).toBeNull();
+  });
+
+  it("keeps the icon cache card quiet when the only failures are sites without an icon (#135)", async () => {
+    const client = createDayspliceClient(
+      createSettingsLiveTransport({ failedLookups: [{ reason: "not-found", count: 1 }] }),
+    );
+    window.history.replaceState(null, "", "/settings");
+    render(<App client={client} initialMode="live" initialRangeView="settings" />);
+
+    expect((await screen.findByTestId("settings-icon-failures")).textContent).toBe(
+      "1 failed lookup: 1 no icon available",
+    );
+    expect(screen.queryByTestId("settings-icon-certificate-note")).toBeNull();
+    expect(screen.queryByTestId("settings-icon-connection-note")).toBeNull();
   });
 
   it("operates strictly in-memory on /demo/settings with zero API calls", async () => {

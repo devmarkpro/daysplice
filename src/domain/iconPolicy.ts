@@ -1,3 +1,9 @@
+import {
+  ICON_LOOKUP_FAILURE_REASONS,
+  type IconFailedLookupCountV1,
+  type IconLookupFailureReasonV1,
+} from "../contracts/icons.ts";
+
 export const ALLOWED_RASTER_ICON_MIMES = [
   "image/png",
   "image/x-icon",
@@ -12,6 +18,55 @@ export const DEFAULT_ICON_CACHE_MAX_ENTRIES = 500;
 export const DEFAULT_ICON_CACHE_MAX_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const DEFAULT_ICON_POSITIVE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const DEFAULT_ICON_NEGATIVE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** Certificate, connection and timeout failures often clear up quickly, for example after joining a network. */
+export const DEFAULT_ICON_TRANSIENT_NEGATIVE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+const TRANSIENT_ICON_LOOKUP_FAILURES: ReadonlySet<IconLookupFailureReasonV1> = new Set([
+  "untrusted-certificate",
+  "network",
+  "timeout",
+]);
+
+export function isTransientIconLookupFailure(reason: IconLookupFailureReasonV1): boolean {
+  return TRANSIENT_ICON_LOOKUP_FAILURES.has(reason);
+}
+
+const ICON_LOOKUP_FAILURE_LABELS: Readonly<Record<IconLookupFailureReasonV1, string>> = {
+  "untrusted-certificate": "untrusted certificate",
+  "blocked-address": "blocked address",
+  network: "connection failed",
+  timeout: "timed out",
+  "invalid-response": "invalid response",
+  "not-found": "no icon available",
+};
+
+export function describeIconLookupFailure(reason: IconLookupFailureReasonV1): string {
+  return ICON_LOOKUP_FAILURE_LABELS[reason];
+}
+
+/** For example "30 untrusted certificate, 4 no icon available", or an empty string. */
+export function formatIconFailedLookupReasons(failedLookups: readonly IconFailedLookupCountV1[]): string {
+  return failedLookups
+    .map((entry) => `${String(entry.count)} ${describeIconLookupFailure(entry.reason)}`)
+    .join(", ");
+}
+
+/** For example "34 failed lookups: 30 untrusted certificate, 4 no icon available". */
+export function formatIconFailedLookups(
+  negativeEntryCount: number,
+  failedLookups: readonly IconFailedLookupCountV1[],
+): string {
+  const total = `${String(negativeEntryCount)} failed ${negativeEntryCount === 1 ? "lookup" : "lookups"}`;
+  const reasons = formatIconFailedLookupReasons(failedLookups);
+  return reasons === "" ? total : `${total}: ${reasons}`;
+}
+
+/** Picks the reason the person is most likely able to act on, following the contract's priority order. */
+export function mostActionableIconLookupFailure(
+  reasons: readonly IconLookupFailureReasonV1[],
+): IconLookupFailureReasonV1 | null {
+  return ICON_LOOKUP_FAILURE_REASONS.find((candidate) => reasons.includes(candidate)) ?? null;
+}
 
 const RESERVED_OR_PRIVATE_TLDS: ReadonlySet<string> = new Set([
   "local",

@@ -425,6 +425,9 @@ export {
   iconCacheRefreshResponseV1Schema,
   iconCacheRefreshScopeV1Schema,
   iconCacheStatusResponseV1Schema,
+  iconFailedLookupCountV1Schema,
+  iconLookupFailureReasonV1Schema,
+  ICON_LOOKUP_FAILURE_REASONS,
   parseIconCacheClearResponseV1,
   parseIconCacheRefreshRequestV1,
   parseIconCacheRefreshResponseV1,
@@ -434,6 +437,8 @@ export {
   type IconCacheRefreshResponseV1,
   type IconCacheRefreshScopeV1,
   type IconCacheStatusResponseV1,
+  type IconFailedLookupCountV1,
+  type IconLookupFailureReasonV1,
 } from "./icons.ts";
 export {
   isoCalendarDateV1Schema,

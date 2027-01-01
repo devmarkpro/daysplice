@@ -277,6 +277,31 @@
   border-left-width: var(--ds-space-1);
 }
 
+/* Matches the Rules scope note so attention notes look the same across the app. */
+.attentionNote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-soft-accent);
+  border-left: var(--ds-indicator-size) solid var(--ds-accent-apricot);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  color: var(--ds-text-primary);
+}
+
+/* The icon keeps the text color, because a custom accent may not contrast with the tinted background. */
+.attentionNote > svg {
+  flex: none;
+  margin-top: var(--ds-space-half);
+}
+
+.attentionNote > p {
+  margin: 0;
+  min-width: 0;
+}
+
 .definitionList {
   margin: 0;
   display: flex;

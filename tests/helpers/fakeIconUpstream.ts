@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import http from "node:http";
+import https from "node:https";
 
 /** Valid spec-compliant 1x1 teal PNG (#2b7a78, 70 bytes, valid zlib + CRC-32) */
 export const SYNTHETIC_PNG_V1 = Buffer.from(
@@ -41,8 +42,14 @@ export interface FakeIconUpstream {
   close(): Promise<void>;
 }
 
+export interface FakeIconUpstreamOptions {
+  /** Serves HTTPS with this certificate instead of plain HTTP. */
+  readonly tls?: { readonly certificatePem: string; readonly privateKeyPem: string };
+}
+
 export async function startFakeIconUpstream(
   initialHandler?: (provider: string, domain: string, urlPath: string) => FakeIconResponse,
+  upstreamOptions: FakeIconUpstreamOptions = {},
 ): Promise<FakeIconUpstream> {
   const requests: { readonly provider: string; readonly domain: string; readonly path: string }[] = [];
   let handler: (provider: string, domain: string, urlPath: string) => FakeIconResponse =
@@ -53,7 +60,7 @@ export async function startFakeIconUpstream(
       body: SYNTHETIC_PNG_V1,
     }));
 
-  const server = http.createServer((req, res) => {
+  const onRequest: http.RequestListener = (req, res) => {
     const rawUrl = req.url ?? "/";
     const parts = rawUrl.split("?")[0]?.split("/").filter(Boolean) ?? [];
     const provider = parts[0] ?? "";
@@ -85,7 +92,15 @@ export async function startFakeIconUpstream(
     } else {
       sendReply();
     }
-  });
+  };
+
+  const server =
+    upstreamOptions.tls === undefined
+      ? http.createServer(onRequest)
+      : https.createServer(
+          { cert: upstreamOptions.tls.certificatePem, key: upstreamOptions.tls.privateKeyPem },
+          onRequest,
+        );
 
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve());
@@ -96,7 +111,7 @@ export async function startFakeIconUpstream(
   }
 
   return {
-    url: `http://127.0.0.1:${String(addr.port)}`,
+    url: `${upstreamOptions.tls === undefined ? "http" : "https"}://127.0.0.1:${String(addr.port)}`,
     requests,
     setHandler(next) {
       handler = next;
