@@ -4,6 +4,7 @@ import {
   type AssignmentRule, type CapturedWorkBlock, type Category, type Project, type ReconstructedEditedTimeline,
 } from "../domain/index.ts";
 import { digestJson, projectPacket } from "./aiPreview.ts";
+import type { projectNarrative } from "./narrative.ts";
 import { titleCandidates, type TitleTarget } from "../domain/aiTitles.ts";
 import type { TitleSuggestion } from "../contracts/aiTitles.ts";
 
@@ -60,4 +61,6 @@ export async function projectTimelinePacket(input: TimelineInput) {
   return { ...result, evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }
 
-export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>>;
+export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>> & {
+  narrative?: NonNullable<Awaited<ReturnType<typeof projectNarrative>>>["narrative"];
+};

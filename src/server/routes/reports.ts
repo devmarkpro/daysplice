@@ -253,11 +253,13 @@ export function registerReportRoutes(
 
   app.get(
     REPORTS_ROLLUP_ENDPOINT_PATH,
-    async (request, reply): Promise<RollupSummaryResponseV1 | FastifyReply> => {
-      const rawQuery =
-        typeof request.query === "object" && request.query !== null
-          ? (request.query as Record<string, unknown>)
-          : {};
+    async (request, reply) => readRollupForQuery(request.query, reply, options),
+  );
+}
+
+export async function readRollupForQuery(
+  rawQuery: unknown, reply: FastifyReply, options: ReportRouteOptions,
+): Promise<RollupSummaryResponseV1 | FastifyReply> {
 
       const parsedQuery = rollupSummaryHttpQueryV1Schema.safeParse(rawQuery);
       if (!parsedQuery.success) {
@@ -715,6 +717,4 @@ export function registerReportRoutes(
       } finally {
         cleanup();
       }
-    },
-  );
 }

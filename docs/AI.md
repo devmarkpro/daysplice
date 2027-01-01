@@ -47,6 +47,22 @@ The receipt expires after ten minutes and belongs to one UI session, provider, m
 Refresh a changed or expired preview before using it again.
 The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-runs.v1.json` under `fixtures/contracts/`.
 
+## Narrative reviews
+
+Open **Reports → Narrative** or expand **Narrative review** in Week, Month, Quarter, Year or Custom.
+Choose **Preview period** to check the aggregates, then **Generate review**.
+Follow a citation to the day, week or category behind a sentence.
+**Copy Markdown** and **Download .md** use the same text and labels.
+See [the desktop report](images/narrative-review.webp) and [a year on a phone](images/narrative-review-mobile.webp).
+
+Reviews use the current basis and filters. Daysplice compares the previous period of equal calendar length when both periods have confirmed coverage.
+Missing coverage stays visible. Focus uses the default report settings for periods up to 336 hours with confirmed evidence.
+Longer ranges use weekly totals. Titles, notes, URLs and entry or block labels stay out of narrative packets.
+
+The UI reads saved results at `POST /api/v1/ai/narrative` and sends approved requests to `POST /api/v1/ai/narrative/generate`.
+Regeneration replaces the saved review for that device, range and basis. Clearing history and Timeline Undo keep saved reviews.
+See `fixtures/contracts/ai-narrative.v1.json` for the input period and model output.
+
 ## Assignment suggestions
 
 In **Rules**, open **Suggest assignments and rules**, choose **Preview assignments**, then **Get suggestions**.

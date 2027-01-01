@@ -1,4 +1,6 @@
 import type { BriefArtifactV1, BriefKey } from "../../contracts/aiBrief.ts";
+import type { NarrativeArtifact } from "../../contracts/aiNarrative.ts";
+import type { NarrativeKey } from "../../shared/narrative.ts";
 import type { AiTitleStorage } from "./titleStorage.ts";
 import type { AssignmentStorage } from "./assignmentStorage.ts";
 import type {
@@ -471,6 +473,8 @@ export interface CancelAgentProposalCommand {
 }
 
 export interface AiStorage {
+  getNarrative(key: NarrativeKey): NarrativeArtifact | null;
+  saveNarrative(key: NarrativeKey, artifact: NarrativeArtifact, run: AiRunLedgerRecordV1): void;
   getBrief(key: BriefKey): BriefArtifactV1 | null;
   saveBrief(key: BriefKey, artifact: BriefArtifactV1, run: AiRunLedgerRecordV1): void;
   getAiPolicy(): AiDisclosurePolicyV1;

@@ -377,6 +377,8 @@ export function createInMemoryTimelineRepository(
       write: (row) => { titles.set(row.id, row); },
     }, now),
     ...createAiStorage({
+      getNarrative: ({ deviceId, rangeStart, rangeEnd, basis }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd, basis])),
+      saveNarrative({ deviceId, rangeStart, rangeEnd, basis }, json) { briefs.set(JSON.stringify([deviceId, rangeStart, rangeEnd, basis]), json); },
       getBrief: ({ deviceId, rangeStart, rangeEnd }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd])),
       saveBrief({ deviceId, rangeStart, rangeEnd }, json) { briefs.set(JSON.stringify([deviceId, rangeStart, rangeEnd]), json); },
       read: () => aiPolicy,

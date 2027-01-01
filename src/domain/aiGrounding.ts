@@ -3,6 +3,10 @@ import type { AiPacketFactV1, AiPacketV1 } from "../contracts/aiPolicy.ts";
 import { formatExactDurationMs } from "./format.ts";
 
 export function renderAiFact(fact: AiPacketFactV1): string {
+  if (fact.direction) {
+    const { direction, ...value } = fact;
+    return `${direction === "up" ? "+" : direction === "down" ? "−" : ""}${renderAiFact(value)}`;
+  }
   if (fact.kind === "duration" && fact.durationMs !== undefined) {
     const remainder = fact.durationMs % 1000;
     const whole = fact.durationMs - remainder;

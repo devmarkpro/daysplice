@@ -1,4 +1,6 @@
 import type { z } from "zod";
+import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema, narrativeScopeSchema, generateNarrativeSchema,
+  type NarrativeScope, type NarrativeResponse, type GenerateNarrative } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_PATH, assignmentGenerationSchema,
   assignmentReviewSchema, assignmentResultsSchema, type AssignmentGeneration, type AssignmentReview,
   type AssignmentResults } from "../../contracts/aiAssignments.ts";
@@ -209,6 +211,8 @@ export type RollupSummaryQuery = (
 
 export interface DayspliceClient {
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
+  generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   readAssignments(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
   generateAssignments(input: AssignmentGeneration, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
   reviewAssignments(input: AssignmentReview, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
@@ -715,6 +719,16 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     readTitles: (input, csrf, signal) => titleRequest(AI_TITLES_PATH, aiBriefScopeV1Schema, input, csrf, signal),
     generateTitles: (input, csrf, signal) => titleRequest(AI_TITLES_GENERATE_PATH, titleGenerationSchema, input, csrf, signal),
     reviewTitles: (input, csrf, signal) => titleRequest(AI_TITLES_REVIEW_PATH, titleReviewSchema, input, csrf, signal),
+    readNarrative(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: NARRATIVE_PATH, parse: narrativeResponseSchema.parse,
+        body: validateInput(narrativeScopeSchema, input, "Check the period."), headers: { "x-daysplice-csrf": csrf },
+        ...(signal ? { signal } : {}), failurePrefix: "Cannot read review", unexpectedMessage: "Unexpected review response." });
+    },
+    generateNarrative(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: NARRATIVE_GENERATE_PATH, parse: narrativeResponseSchema.parse,
+        body: validateInput(generateNarrativeSchema, input, "Check the preview."), headers: { "x-daysplice-csrf": csrf },
+        ...(signal ? { signal } : {}), failurePrefix: "Cannot generate review", unexpectedMessage: "Unexpected review response." });
+    },
     readBrief(input, csrf, signal) {
       return requestAndParse({ method: "POST", path: AI_BRIEF_PATH, parse: briefResponseV1Schema.parse,
         body: validateInput(aiBriefScopeV1Schema, input, "Choose a device and day."),

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync } from "node:fs";
+import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema } from "../../src/contracts/aiNarrative.ts";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, briefResponseV1Schema } from "../../src/contracts/aiBrief.ts";
@@ -16,7 +17,7 @@ afterEach(() => harness.cleanup());
 const scope = { deviceId: "test-studio", date: "2026-03-09" };
 const key = { deviceId: scope.deviceId, rangeStart: "2026-03-09T00:00:00.000Z", rangeEnd: "2026-03-10T00:00:00.000Z" };
 
-async function setup(scenario: "brief-repair" | "brief-invalid" | "hang", sqlite = false) {
+async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative", sqlite = false) {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
@@ -47,8 +48,42 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang", sqlite
     return { ...scope, approval: { previewId, packetHash, remember: true },
       style: { language: "English", length: "short", instructions: "Synthetic style only" } };
   }
-  return { dataDir, repo, post, request, log, headers, pidFilePath };
+  return { dataDir, repo, post, request, log, headers, pidFilePath, executablePath };
 }
+
+it.each([false, true])("requires the approved period and checks saved reviews after edits (sqlite=%s)", async (sqlite) => {
+  const { repo, post, log, executablePath } = await setup("narrative", sqlite);
+  const query = { deviceId: scope.deviceId, basis: "edited", period: { startDate: scope.date, endDate: "2026-03-15", categoryId: null, projectId: null } };
+  const approve = async () => {
+    const result = await post(AI_PACKETS_PREVIEW_ENDPOINT_PATH, { ...query, feature: "range-review", expectedRevision: 1 });
+    expect(result.statusCode, result.body.slice(0, 120)).toBe(200);
+    const { previewId, packetHash, packet } = parseAiPacketPreviewResponseV1(result.json());
+    expect(packet.sessions).toHaveLength(0);
+    expect(packet.facts[0]?.durationMs).toBe(1_800_000);
+    return { previewId, packetHash, remember: false };
+  };
+  try {
+    expect((await post(NARRATIVE_PATH, query, { authorization: "Bearer dsp_mcp_example" })).statusCode).toBe(403);
+    expect((await post(NARRATIVE_GENERATE_PATH, { ...query, basis: "observed", approval: await approve() })).statusCode).toBe(409);
+    const result = await post(NARRATIVE_GENERATE_PATH, { ...query, approval: await approve() });
+    expect(result.statusCode, result.body.slice(0, 160)).toBe(200);
+    const { artifact } = narrativeResponseSchema.parse(result.json());
+    expect(artifact?.output.highlights[0]?.citation).toBe("period");
+    expect(JSON.stringify(repo.listAiRuns()) + log.getText()).not.toMatch(/Active time totaled|Synthetic private/);
+    expect((await post(NARRATIVE_PATH, query)).json().stale).toBe(false);
+    repo.createEntry({ deviceId: scope.deviceId, label: "Planning", start: "2026-03-10T13:00:00Z", end: "2026-03-10T13:05:00Z" });
+    expect((await post(NARRATIVE_PATH, query)).json().stale).toBe(true);
+    expect(repo.listAiRuns().totalCount).toBe(1);
+    repo.undoLatest();
+    repo.clearAiRuns();
+    expect((await post(NARRATIVE_PATH, query)).json().artifact).toEqual(artifact);
+    writeFileSync(`${executablePath}.invalid`, "invalid");
+    const failed = await post(NARRATIVE_GENERATE_PATH, { ...query, approval: await approve() });
+    expect(failed.json().error.code).toBe("invalid-output");
+    expect(failed.json().artifact).toEqual(artifact);
+    expect(failed.body).not.toContain("Invented");
+  } finally { repo.close(); }
+});
 
 it.each([false, true])("repairs once, persists an evidence-linked result and detects edits (sqlite=%s)", async (sqlite) => {
   const { repo, request, post, log, dataDir } = await setup("brief-repair", sqlite);

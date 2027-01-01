@@ -118,7 +118,8 @@ function PolicyEditor({ api, date, basis, previewEpoch, onDirtyChange, initial, 
   }
   async function inspect() {
     setPreview(undefined);
-    const data = await api.preview({ feature, date: day, basis, expectedRevision: saved.policyRevision });
+    const data = await api.preview({ feature, basis, expectedRevision: saved.policyRevision,
+      ...(feature === "range-review" ? { period: { startDate: day, endDate: day, categoryId: null, projectId: null } } : { date: day }) });
     setPreview({ epoch: previewEpoch, data });
   }
   async function remember(checked: boolean) {

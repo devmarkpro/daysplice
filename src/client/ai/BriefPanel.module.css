@@ -33,6 +33,14 @@
 .panel :is(button, input, textarea, summary, select):focus-visible { outline: var(--ds-focus-ring); }
 .panel dl { margin: 0; font-variant-numeric: tabular-nums; }
 .panel dd { margin: 0; font-weight: 600; }
+.reviewToggle {
+  min-height: var(--ds-touch-target);
+  cursor: pointer;
+  font-weight: 600;
+  line-height: var(--ds-touch-target);
+}
+details.panel { display: block; padding-block: var(--ds-space-2); scroll-margin-top: var(--ds-masthead-height); }
+details.panel[open] { padding-bottom: var(--ds-space-4); }
 .inlineTitle {
   composes: panel from "./AiData.module.css";
   display: flex;

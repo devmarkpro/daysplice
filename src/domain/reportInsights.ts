@@ -106,7 +106,8 @@ export function previousPeriod(first: string, days: number, deviceId: string, zo
   return { start, end, range };
 }
 
-type Period = Pick<ActivityReport, "byCategory" | "byProject">;
+type PeriodRow = Pick<ActivityReport["byCategory"][number], "name" | "durationMs" | "filterValue">;
+interface Period { readonly byCategory: readonly PeriodRow[]; readonly byProject: readonly PeriodRow[] }
 export type ComparisonKey = "project" | "category";
 
 export function comparePeriods(current: Period, previous: Period, key: ComparisonKey) {
