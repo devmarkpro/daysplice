@@ -84,6 +84,33 @@ describe("icon lookups on networks that re-sign HTTPS (#135)", () => {
     expect(read.mock.calls.map(([store]) => store)).toEqual(["default", "system"]);
   });
 
+  it("skips a system certificate that can't be parsed and keeps trusting the others", async () => {
+    const root = createSelfSignedLoopbackCertificate();
+    const upstream = await startUpstream(undefined, { tls: root });
+    const malformed = "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n";
+    const fetcher = createOnlineIconFetcher({
+      allowInsecureLoopbackForTest: true,
+      providerUrlBuilders: { duckduckgo: (domain) => `${upstream.url}/ddg/${domain}` },
+      readCertificateAuthorities: certificateStores([malformed, root.certificatePem]),
+    });
+    expect(await fetcher.fetchSiteIcon("github.com", "duckduckgo")).toMatchObject({ status: "fetched" });
+  });
+
+  it("keeps Node's defaults when the certificate stores can't be read", async () => {
+    const upstream = await startUpstream(undefined, { tls: createSelfSignedLoopbackCertificate() });
+    const fetcher = createOnlineIconFetcher({
+      allowInsecureLoopbackForTest: true,
+      providerUrlBuilders: { duckduckgo: (domain) => `${upstream.url}/ddg/${domain}` },
+      readCertificateAuthorities: () => {
+        throw new Error("Keychain unavailable");
+      },
+    });
+    expect(await fetcher.fetchSiteIcon("github.com", "duckduckgo")).toEqual({
+      status: "failed",
+      reason: "untrusted-certificate",
+    });
+  });
+
   it("merges default and system roots once each, and keeps Node's defaults when a store can't be read", () => {
     expect(
       resolveTrustedCertificateAuthorities((store) => (store === "default" ? ["A", "B"] : ["B", "C"])),
@@ -199,6 +226,29 @@ describe("failed icon lookup reasons (#135)", () => {
       reason: "untrusted-certificate",
     });
     expect(plain.requests).toHaveLength(1);
+  });
+
+  it("reports a cancellation when the last provider answers 404 after online fetching was turned off", async () => {
+    let allowed = true;
+    let releaseResponse: () => void = () => undefined;
+    const upstream = await startUpstream(() => {
+      allowed = false;
+      return {
+        status: 404,
+        waitUntil: new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        }),
+      };
+    });
+    const fetcher = createOnlineIconFetcher({
+      allowInsecureLoopbackForTest: true,
+      providerUrlBuilders: { duckduckgo: (domain) => `${upstream.url}/ddg/${domain}` },
+    });
+
+    const pending = fetcher.fetchSiteIcon("github.com", "duckduckgo", { shouldContinue: () => allowed });
+    await vi.waitFor(() => expect(upstream.requests).toHaveLength(1));
+    releaseResponse();
+    expect(await pending).toEqual({ status: "cancelled" });
   });
 
   it("reports a cancellation, not a failure, when online fetching is turned off mid-lookup", async () => {

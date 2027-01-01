@@ -125,7 +125,7 @@ function IconLookupFailureNotes({ status }: { readonly status: IconCacheStatusRe
             <strong>Some icons are blocked by an untrusted certificate.</strong> The network returned a
             certificate this computer doesn&rsquo;t trust for {lookupsLabel(certificateCount)}. If your
             organization inspects HTTPS traffic, install its root certificate in your system&rsquo;s
-            certificate store, then choose <strong>Refresh icon cache</strong>.
+            certificate store, restart Daysplice, then choose <strong>Refresh icon cache</strong>.
           </p>
         </div>
       )}

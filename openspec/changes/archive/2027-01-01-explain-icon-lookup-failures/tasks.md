@@ -15,7 +15,7 @@
 
 - [x] 3.1 Show the failure counts and the certificate and connection notes in the Settings icon cache card.
 - [x] 3.2 Show the failure counts in `daysplice icons status`.
-- [x] 3.3 Cover the Settings notes and the CLI output in tests, and check the card in light and dark themes at 1440 and 390 px.
+- [x] 3.3 Cover the Settings notes and the CLI output in tests, and add synthetic screenshots of the card in light at 1440 px and dark with a custom accent at 390 px.
 
 ## 4. Documentation
 

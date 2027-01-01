@@ -151,23 +151,27 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
       .toBe(true);
 
     // Every rendered tool icon <img> must point strictly to loopback /api/v1/icons/* with alt=""
-    const iconImgAudit = await page.locator('[data-testid="tool-icon"] img').evaluateAll((els) =>
-      els.map((el) => {
-        const img = el as HTMLImageElement;
-        return {
-          src: img.getAttribute("src"),
-          alt: img.getAttribute("alt"),
-          complete: img.complete,
-          naturalWidth: img.naturalWidth,
-        };
-      }),
-    );
-    expect(iconImgAudit.length).toBeGreaterThan(0);
-    for (const info of iconImgAudit) {
+    const auditIconImages = () =>
+      page.locator('[data-testid="tool-icon"] img').evaluateAll((els) =>
+        els.map((el) => {
+          const img = el as HTMLImageElement;
+          return {
+            src: img.getAttribute("src"),
+            alt: img.getAttribute("alt"),
+            loaded: img.complete && img.naturalWidth > 0,
+          };
+        }),
+      );
+    // Icons load in parallel, so wait until the slowest one has loaded before auditing them all.
+    await expect
+      .poll(async () => {
+        const audit = await auditIconImages();
+        return audit.length > 0 && audit.every((info) => info.loaded);
+      })
+      .toBe(true);
+    for (const info of await auditIconImages()) {
       expect(info.src).toMatch(/^\/api\/v1\/icons\/(?:site|app)\/[^?]+\?v=0$/);
       expect(info.alt).toBe("");
-      expect(info.complete).toBe(true);
-      expect(info.naturalWidth).toBeGreaterThan(0);
     }
 
     // Privacy firewall: internal host, incognito linear.app, and unknown app NEVER contacted fake upstream

@@ -133,6 +133,19 @@ function defaultReadCertificateAuthorities(store: CertificateAuthorityStore): re
  * store. Merging both lets icons load on networks whose HTTPS inspection root the OS trusts.
  * Returns `undefined` to keep Node's defaults when the stores can't be read.
  */
+/**
+ * Returns `undefined`, so requests keep Node's defaults, when the stores can't be read.
+ * OpenSSL skips individual roots it can't parse and keeps the rest.
+ */
+function createTrustedSecureContext(
+  read: (store: CertificateAuthorityStore) => readonly string[],
+): tls.SecureContext | undefined {
+  const certificateAuthorities = resolveTrustedCertificateAuthorities(read);
+  return certificateAuthorities === undefined
+    ? undefined
+    : tls.createSecureContext({ ca: [...certificateAuthorities] });
+}
+
 export function resolveTrustedCertificateAuthorities(
   read: (store: CertificateAuthorityStore) => readonly string[],
 ): readonly string[] | undefined {
@@ -263,7 +276,7 @@ function executePinnedRequest(params: {
   readonly targets: readonly ValidatedIpTarget[];
   readonly maxBytes: number;
   readonly remainingMs: number;
-  readonly certificateAuthorities: readonly string[] | undefined;
+  readonly secureContext: tls.SecureContext | undefined;
 }): Promise<RawPinnedHttpResult> {
   if (params.remainingMs <= 0) {
     return Promise.resolve(failure("timeout"));
@@ -327,9 +340,9 @@ function executePinnedRequest(params: {
             // RFC 6066 forbids an IP address in SNI, which only happens for loopback test upstreams.
             servername: net.isIP(params.url.hostname) === 0 ? params.url.hostname : "",
             rejectUnauthorized: true,
-            ...(params.certificateAuthorities !== undefined
-              ? { ca: [...params.certificateAuthorities] }
-              : {}),
+            // A pooled socket could come from a connection made with different trust settings.
+            agent: false,
+            ...(params.secureContext !== undefined ? { secureContext: params.secureContext } : {}),
           })
         : http.request(baseOpts);
 
@@ -435,12 +448,11 @@ export function createOnlineIconFetcher(
   };
 
   // Reading the OS store can take a moment, so it happens on the first online lookup, not at startup.
-  let trustedCertificateAuthorities: { readonly value: readonly string[] | undefined } | null = null;
-  function getTrustedCertificateAuthorities(): readonly string[] | undefined {
-    trustedCertificateAuthorities ??= {
-      value: resolveTrustedCertificateAuthorities(readCertificateAuthorities),
-    };
-    return trustedCertificateAuthorities.value;
+  // Node caches the system store for the life of the process, so one context serves every connection.
+  let trustedSecureContext: { readonly value: tls.SecureContext | undefined } | null = null;
+  function getTrustedSecureContext(): tls.SecureContext | undefined {
+    trustedSecureContext ??= { value: createTrustedSecureContext(readCertificateAuthorities) };
+    return trustedSecureContext.value;
   }
 
   async function lookupValidatedTargets(
@@ -523,8 +535,7 @@ export function createOnlineIconFetcher(
         targets: resolved.targets,
         maxBytes,
         remainingMs: deadlineMs - Date.now(),
-        certificateAuthorities:
-          resolved.url.protocol === "https:" ? getTrustedCertificateAuthorities() : undefined,
+        secureContext: resolved.url.protocol === "https:" ? getTrustedSecureContext() : undefined,
       });
       if (result.kind === "failed") {
         return { status: "failed", reason: result.reason };
@@ -593,6 +604,10 @@ export function createOnlineIconFetcher(
         }
       }
 
+      // A provider can answer after online fetching was turned off; that answer is not a failure to remember.
+      if (shouldContinue !== undefined && !shouldContinue()) {
+        return { status: "cancelled" };
+      }
       return { status: "failed", reason: mostActionableIconLookupFailure(reasons) ?? "network" };
     },
   };

@@ -300,7 +300,9 @@ describe("SettingsView and /settings workspace integration (#115)", () => {
     const certificateNote = screen.getByTestId("settings-icon-certificate-note");
     expect(certificateNote.getAttribute("role")).toBe("note");
     expect(certificateNote.textContent).toContain("certificate this computer doesn’t trust for 30 lookups");
-    expect(certificateNote.textContent).toContain("install its root certificate in your system’s certificate store");
+    expect(certificateNote.textContent).toContain(
+      "install its root certificate in your system’s certificate store, restart Daysplice, then choose Refresh icon cache",
+    );
     expect(screen.getByTestId("settings-icon-connection-note").textContent).toContain(
       "3 lookups couldn’t reach the icon service",
     );

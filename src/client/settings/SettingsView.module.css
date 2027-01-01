@@ -277,7 +277,7 @@
   border-left-width: var(--ds-space-1);
 }
 
-/* Matches the Rules scope note so attention notes look the same across the app. */
+/* Same tint and accent edge as the Rules scope note, with the rounded corners of the other Settings banners. */
 .attentionNote {
   display: flex;
   align-items: flex-start;

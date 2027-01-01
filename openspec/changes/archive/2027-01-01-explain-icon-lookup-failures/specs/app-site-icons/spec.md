@@ -39,7 +39,7 @@ Settings and `daysplice icons status` SHALL show those counts, and Settings SHAL
 #### Scenario: Settings explains a certificate failure
 - **GIVEN** at least one live miss for an untrusted certificate
 - **WHEN** a person opens Icons & privacy in Settings
-- **THEN** the icon cache card says how many lookups failed and why, and a note explains that the network presented a certificate this computer doesn't trust and how to retry with **Refresh icon cache**
+- **THEN** the icon cache card says how many lookups failed and why, and a note explains that the network presented a certificate this computer doesn't trust and how to retry: install the root in the system store, restart Daysplice and choose **Refresh icon cache**
 
 #### Scenario: Status without reasons
 - **WHEN** a client parses an icon cache status without failure reasons, for example from an older service
@@ -62,7 +62,7 @@ A lookup that stops because icons or online fetching were turned off SHALL NOT b
 
 #### Scenario: Turning online fetching off during a lookup
 - **GIVEN** a site icon lookup waiting on its provider
-- **WHEN** the person turns `icons.fetchOnline` off before the provider answers
+- **WHEN** the person turns `icons.fetchOnline` off before the provider answers, whether it then redirects, fails or returns 404
 - **THEN** the lookup stops without writing a miss, and turning online fetching on again looks the site up straight away
 
 ## MODIFIED Requirements

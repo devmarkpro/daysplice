@@ -151,7 +151,7 @@ daysplice icons clear
 - **Failed lookups:** `status` counts failed lookups by reason (`untrusted-certificate`, `blocked-address`, `network`, `timeout`, `invalid-response`, `not-found`) and never lists the sites.
   Certificate, connection and timeout failures retry after one hour, and the others after 24 hours.
 - **Certificates:** Icon lookups trust the operating system's certificate store as well as Node's bundled roots, so they work on networks that inspect HTTPS with a root your browser already trusts.
-  An `untrusted-certificate` failure means that root is missing from the system store.
+  An `untrusted-certificate` failure means that root is missing from the system store. After installing it, restart `daysplice serve` and refresh the cache.
 - **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
 
 ### `daysplice mcp setup`
