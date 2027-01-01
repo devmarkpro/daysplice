@@ -1506,7 +1506,9 @@ export function DayReview({
             review.setRangeView("year");
           }}
           onOpenReportsRange={(startDate, endDate) => {
+            setReportReturnContext(null);
             setHorizonReturnContext(null);
+            setRestoredReportSnapshot(null);
             review.setReportCustomDates(startDate, endDate);
             review.setRangeView("reports");
           }}
