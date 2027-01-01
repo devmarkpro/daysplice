@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import type { CategoryV1, ProjectV1 } from "../../../contracts/index.ts";
 import {
   categoryNodeId,
@@ -120,8 +120,10 @@ function MixList({
   /** Selects the project or category node, which keeps those nodes reachable without the canvas. */
   readonly onSelectId: (id: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (shares.length === 0) return null;
-  const shown = shares.slice(0, MIX_LIMIT);
+  const shown = expanded ? shares : shares.slice(0, MIX_LIMIT);
+  const noun = title.toLowerCase();
   return (
     <div>
       <p className={styles.subheading}>{title}</p>
@@ -159,7 +161,14 @@ function MixList({
         })}
       </ul>
       {shares.length > MIX_LIMIT && (
-        <p className={reportStyles.metaText}>and {String(shares.length - MIX_LIMIT)} more</p>
+        <button
+          type="button"
+          className={reportStyles.compactButton}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? `Show the first ${String(MIX_LIMIT)} ${noun}` : `Show all ${String(shares.length)} ${noun}`}
+        </button>
       )}
     </div>
   );
@@ -461,7 +470,13 @@ export function GraphInspector({
       )}
 
       {selection.kind === "node" && selection.node.kind === "tool" && (
-        <ToolDetails model={model} tool={selection.node} onSelect={onSelect} organizationName={organizationName} />
+        <ToolDetails
+          key={selection.node.id}
+          model={model}
+          tool={selection.node}
+          onSelect={onSelect}
+          organizationName={organizationName}
+        />
       )}
       {selection.kind === "node" && selection.node.kind !== "tool" && (
         <OrganizationDetails model={model} node={selection.node} />

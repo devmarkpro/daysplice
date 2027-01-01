@@ -75,7 +75,10 @@ describe("graph presentation", () => {
     const range = { min: 10, max: 48 };
 
     expect(nodeDiameter(100, 100, range)).toBe(48);
-    expect(nodeDiameter(25, 100, range)).toBe(29);
+    // A quarter of the time gets a quarter of the area, so half the diameter.
+    expect(nodeDiameter(25, 100, range)).toBe(24);
+    // The minimum keeps short tools visible.
+    expect(nodeDiameter(1, 100, range)).toBe(10);
     expect(nodeDiameter(0, 100, range)).toBe(10);
     expect(nodeDiameter(5, 0, range)).toBe(10);
   });

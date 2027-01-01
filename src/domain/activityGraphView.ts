@@ -159,7 +159,10 @@ export function selectActivityGraphView(
       visibleToolIds.has(link.sourceId) && (neighborhood === null || neighborhood.has(link.targetId)),
   );
   const organizationIds = new Set(assignmentLinks.map((link) => link.targetId));
-  if (focus !== null && !visibleToolIds.has(focus.nodeId)) organizationIds.add(focus.nodeId);
+  // A pinned project or category stays visible even when the limits hide every tool assigned to it.
+  for (const nodeId of pinned) {
+    if (!visibleToolIds.has(nodeId) && nodeIsAvailable(model, nodeId, options)) organizationIds.add(nodeId);
+  }
   const organizationNodes = [...model.projects, ...model.categories].filter((node) =>
     organizationIds.has(node.id),
   );

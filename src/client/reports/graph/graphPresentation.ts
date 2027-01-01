@@ -217,10 +217,13 @@ export function nodeSizeRange(): { readonly min: number; readonly max: number } 
   return { min: readCssPxToken("--ds-graph-node-min", 10), max: readCssPxToken("--ds-graph-node-max", 48) };
 }
 
-/** Diameter grows with the square root of time, so a node's area follows its duration. */
+/**
+ * Diameter grows with the square root of time, so a node's area follows its duration.
+ * The minimum only applies afterwards, so it keeps short tools visible without inflating the others.
+ */
 export function nodeDiameter(durationMs: number, maxDurationMs: number, range: { readonly min: number; readonly max: number }): number {
   if (maxDurationMs <= 0) return range.min;
-  return Math.round(range.min + (range.max - range.min) * Math.sqrt(Math.max(0, durationMs) / maxDurationMs));
+  return Math.max(range.min, Math.round(range.max * Math.sqrt(Math.max(0, durationMs) / maxDurationMs)));
 }
 
 export function buildGraphRenderModel(input: {

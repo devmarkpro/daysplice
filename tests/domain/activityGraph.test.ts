@@ -508,6 +508,24 @@ describe("activity graph view", () => {
     expect(hiddenFocus.focusNodeId).toBeNull();
     expect(hiddenFocus.nodes).toHaveLength(2);
   });
+
+  it("keeps a selected category visible when the cap hides every tool assigned to it", () => {
+    const organized = buildActivityGraph({
+      intervals: [
+        capture("Editor", at("09:00:00"), at("09:30:00")),
+        capture("Chat", at("09:30:00"), at("09:40:00"), { categoryId: "talk" }),
+      ],
+      projects: [],
+      categories: [{ id: "talk", name: "Communication", color: "amber", archivedAt: null }],
+    });
+    const talk = categoryNodeId("talk");
+    const kept = selectActivityGraphView(organized, { ...base, maxTools: 1, showCategories: true, keepNodeId: talk });
+    const layerOff = selectActivityGraphView(organized, { ...base, maxTools: 1, keepNodeId: talk });
+
+    expect(kept.nodes.map((node) => node.id)).toEqual([EDITOR, talk]);
+    expect(kept.assignmentLinks).toEqual([]);
+    expect(layerOff.nodes.map((node) => node.id)).toEqual([EDITOR]);
+  });
 });
 
 describe("activity graph and report totals", () => {
