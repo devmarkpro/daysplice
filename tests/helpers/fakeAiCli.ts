@@ -328,7 +328,7 @@ function emitProviderToolUse() {
     case "session-titles": {
       const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
       emitProviderSuccess({ suggestions: packet.sessions.map((s) => ({
-        handle: s.handle, title: "Review design notes", summary: "Worked for {" + s.durationFactId + "} on the draft."
+        handle: s.handle, title: "Review " + (s.tools[0]?.name ?? "design") + " notes", summary: "Worked for {" + s.durationFactId + "} on the draft."
       })) });
       break;
     }

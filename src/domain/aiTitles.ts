@@ -1,6 +1,6 @@
 import type { AiPacketV1 } from "../contracts/aiPolicy.ts";
 import type { TitleOutput, TitleReview, TitleSuggestion } from "../contracts/aiTitles.ts";
-import { groundedText, textIssue, type GroundingIssue } from "./aiGrounding.ts";
+import { textIssue, validTitleEdit, type GroundingIssue } from "./aiGrounding.ts";
 import { reviewSessions } from "./reviewSessions.ts";
 import { EMPTY_ORGANIZATION_FILTER } from "./organization.ts";
 import { computeEvidenceFingerprintForRange, findConflictingWorkBlocks, type CapturedWorkBlock } from "./workBlocks.ts";
@@ -62,8 +62,7 @@ export function selectTitles(request: TitleReview, rows: readonly TitleSuggestio
     if (request.action === "dismiss") { dismissed.push({ ...row, status: "dismissed" }); continue; }
     const target = targets.find((t) => t.targetFingerprint === row.targetFingerprint && t.workBlockId === row.workBlockId && t.start === row.start && t.end === row.end);
     if (!target) continue;
-    // An edited title is user text, but the same plain-text rendering rules apply.
-    if (title && !groundedText(title.replace(/\p{N}/gu, "n"), [], new Set())) throw new RangeError("Use a plain title without links or formatting.");
+    if (title && !validTitleEdit(title, row.title)) throw new RangeError("Use a plain title without links or formatting.");
     accepted.push({ suggestion: { ...row, title: title ?? row.title, status: "accepted" }, evidence: target.evidence });
   }
   return { accepted, dismissed };

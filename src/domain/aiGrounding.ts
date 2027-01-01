@@ -55,15 +55,23 @@ function hasLiteralMeasurement(text: string) {
 
 export type GroundingIssue = "fact" | "prose" | "measurement" | "citation" | "distraction" | "blocker" | "assignment" | "rule" | "bounds";
 
+function nameInWord(word: string) {
+  return word.replace(/^[('"“]|[.,;!)'"”]$/gu, "");
+}
+
 // A disclosed name like iTerm2 or studio.example is not a measurement or a URL.
 // Match the whole name so a URL, path or unrelated subdomain cannot borrow its evidence.
 function maskCitedNames(text: string, disclosed: string[]) {
   const names = new Set(disclosed.filter((name) => /^(?:[a-z]{2,}\d+|(?:[a-z0-9-]+\.)+[a-z]{2,})$/i.test(name)));
   if (!names.size) return text;
-  return text.replace(/\S+/gu, (word) => {
-    const name = word.replace(/^[('"“]|[.,;!)'"”]$/gu, "");
-    return names.has(name) ? " " : word;
-  });
+  return text.replace(/\S+/gu, (word) => names.has(nameInWord(word)) ? " " : word);
+}
+
+export function validTitleEdit(edited: string, original: string) {
+  // Match the validated names before allowing user-entered digits, so studio2 and studio3 stay distinct.
+  const names = original.split(/\s+/u).map(nameInWord);
+  const prose = maskCitedNames(edited, names);
+  return groundedText(prose.replace(/\p{N}/gu, "n"), [], new Set());
 }
 
 export function textIssue(text: string, disclosed: string[], allowedFacts: Set<string>): GroundingIssue | null {
