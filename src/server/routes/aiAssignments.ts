@@ -3,7 +3,7 @@ import { aiBriefScopeV1Schema, type AiBriefScopeV1 } from "../../contracts/aiBri
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, assignmentGenerationSchema,
   assignmentOutputSchema, assignmentReviewSchema, type AssignmentResults } from "../../contracts/aiAssignments.ts";
 import { CONTRACT_VERSION, type AiRunErrorV1 } from "../../contracts/index.ts";
-import { planAssignments, validClassification } from "../../domain/aiSuggestions.ts";
+import { classificationIssue, planAssignments } from "../../domain/aiSuggestions.ts";
 import { AiPolicyConflict, type AiPacketPreviewStore } from "../../shared/aiPolicy.ts";
 import { assignmentResults, assignmentRows, sampleQuery } from "../../shared/assignments.ts";
 import { classifyJsonSchema, classifyPrompt } from "../ai/prompts/classify.v1.ts";
@@ -52,9 +52,10 @@ export function registerAssignmentRoutes(api: FastifyInstance, options: AiPolicy
         if (query.feature !== "classify-rules" || query.deviceId !== scope.deviceId || query.date !== scope.date ||
             query.basis === "observed") throw new AiPolicyConflict("packet-changed");
       },
-      schema: (source) => assignmentOutputSchema.refine((output) => validClassification(output, source.preview.packet)),
+      schema: assignmentOutputSchema,
+      checkGrounding: classificationIssue,
       jsonSchemaString: classifyJsonSchema,
-      prompt: (source, repair) => classifyPrompt(source.preview.packet, repair),
+      prompt: classifyPrompt,
       async save(repo, source, data, run) {
         const items = await assignmentRows(source, data, run.id, repo.readAssignments(scope));
         repo.proposeAssignments(items, run);

@@ -1,6 +1,6 @@
 import type { AssignmentOutput, AssignmentProposal } from "../contracts/aiAssignments.ts";
 import type { AiPacketV1 } from "../contracts/aiPolicy.ts";
-import { groundedText } from "./aiGrounding.ts";
+import { textIssue, type GroundingIssue } from "./aiGrounding.ts";
 import { validateAssignmentRuleset, type AssignmentRuleDraftInput } from "./assignmentRules.ts";
 import type { EditedTimelineSpan } from "./editedTimeline.ts";
 import { BATCH_ASSIGN_MAX_RANGES, BATCH_ASSIGN_MAX_TOTAL_ANCHORS, planRangeSelection, buildBatchAssignPlan, type PlannedBatchOverrideRange } from "./selectionPlanner.ts";
@@ -9,22 +9,32 @@ import type { Category, Project } from "./organization.ts";
 type Proposal = AssignmentOutput["proposals"][number];
 
 export function validClassification(output: AssignmentOutput, packet: AiPacketV1) {
+  return classificationIssue(output, packet) === null;
+}
+
+export function classificationIssue(output: AssignmentOutput, packet: AiPacketV1): GroundingIssue | null {
   const seen = new Set<string>();
   let rules = 0;
-  return output.proposals.every(({ handle, field, choice, match, pattern, rationale }) => {
+  for (const { handle, field, choice, match, pattern, rationale } of output.proposals) {
     const session = packet.sessions.find((s) => s.handle === handle);
     const catalog = packet.catalog?.find((c) => c.id === choice && c.id.startsWith(field === "project" ? "p" : "c"));
-    if (!session?.unassigned?.includes(field) || !catalog) return false;
+    if (!session?.unassigned?.includes(field) || !catalog) return "assignment";
     const key = JSON.stringify([match, match === "session" ? handle : pattern, field]);
-    if (seen.has(key)) return false;
+    if (seen.has(key)) return "assignment";
     seen.add(key);
-    if (!groundedText(rationale, [catalog.name, ...session.tools.map((t) => t.name), ...(session.sanitizedTitles ?? [])], new Set())) return false;
-    if (match === "session") return pattern === "";
-    if (++rules > 3 || !pattern.trim()) return false;
-    if (match === "title") return session.sanitizedTitles?.includes(pattern) === true;
-    if (match === "url") return session.minimizedUrls?.includes(pattern) === true;
-    return session.tools.some((t) => t.kind === match && t.name === pattern);
-  });
+    const issue = textIssue(rationale, [catalog.name, ...session.tools.map((t) => t.name), ...(session.sanitizedTitles ?? [])], new Set());
+    if (issue) return issue;
+    if (match === "session") {
+      if (pattern !== "") return "rule";
+      continue;
+    }
+    if (++rules > 3 || !pattern.trim()) return "rule";
+    const disclosed = match === "title" ? session.sanitizedTitles?.includes(pattern)
+      : match === "url" ? session.minimizedUrls?.includes(pattern)
+      : session.tools.some((t) => t.kind === match && t.name === pattern);
+    if (!disclosed) return "rule";
+  }
+  return null;
 }
 
 export function suggestedRule(proposal: Proposal, value: string, id: string, name: string, existing: readonly AssignmentRuleDraftInput[],

@@ -50,6 +50,8 @@ Open **Settings → AI & MCP → Data**, choose a feature and date, and select *
 You can see the exact JSON locally before using a CLI.
 Try it with invented activity at `/demo/settings`.
 See [AI settings](docs/AI.md) for the defaults, exclusions and history.
+Daysplice disables the shell, apps and plugins for each Codex request without changing your Codex settings.
+If a connection test passes but generation fails, check the [output error](docs/AI.md#error-classes).
 
 ## Find an interval
 

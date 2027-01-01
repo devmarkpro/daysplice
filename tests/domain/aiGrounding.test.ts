@@ -64,6 +64,21 @@ describe("daily brief evidence and formatting", () => {
     expect(validateBrief({ ...brief, highlights: [{ text: "Finished", citations: ["b2"] }] }, packet)).toBeNull();
   });
 
+  it("allows exact cited app and site names without accepting links or unsupported figures", () => {
+    const source = { ...packet, sessions: packet.sessions.map((s) => ({ ...s, tools: [
+      { kind: "app" as const, name: "iTerm2", durationFactId: "f5" },
+      { kind: "site" as const, name: "studio.example", durationFactId: "f4" },
+    ] })) };
+    const answer = (text: string) => ({ ...brief, highlights: [{ text, citations: ["s1"] }] });
+    const text = "Used iTerm2 for {f4} and checked studio.example.";
+    expect(validateBrief(answer(text), source)).toEqual([]);
+    expect(validateBrief(answer(text), packet)).toBeNull();
+    for (const invalid of ["iTerm3", "iTerm2 for 12h", "studio.example/path", "unrelated.studio.example", "https://studio.example",
+      "[Open](studio.example)", "studio.example and {f999}"]) {
+      expect(validateBrief(answer(invalid), source), invalid).toBeNull();
+    }
+  });
+
   it("uses disclosed notes for blockers and counted events for distractions", () => {
     const note = "Blocker: waiting on design feedback";
     const withNotes = { ...packet, sessions: packet.sessions.map((s) => ({ ...s, note })) };

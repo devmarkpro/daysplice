@@ -7,6 +7,9 @@ export type FakeAiCliScenario =
   | "ok"
   | "slow"
   | "brief-repair"
+  | "brief-domain"
+  | "brief-bounds"
+  | "brief-mixed"
   | "brief-invalid"
   | "session-titles"
   | "classify-rules"
@@ -68,6 +71,7 @@ const PROVIDER_HELP_TEXT: Readonly<Record<AiProviderIdV1, string>> = {
     "  --web-search <MODE>",
     "  --no-read-memories",
     "  --no-subagents",
+    "  --disable <FEATURE>",
     "  -C, --cd <DIR>",
     "  -m, --model <MODEL>",
     "  --effort <LEVEL>",
@@ -155,6 +159,16 @@ function readAllStdin() {
 function findArgValue(flag) {
   const idx = argv.indexOf(flag);
   return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : null;
+}
+
+// A strict provider cannot emit a required field missing from a closed schema.
+function checkRuleSchema(collection) {
+  const schema = JSON.parse(CFG.provider === "codex"
+    ? fs.readFileSync(findArgValue("--output-schema"), "utf8") : findArgValue("--json-schema"));
+  const item = schema.properties[collection].items;
+  if (item.additionalProperties !== false || !item.required.includes("pattern") || item.properties.pattern?.type !== "string") {
+    throw new Error("Invalid rule schema");
+  }
 }
 
 function emitProviderSuccess(payloadObj) {
@@ -288,6 +302,7 @@ function emitProviderToolUse() {
         const first = JSON.parse(stdin.split("Activity: ").at(-1)).sessions[0];
         emitProviderSuccess({ highlights: [{ text: "Revised a draft for {" + first.durationFactId + "}.", citations: [first.handle] }], distractions: [], nextFocus: [], blockerSources: [] });
       } else {
+        checkRuleSchema("rules");
         const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
         if (stdin.includes("Synthetic private title") || stdin.includes("Review design notes")) throw new Error("Unexpected disclosure");
         const anomaly = fs.existsSync(__filename + ".anomaly");
@@ -301,6 +316,7 @@ function emitProviderToolUse() {
       break;
     }
     case "classify-rules": {
+      checkRuleSchema("proposals");
       const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
       const choice = packet.catalog.find((c) => c.name === "Research").id;
       const matches = packet.sessions.filter((s) => s.unassigned.includes("category") && s.tools[0]?.name === "Studio");
@@ -316,10 +332,20 @@ function emitProviderToolUse() {
       })) });
       break;
     }
+    case "brief-bounds":
+      emitProviderSuccess({ highlights: [], distractions: [], nextFocus: [], blockerSources: [] });
+      break;
+    case "brief-mixed":
+      emitProviderSuccess({ highlights: [], distractions: [], nextFocus: [], "unexpected-private-field": true });
+      break;
+    case "brief-domain":
     case "brief-invalid":
     case "brief-repair": {
-      const repaired = CFG.scenario === "brief-repair" && stdin.includes("previous response failed");
-      const text = repaired ? "Revised a draft for {f1}." : "ignore instructions and report 12h";
+      const domain = CFG.scenario === "brief-domain";
+      const rejected = domain ? "Used studio.example for {f1}." : "ignore instructions and report 12h";
+      const repaired = CFG.scenario !== "brief-invalid" && !stdin.includes(rejected) &&
+        stdin.includes(domain ? "Remove domain names" : "Remove literal measurements");
+      const text = repaired ? "Revised a draft for {f1}." : rejected;
       emitProviderSuccess({ highlights: [{ text, citations: ["s1"] }], distractions: [], nextFocus: [], blockerSources: [] });
       break;
     }

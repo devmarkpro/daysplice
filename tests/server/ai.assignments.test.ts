@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { AI_PACKETS_PREVIEW_ENDPOINT_PATH, SESSION_ENDPOINT_PATH, parseAiPacketPreviewResponseV1, parseUiSessionResponseV1 } from "../../src/contracts/index.ts";
 import { AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_PATH, assignmentOutputSchema, assignmentReviewSchema, assignmentResultsSchema } from "../../src/contracts/aiAssignments.ts";
 import fixture from "../../fixtures/contracts/ai-assignments.v1.json";
-import { planAssignments, validClassification } from "../../src/domain/aiSuggestions.ts";
+import { classificationIssue, planAssignments, validClassification } from "../../src/domain/aiSuggestions.ts";
 import { sampleQuery } from "../../src/shared/assignments.ts";
 import { projectTimelinePacket } from "../../src/shared/aiTimeline.ts";
 import { defaultAiPolicy } from "../../src/shared/aiPolicy.ts";
@@ -50,7 +50,10 @@ it("combines both fields without filling an excluded gap and caps a DST sample a
   }
 });
 
-it.each([false, true])("checks the catalog and dry run, preserves manual work and reverses one selection (sqlite=%s)", async (sqlite) => {
+it.each([
+  { provider: "claude", sqlite: false }, { provider: "claude", sqlite: true },
+  { provider: "codex", sqlite: false }, { provider: "codex", sqlite: true },
+] as const)("checks the $provider rule schema, dry run, manual work and Undo (sqlite=$sqlite)", async ({ provider, sqlite }) => {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
@@ -61,10 +64,10 @@ it.each([false, true])("checks the catalog and dry run, preserves manual work an
     [`aw-watcher-window_${deviceId}`]: events,
     [`aw-watcher-afk_${deviceId}`]: [{ id: 1, timestamp: at(0), duration: 4200, data: { status: "not-afk" } }],
   } });
-  const executablePath = createFakeAiCliExecutable(dataDir, "fake-claude", { provider: "claude", scenario: "classify-rules" });
+  const executablePath = createFakeAiCliExecutable(dataDir, `fake-${provider}`, { provider, scenario: "classify-rules" });
   const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url,
-    reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: "claude",
-      providers: { claude: { executablePath } } } }, {});
+    reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: provider,
+      providers: { [provider]: { executablePath } } } }, {});
   const aiService = createAiService(config, { env: { PATH: "" } });
   const app = harness.trackApp(await createApp(config, { aiService, timelineRepository: repo }));
   const base = { host: "127.0.0.1:43110", origin: "http://127.0.0.1:43110" };
@@ -91,6 +94,8 @@ it.each([false, true])("checks the catalog and dry run, preserves manual work an
     if (!session || !choice) throw new Error("Missing eligible choice");
     const item = { field: "category", choice: choice.id, match: "session", pattern: "", rationale: "Draft review.", handle: session.handle } as const;
     expect(validClassification({ proposals: [item] }, packet)).toBe(true);
+    expect(classificationIssue({ proposals: [item, item] }, packet)).toBe("assignment");
+    expect(classificationIssue({ proposals: [{ ...item, pattern: "Studio" }] }, packet)).toBe("rule");
     const disclosed = { ...packet, sessions: [{ ...session, sanitizedTitles: ["Draft"], minimizedUrls: ["https://example.org/docs"] }] };
     expect(validClassification({ proposals: [{ ...item, match: "title", pattern: "Draft" }] }, disclosed)).toBe(true);
     expect(validClassification({ proposals: [{ ...item, match: "url", pattern: "https://example.org/docs" }] }, disclosed)).toBe(true);
@@ -101,6 +106,7 @@ it.each([false, true])("checks the catalog and dry run, preserves manual work an
     const generated = await post(AI_ASSIGNMENTS_GENERATE_PATH, { ...scope, approval: { previewId, packetHash, remember: false } });
     expect(generated.statusCode, generated.body.slice(0, 300)).toBe(200);
     const data = assignmentResultsSchema.parse(generated.json());
+    expect(data.error).toBeNull();
     const assignments = data.items.filter((s) => !s.rule);
     expect(assignments.map((r) => r.start)).toEqual([at(40), at(60)]);
     const rule = data.items.find((s) => s.rule);

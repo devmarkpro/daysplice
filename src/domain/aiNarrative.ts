@@ -2,7 +2,7 @@ import type { AiDisclosurePolicyV1, AiPacketFactV1, AiPacketV1 } from "../contra
 import type { Narrative, NarrativeArtifact } from "../contracts/aiNarrative.ts";
 import type { RollupSummaryResponseV1 as Rollup } from "../contracts/rollups.ts";
 import { disclosureFor, sanitizeAiTitle } from "./aiPacket.ts";
-import { groundedText, renderAiText } from "./aiGrounding.ts";
+import { textIssue, renderAiText, type GroundingIssue } from "./aiGrounding.ts";
 import type { FocusAnalysisModel } from "./focusMetrics.ts";
 import { comparePeriods } from "./reportInsights.ts";
 import { addCalendarDays } from "./timeZone.ts";
@@ -79,16 +79,24 @@ export function narrativePacket(report: Rollup, previous: Rollup, policy: AiDisc
 }
 
 export function validateNarrative(output: Narrative, packet: AiPacketV1) {
-  return output.suggestions.length <= 3 && [...output.highlights, ...output.suggestions].every((line) => {
+  return narrativeIssue(output, packet) === null;
+}
+
+export function narrativeIssue(output: Narrative, packet: AiPacketV1): GroundingIssue | null {
+  if (output.suggestions.length > 3) return "bounds";
+  for (const line of [...output.highlights, ...output.suggestions]) {
     const point = packet.evidence?.find((item) => item.handle === line.citation);
-    if (!point || !point.metricIds.some((id) => line.text.includes(`{${id}}`))) return false;
+    if (!point) return "citation";
+    if (!point.metricIds.some((id) => line.text.includes(`{${id}}`))) return "fact";
     const cites = (label: string) => packet.facts.some((f) => f.label === label && line.text.includes(`{${f.id}}`));
-    if (/\bfocus\b/i.test(line.text) && !cites("Focus score")) return false;
-    if (/\bdistractions?\b/i.test(line.text) && !cites("Distractions")) return false;
+    if (/\bfocus\b/i.test(line.text) && !cites("Focus score")) return "fact";
+    if (/\bdistractions?\b/i.test(line.text) && !cites("Distractions")) return "fact";
     if (/\b(prior|preceding|previous|more than|less than|rose|fell|change[ds]?|increase[ds]?|decrease[ds]?|declined|grew|compared|up from|down from)\b/i.test(line.text) &&
-        !packet.facts.some((f) => f.direction && line.text.includes(`{${f.id}}`))) return false;
-    return groundedText(line.text, [], new Set(point.metricIds));
-  });
+        !packet.facts.some((f) => f.direction && line.text.includes(`{${f.id}}`))) return "fact";
+    const issue = textIssue(line.text, [], new Set(point.metricIds));
+    if (issue) return issue;
+  }
+  return null;
 }
 
 export function narrativeLines(artifact: NarrativeArtifact) {

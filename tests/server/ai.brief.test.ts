@@ -16,7 +16,7 @@ import { createAiService } from "../../src/server/ai/index.ts";
 import { createApp } from "../../src/server/app.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository, createSqliteTimelineRepository, DEFAULT_SQLITE_MIGRATIONS } from "../../src/server/storage/index.ts";
-import { createFakeAiCliExecutable } from "../helpers/fakeAiCli.ts";
+import { createFakeAiCliExecutable, type FakeAiCliScenario } from "../helpers/fakeAiCli.ts";
 import { createLogCollector, createServerTestHarness, makeStandardAwBuckets } from "../helpers/serverTestUtils.ts";
 
 const harness = createServerTestHarness("daysplice-brief-");
@@ -24,7 +24,8 @@ afterEach(() => harness.cleanup());
 const scope = { deviceId: "test-studio", date: "2026-03-09" };
 const key = { deviceId: scope.deviceId, rangeStart: "2026-03-09T00:00:00.000Z", rangeEnd: "2026-03-10T00:00:00.000Z" };
 
-async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative" | "autopilot", sqlite = false, bounded = false) {
+async function setup(scenario: FakeAiCliScenario, { sqlite = false, bounded = false, provider = "claude" }:
+  { sqlite?: boolean; bounded?: boolean; provider?: "claude" | "codex" } = {}) {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
@@ -35,13 +36,13 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
   } });
   const log = createLogCollector();
   const pidFilePath = join(dataDir, "running.json");
-  const executablePath = createFakeAiCliExecutable(dataDir, "fake-claude", { provider: "claude", scenario, pidFilePath });
+  const executablePath = createFakeAiCliExecutable(dataDir, `fake-${provider}`, { provider, scenario, pidFilePath });
   const token = `dsp_auto_${randomBytes(32).toString("base64url")}`;
   const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url, logger: true,
     ...(scenario === "autopilot" ? { now: () => new Date("2026-03-10T12:00:00Z") } : {}),
-    reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: "claude",
+    reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: provider,
       autopilot: { triggerTokenSha256: createHash("sha256").update(token).digest("hex") },
-      providers: { claude: { executablePath } } },
+      providers: { [provider]: { executablePath } } },
     ...(bounded ? { activityWatch: { maxRangeMs: 21600000, chunkDurationMs: 21600000 } } : {}) }, {});
   const aiService = createAiService(config, { env: { PATH: "" }, killGraceMs: 100 });
   const app = harness.trackApp(await createApp(config, { aiService, logStream: log.stream, timelineRepository: repo }));
@@ -63,7 +64,7 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
 }
 
 it("keeps aggregate review available when the optional focus read exceeds the upstream limit", async () => {
-  const { repo, post } = await setup("narrative", false, true);
+  const { repo, post } = await setup("narrative", { bounded: true });
   const period = { startDate: scope.date, endDate: "2026-03-15", categoryId: null, projectId: null };
   try {
     const preview = await post(AI_PACKETS_PREVIEW_ENDPOINT_PATH, { deviceId: scope.deviceId, basis: "edited", period, feature: "range-review", expectedRevision: 1 });
@@ -151,7 +152,7 @@ it("pauses anomalous output before writing and requires new consent after policy
 });
 
 it.each([false, true])("requires consent, previews once, deduplicates and preserves edits when disabled (sqlite=%s)", async (sqlite) => {
-  const { app, headers, post, repo, token, origin, log, dataDir } = await setup("autopilot", sqlite);
+  const { app, headers, post, repo, token, origin, log, dataDir } = await setup("autopilot", { sqlite });
   const put = (payload: object) => app.inject({ method: "PUT", url: paths.settings, headers, payload });
   const preferences = standardPreferences(scope.deviceId, "claude");
   preferences.actions.brief = preferences.actions.weekly = true;
@@ -205,7 +206,7 @@ it.each([false, true])("requires consent, previews once, deduplicates and preser
 });
 
 it.each([false, true])("requires the approved period and checks saved reviews after edits (sqlite=%s)", async (sqlite) => {
-  const { repo, post, log, executablePath } = await setup("narrative", sqlite);
+  const { repo, post, log, executablePath } = await setup("narrative", { sqlite });
   const query = { deviceId: scope.deviceId, basis: "edited", period: { startDate: scope.date, endDate: "2026-03-15", categoryId: null, projectId: null } };
   const approve = async () => {
     const result = await post(AI_PACKETS_PREVIEW_ENDPOINT_PATH, { ...query, feature: "range-review", expectedRevision: 1 });
@@ -233,13 +234,15 @@ it.each([false, true])("requires the approved period and checks saved reviews af
     writeFileSync(`${executablePath}.invalid`, "invalid");
     const failed = await post(NARRATIVE_GENERATE_PATH, { ...query, approval: await approve() });
     expect(failed.json().error.code).toBe("invalid-output");
+    expect(failed.json().error.message).toContain("verify a fact");
+    expect(repo.listAiRuns().totalCount).toBe(2);
     expect(failed.json().artifact).toEqual(artifact);
     expect(failed.body).not.toContain("Invented");
   } finally { repo.close(); }
 });
 
 it.each([false, true])("repairs once, persists an evidence-linked result and detects edits (sqlite=%s)", async (sqlite) => {
-  const { repo, request, post, log, dataDir } = await setup("brief-repair", sqlite);
+  const { repo, request, post, log, dataDir } = await setup("brief-repair", { sqlite });
   try {
     for (const path of [AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH]) {
       expect((await post(path, scope, { authorization: "Bearer dsp_mcp_test" })).statusCode).toBe(403);
@@ -297,10 +300,48 @@ it("cancels a running brief on disconnect and keeps only cancelled run metadata"
   repo.close();
 });
 
+it.each(["codex", "claude"] as const)("repairs a domain in %s prose using only a safe hint and the same packet", async (provider) => {
+  const { post, repo, request, aiService, log } = await setup("brief-domain", { provider });
+  const calls = vi.spyOn(aiService, "runStructured");
+  try {
+    const result = await post(AI_GENERATE_BRIEF_PATH, await request());
+    const { artifact, error } = briefResponseV1Schema.parse(result.json());
+    expect(error).toBeNull();
+    expect(artifact?.brief.highlights[0]?.text).toBe("Revised a draft for {f1}.");
+    expect(calls).toHaveBeenCalledTimes(2);
+    const prompts = calls.mock.calls.map(([run]) => run.promptText);
+    expect(prompts[0]).not.toContain("Remove domain names");
+    expect(prompts[1]).toContain("Remove domain names");
+    expect(prompts[1]?.split("Activity: ")[1]).toEqual(prompts[0]?.split("Activity: ")[1]);
+    expect(result.body + JSON.stringify(repo.listAiRuns()) + log.getText() + prompts.join("")).not.toContain("studio.example");
+  } finally { repo.close(); }
+});
+
+it.each([
+  ["garbage", "readable JSON"], ["schema-violation", "invalid fields"], ["brief-bounds", "item count"],
+  ["brief-mixed", "invalid fields"],
+] as const)("distinguishes %s from a grounding error without saving the response", async (scenario, message) => {
+  const { post, repo, request, aiService } = await setup(scenario);
+  const calls = vi.spyOn(aiService, "runStructured");
+  try {
+    const result = await post(AI_GENERATE_BRIEF_PATH, await request());
+    const response = briefResponseV1Schema.parse(result.json());
+    expect(response.artifact).toBeNull();
+    expect(response.error?.code).toBe("invalid-output");
+    expect(response.error?.message).toContain(message);
+    expect(repo.listAiRuns().totalCount).toBe(2);
+    const repair = calls.mock.calls[1]?.[0].promptText;
+    expect(repair).toBeDefined();
+    expect(result.body + repair).not.toMatch(/not-a-boolean|not valid json output|unexpected-private-field/);
+  } finally { repo.close(); }
+});
+
 it("does not save or return a rejected response after a second grounding failure", async () => {
   const { post, repo, request } = await setup("brief-invalid");
   const result = await post(AI_GENERATE_BRIEF_PATH, await request());
   expect(result.json()).toMatchObject({ artifact: null, error: { code: "invalid-output" } });
+  expect(result.json().error.message).toContain("measurement");
+  expect(result.json().error.guidance).not.toContain("ai doctor");
   expect(result.body).not.toContain("report 12h");
   expect(repo.getBrief(key)).toBeNull();
   expect(repo.listAiRuns().totalCount).toBe(2);

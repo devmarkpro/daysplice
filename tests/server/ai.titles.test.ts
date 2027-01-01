@@ -6,8 +6,9 @@ import { projectTimelinePacket } from "../../src/shared/aiTimeline.ts";
 import { afterEach, expect, it } from "vitest";
 import { AI_PACKETS_PREVIEW_ENDPOINT_PATH, SESSION_ENDPOINT_PATH, parseAiPacketPreviewResponseV1, parseUiSessionResponseV1 } from "../../src/contracts/index.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH, titleOutputSchema, titleResultsSchema } from "../../src/contracts/aiTitles.ts";
-import { validateTitleOutput } from "../../src/domain/aiTitles.ts";
+import { titleIssue, validateTitleOutput } from "../../src/domain/aiTitles.ts";
 import { createAiService } from "../../src/server/ai/index.ts";
+import { titlesJsonSchema, titlesPrompt } from "../../src/server/ai/prompts/titles.v1.ts";
 import { createApp } from "../../src/server/app.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository, createSqliteTimelineRepository, DEFAULT_SQLITE_MIGRATIONS } from "../../src/server/storage/index.ts";
@@ -58,6 +59,12 @@ it.each([false, true])("accepts only fresh targets and undoes the batch in a sin
     expect(packet.sessions).toHaveLength(5);
     expect(JSON.stringify(packet)).not.toMatch(/Personal observations|My own title|Manual work|1Password|Private draft/);
     const handle = packet.sessions[0]?.handle ?? "";
+    const suggestion = { handle, title: "Revised the draft", summary: "Used {f3}." };
+    expect(titleIssue({ suggestions: [suggestion] }, packet)).toBe("fact");
+    expect(titleIssue({ suggestions: [{ ...suggestion, handle: "s999" }] }, packet)).toBe("citation");
+    const tokens = titlesPrompt(packet).match(/\{f\d+\}/g);
+    expect(tokens).toEqual([`{${packet.sessions[0]?.durationFactId}}`]);
+    expect(JSON.parse(titlesJsonSchema).properties.suggestions.items.properties.title.description).toContain("at most 60 characters");
     for (const title of ["invented 12h", "[See](https://example.org)", "<div>draft", "*bold*"]) {
       expect(validateTitleOutput({ suggestions: [{ handle, title, summary: "Summary" }] }, packet)).toBe(false);
     }

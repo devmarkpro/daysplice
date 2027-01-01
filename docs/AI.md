@@ -172,7 +172,7 @@ Every provider adapter verifies its required non-interactive flags via `--help` 
 | Provider ID | CLI binary | Verified non-interactive invocation | Structured output & tool-use guard |
 | --- | --- | --- | --- |
 | `claude` | `claude` | `-p --output-format json --json-schema <schema> --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --permission-prompts none` (`--model`, `--effort`) | Prompt via stdin; validates `structured_output` / `result` with Zod; rejects non-empty `permission_denials` or server web tools as `policy-violation`. |
-| `codex` | `codex` | `exec - --output-schema <schemaFile> -o <outFile> --json -s read-only --ephemeral --skip-git-repo-check --web-search disabled --no-read-memories --no-subagents -C <emptyCwd>` (`-m`, `--effort`) | Prompt via stdin; streams JSONL events rejecting `command_execution`, `file_change`, `mcp_tool_call`, `web_search`, etc. as `policy-violation`; validates final JSON with Zod. |
+| `codex` | `codex` | `exec - --output-schema <schemaFile> -o <outFile> --json -s read-only --ephemeral --skip-git-repo-check --web-search disabled --no-read-memories --no-subagents --disable shell_tool --disable unified_exec --disable apps --disable plugins -C <emptyCwd>` (`-m`, `--effort`) | Prompt via stdin; rejects tool calls in the JSONL stream as `policy-violation` and validates final JSON with Zod. |
 | `agy` | `agy` | `--input-format stream-json --output-format stream-json --json-schema <schemaFile> --disable-slash-commands --mode plan --sandbox --no-server --print-timeout <Ns>` (`--model`, `--effort`) | Prompt via stdin as one NDJSON `{"event":"user","message":{"role":"user","content":"..."}}` frame (zero prompt in `argv`); rejects unexpected tool step types as `policy-violation`; validates `structured_output` / `response` with Zod. |
 | `opencode` | `opencode` | `run --format json --archived --standalone` (`-m <provider/model>`) | Prompt + schema instructions via stdin; streams NDJSON events rejecting `tool_use` / `tool` parts as `policy-violation`; strict post-parse JSON extraction and Zod validation. |
 
@@ -239,6 +239,13 @@ daysplice ai setup --provider claude --enable --yes --json
 
 ## Error classes
 
+**Test connection** and `ai doctor --live` only ask the CLI to return `{"ok": true}`.
+A CLI can pass that check and still return a brief that cites the wrong session or includes a duration Daysplice can't verify.
+
+For a brief, session titles, assignment suggestions or a narrative review, Daysplice retries invalid output once if the preview is still valid.
+It sends the same approved data with a hint about what to correct, without sending back the rejected answer.
+If the second answer also fails, check the reason in the message and try another model in **Settings → AI & MCP → Providers**.
+
 | Error code | Meaning |
 | --- | --- |
 | `not-installed` | Binary not found on `PATH` or configured `executablePath` is missing/not executable. |
@@ -248,6 +255,6 @@ daysplice ai setup --provider claude --enable --yes --json
 | `timeout` | Subprocess exceeded configured `timeoutMs` and its process group was terminated. |
 | `cancelled` | Run was aborted by user cancellation or service shutdown. |
 | `output-too-large` | Subprocess exceeded the `1 MiB` stdout cap. |
-| `invalid-output` | Output was not valid JSON or failed strict Zod schema validation. |
+| `invalid-output` | The CLI returned unreadable JSON, invalid fields or content that failed the feature's checks. |
 | `policy-violation` | Provider attempted an unexpected tool invocation during a read-only structured run; output discarded. |
 | `provider-error` | The CLI failed. If Codex rejects the selected model, choose one your account supports. |
