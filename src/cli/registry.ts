@@ -150,7 +150,8 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
           valueHint: "host",
           envVar: "DAYSPLICE_HOST",
           defaultLabel: "127.0.0.1",
-          description: "Loopback bind host (127.0.0.1, localhost, or ::1 only).",
+          description:
+            "Loopback bind host (127.0.0.1, localhost, or ::1; 0.0.0.0 / :: allowed only when DAYSPLICE_CONTAINER_MODE=true).",
         },
         {
           long: "port",
@@ -169,7 +170,8 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
           valueHint: "url",
           envVar: "DAYSPLICE_AW_URL",
           defaultLabel: "http://127.0.0.1:5600",
-          description: "Read-only local ActivityWatch loopback URL.",
+          description:
+            "Read-only ActivityWatch loopback URL (container host-gateway aliases allowed only when DAYSPLICE_CONTAINER_MODE=true).",
         },
         {
           long: "timezone",
@@ -205,6 +207,14 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
           envVar: "DAYSPLICE_MCP_PROPOSAL_TTL_MS",
           defaultLabel: "600000",
           description: "Expiry TTL in milliseconds for pending MCP edit/rule proposals.",
+        },
+        {
+          long: "allow-mcp-write-proposals",
+          type: "boolean",
+          envVar: "DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true",
+          defaultLabel: "false",
+          description:
+            "Opt in to UI-approved write-proposal tools on the loopback Streamable HTTP /mcp endpoint (still requires token write scopes and UI approval).",
         },
         {
           long: "quiet",

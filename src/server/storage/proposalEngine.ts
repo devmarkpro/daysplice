@@ -11,6 +11,7 @@ import {
   MCP_MAX_PROPOSAL_STORED_BYTES,
   MCP_MAX_RANGE_DAYS,
   MCP_MAX_RANGE_MS,
+  MCP_MAX_RESPONSE_BYTES,
   MCP_MAX_RETAINED_RESOLVED_PROPOSALS,
   RULES_APPLY_SCOPE_WARNING,
   type AgentProposalAffectedRangeV1,
@@ -1746,9 +1747,22 @@ export function executeCreateAgentProposal(
     resolvedBySessionIdHash: null,
   };
 
+  const publicRecord = toPublicProposalRecord(stored, nowMs);
+  // MCP Streamable HTTP serializes tool output as both JSON-escaped content[0].text
+  // and structuredContent; reject before persisting if the full response would exceed 256 KiB.
+  const MCP_DUAL_RESPONSE_ENVELOPE_HEADROOM_BYTES = 8_192;
+  const serializedPublicProposal = JSON.stringify(publicRecord);
+  const estimatedMcpDualResponseBytes =
+    Buffer.byteLength(serializedPublicProposal, "utf8") +
+    Buffer.byteLength(JSON.stringify(serializedPublicProposal), "utf8") +
+    MCP_DUAL_RESPONSE_ENVELOPE_HEADROOM_BYTES;
+  if (estimatedMcpDualResponseBytes > MCP_MAX_RESPONSE_BYTES) {
+    throw new StorageProposalTooLargeError(MCP_MAX_RESPONSE_BYTES);
+  }
+
   proposalBackend.insertProposal(stored);
   proposalBackend.pruneOldResolvedProposals(MCP_MAX_RETAINED_RESOLVED_PROPOSALS);
-  return toPublicProposalRecord(stored, nowMs);
+  return publicRecord;
 }
 
 export type ApprovalTransactionOutcome =

@@ -574,7 +574,7 @@ export default tseslint.config(
       ],
     },
   },
-  // Allow fetch strictly inside the single ActivityWatch adapter
+  // Allow fetch and node:http/node:https (for container host-gateway loopback Host rewrite) strictly inside the single ActivityWatch adapter
   {
     files: ["src/server/activitywatch/adapter.ts"],
     rules: {
@@ -583,6 +583,15 @@ export default tseslint.config(
         { name: "window", message: "DOM globals are forbidden in server modules." },
         { name: "document", message: "DOM globals are forbidden in server modules." },
         { name: "localStorage", message: "Browser storage is forbidden in server modules." },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: SERVER_RESTRICTED_IMPORTS.paths.filter(
+            (entry) => entry.name !== "node:http" && entry.name !== "node:https",
+          ),
+          patterns: SERVER_RESTRICTED_IMPORTS.patterns,
+        },
       ],
       "no-restricted-syntax": "off",
     },

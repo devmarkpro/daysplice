@@ -117,19 +117,31 @@ describe("portable architecture ESLint boundaries", () => {
     const adapterMessages = await lintSnippet(
       "src/server/activitywatch/adapter.ts",
       [
-        'export const ok = () => fetch("http://127.0.0.1:5600/api/0/buckets/");',
+        'import http from "node:http";',
+        'import https from "node:https";',
+        'export const ok = () => [http, https, fetch("http://127.0.0.1:5600/api/0/buckets/")];',
       ].join("\n"),
     );
     expect(adapterMessages.filter((m) => m.ruleId === "no-restricted-globals")).toHaveLength(0);
+    expect(adapterMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(0);
 
-    const adapterHttpMessages = await lintSnippet(
+    const adapterBareHttpMessages = await lintSnippet(
       "src/server/activitywatch/adapter.ts",
+      [
+        'import https from "https";',
+        "export const bad = https;",
+      ].join("\n"),
+    );
+    expect(adapterBareHttpMessages.map((m) => m.ruleId)).toContain("no-restricted-imports");
+
+    const siblingAwMessages = await lintSnippet(
+      "src/server/activitywatch/other.ts",
       [
         'import https from "node:https";',
         "export const bad = https;",
       ].join("\n"),
     );
-    expect(adapterHttpMessages.map((m) => m.ruleId)).toContain("no-restricted-imports");
+    expect(siblingAwMessages.map((m) => m.ruleId)).toContain("no-restricted-imports");
   });
 
   it("restricts node:sqlite, SQLite drivers, and ORM imports strictly to src/server/storage/", async () => {

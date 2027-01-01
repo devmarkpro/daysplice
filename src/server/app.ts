@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -36,6 +37,7 @@ import {
   ICON_CACHE_REFRESH_ENDPOINT_PATH,
   ICON_SITE_ENDPOINT_PREFIX,
   MCP_ENDPOINT_PREFIX,
+  MCP_MAX_RESPONSE_BYTES,
   MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
   SESSION_ENDPOINT_PATH,
@@ -56,10 +58,11 @@ import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY
 import {
   createMcpTokenManager,
   createUiSessionManager,
+  extractBearerToken,
   type McpTokenManager,
   type UiSessionManager,
 } from "./auth/index.ts";
-import { isLoopbackHost, type ServerConfig } from "./config.ts";
+import { isLoopbackHost, resolveLoopbackProbeHost, type ServerConfig } from "./config.ts";
 import {
   loadSeaEmbeddedClient,
   normalizeSafeEmbeddedWebPath,
@@ -81,6 +84,18 @@ import {
   type TimelineStorageRepository,
 } from "./storage/index.ts";
 
+export const MCP_HTTP_ENDPOINT_PATH = "/mcp" as const;
+
+export interface McpHttpRequestContext {
+  readonly request: Request;
+  readonly token: string;
+  readonly serviceUrl: string;
+  readonly parsedBody?: unknown;
+  readonly signal?: AbortSignal;
+}
+
+export type McpHttpRequestHandler = (context: McpHttpRequestContext) => Promise<Response>;
+
 export interface CreateAppOptions {
   readonly logStream?: Writable;
   readonly activityWatchAdapter?: ActivityWatchAdapter;
@@ -88,6 +103,7 @@ export interface CreateAppOptions {
   readonly uiSessionManager?: UiSessionManager;
   readonly uiBootstrapSecret?: string;
   readonly mcpTokenManager?: McpTokenManager;
+  readonly mcpHttpHandler?: McpHttpRequestHandler;
   readonly settingsStore?: RuntimeSettingsStore;
   readonly iconService?: IconService;
   readonly aiService?: AiService;
@@ -256,6 +272,121 @@ function sanitizeLogPathname(rawUrl: string): string {
 
 function isApiPathname(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/");
+}
+
+function isMcpHttpPathname(pathname: string): boolean {
+  return pathname === MCP_HTTP_ENDPOINT_PATH || pathname.startsWith(`${MCP_HTTP_ENDPOINT_PATH}/`);
+}
+
+function enforceMcpHttpPolicy(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  mcpTokens: McpTokenManager,
+): { readonly ok: true; readonly token: string } | { readonly ok: false; readonly reply: FastifyReply } {
+  reply.header("Cache-Control", "no-store");
+  reply.header("X-Content-Type-Options", "nosniff");
+
+  const secFetchSite = request.headers["sec-fetch-site"];
+  if (typeof secFetchSite === "string") {
+    const normalizedSite = secFetchSite.toLowerCase();
+    if (normalizedSite !== "same-origin" && normalizedSite !== "none") {
+      return {
+        ok: false,
+        reply: sendApiError(
+          reply,
+          403,
+          "forbidden",
+          "Cross-site and cross-port MCP requests are rejected.",
+        ),
+      };
+    }
+  }
+
+  const originHeader = request.headers.origin;
+  const hostHeader = request.headers.host;
+  if (
+    typeof originHeader === "string" &&
+    (typeof hostHeader !== "string" || !isAllowedLoopbackOrigin(originHeader, hostHeader))
+  ) {
+    return {
+      ok: false,
+      reply: sendApiError(reply, 403, "forbidden", "Cross-origin MCP requests are rejected."),
+    };
+  }
+
+  if (request.headers.authorization?.includes("dsp_auto_")) {
+    return {
+      ok: false,
+      reply: sendApiError(reply, 403, "forbidden", "Trigger tokens cannot access this route."),
+    };
+  }
+
+  const auth = mcpTokens.verifyRequest(request);
+  if (!auth.ok) {
+    if (auth.status === 401) {
+      reply.header("WWW-Authenticate", "Bearer");
+    }
+    return {
+      ok: false,
+      reply: sendApiError(reply, auth.status, auth.code, auth.message),
+    };
+  }
+
+  const token = extractBearerToken(request.headers.authorization);
+  if (token === null) {
+    reply.header("WWW-Authenticate", "Bearer");
+    return {
+      ok: false,
+      reply: sendApiError(
+        reply,
+        401,
+        "unauthorized",
+        "A valid scoped local MCP Bearer token is required.",
+      ),
+    };
+  }
+
+  return { ok: true, token };
+}
+
+const FORWARDED_MCP_HTTP_HEADERS = [
+  "accept",
+  "content-type",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "last-event-id",
+] as const;
+
+function resolveBoundLoopbackHost(
+  bound: ReturnType<FastifyInstance["server"]["address"]>,
+  fallbackHost: string,
+): string {
+  if (bound === null || typeof bound !== "object" || typeof bound.address !== "string") {
+    return resolveLoopbackProbeHost(fallbackHost);
+  }
+  if (bound.address === "0.0.0.0" || bound.address === "127.0.0.1") {
+    return "127.0.0.1";
+  }
+  if (bound.address === "::" || bound.address === "::1") {
+    return "::1";
+  }
+  return resolveLoopbackProbeHost(fallbackHost);
+}
+
+function buildWebMcpRequest(request: FastifyRequest, loopbackOrigin: string): Request {
+  const headers = new Headers();
+  for (const name of FORWARDED_MCP_HTTP_HEADERS) {
+    const value = request.headers[name];
+    if (typeof value === "string" && value.length > 0) {
+      headers.set(name, value);
+    } else if (Array.isArray(value) && value.length > 0) {
+      headers.set(name, value.join(", "));
+    }
+  }
+  return new Request(`${loopbackOrigin}${MCP_HTTP_ENDPOINT_PATH}`, {
+    method: request.method,
+    headers,
+  });
 }
 
 function isAssetOrFilePathname(pathname: string): boolean {
@@ -650,6 +781,7 @@ export async function createApp(
         );
         res.statusCode = 400;
         res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(body);
       },
@@ -684,6 +816,7 @@ export async function createApp(
       ...(config.activityWatchApiKey !== undefined
         ? { activityWatchApiKey: config.activityWatchApiKey }
         : {}),
+      allowContainerGateway: config.containerMode,
       reportingTimeZone: config.reportingTimeZone,
       adapterConfig: config.activityWatch,
     });
@@ -765,9 +898,10 @@ export async function createApp(
     await repoLifecycle.close();
   });
 
-  // Global Cache-Control and loopback Host validation on every request
+  // Global Cache-Control, nosniff, and loopback Host + Origin validation on every request
   app.addHook("onRequest", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    reply.header("X-Content-Type-Options", "nosniff");
 
     const hostHeader = request.headers.host;
     if (typeof hostHeader !== "string") {
@@ -777,6 +911,11 @@ export async function createApp(
     const hostname = extractHostnameFromHostHeader(hostHeader);
     if (hostname === null || !isLoopbackHost(hostname)) {
       return sendApiError(reply, 403, "forbidden", "Host header must target loopback.");
+    }
+
+    const originHeader = request.headers.origin;
+    if (typeof originHeader === "string" && !isAllowedLoopbackOrigin(originHeader, hostHeader)) {
+      return sendApiError(reply, 403, "forbidden", "Cross-origin requests are rejected.");
     }
 
     if (tryDecodeRequestPathname(request.url) === null) {
@@ -791,6 +930,7 @@ export async function createApp(
 
   app.setErrorHandler((error, request, reply) => {
     reply.header("Cache-Control", "no-store");
+    reply.header("X-Content-Type-Options", "nosniff");
 
     if (error instanceof ActivityWatchAdapterError) {
       return sendApiError(reply, error.httpStatus, error.code, error.message);
@@ -869,6 +1009,110 @@ export async function createApp(
     });
   });
 
+  const getInternalLoopbackServiceUrl = (): string => {
+    const bound = app.server.address();
+    const resolvedPort =
+      bound !== null && typeof bound === "object" && typeof bound.port === "number" && bound.port > 0
+        ? bound.port
+        : config.port;
+    const rawHost = resolveBoundLoopbackHost(bound, config.host);
+    const formattedHost = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+    return `http://${formattedHost}:${String(resolvedPort)}`;
+  };
+
+  if (options.mcpHttpHandler !== undefined) {
+    const mcpHttpHandler = options.mcpHttpHandler;
+    const verifiedMcpTokensByRequest = new WeakMap<FastifyRequest, string>();
+    await app.register(async (mcpApp) => {
+      mcpApp.addHook("onRequest", async (request, reply) => {
+        const check = enforceMcpHttpPolicy(request, reply, mcpTokens);
+        if (!check.ok) {
+          return check.reply;
+        }
+        if (request.method !== "POST") {
+          reply.header("Allow", "POST");
+          return sendApiError(
+            reply,
+            405,
+            "method-not-allowed",
+            `Method ${request.method} is not allowed on ${MCP_HTTP_ENDPOINT_PATH}. Use POST for stateless Streamable HTTP MCP.`,
+          );
+        }
+        verifiedMcpTokensByRequest.set(request, check.token);
+      });
+
+      mcpApp.route({
+        method: ["GET", "POST", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS"],
+        url: MCP_HTTP_ENDPOINT_PATH,
+        bodyLimit: MCP_MAX_RESPONSE_BYTES,
+        handler: async (request, reply) => {
+          const verifiedToken = verifiedMcpTokensByRequest.get(request);
+          if (verifiedToken === undefined) {
+            reply.header("WWW-Authenticate", "Bearer");
+            return sendApiError(
+              reply,
+              401,
+              "unauthorized",
+              "A valid scoped local MCP Bearer token is required.",
+            );
+          }
+
+          const abortController = new AbortController();
+          const onClose = (): void => {
+            if (!reply.raw.writableEnded) {
+              abortController.abort();
+            }
+          };
+          reply.raw.once("close", onClose);
+
+          try {
+            const loopbackOrigin = getInternalLoopbackServiceUrl();
+            const webRequest = buildWebMcpRequest(request, loopbackOrigin);
+            const webResponse = await mcpHttpHandler({
+              request: webRequest,
+              token: verifiedToken,
+              serviceUrl: loopbackOrigin,
+              parsedBody: request.body,
+              signal: abortController.signal,
+            });
+
+            if (abortController.signal.aborted || reply.raw.destroyed) {
+              return;
+            }
+
+            reply.code(webResponse.status);
+            reply.header("Cache-Control", "no-store");
+            reply.header("X-Content-Type-Options", "nosniff");
+            const contentType = webResponse.headers.get("content-type");
+            if (contentType !== null) {
+              reply.header("Content-Type", contentType);
+            }
+            const allowHeader = webResponse.headers.get("allow");
+            if (allowHeader !== null) {
+              reply.header("Allow", allowHeader);
+            }
+
+            if (webResponse.body === null) {
+              return reply.send();
+            }
+            const payloadBytes = Buffer.from(await webResponse.arrayBuffer());
+            if (payloadBytes.byteLength > MCP_MAX_RESPONSE_BYTES) {
+              return sendApiError(
+                reply,
+                413,
+                "response-too-large",
+                `Daysplice MCP HTTP response exceeded the ${String(MCP_MAX_RESPONSE_BYTES)}-byte safety limit. Narrow the time range or lower limit.`,
+              );
+            }
+            return reply.send(payloadBytes);
+          } finally {
+            reply.raw.off("close", onClose);
+          }
+        },
+      });
+    });
+  }
+
   const embeddedClient = config.serveClient
     ? (options.embeddedClient ?? loadSeaEmbeddedClient())
     : null;
@@ -902,6 +1146,7 @@ export async function createApp(
         request.method === "GET" &&
         reply.statusCode === 200 &&
         !isApiPathname(pathname) &&
+        !isMcpHttpPathname(pathname) &&
         !isAssetOrFilePathname(pathname) &&
         accept.includes("text/html") &&
         isAllowedSite &&
@@ -940,6 +1185,28 @@ export async function createApp(
         }
       }
       return sendApiError(reply, 404, "not-found", "API route not found.");
+    }
+
+    if (isMcpHttpPathname(pathname)) {
+      reply.header("Cache-Control", "no-store");
+      reply.header("X-Content-Type-Options", "nosniff");
+      if (options.mcpHttpHandler === undefined) {
+        return sendApiError(reply, 404, "not-found", "MCP HTTP route is not enabled on this server.");
+      }
+      const check = enforceMcpHttpPolicy(request, reply, mcpTokens);
+      if (!check.ok) {
+        return check.reply;
+      }
+      if (pathname === MCP_HTTP_ENDPOINT_PATH && request.method !== "POST") {
+        reply.header("Allow", "POST");
+        return sendApiError(
+          reply,
+          405,
+          "method-not-allowed",
+          `Method ${request.method} is not allowed on ${MCP_HTTP_ENDPOINT_PATH}. Use POST for stateless Streamable HTTP MCP.`,
+        );
+      }
+      return sendApiError(reply, 404, "not-found", "MCP route not found.");
     }
 
     if (config.serveClient && embeddedClient !== null) {
