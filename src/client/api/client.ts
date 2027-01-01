@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { autopilotPaths, autopilotResponseSchema, type AutoCommand, type AutopilotResponse } from "../../contracts/autopilot.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema, narrativeScopeSchema, generateNarrativeSchema,
   type NarrativeScope, type NarrativeResponse, type GenerateNarrative } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_PATH, assignmentGenerationSchema,
@@ -211,6 +212,7 @@ export type RollupSummaryQuery = (
 
 export interface DayspliceClient {
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  autopilot(command: AutoCommand, csrf: string, signal?: AbortSignal): Promise<AutopilotResponse>;
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   readAssignments(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
@@ -740,6 +742,15 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         body: validateInput(generateBriefV1Schema, input, "Check the preview and writing preferences."),
         headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
         failurePrefix: "Cannot generate brief", unexpectedMessage: "Unexpected brief response." });
+    },
+    autopilot(command, csrf, signal) {
+      const { action } = command;
+      if (action === "quarantine-demo") throw new Error("Example available only in Demo.");
+      const path = action === "run" ? autopilotPaths.runs : action === "rollback" ? `${autopilotPaths.runs}/${command.id}/rollback` : autopilotPaths[action];
+      return requestAndParse({ method: action === "status" ? "GET" : action === "settings" ? "PUT" : "POST", path,
+        parse: autopilotResponseSchema.parse, ...(signal ? { signal } : {}),
+        ...(action === "status" ? {} : { headers: { "x-daysplice-csrf": csrf }, body: "input" in command ? command.input : {} }),
+        failurePrefix: "Cannot update Autopilot", unexpectedMessage: "Unexpected Autopilot response." });
     },
     getAiPolicy(signal) {
       return requestAndParse({ method: "GET", path: AI_POLICY_ENDPOINT_PATH, parse: parseAiPolicyResponseV1,

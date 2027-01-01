@@ -716,6 +716,8 @@ export const editOperationV1Schema = z.enum([
   "convert-work-block-to-entry",
   "repair-corrections-to-work-blocks",
   "accept-ai-suggestions",
+  "autopilot-apply",
+  "autopilot-rollback",
   "replace-rules",
   "undo",
 ]);
@@ -736,9 +738,10 @@ export const editMutationResponseV1Schema = z.object({
   canUndo: z.boolean(),
 });
 
-export const editActorKindV1Schema = z.enum(["ui", "mcp-approved"]);
+export const editActorKindV1Schema = z.enum(["ui", "mcp-approved", "autopilot"]);
 
 export const revisionSummaryV1Schema = z.object({
+  autopilotRunId: z.uuid().optional(),
   sourceSuggestionId: z.uuid().optional(),
   sourceProvider: z.string().max(60).optional(),
   revision: z.number().int().positive(),

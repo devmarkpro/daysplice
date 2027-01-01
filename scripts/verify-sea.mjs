@@ -313,6 +313,13 @@ async function main() {
     assert.equal(JSON.parse(unsetRes.stdout).value, true);
     assert.equal(JSON.parse(unsetRes.stdout).removed, true);
 
+    const auto = (...args) => runSea(["ai", "autopilot", ...args, "--data-dir", dataDir, "--json"], { cwd: workDir, env: zeroNodeEnv });
+    const provision = await auto("token", "create");
+    assert.equal(provision.exitCode, 0, provision.stderr);
+    assert.equal(JSON.parse(provision.stdout).registered, true);
+    assert.doesNotMatch(provision.stdout + provision.stderr, /dsp_auto_/);
+    assert.equal((await auto("status", "--url", "http://127.0.0.1:1")).exitCode, 3);
+
     // 4. Provision read-only MCP token via standalone binary
     const tokRes = await runSea(
       [
@@ -407,6 +414,12 @@ async function main() {
     const indexHtml = rootRes.text;
     assert(indexHtml.includes("Daysplice"));
 
+    const autoStatus = await auto("status", "--url", baseUrl);
+    assert.equal(autoStatus.exitCode, 0, autoStatus.stderr);
+    assert.equal(JSON.parse(autoStatus.stdout).state, "off");
+    const disabled = await auto("run", "--date", "yesterday", "--url", baseUrl);
+    assert.equal(disabled.exitCode, 4, disabled.stderr);
+    assert.doesNotMatch(disabled.stdout, /dsp_auto_|packet|deviceId/);
     for (const spaRoute of ["/demo", "/design", "/settings", "/demo/settings"]) {
       const spaRes = await httpRequest(`${baseUrl}${spaRoute}`, { headers: navHeaders });
       assert.equal(spaRes.status, 200, `SPA fallback failed for ${spaRoute}`);

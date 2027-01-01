@@ -1813,6 +1813,7 @@ export function DayReview({
       review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans;
 
     const groupedProps = {
+      autoLabels: new Set(review.aiData.autoStatus?.details?.filter((row) => row.owned).map((row) => row.id)),
       ...(review.rangeView === "day" && review.viewBasis === "edited" ? {
         titleReview: showTitles ? titleReview : undefined,
         titleControl: <button type="button" ref={titlesTrigger} className={styles.secondaryButton} aria-controls="title-review"
@@ -2234,6 +2235,9 @@ export function DayReview({
             )}
             <AppearanceControl />
           </div>
+          {review.aiData.autoStatus?.settings.state === "active" && <button type="button" className={styles.toolButton}
+            onClick={() => void review.aiData.autopilot({ action: "pause" }).catch(() => window.alert("Could not pause. Check Autopilot in Settings."))}>
+            Autopilot · {review.aiData.autoStatus.runs[0]?.status ?? "ready"} · Pause</button>}
         </div>
       </header>
       <main className={styles.container}>
@@ -2579,6 +2583,9 @@ export function DayReview({
                   timeline={readyTimeline} week={slicedWeek} date={review.selectedDate}
                   basis={review.viewBasis} filter={review.organizationFilter}
                   pending={displayedPendingProposalCount} onApprovals={() => openApprovals(true)}
+                  autopilot={(review.aiData.autoStatus?.runs ?? []).filter((r) => r.deviceId === readyTimeline.device.deviceId &&
+                    (r.status === "quarantined" || (r.status === "applied" && r.rejected))).map((r) => ({ source: "autopilot" as const, date: r.date, rejected: r.rejected }))}
+                  onAutopilot={() => switchRangeView("settings")}
                   triggerRef={queueTriggerRef}
                   onSession={openQueueSession} busy={isEditBusy}
                   selected={selectedInterval} onReveal={inspectMember} />

@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
 import { createAiStorage } from "./aiStorage.ts";
+import { createAutopilotStorage } from "./autopilotStorage.ts";
 import { createTitleStorage } from "./titleStorage.ts";
 import { createAssignmentStorage } from "./assignmentStorage.ts";
 import type { AiRunLedgerRecordV1 } from "../../contracts/aiPolicy.ts";
@@ -52,7 +53,6 @@ import {
   executeRestoreSpan,
   executeSetSpanFieldOverride,
   executeSplitEntry,
-  executeUndoLatest,
   executeUpdateCategory,
   executeUpdateEntry,
   executeUpdateProject,
@@ -360,6 +360,31 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       ALTER TABLE revision_log ADD COLUMN source_provider TEXT;
     `,
   },
+  {
+    version: 9,
+    name: "009_autopilot",
+    sql: `
+      CREATE TABLE autopilot_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1), config TEXT NOT NULL CHECK(json_valid(config)));
+      CREATE TABLE autopilot_runs (id TEXT PRIMARY KEY, metadata TEXT NOT NULL CHECK(json_valid(metadata)));
+      CREATE TABLE autopilot_withdrawals (artifact_id TEXT PRIMARY KEY);
+      ALTER TABLE work_blocks ADD COLUMN autopilot_run_id TEXT;
+      ALTER TABLE span_field_overrides ADD COLUMN autopilot_run_id TEXT;
+      ALTER TABLE assignment_rules ADD COLUMN autopilot_run_id TEXT;
+      ALTER TABLE ai_runs ADD COLUMN autopilot_run_id TEXT;
+      ALTER TABLE ai_runs ADD COLUMN trigger TEXT;
+      ALTER TABLE revision_log RENAME TO previous_revisions;
+      CREATE TABLE revision_log (
+        revision INTEGER PRIMARY KEY, operation TEXT NOT NULL, device_id TEXT, created_at TEXT NOT NULL,
+        undone_by_revision INTEGER, snapshot_json TEXT NOT NULL,
+        actor_kind TEXT NOT NULL DEFAULT 'ui' CHECK(actor_kind IN ('ui','mcp-approved','autopilot')),
+        actor_token_id TEXT, actor_token_label TEXT, proposal_id TEXT, approved_at TEXT,
+        source_suggestion_id TEXT, source_provider TEXT, autopilot_run_id TEXT
+      );
+      INSERT INTO revision_log SELECT revision, operation, device_id, created_at, undone_by_revision, snapshot_json,
+        actor_kind, actor_token_id, actor_token_label, proposal_id, approved_at, source_suggestion_id, source_provider, NULL FROM previous_revisions;
+      DROP TABLE previous_revisions;
+    `,
+  },
 ];
 
 function ensureOwnerOnlyDirectory(dirPath: string): void {
@@ -590,6 +615,7 @@ interface RawRuleRow {
 }
 
 interface RawRevisionRow {
+  readonly autopilot_run_id?: string | null;
   readonly source_suggestion_id?: string | null;
   readonly source_provider?: string | null;
   readonly revision: number;
@@ -755,7 +781,7 @@ function mapRuleRow(row: RawRuleRow): AssignmentRule {
 
 function mapRevisionSummaryFields(row: Omit<RawRevisionRow, "snapshot_json">): RevisionSummaryV1 {
   const actorKind: EditActorKindV1 =
-    row.actor_kind === "mcp-approved" ? "mcp-approved" : "ui";
+    row.actor_kind === "autopilot" ? "autopilot" : row.actor_kind === "mcp-approved" ? "mcp-approved" : "ui";
   return {
     revision: Number(row.revision),
     operation: row.operation as EditOperationV1,
@@ -763,6 +789,7 @@ function mapRevisionSummaryFields(row: Omit<RawRevisionRow, "snapshot_json">): R
     createdAt: row.created_at,
     undoneByRevision: row.undone_by_revision === null ? null : Number(row.undone_by_revision),
     actorKind,
+    ...(row.autopilot_run_id ? { autopilotRunId: row.autopilot_run_id } : {}),
     ...(row.source_suggestion_id ? { sourceSuggestionId: row.source_suggestion_id } : {}),
     ...(row.source_provider ? { sourceProvider: row.source_provider } : {}),
     ...(row.actor_token_id !== undefined && row.actor_token_id !== null
@@ -1077,6 +1104,7 @@ export async function createSqliteTimelineRepository(
     SELECT revision, operation, device_id, created_at, undone_by_revision,
            actor_kind, actor_token_id, actor_token_label, proposal_id, approved_at
            ${schemaVersion >= 8 ? ", source_suggestion_id, source_provider" : ""}
+           ${schemaVersion >= 9 ? ", autopilot_run_id" : ""}
     FROM revision_log
     ORDER BY revision DESC
     LIMIT ?
@@ -1164,6 +1192,13 @@ export async function createSqliteTimelineRepository(
       )
   `);
 
+  const ownerTables = { label: "work_blocks", assignment: "span_field_overrides", rule: "assignment_rules" } as const;
+  const beforeOwners = new Map<string, { kind: keyof typeof ownerTables; id: string; runId: string }>();
+  function rememberOwner(kind: keyof typeof ownerTables, id: string) {
+    if (schemaVersion < 9) return;
+    const runId = db.prepare(`SELECT autopilot_run_id FROM ${ownerTables[kind]} WHERE id=?`).get(id)?.["autopilot_run_id"];
+    if (typeof runId === "string") beforeOwners.set(`${kind}:${id}`, { kind, id, runId });
+  }
   const backend: MutationBackend = {
     getCurrentRevision(): number {
       const row = getRevisionStmt.get() as { readonly value?: string } | undefined;
@@ -1276,6 +1311,8 @@ export async function createSqliteTimelineRepository(
       return rows.map(mapFieldOverrideRow);
     },
     upsertFieldOverride(override: SpanFieldOverride): void {
+      rememberOwner("assignment", override.id);
+      if (schemaVersion >= 9) db.prepare("UPDATE span_field_overrides SET autopilot_run_id=NULL WHERE id=?").run(override.id);
       upsertOverrideStmt.run(
         override.id,
         override.deviceId,
@@ -1293,6 +1330,7 @@ export async function createSqliteTimelineRepository(
       );
     },
     deleteFieldOverrideById(overrideId: string): void {
+      rememberOwner("assignment", overrideId);
       deleteOverrideStmt.run(overrideId);
     },
     listRules(): AssignmentRule[] {
@@ -1300,6 +1338,10 @@ export async function createSqliteTimelineRepository(
       return sortAssignmentRules(rows.map(mapRuleRow));
     },
     upsertRule(rule: AssignmentRule): void {
+      rememberOwner("rule", rule.id);
+      if (schemaVersion >= 9) db.prepare(`UPDATE assignment_rules SET autopilot_run_id=NULL WHERE id=? AND
+        (name<>? OR enabled<>? OR priority<>? OR match_mode<>? OR conditions_json<>? OR project_id IS NOT ? OR category_id IS NOT ?)`)
+        .run(rule.id, rule.name, rule.enabled ? 1 : 0, rule.priority, rule.matchMode, JSON.stringify(rule.conditions), rule.projectId, rule.categoryId);
       upsertRuleStmt.run(
         rule.id,
         rule.name,
@@ -1314,6 +1356,7 @@ export async function createSqliteTimelineRepository(
       );
     },
     deleteRuleById(ruleId: string): void {
+      rememberOwner("rule", ruleId);
       deleteRuleStmt.run(ruleId);
     },
     getWorkBlockById(blockId: string): CapturedWorkBlock | undefined {
@@ -1325,6 +1368,8 @@ export async function createSqliteTimelineRepository(
       return rows.map(mapWorkBlockRow);
     },
     upsertWorkBlock(block: CapturedWorkBlock): void {
+      rememberOwner("label", block.id);
+      if (schemaVersion >= 9) db.prepare("UPDATE work_blocks SET autopilot_run_id=NULL WHERE id=?").run(block.id);
       upsertWorkBlockStmt.run(
         block.id,
         block.deviceId,
@@ -1345,6 +1390,7 @@ export async function createSqliteTimelineRepository(
       );
     },
     deleteWorkBlockById(blockId: string): void {
+      rememberOwner("label", blockId);
       deleteWorkBlockStmt.run(blockId);
     },
     appendRevision(record: StoredRevisionRecord): void {
@@ -1359,12 +1405,13 @@ export async function createSqliteTimelineRepository(
         record.actorTokenLabel ?? null,
         record.proposalId ?? null,
         record.approvedAt ?? null,
-        JSON.stringify(record.snapshot),
+        JSON.stringify(beforeOwners.size ? { ...record.snapshot, beforeOwners: [...beforeOwners.values()] } : record.snapshot),
       );
       if (record.sourceSuggestionId) {
         db.prepare("UPDATE revision_log SET source_suggestion_id=?, source_provider=? WHERE revision=?")
           .run(record.sourceSuggestionId, record.sourceProvider ?? null, record.revision);
       }
+      if (record.autopilotRunId) db.prepare("UPDATE revision_log SET autopilot_run_id=? WHERE revision=?").run(record.autopilotRunId, record.revision);
     },
     findLatestUndoableRevision(): StoredRevisionRecord | undefined {
       const row = latestUndoableStmt.get() as RawRevisionRow | undefined;
@@ -1524,6 +1571,7 @@ export async function createSqliteTimelineRepository(
   };
 
   function runTransaction<T>(fn: () => T): T {
+    beforeOwners.clear();
     db.exec("BEGIN IMMEDIATE;");
     try {
       const result = fn();
@@ -1541,8 +1589,8 @@ export async function createSqliteTimelineRepository(
   function insertRun(run: AiRunLedgerRecordV1) {
     db.prepare("INSERT INTO ai_runs (id, created_at, metadata_json) VALUES (?, ?, ?)")
       .run(run.id, run.createdAt, JSON.stringify(run));
+    if (run.autopilotRunId) db.prepare("UPDATE ai_runs SET autopilot_run_id=?, trigger=? WHERE id=?").run(run.autopilotRunId, run.trigger ?? null, run.id);
   }
-
   return {
     schemaVersion,
     lastPreMigrationBackupPath,
@@ -1576,6 +1624,7 @@ export async function createSqliteTimelineRepository(
       },
     }, now),
     ...createAiStorage({
+      withdrawn: (id) => schemaVersion >= 9 && !!db.prepare("SELECT 1 FROM autopilot_withdrawals WHERE artifact_id=?").get(id),
       getNarrative({ deviceId, rangeStart, rangeEnd, basis }) {
         const row = db.prepare(`SELECT artifact_json FROM ai_artifacts WHERE device_id=? AND range_start=?
           AND range_end=? AND basis=? AND kind='range-review'`).get(deviceId, rangeStart, rangeEnd, basis);
@@ -1756,8 +1805,21 @@ export async function createSqliteTimelineRepository(
       ),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
-    undoLatest: (command) =>
-      runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
+    ...createAutopilotStorage(backend, runTransaction, {
+      settings: () => db.prepare("SELECT config FROM autopilot_settings WHERE singleton=1").get()?.["config"] as string | undefined,
+      configure(json) { db.prepare("INSERT OR REPLACE INTO autopilot_settings VALUES(1,?)").run(json); },
+      runs: () => db.prepare("SELECT metadata FROM autopilot_runs ORDER BY rowid DESC").all().map((r) => String(r["metadata"])),
+      put(run) { db.prepare("INSERT INTO autopilot_runs VALUES(?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata").run(run.id, JSON.stringify(run)); },
+      revision(id) { const row = db.prepare("SELECT * FROM revision_log WHERE revision=?").get(id) as RawRevisionRow | undefined;
+        return row ? mapRevisionRow(row) : undefined; },
+      clearUndo(id) { markUndoneStmt.run(null, id); },
+      owner(kind, id) { const owner = db.prepare(`SELECT autopilot_run_id AS owner FROM ${ownerTables[kind]} WHERE id=?`).get(id)?.["owner"];
+        return typeof owner === "string" ? owner : null; },
+      stamp(kind, id, runId) { db.prepare(`UPDATE ${ownerTables[kind]} SET autopilot_run_id=? WHERE id=?`).run(runId, id); },
+      withdraw(id, restore) {
+        db.prepare(restore ? "DELETE FROM autopilot_withdrawals WHERE artifact_id=?" : "INSERT OR IGNORE INTO autopilot_withdrawals VALUES(?)").run(id);
+      },
+    }, now),
     ...createAgentProposalRepositoryMethods(backend, proposalBackend, runTransaction, now),
     close(): void {
       if (!closed) {

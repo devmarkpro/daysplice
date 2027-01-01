@@ -375,6 +375,8 @@ export type AiRunLedgerStatusV1 = z.infer<typeof aiRunLedgerStatusV1Schema>;
  * Never stores packet text, AI output text, window titles, URLs, notes, or raw stderr.
  */
 export const aiRunLedgerRecordV1Schema = z.strictObject({
+  autopilotRunId: z.uuid().optional(),
+  trigger: z.enum(["manual", "open", "nightly", "periodic", "cli"]).optional(),
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   feature: aiFeatureIdV1Schema,
   providerId: aiDisplayProviderIdV1Schema,

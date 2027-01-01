@@ -1,4 +1,7 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
+import type { AutopilotRun } from "../../contracts/autopilot.ts";
+import { approvedPolicy, defaultAutopilot } from "../../domain/autopilot.ts";
+import { autoResponse, consent, describeChanges, newRun, planAutomaticChanges } from "../../shared/autopilot.ts";
 import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
 import { makeNarrative, projectNarrative, savedNarrative, verifyNarrativeScope } from "../../shared/narrative.ts";
 import type { NarrativeScope, NarrativeArtifact } from "../../contracts/aiNarrative.ts";
@@ -287,6 +290,7 @@ function toUtcIso(raw: string): string {
 }
 
 interface DemoSnapshot {
+  readonly autoRuns: AutopilotRun[];
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
   readonly projects: readonly Project[];
@@ -353,6 +357,11 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     })), [], DEMO_NOW_ISO,
   ) : [];
   const undoStack: DemoSnapshot[] = [];
+  let autoSettings = defaultAutopilot();
+  let autoRuns: AutopilotRun[] = [];
+  type Plan = Awaited<ReturnType<typeof planAutomaticChanges>>;
+  const plans = new Map<string, { plan: Plan; originals: CapturedWorkBlock[] }>();
+  let pendingRun: { plan: Plan; hash: string; revision: number; consentHash: string | null } | undefined;
   const revisionLog: RevisionSummaryV1[] = [];
   const demoDailyFactsCache = new Map<string, DailyRollupFacts>();
 
@@ -475,6 +484,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }
 
   function recordDemoCommit(params: {
+    readonly autopilotRunId?: string;
     readonly sourceSuggestionId?: string;
     readonly operation: EditOperationV1;
     readonly deviceId: string | null;
@@ -498,6 +508,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }): EditMutationResponseV1 {
     if (params.pushUndo) {
       undoStack.push({
+        autoRuns,
         entries: [...entries],
         hiddenSpans: [...hiddenSpans],
         projects: [...projects],
@@ -526,6 +537,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     }
     revision += 1;
     revisionLog.unshift({
+      ...(params.autopilotRunId ? { autopilotRunId: params.autopilotRunId, actorKind: "autopilot" as const } : {}),
       ...(params.sourceSuggestionId ? { sourceSuggestionId: params.sourceSuggestionId, sourceProvider: "demo" } : {}),
       revision,
       operation: params.operation,
@@ -926,7 +938,8 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     });
     const currentRevision = revision;
     const result = await projectTimelinePacket({
-      policy, query, edited, projects, categories, workBlocks: blocks, rules, titles: forDay(query),
+      policy: query.feature === "autopilot" && autoSettings.preferences ? approvedPolicy(policy, autoSettings.preferences) : policy,
+      query, edited, projects, categories, workBlocks: blocks, rules, titles: forDay(query),
       incomplete: coverage.incompleteRanges,
       reportingTimeZone: parsedDemoDataset.reportingTimeZone, hiddenStrings: [deviceId, device.hostname],
       providerId: "demo", model: demoPreference.model, now: Date.now(),
@@ -951,6 +964,97 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return { result, source };
   }
   const client: DayspliceClient = {
+    async autopilot(command) {
+      const describe = (plan: Plan) => describeChanges(plan.run, plan.changes, (id) => [...projects, ...categories].find((v) => v.id === id)?.name ?? "Archived");
+      const respond = (message: string) => autoResponse(autoSettings, autoRuns, { message, details: autoRuns.flatMap((r) => {
+        const saved = plans.get(r.id);
+        return !saved || r.status !== "applied" ? [] : describe(saved.plan).map((item) => ({ ...item,
+          owned: saved.plan.changes.blocks.some((b) => b.id === item.id && workBlocks.includes(b)) ||
+            saved.plan.changes.overrides.some((o) => o.id === item.id && fieldOverrides.includes(o)) }));
+      }) });
+      if (command.action === "status") return respond("");
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      if (command.action === "settings") {
+        const { next, pendingHash } = await consent(autoSettings, policy, command.input, nextDemoNowIso());
+        if (pendingHash) return { ...respond(""), pendingHash };
+        pendingRun = undefined;
+        autoSettings = next;
+        return respond(next.preferences ? "Autopilot enabled. Preview your first run." : "Autopilot is off. Earlier changes are kept.");
+      }
+      if (command.action === "rollback") {
+        const saved = plans.get(command.id);
+        const run = autoRuns.find((r) => r.id === command.id && r.status === "applied");
+        if (!run || !saved) throw new Error("This run has already changed.");
+        const { blocks, overrides } = saved.plan.changes;
+        const requested = run.items.filter((i) => !i.reverted && (!command.input.itemIds || command.input.itemIds.includes(i.id)));
+        const remove = new Set(requested.filter(({ id }) => blocks.some((b) => b.id === id && workBlocks.includes(b)) ||
+          overrides.some((o) => o.id === id && fieldOverrides.includes(o))).map((i) => i.id));
+        const retained = requested.length - remove.size;
+        const base = revision;
+        const pendingHash = await digestJson([base, command.id, command.input.itemIds, [...remove]]);
+        if (base !== revision) throw new AiPolicyConflict("packet-changed");
+        if (!command.input.confirm) return { ...respond(""), pendingHash, preview: run, retained };
+        if (pendingHash !== command.input.confirm) throw new AiPolicyConflict("packet-changed");
+        const items = run.items.map((i) => remove.has(i.id) ? { ...i, reverted: true } : i);
+        recordDemoCommit({ deviceId: run.deviceId, operation: "autopilot-rollback", autopilotRunId: run.id, nextEntries: entries, nextHidden: hiddenSpans,
+          nextWorkBlocks: [...workBlocks.filter((b) => !remove.has(b.id)), ...saved.originals.filter((b) => remove.has(b.id))],
+          nextFieldOverrides: fieldOverrides.filter((o) => !remove.has(o.id)), entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], pushUndo: true });
+        autoRuns = autoRuns.map((r) => r !== run ? r : { ...run, items, rollbackRevision: revision,
+          status: !command.input.itemIds || items.every((i) => i.reverted) ? "undone" : "applied" });
+        return { ...respond(`Reverted eligible changes. Kept ${retained} edited items.`), retained };
+      }
+      const prefs = autoSettings.preferences;
+      if (!prefs) return respond("Autopilot is off.");
+      if (command.action === "pause" || command.action === "resume") {
+        pendingRun = undefined;
+        autoSettings = { ...autoSettings, revision: autoSettings.revision + 1, state: command.action === "pause" ? "paused" : "active" };
+        return respond(command.action === "pause" ? "Paused. Earlier changes are kept." : "Resumed.");
+      }
+      if (autoSettings.state !== "active" || autoSettings.policyRevision !== policy.policyRevision) return respond("Paused. Review your current data settings.");
+      const input = command.action === "run" ? command.input : { date: DEMO_DEFAULT_DATE };
+      const date = input.date === "yesterday" ? DEMO_DEFAULT_DATE : input.date;
+      const { deviceId } = prefs;
+      const initialSettings = autoSettings;
+      const base = revision;
+      const assertCurrent = () => {
+        if (base !== revision || autoSettings !== initialSettings || autoSettings.policyRevision !== policy.policyRevision) throw new AiPolicyConflict("packet-changed");
+      };
+      const source = await rebuildPreview({ feature: "autopilot", date, deviceId, expectedRevision: policy.policyRevision });
+      assertCurrent();
+      if (input.confirm) {
+        if (!pendingRun || input.confirm !== pendingRun.hash || pendingRun.revision !== revision || pendingRun.consentHash !== autoSettings.consentHash ||
+            pendingRun.plan.run.date !== date) throw new AiPolicyConflict("packet-changed");
+      } else {
+        const { packet, packetHash } = source.preview;
+        const titles = prefs.actions.titles ? packet.sessions.slice(0, 5).map(({ handle }) => ({ handle, title: "Review design notes" })) : [];
+        const choice = packet.catalog?.find((c) => c.id.startsWith("c"))?.id;
+        const assignments = choice && prefs.actions.assignments ? packet.sessions.filter((s) => s.unassigned?.includes("category")).slice(0, 2).map(({ handle }) => ({ handle, choice })) : [];
+        const initial = newRun(prefs, "manual", date, packetHash, nextDemoNowIso());
+        const plan = await planAutomaticChanges(source, prefs, { titles, assignments, rules: [] }, initial, autoRuns,
+          { workBlocks, fieldOverrides }, new Map(), new Map([[choice ?? "", 0.5]]), nextDemoNowIso());
+        assertCurrent();
+        if (command.action === "quarantine-demo" || plan.run.status === "quarantined") {
+          autoSettings = { ...autoSettings, state: "paused", revision: autoSettings.revision + 1 };
+          autoRuns = [{ ...initial, status: "quarantined", reason: "anomaly", rejected: 4 }, ...autoRuns];
+          return respond("Unusual assignments. Autopilot paused without applying changes.");
+        }
+        const hash = await digestJson([plan, revision]);
+        assertCurrent();
+        pendingRun = { plan, hash, revision, consentHash: autoSettings.consentHash };
+        if (autoSettings.firstRun || input.dryRun) return { ...respond(""), pendingHash: hash, details: describe(plan), preview: { ...plan.run, status: "preview" } };
+      }
+      const { plan } = pendingRun;
+      pendingRun = undefined;
+      const { blocks, overrides } = plan.changes;
+      const ids = blocks.map((b) => b.id);
+      plans.set(plan.run.id, { plan, originals: workBlocks.filter((b) => ids.includes(b.id)) });
+      recordDemoCommit({ deviceId, operation: "autopilot-apply", autopilotRunId: plan.run.id, nextEntries: entries, nextHidden: hiddenSpans,
+        nextWorkBlocks: [...workBlocks.filter((b) => !ids.includes(b.id)), ...blocks], nextFieldOverrides: [...fieldOverrides, ...overrides],
+        entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], affectedWorkBlockIds: ids, pushUndo: true });
+      autoRuns = [{ ...plan.run, revision, status: "applied" }, ...autoRuns];
+      autoSettings = { ...autoSettings, firstRun: false };
+      return respond("Run complete. Review applied changes below.");
+    },
     async readNarrative(scope) {
       const source = await narrativeSource(scope);
       return savedNarrative(narratives.get(JSON.stringify(source.key)) ?? null, source, true);
@@ -3073,6 +3177,8 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       if (previous === undefined) {
         throw new DayspliceApiError("There are no edits available to undo.", 409, "revision-conflict");
       }
+      autoRuns = autoRuns.map((r) => previous.autoRuns.find((old) => old.id === r.id) ??
+        (r.status === "applied" ? { ...r, status: "undone", items: r.items.map((i) => ({ ...i, reverted: true })) } : r));
       return recordDemoCommit({
         operation: "undo",
         deviceId: null,

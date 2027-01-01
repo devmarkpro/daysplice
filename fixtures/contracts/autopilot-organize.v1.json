@@ -1,0 +1,5 @@
+{
+  "titles": [{ "handle": "s1", "title": "Review design notes" }],
+  "assignments": [{ "handle": "s1", "choice": "p1" }],
+  "rules": [{ "field": "app", "operator": "equals", "pattern": "Code Studio", "choice": "p1" }]
+}

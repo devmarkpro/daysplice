@@ -49,6 +49,7 @@ import {
 } from "./activitywatch/index.ts";
 import { createAiService, type AiService } from "./ai/index.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../contracts/aiBrief.ts";
+import { autopilotPaths } from "../contracts/autopilot.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../contracts/aiNarrative.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH } from "../contracts/aiTitles.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../contracts/aiAssignments.ts";
@@ -265,6 +266,10 @@ function isAssetOrFilePathname(pathname: string): boolean {
 }
 
 function getAllowedApiMethods(pathname: string): readonly string[] {
+  if (pathname === autopilotPaths.settings) return ["GET", "HEAD", "PUT"];
+  if (pathname === autopilotPaths.status || /^\/api\/v1\/ai\/autopilot\/runs\/[0-9a-f-]+$/.test(pathname)) return ["GET", "HEAD"];
+  if (pathname === autopilotPaths.runs) return ["GET", "HEAD", "POST"];
+  if (pathname === autopilotPaths.pause || pathname === autopilotPaths.resume || /^\/api\/v1\/ai\/autopilot\/runs\/[0-9a-f-]+\/rollback$/.test(pathname)) return ["POST"];
   if (pathname === AI_POLICY_ENDPOINT_PATH) return ["GET", "HEAD", "PUT"];
   if (pathname === AI_BRIEF_PATH || pathname === AI_GENERATE_BRIEF_PATH) return ["POST"];
   if (pathname === NARRATIVE_PATH || pathname === NARRATIVE_GENERATE_PATH) return ["POST"];
@@ -409,6 +414,9 @@ function enforceApiPolicy(
 
   const pathname = decodeRequestPathname(request.url);
   const allowedMethods = getAllowedApiMethods(pathname);
+  if (request.headers.authorization?.includes("dsp_auto_") && ![autopilotPaths.runs, autopilotPaths.status, autopilotPaths.pause, autopilotPaths.resume].some((p) => p === pathname)) {
+    return sendApiError(reply, 403, "forbidden", "Trigger tokens cannot access this route.");
+  }
   if (!allowedMethods.includes(request.method)) {
     reply.header("Allow", allowedMethods.join(", "));
     return sendApiError(

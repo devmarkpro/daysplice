@@ -1,8 +1,13 @@
 {
   "contractVersion": "1.0",
-  "currentRevision": 2,
+  "currentRevision": 3,
   "canUndo": true,
   "revisions": [
+    {
+      "revision": 3, "operation": "autopilot-apply", "actorKind": "autopilot",
+      "autopilotRunId": "31dae7f2-55cf-4279-99f0-86bec76420e7", "deviceId": "workstation-alpha",
+      "createdAt": "2026-03-10T06:30:03.000Z", "undoneByRevision": null
+    },
     {
       "revision": 2,
       "operation": "update-entry",

@@ -63,4 +63,4 @@ A future installer should reuse an existing ActivityWatch instance or offer to m
 
 ## Later or outside the current plan
 
-Revisit project-specific categories and merging multiple devices after the core workflows are reliable. Bring-your-own local CLI AI (including opt-in reversible Autopilot in #113) is part of Milestone `09 · Bring-your-own AI`; hosted/bundled AI models, Daysplice cloud accounts, clients, billing, invoicing, hosted sync, and screen capture remain outside these milestones.
+Revisit project-specific categories and merging multiple devices after the core workflows are reliable. Milestone `09 · Bring-your-own AI` includes [reversible Autopilot](AI.md#autopilot) for one device. Hosted or bundled AI models, Daysplice cloud accounts, clients, billing, invoicing, hosted sync, and screen capture remain outside these milestones.

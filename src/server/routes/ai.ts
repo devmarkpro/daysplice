@@ -12,11 +12,13 @@ import {
 import { AiSettingsValidationError } from "../ai/index.ts";
 import { ConfigFileSafetyError } from "../configStore.ts";
 import { registerAiPolicyRoutes, type AiPolicyRouteOptions } from "./aiPolicy.ts";
+import { registerAutopilotRoutes } from "./autopilot.ts";
 
 export type AiRouteOptions = AiPolicyRouteOptions;
 
 export function registerAiRoutes(app: FastifyInstance, options: AiRouteOptions): void {
   registerAiPolicyRoutes(app, options);
+  registerAutopilotRoutes(app, options);
   // Reading detected local AI providers requires an authenticated UI session and
   // strictly rejects Bearer / MCP tokens and anonymous callers.
   app.get(

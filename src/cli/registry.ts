@@ -20,6 +20,7 @@ export type CliHandlerId =
   | "icons.clear"
   | "ai.doctor"
   | "ai.setup"
+  | `ai.autopilot.${"status" | "pause" | "resume" | "run" | "token"}`
   | "mcp.serve"
   | "mcp.token.create"
   | "completion";
@@ -95,6 +96,28 @@ export const GLOBAL_OPTIONS: readonly CliOptionSpec[] = [
     description: "Output machine-readable JSON where supported.",
   },
 ];
+
+const triggerFile: CliOptionSpec = { long: "token-file", type: "string", pathHint: "file", envVar: "DAYSPLICE_AUTOPILOT_TOKEN_FILE",
+  description: "Owner-only trigger credential file (default: autopilot.token in the data directory)." };
+const autopilotCommand: CliCommandSpec = {
+  name: "autopilot", summary: "Control approved Autopilot runs.", options: [],
+  description: "Configure actions in Settings first. Trigger credentials cannot approve changes or read activity.",
+  subcommands: [
+    { name: "token", summary: "Manage the local trigger credential.", description: "Provision a dedicated trigger credential.", options: [],
+      subcommands: [{ name: "create", handlerId: "ai.autopilot.token", summary: "Register a trigger file.",
+        description: "Write a new owner-only file and replace the registered trigger digest.", options: [triggerFile] }] },
+    ...(["run", "status", "pause", "resume"] as const).map((name): CliCommandSpec => ({
+      name, handlerId: `ai.autopilot.${name}`, summary: `Autopilot ${name}.`, description: "Contact the running loopback service. Returns metadata only.",
+      options: [triggerFile, { long: "url", type: "string", description: "Daysplice loopback service URL." },
+        ...name === "run" ? [
+          { long: "date", type: "string", description: "Yesterday (default) or YYYY-MM-DD in the last seven days." },
+          { long: "week", type: "string", description: "Include the approved weekly review for this date (YYYY-MM-DD)." },
+          { long: "dry-run", type: "boolean", description: "Call the provider for a preview without applying changes." },
+          { long: "wait", type: "boolean", description: "Wait up to 15 minutes for completion instead of 3 minutes." },
+        ] as const : []],
+    })),
+  ],
+};
 
 export const CLI_COMMAND_TREE: CliCommandSpec = {
   name: "daysplice",
@@ -399,6 +422,7 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
         "Inspect locally installed AI coding CLIs (claude, codex, agy, opencode), verify non-interactive flags, test synthetic connectivity, and persist owner-only config.json provider preferences.",
       options: [],
       subcommands: [
+        autopilotCommand,
         {
           name: "doctor",
           handlerId: "ai.doctor",

@@ -150,6 +150,24 @@ daysplice icons clear
 - **Online toggle:** When `icons.fetchOnline` is `false` (via Settings or `daysplice config set icons.fetchOnline false`), site refreshes skip without making outbound requests while local OS app icons still refresh offline.
 - **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
 
+### `daysplice ai autopilot`
+
+Complete the [first run](AI.md#autopilot) in Settings. Start `daysplice serve` with the same data directory as your CLI, then run:
+
+```sh
+daysplice ai autopilot token create
+daysplice ai autopilot status --json
+daysplice ai autopilot run --date yesterday --json
+daysplice ai autopilot run --date 2026-03-09 --dry-run --wait
+daysplice ai autopilot pause
+daysplice ai autopilot resume
+```
+
+The command writes `autopilot.token` in the data directory and registers its SHA-256 digest in `config.json`. To rotate the credential, use `token create --token-file <new-path>`. Set `DAYSPLICE_AUTOPILOT_TOKEN_FILE` or pass `--token-file` on subsequent calls.
+Use `--url` for a different loopback service address. `--dry-run` calls the provider without applying changes. `--week YYYY-MM-DD` requests the approved weekly review for that day. Choose today or one of the previous seven days. `--wait` raises the timeout from three minutes to fifteen.
+
+Exit codes: `0` success or unchanged, `1` error, `2` quarantined, `3` offline or timeout, `4` disabled, paused or awaiting first review, `5` budget exhausted. After a timeout, check status before retrying.
+
 ### `daysplice ai doctor` and `daysplice ai setup`
 
 Inspect locally installed Bring-your-own AI CLIs (`claude`, `codex`, `agy`, `opencode`), verify non-interactive flags, optionally run a fixed synthetic connectivity ping (`--live`, zero activity data), and persist your selected provider to owner-only `0600` `config.json`:

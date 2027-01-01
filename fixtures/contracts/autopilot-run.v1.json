@@ -1,0 +1,10 @@
+{
+  "id": "31dae7f2-55cf-4279-99f0-86bec76420e7", "deviceId": "workstation-alpha", "date": "2026-03-09",
+  "providerId": "claude", "trigger": "nightly", "status": "applied", "startedAt": "2026-03-10T06:30:00.000Z",
+  "fingerprint": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3",
+  "postFingerprint": "76933280da4346e119fc7f6fa81b70617109ca393ed03f158e3840309640ffa1",
+  "revision": 3, "rollbackRevision": null, "labels": 1, "assignments": 0, "rules": 0,
+  "calls": 1, "bytes": 1024, "rejected": 0, "reason": null, "artifacts": [],
+  "items": [{ "id": "blk-sketch", "kind": "label", "reverted": false,
+    "fingerprint": "84933280da4346e119fc7f6fa81b70617109ca393ed03f158e3840309640ffa1" }]
+}

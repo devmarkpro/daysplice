@@ -52,6 +52,7 @@ import css from "./SessionReview.module.css";
 import { TitleChoice, type TitleReviewState } from "../ai/TitlePanel.tsx";
 
 interface SharedProps {
+  autoLabels?: ReadonlySet<string>;
   titleReview?: TitleReviewState | undefined;
   titleControl?: React.ReactNode;
   spans: readonly EditedTimelineSpanV1[];
@@ -661,6 +662,7 @@ function Chapter({
           )}
         </span>
         <span className={css.duration}>
+          {block && props.autoLabels?.has(block.id) && <small>Autopilot</small>}
           {formatDurationMs(
             group.totals.active ||
               (first !== undefined ? first.span.durationMs : Date.parse(chapterEndIso) - Date.parse(chapterStartIso)),

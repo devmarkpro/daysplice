@@ -1,5 +1,6 @@
 import { type RevisionSummaryV1, type AiRunLedgerRecordV1 } from "../../contracts/index.ts";
 import { createAiStorage } from "./aiStorage.ts";
+import { createAutopilotStorage } from "./autopilotStorage.ts";
 import { createTitleStorage } from "./titleStorage.ts";
 import { createAssignmentStorage } from "./assignmentStorage.ts";
 import type { AssignmentProposal } from "../../contracts/aiAssignments.ts";
@@ -31,7 +32,6 @@ import {
   executeRestoreSpan,
   executeSetSpanFieldOverride,
   executeSplitEntry,
-  executeUndoLatest,
   executeUpdateCategory,
   executeUpdateEntry,
   executeUpdateProject,
@@ -105,6 +105,11 @@ export function createInMemoryTimelineRepository(
   let revisions: StoredRevisionRecord[] = [];
   let proposals = new Map<string, StoredAgentProposalRecord>();
 
+  let owners = new Map<string, string>();
+  let initialOwners = new Map<string, string>();
+  let withdrawn = new Set<string>();
+  let autoSettings: string | undefined;
+  let autoRuns = new Map<string, string>();
   const backend: MutationBackend = {
     getCurrentRevision: () => currentRevision,
     setCurrentRevision: (revision) => {
@@ -148,9 +153,11 @@ export function createInMemoryTimelineRepository(
         .filter((item) => item.deviceId === deviceId)
         .sort(compareTimedRecords),
     upsertFieldOverride: (override) => {
+      owners.delete(`assignment:${override.id}`);
       fieldOverrides.set(override.id, override);
     },
     deleteFieldOverrideById: (id) => {
+      owners.delete(`assignment:${id}`);
       fieldOverrides.delete(id);
     },
     getWorkBlockById: (id) => workBlocks.get(id),
@@ -159,20 +166,33 @@ export function createInMemoryTimelineRepository(
         .filter((item) => item.deviceId === deviceId)
         .sort(compareTimedRecords),
     upsertWorkBlock: (block) => {
+      owners.delete(`label:${block.id}`);
       workBlocks.set(block.id, block);
     },
     deleteWorkBlockById: (id) => {
+      owners.delete(`label:${id}`);
       workBlocks.delete(id);
     },
     listRules: () => sortAssignmentRules([...rules.values()]),
     upsertRule: (rule) => {
+      const old = rules.get(rule.id);
+      if (!old || old.name !== rule.name || old.enabled !== rule.enabled || old.priority !== rule.priority || old.matchMode !== rule.matchMode ||
+        JSON.stringify(old.conditions) !== JSON.stringify(rule.conditions) || old.projectId !== rule.projectId || old.categoryId !== rule.categoryId) owners.delete(`rule:${rule.id}`);
       rules.set(rule.id, rule);
     },
     deleteRuleById: (id) => {
+      owners.delete(`rule:${id}`);
       rules.delete(id);
     },
     appendRevision: (record) => {
-      revisions.push(record);
+      const beforeOwners = [...initialOwners].flatMap(([key, runId]) => {
+        if (owners.get(key) === runId) return [];
+        const split = key.indexOf(":");
+        const kind = key.slice(0, split);
+        if (kind !== "label" && kind !== "assignment" && kind !== "rule") throw new RangeError("Unknown ownership kind.");
+        return [{ kind, id: key.slice(split + 1), runId } as const];
+      });
+      revisions.push(beforeOwners.length ? { ...record, snapshot: { ...record.snapshot, beforeOwners } } : record);
     },
     findLatestUndoableRevision: () => {
       for (let index = revisions.length - 1; index >= 0; index -= 1) {
@@ -327,6 +347,8 @@ export function createInMemoryTimelineRepository(
   let titles = new Map<string, TitleSuggestion>();
   let assignments = new Map<string, AssignmentProposal>();
   function runTransaction<T>(fn: () => T): T {
+    const snapshot = { owners: new Map(owners), withdrawn: new Set(withdrawn), settings: autoSettings, autoRuns: new Map(autoRuns) };
+    initialOwners = snapshot.owners;
     const savedTitles = new Map(titles);
     const savedAssignments = new Map(assignments);
     const savedRevision = currentRevision;
@@ -343,6 +365,10 @@ export function createInMemoryTimelineRepository(
       return fn();
     } catch (error) {
       currentRevision = savedRevision;
+      owners = snapshot.owners;
+      withdrawn = snapshot.withdrawn;
+      autoSettings = snapshot.settings;
+      autoRuns = snapshot.autoRuns;
       entries = savedEntries;
       hiddenSpans = savedHidden;
       projects = savedProjects;
@@ -377,6 +403,7 @@ export function createInMemoryTimelineRepository(
       write: (row) => { titles.set(row.id, row); },
     }, now),
     ...createAiStorage({
+      withdrawn: (id) => withdrawn.has(id),
       getNarrative: ({ deviceId, rangeStart, rangeEnd, basis }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd, basis])),
       saveNarrative({ deviceId, rangeStart, rangeEnd, basis }, json) { briefs.set(JSON.stringify([deviceId, rangeStart, rangeEnd, basis]), json); },
       getBrief: ({ deviceId, rangeStart, rangeEnd }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd])),
@@ -476,6 +503,7 @@ export function createInMemoryTimelineRepository(
                   actorTokenLabel,
                   sourceSuggestionId,
                   sourceProvider,
+                  autopilotRunId,
                   proposalId,
                   approvedAt,
                 }) => ({
@@ -488,6 +516,7 @@ export function createInMemoryTimelineRepository(
                   ...(actorTokenId !== undefined ? { actorTokenId } : {}),
                   ...(actorTokenLabel !== undefined ? { actorTokenLabel } : {}),
                   ...(sourceSuggestionId ? { sourceSuggestionId, sourceProvider } : {}),
+                  ...(autopilotRunId ? { autopilotRunId } : {}),
                   ...(proposalId !== undefined ? { proposalId } : {}),
                   ...(approvedAt !== undefined ? { approvedAt } : {}),
                 }),
@@ -553,8 +582,17 @@ export function createInMemoryTimelineRepository(
       ),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
-    undoLatest: (command) =>
-      runTransaction(() => executeUndoLatest(backend, command, now().toISOString())),
+    ...createAutopilotStorage(backend, runTransaction, {
+      settings: () => autoSettings,
+      configure(json) { autoSettings = json; },
+      runs: () => [...autoRuns.values()].reverse(),
+      put(run) { autoRuns.set(run.id, JSON.stringify(run)); },
+      revision: (id) => revisions.find((r) => r.revision === id),
+      clearUndo(id) { revisions = revisions.map((r) => r.revision === id ? { ...r, undoneByRevision: null } : r); },
+      owner: (kind, id) => owners.get(`${kind}:${id}`) ?? null,
+      stamp(kind, id, runId) { if (runId) owners.set(`${kind}:${id}`, runId); else owners.delete(`${kind}:${id}`); },
+      withdraw(id, restore) { if (restore) withdrawn.delete(id); else withdrawn.add(id); },
+    }, now),
     ...createAgentProposalRepositoryMethods(backend, proposalBackend, runTransaction, now),
     close() {
       // Nothing to close for in-memory adapter

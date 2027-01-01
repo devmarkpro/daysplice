@@ -266,7 +266,7 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
     }
   }
   const catalog: { id: string; name: string; localId: string }[] = [];
-  if (input.feature === "classify-rules") {
+  if (input.feature === "classify-rules" || input.feature === "autopilot") {
     for (const [items, prefix] of [[fields.projects ? input.projects : [], "p"], [fields.categories ? input.categories : [], "c"]] as const) {
       let i = 0;
       for (const item of items) {
@@ -289,7 +289,7 @@ export function buildAiPacket(input: AiPacketInput): {
   const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
   const fields = disclosureFor(policy, feature);
   const { chapters, localDates, counts, catalog, visible } = collectChapters(input, fields);
-  const classify = feature === "classify-rules";
+  const classify = feature === "classify-rules" || feature === "autopilot";
   const choices = new Map(catalog.map((c) => [c.id, c.localId]));
   const visibleCatalog: { id: string; name: string }[] = [];
   let catalogBytes = 0;

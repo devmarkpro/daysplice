@@ -1,0 +1,11 @@
+{
+  "revision": 1, "policyRevision": 1, "state": "active", "firstRun": true,
+  "consentHash": "59a99748c65f352016e743c2767f3d035e48aa908290a8225c637babaa001ede",
+  "updatedAt": "2026-03-10T09:00:00.000Z",
+  "preferences": {
+    "deviceId": "workstation-alpha", "providerId": "claude",
+    "actions": { "titles": true, "assignments": true, "rules": true, "brief": false, "weekly": false },
+    "fullContext": false, "privateNotes": false, "onOpen": false, "nightly": true, "at": "02:30",
+    "periodicMinutes": 0, "callsPerDay": 8, "bytesPerDay": 524288
+  }
+}

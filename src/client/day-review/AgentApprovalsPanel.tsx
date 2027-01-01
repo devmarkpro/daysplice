@@ -877,7 +877,7 @@ export function AgentApprovalsPanel({
                         <td>r{String(rev.revision)}</td>
                         <td>{rev.operation}</td>
                         <td>
-                          {rev.sourceSuggestionId ? `Accepted AI suggestion (${sourceLabel(rev.sourceProvider)})` : rev.actorKind === "mcp-approved"
+                          {rev.actorKind === "autopilot" ? "Autopilot" : rev.sourceSuggestionId ? `Accepted AI suggestion (${sourceLabel(rev.sourceProvider)})` : rev.actorKind === "mcp-approved"
                             ? `MCP approved (${rev.actorTokenLabel ?? rev.actorTokenId ?? "token"})`
                             : "Daysplice UI"}
                         </td>

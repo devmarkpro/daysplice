@@ -2,6 +2,47 @@
 
 Daysplice integrates with your own already-authenticated local AI coding CLI (**Claude Code**, **OpenAI Codex**, **Antigravity**, or **OpenCode**) behind a hardened server-side subprocess boundary (`src/server/ai/process.ts`). Daysplice stores **zero API keys**, bundles **zero models**, runs **zero Daysplice cloud**, and keeps the standalone zero-Node SEA executable (`dist/sea/daysplice`) intact.
 
+## Autopilot
+
+Autopilot starts off. To try it, enable your CLI in **Settings → AI & MCP → Providers**, then open **Autopilot**.
+Choose **Set up Autopilot** for on-demand organization or **Full Autopilot preset** for all five actions, cleaned window titles, minimized URL paths, on-open runs and a nightly schedule. Private notes require a separate choice.
+
+Review the provider, device, schedule, fields and daily limits before enabling it. Your local CLI may forward the activity to a hosted model.
+**Preview first run** calls that CLI. Check the proposed changes before you apply them. The ordinary **Data → Preview data** stays local.
+Changing the disclosure policy blocks further runs until you confirm the new settings. Switching providers requires matching approval.
+
+| Action | Limit |
+| --- | --- |
+| Label sessions | Up to 60 unlabeled sessions that ended at least 20 minutes ago. Keep notes and manual entries intact. |
+| Assign time | Up to 60 unassigned intervals. Respect explicit clears and existing assignments. |
+| Add rules | Up to two lowest-priority rules. Check literal evidence across three sessions and two days, then preview 30 days locally. |
+| Write a Daily Brief or Weekly Review | Generate after edits, with checked citations. Weekly reviews run on the last day of the reporting week or by request. |
+
+Autopilot excludes private browsing, password managers and excluded activity from session details. It omits Work Block labels from later prompts.
+The model cannot create entries, hide or move time, change your catalog or settings, or edit ActivityWatch.
+
+Use **Pause** in the header or `daysplice ai autopilot pause` to stop future work. **Turn off** removes the standing approval. Both keep earlier edits and reports.
+To disable all triggers in the local configuration, set `ai.autopilot.enabled` to `false` in owner-only `config.json`.
+For example, if you rename one of seven generated blocks, **Undo this Autopilot run** keeps that block and reverts the other six. Use **Revert** for an individual change. Timeline Undo can restore the rollback.
+
+The service checks yesterday about 45 seconds after opening the UI, or nightly in the reporting timezone, if you choose those triggers. Periodic runs check today every 30, 60 or 120 minutes.
+The default allowance is eight calls and 512 KiB per local day. The maximum is 24 calls and 2 MiB. The service limits manual runs to 20 and automatic attempts to two per device and date.
+Unusual assignment concentrations or too many rejected actions pause Autopilot. Check **Needs you** before resuming.
+
+On macOS, you can start the service at login. Save this as `~/Library/LaunchAgents/local.daysplice.plist`, change the executable path and set `PATH` to include your CLI directory. Load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.daysplice.plist`.
+
+```xml
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.daysplice</string>
+  <key>ProgramArguments</key><array><string>/usr/local/bin/daysplice</string><string>serve</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string></dict>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+```
+
+The UI uses `/api/v1/ai/autopilot/{settings,runs,pause,resume,status}` and `/runs/:id/rollback` under the same prefix. Rollback requires a preview hash.
+The [CLI trigger file](CLI.md#daysplice-ai-autopilot) can only request a run, check status, pause or resume. It cannot retrieve activity or confirm a preview. MCP tokens cannot use these routes.
+
 ## Preview a day
 
 Open **Settings → AI & MCP → Data** and choose a feature.
