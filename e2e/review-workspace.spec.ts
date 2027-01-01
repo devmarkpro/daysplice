@@ -367,6 +367,7 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     const panel = page.getByTestId("rules-editor-panel");
     await button(page, "+ Add rule").click();
     const card = panel.getByTestId("rule-card-0");
+    await button(page, "Custom range").click();
     await card.getByLabel("Rule name").fill("Review work");
     await card.getByLabel(/Condition 1 field/).selectOption("app");
     await card.getByLabel(/Condition 1 pattern/).fill("Code Studio");
@@ -382,12 +383,20 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     await button(page, "Apply ruleset to all history").click();
     await request;
     await panel.dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await expect(panel).toBeVisible();
     await expect(button(page, "Close")).toBeDisabled();
+    await expect(panel.getByLabel("Preview from")).toBeDisabled();
+    await expect(panel.getByLabel("Preview to")).toBeDisabled();
     response.resolve(undefined);
     await expect(panel.getByRole("alert")).toBeVisible();
     await expect(card.getByLabel("Rule name")).toHaveValue("Review work");
     await expect(button(page, "Close")).toBeEnabled();
+    await button(page, "Close").click();
+    await expect(button(page, "Keep editing")).toBeFocused();
+    await button(page, "Discard changes").click();
+    await expect(panel).toHaveCount(0);
   } finally {
     response.resolve(undefined);
     await server.stop();
@@ -422,7 +431,8 @@ for (const editing of ["entry", "project"] as const) {
       await expect(panel.getByRole("alert")).toBeVisible();
       await expect(input).toHaveValue("Keep this example");
       await input.press("Escape");
-      if (entry) await button(page, "Discard changes").click();
+      await expect(button(page, "Keep editing")).toBeFocused();
+      await button(page, "Discard changes").click();
       await expect(panel).toHaveCount(0);
       await button(page, entry ? "New entry" : "Projects & categories").click();
       await expect(panel).toBeVisible();
@@ -784,7 +794,12 @@ test("phone navigation opens reports and tools at the top from deep in Day", asy
     for (const tool of ["Projects & categories", "Rules", "Agent approvals"]) {
       await button(page, "More").click();
       await button(page, tool).click();
-      await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+      if (tool === "Agent approvals") {
+        await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+      } else {
+        await expect(page.getByRole("dialog").getByRole("heading").first()).toBeInViewport();
+        expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+      }
       await button(page, tool === "Projects & categories" ? "Done" : "Close").click();
       await expect(button(page, "More")).toBeFocused();
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);

@@ -29,6 +29,10 @@ The gallery works with the client alone (`npm run dev:client`) and makes no serv
 
 ## Review your time
 
+On desktop, choose the range beside the date and use **Review** to return from Reports.
+Open **Rules** to try a different preview date without changing the day you are reviewing.
+Close a rule or catalog draft to keep editing or discard unsaved changes.
+
 On phones, use **More** for longer ranges, the device picker, projects, rules and approvals.
 Tap the active time above Day to reach the full **Edited** or **Observed** breakdown.
 Open **Filters** for the color key, project and category.

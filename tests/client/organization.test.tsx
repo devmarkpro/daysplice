@@ -389,6 +389,8 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     fireEvent.click(screen.getByRole("button", { name: "Add project" }));
     await waitFor(() => {
       expect(repo.listOrganization().projects.some((p) => p.name === "TempProj")).toBe(true);
+      // The repository acknowledges the write before React clears the saved draft.
+      expect(screen.getByLabelText("New project name")).toHaveValue("");
       expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
     });
     const tempId = repo.listOrganization().projects.find((p) => p.name === "TempProj")?.id ?? "";

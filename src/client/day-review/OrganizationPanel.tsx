@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
+import { useToolDismiss } from "./useToolDismiss.tsx";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CategoryV1, OrganizationColorV1, ProjectV1 } from "../../contracts/index.ts";
 import { ORGANIZATION_COLOR_LABELS, ORGANIZATION_COLORS } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
@@ -88,6 +90,7 @@ function CatalogSection({
   defaultColor,
   isMutating,
   testIdPrefix,
+  onDirtyChange,
   onCreate,
   onUpdate,
 }: {
@@ -99,6 +102,7 @@ function CatalogSection({
   readonly defaultColor: OrganizationColorV1;
   readonly isMutating: boolean;
   readonly testIdPrefix: "projects" | "categories";
+  readonly onDirtyChange: (dirty: boolean) => void;
   readonly onCreate: (request: {
     readonly name: string;
     readonly color: OrganizationColorV1;
@@ -115,10 +119,19 @@ function CatalogSection({
   const inputId = useId();
   const [newName, setNewName] = useState("");
   const [newColor, setNewColor] = useState<OrganizationColorV1>(defaultColor);
+  const [savedColor, setSavedColor] = useState<OrganizationColorV1>(defaultColor);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<OrganizationColorV1>(defaultColor);
   const [showArchived, setShowArchived] = useState(false);
+
+  const editing = items.find((item) => item.id === editingId);
+  const changedRow = Boolean(editing && (editName !== editing.name || editColor !== editing.color));
+  const dirty = newName.trim() !== "" || newColor !== savedColor || changedRow;
+  const { requestClose: cancelRename, confirmation: discardRename } = useToolDismiss(
+    changedRow, isMutating, () => setEditingId(null),
+  );
+  useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
   const activeItems = items.filter((item) => item.archivedAt === null);
   const archivedItems = items.filter((item) => item.archivedAt !== null);
@@ -132,6 +145,7 @@ function CatalogSection({
     const ok = await onCreate({ name: trimmed, color: newColor });
     if (ok) {
       setNewName("");
+      setSavedColor(newColor);
     }
   }
 
@@ -154,6 +168,7 @@ function CatalogSection({
 
   return (
     <div className={styles.orgSection} data-testid={`org-section-${testIdPrefix}`}>
+      {discardRename}
       <div className={styles.orgSectionHeader}>
         <h3>{title}</h3>
         {scopeBadge !== undefined && <span className={styles.cardPill}>{scopeBadge}</span>}
@@ -225,7 +240,7 @@ function CatalogSection({
                         if (event.key === "Escape") {
                           event.preventDefault();
                           event.stopPropagation();
-                          if (!isMutating) setEditingId(null);
+                          cancelRename();
                         }
                       }}
                     />
@@ -247,7 +262,7 @@ function CatalogSection({
                         type="button"
                         className={styles.secondaryButton}
                         disabled={isMutating}
-                        onClick={() => setEditingId(null)}
+                        onClick={cancelRename}
                       >
                         Cancel
                       </button>
@@ -271,7 +286,7 @@ function CatalogSection({
                         type="button"
                         className={styles.nudgeButton}
                         aria-label={`Edit ${item.name}`}
-                        disabled={isMutating}
+                        disabled={isMutating || changedRow}
                         onClick={() => startEditing(item)}
                       >
                         Edit
@@ -349,21 +364,25 @@ export function OrganizationPanel({
   onUpdateCategory,
 }: OrganizationPanelProps) {
   const headingId = useId();
+  const [projectDraft, setProjectDraft] = useState(false);
+  const [categoryDraft, setCategoryDraft] = useState(false);
+  const { requestClose, confirmation } = useToolDismiss(projectDraft || categoryDraft, isSaving, onClose);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     closeButtonRef.current?.focus();
   }, []);
 
-  return (
+  const panel = (
     <section
       className={styles.editorPanel}
       aria-labelledby={headingId}
       data-testid="organization-panel"
       onKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("dialog") !== event.currentTarget.closest("dialog")) return;
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
-          if (!isSaving) onClose();
+          requestClose();
         }
       }}
     >
@@ -382,7 +401,7 @@ export function OrganizationPanel({
           type="button"
           className={styles.secondaryButton}
           disabled={isSaving}
-          onClick={onClose}
+          onClick={requestClose}
         >
           Done
         </button>
@@ -402,6 +421,7 @@ export function OrganizationPanel({
           items={projects}
           defaultColor="teal"
           isMutating={isMutating}
+          onDirtyChange={setProjectDraft}
           testIdPrefix="projects"
           onCreate={onCreateProject}
           onUpdate={onUpdateProject}
@@ -415,11 +435,19 @@ export function OrganizationPanel({
           items={categories}
           defaultColor="violet"
           isMutating={isMutating}
+          onDirtyChange={setCategoryDraft}
           testIdPrefix="categories"
           onCreate={onCreateCategory}
           onUpdate={onUpdateCategory}
         />
       </div>
     </section>
+  );
+
+  return (
+    <WorkspaceDialog wide label="Projects and categories" busy={isSaving} onDismiss={requestClose}>
+      {confirmation}
+      {panel}
+    </WorkspaceDialog>
   );
 }

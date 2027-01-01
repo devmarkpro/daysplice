@@ -1,4 +1,8 @@
 .panel {
+  max-height: 55dvh;
+  overflow: auto;
+  flex: none;
+  scroll-padding-block: var(--ds-space-4);
   background: var(--ds-surface-slate);
   border: 1px solid var(--ds-edge-strong);
   border-radius: var(--ds-radius-panel);

@@ -2445,6 +2445,8 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   gap: var(--ds-space-3);
 }
 
+.rulePreviewControls > label { min-width: 0; max-width: 100%; }
+
 .rulePreviewControls {
   display: flex;
   align-items: flex-end;
@@ -2453,6 +2455,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 
 .ruleCustomDateRow {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--ds-space-2);
@@ -2723,7 +2726,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 /* The calendar owns the desktop scroll area, not a fixed-height region inside a longer page. */
 @media (min-width: 961px) and (min-height: 680px) {
-  .page:has(.workspace:not([data-layout="full-width"])):not(:has(.mastheadTools [aria-expanded="true"])) {
+  .page:has(.workspace:not([data-layout="full-width"]))[data-approvals="false"] {
     height: 100dvh;
   }
   .workspace:not([data-layout="full-width"]) {
@@ -2741,7 +2744,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .timelineViewport, .weekContainer, .weekViewport { flex: 1; }
   .timelineViewport, .weekViewport { min-height: var(--ds-timeline-min-height); }
   .rail { overflow-y: auto; min-height: 0; border-radius: var(--ds-radius-panel); }
-  .page:has(.mastheadTools [aria-expanded="true"]) .workspace:not([data-layout="full-width"]) { flex: none; height: 80dvh; }
+  .page[data-approvals="true"] .workspace:not([data-layout="full-width"]) { flex: none; height: 80dvh; }
 }
 
 @media (max-width: 960px), (max-height: 679px) {
@@ -2842,6 +2845,13 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 .dialog::backdrop { background: var(--ds-scrim); backdrop-filter: blur(var(--ds-backdrop-blur)); }
 .dialog[data-compact="true"] { width: min(var(--ds-theme-width), calc(100% - var(--ds-space-6))); }
+.dialog[data-wide="true"] {
+  width: min(var(--ds-workspace-width), calc(100% - var(--ds-space-6)));
+  scroll-padding-block: var(--ds-space-6);
+}
+.dialog[data-wide="true"] .editorTitle { font-family: var(--ds-font-sans); }
+.dialog[data-wide="true"] .editorPanel { min-width: 0; }
+.dialog[data-wide="true"] .editorHeader { flex: none; }
 .dialog .editorPanel, .appearance {
   padding: var(--ds-dialog-padding);
   gap: var(--ds-space-5);
@@ -2885,7 +2895,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .swatches button[aria-pressed="true"] { outline: var(--ds-focus-ring); outline-offset: var(--ds-indicator-size); }
 
 @media (max-width: 1520px) {
-  .mastheadTools .toolButton > span:not([data-testid]), .toolbarRight .toolButton > span { display: none; }
+  .toolbarRight .toolButton > span { display: none; }
   .brand { margin-right: var(--ds-space-1); }
 }
 @media (max-width: 1330px) {
@@ -2909,6 +2919,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .sideCard, .weekInspector { padding: var(--ds-space-3); }
 }
 @media (max-width: 1120px) {
+  .mastheadTools .toolButton > span:not([data-testid]) { display: none; }
   .quickEdit span { display: none; }
   .cardTrigger, .gapCard { gap: var(--ds-space-2); padding-inline: var(--ds-space-2); }
   .toolbarRight .deviceControl { max-width: var(--ds-picker-compact); }
@@ -2988,6 +2999,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .filterControlGroup { flex: 1 1 100%; }
   .help { position: static; }
   .help > div { position: static; width: auto; }
+  .dialog[data-wide="true"] .editorPanel,
+  .dialog[data-wide="true"] :is(.ruleSubPanel, .ruleCard, .orgSection) { padding: var(--ds-space-2); }
+  .dialog[data-wide="true"] .editorHeader > div { flex-basis: 100%; }
   .dialog .dateTimeGrid, .appearance { grid-template-columns: minmax(0, 1fr); }
   .rulerTick { padding: 0; }
   .cardShell:has(.quickEdit) { flex-wrap: wrap; }
@@ -3129,4 +3143,21 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     grid-column: 2;
     grid-row: 2;
   }
+}
+
+.rangeHint {
+  align-self: center;
+  padding-inline: var(--ds-space-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+
+@media (min-width: 761px) {
+  .toolbar > .modeSwitch { margin-inline: auto; }
+  .toolbar > .modeSwitch button { padding-inline: var(--ds-space-2); }
+  .toolbarRight { margin-left: auto; }
+}
+@media (min-width: 761px) and (max-width: 1320px) {
+  .toolbar { padding-block: var(--ds-space-2); }
+  .toolbar > .modeSwitch { order: 1; margin: 0; }
 }

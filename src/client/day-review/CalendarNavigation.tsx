@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DayReviewIcon } from "./Icons.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import type { TimelineRangeView } from "./useDayReview.ts";
@@ -26,10 +26,26 @@ const ranges = {
 } as const;
 const longer = ["month", "quarter", "year", "custom"] as const;
 
-interface NavigationProps {
-  readonly phone: boolean;
+interface RangeProps {
   readonly current: TimelineRangeView;
   readonly onRange: (range: TimelineRangeView) => void;
+}
+
+export function RangePicker({ current, onRange }: RangeProps) {
+  return (
+    <div className={styles.modeSwitch} role="group" aria-label={current === "reports" ? "Open in Review" : "Calendar range"}>
+      {current === "reports" && <span className={styles.rangeHint}>Open in Review</span>}
+      {(["day", "week", ...longer] as const).map((range) => (
+        <button key={range} type="button" aria-pressed={current === range} onClick={() => onRange(range)}>
+          {ranges[range]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface NavigationProps extends RangeProps {
+  readonly phone: boolean;
   readonly moreRef: RefObject<HTMLButtonElement | null>;
   readonly open: boolean;
   readonly onOpen: (next: boolean) => void;
@@ -39,6 +55,11 @@ interface NavigationProps {
 }
 
 export function CalendarNavigation({ phone, current, onRange, moreRef, open, onOpen, tools, device, pending }: NavigationProps) {
+  const previousReview = useRef<TimelineRangeView>("day");
+  useEffect(() => {
+    if (current !== "reports") previousReview.current = current;
+  }, [current]);
+
   function rangeButton(range: TimelineRangeView) {
     return (
       <button key={range} type="button" aria-pressed={current === range} onClick={() => {
@@ -52,10 +73,12 @@ export function CalendarNavigation({ phone, current, onRange, moreRef, open, onO
   }
   return (
     <>
-      <div className={styles.navigation} role="group" aria-label="Calendar range">
-        {rangeButton("day")}
-        {rangeButton("week")}
-        {!phone && longer.map(rangeButton)}
+      <div className={styles.navigation} role="group" aria-label={phone ? "Calendar range" : "Workspace"}>
+        {phone ? <>{rangeButton("day")}{rangeButton("week")}</> : (
+          <button type="button" aria-pressed={current !== "reports"} onClick={() => onRange(previousReview.current)}>
+            <DayReviewIcon name="day" />Review
+          </button>
+        )}
         {rangeButton("reports")}
         {phone && (
           <button ref={moreRef} type="button" aria-haspopup="dialog" aria-expanded={open}
