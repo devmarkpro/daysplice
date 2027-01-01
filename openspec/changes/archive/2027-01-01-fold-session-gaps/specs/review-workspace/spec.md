@@ -3,7 +3,7 @@
 ### Requirement: Fold gaps between Day sessions
 Day sessions SHALL show Idle and Unknown time between sessions as a slim separator with its kind and duration instead of a session row, with one separator for adjacent gaps.
 A break of an hour or more SHALL show its start and end times on a taller separator.
-Unknown time under a second with no Idle time around it SHALL NOT get a separator.
+A gap in which neither Idle nor Unknown time reaches a second SHALL NOT get a separator.
 Totals, the Day strip, **Intervals**, **Find time** and the review queue SHALL NOT change.
 
 #### Scenario: A short break

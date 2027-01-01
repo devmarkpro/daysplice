@@ -33,6 +33,19 @@ const unknown = (from: number, to: number): EditedTimelineSpan => ({
   sources: [],
   sourceEventIds: [],
 });
+const savedEntry = (from: number, to: number): EditedTimelineSpan => ({
+  ...bounds(from, to),
+  kind: "manual-entry",
+  entryId: "entry-1",
+  entryKind: "manual",
+  label: "Design review",
+  note: "",
+  originalStart: iso(from),
+  originalEnd: iso(to),
+  hiddenSpanId: null,
+  sourceAnchors: [],
+  sourceStatus: "none",
+});
 const hidden = (from: number, to: number): EditedTimelineSpan => ({
   ...bounds(from, to),
   kind: "hidden",
@@ -130,6 +143,27 @@ describe("fold gaps between Day sessions", () => {
       active(at(10, 30), at(11)),
     ]);
     expect(shape(items)).toBe("session gap session gap session");
+  });
+
+  it("keeps a saved entry as its own row and never merges gaps across it", () => {
+    const items = feed([
+      active(at(9), at(10)),
+      idle(at(10), at(10, 5)),
+      savedEntry(at(10, 5), at(10, 20)),
+      idle(at(10, 20), at(10, 30)),
+      active(at(10, 30), at(11)),
+    ]);
+    expect(shape(items)).toBe("session gap session gap session");
+  });
+
+  it("gives a gap where no kind reaches a second no separator", () => {
+    const items = feed([
+      active(at(9), at(10)),
+      idle(at(10), at(10, 0, 0, 600)),
+      unknown(at(10, 0, 0, 600), at(10, 0, 1, 200)),
+      active(at(10, 0, 1, 200), at(11), "Mail Desk"),
+    ]);
+    expect(shape(items)).toBe("session session");
   });
 
   it("keeps a Work Block with Idle time as a session", () => {

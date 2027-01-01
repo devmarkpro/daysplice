@@ -465,12 +465,11 @@ function toSessionGap(groups: readonly FoldableGroup[]): SessionGap | null {
     if (span.kind === "idle") idleMs += durationMs;
     else unknownMs += durationMs;
   }
-  // Sub-second Unknown time on its own is watcher timing: it stays in every total but gets no row.
-  if (idleMs === 0 && unknownMs < SUB_SECOND_FLICKER_MS) return null;
   const parts: SessionGapPart[] = [];
   if (idleMs >= SUB_SECOND_FLICKER_MS) parts.push({ kind: "idle", durationMs: idleMs });
   if (unknownMs >= SUB_SECOND_FLICKER_MS) parts.push({ kind: "unknown", durationMs: unknownMs });
-  if (parts.length === 0) parts.push({ kind: "idle", durationMs: idleMs });
+  // A gap where no kind reaches a second is watcher timing: it stays in every total but gets no row.
+  if (parts.length === 0) return null;
   parts.sort((a, b) => b.durationMs - a.durationMs);
   return {
     kind: "gap",

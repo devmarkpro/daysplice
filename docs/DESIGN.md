@@ -210,7 +210,7 @@ Choose the initial scale once so an edit or refresh cannot switch views under th
   Start another session at the next capture after 45 minutes, never split a single capture just to fit the limit.
   Idle, substantive missing time, hidden spans and saved entries stay separate.
 - Idle and Unknown time between sessions reads as a slim separator, such as "Idle 13m", in place of the divider between the sessions around it.
-  Adjacent gaps share one separator that names each kind lasting at least a second, and Unknown time under a second with no Idle time around it gets none.
+  Adjacent gaps share one separator that names each kind lasting at least a second, and a gap in which neither kind reaches a second gets none.
   A break of an hour or more is taller, at body size, with its start and end times.
   The rule is dashed like the Intervals gap cards, and Unknown time uses the Unknown hatch.
   Each separator is a disclosure button named with its label and clock times, at least 24 px tall with a pointer and 44 px on touch, and it opens to the gap's intervals with **Inspect**.

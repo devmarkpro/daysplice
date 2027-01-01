@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EditedTimelineSpanV1 } from "../../src/contracts/index.ts";
+import type { CapturedWorkBlockV1, EditedTimelineSpanV1 } from "../../src/contracts/index.ts";
 import { EMPTY_ORGANIZATION_FILTER } from "../../src/domain/index.ts";
 import { DaySessions } from "../../src/client/day-review/SessionReview.tsx";
 
@@ -41,7 +41,15 @@ const unknown = (from: number, to: number): EditedTimelineSpanV1 => ({
   sourceEventIds: [],
 });
 
-function Harness({ spans, onInspect = vi.fn() }: { spans: readonly EditedTimelineSpanV1[]; onInspect?: () => void }) {
+function Harness({
+  spans,
+  onInspect = vi.fn(),
+  workBlocks,
+}: {
+  spans: readonly EditedTimelineSpanV1[];
+  onInspect?: () => void;
+  workBlocks?: readonly CapturedWorkBlockV1[];
+}) {
   const [anchor, setAnchor] = useState<string | null>(null);
   return (
     <DaySessions
@@ -51,9 +59,10 @@ function Harness({ spans, onInspect = vi.fn() }: { spans: readonly EditedTimelin
       filter={EMPTY_ORGANIZATION_FILTER}
       projects={[]}
       categories={[]}
-      basis="observed"
+      basis={workBlocks ? "edited" : "observed"}
       colorBy="tool"
       handlers={undefined}
+      {...(workBlocks ? { workBlocks } : {})}
       anchor={anchor}
       onAnchor={setAnchor}
       onInspect={onInspect}
@@ -86,7 +95,8 @@ describe("gap separators in Day sessions (#138)", () => {
     expect(sessions().getByText("3 work sessions")).toBeInTheDocument();
     expect(sessions().getByRole("button", { name: "Idle 4h 12m, 00:00 to 04:12" })).toHaveAttribute("aria-expanded", "false");
     expect(sessions().getByRole("button", { name: "Idle 14m, 04:21 to 04:35" })).toBeInTheDocument();
-    expect(sessions().getByRole("button", { name: "Idle 15m · Unknown 19s, 05:00 to 05:15" })).toBeInTheDocument();
+    const mixed = sessions().getByRole("button", { name: "Idle 15m, Unknown 19s, 05:00 to 05:15" });
+    expect(mixed).toHaveTextContent("Idle 15m · Unknown 19s");
     expect(separators.map((item) => item.dataset["long"])).toEqual(["true", "false", "false"]);
     expect(within(separators[0] as HTMLElement).getByText("04:12").tagName).toBe("SMALL");
     expect(separators[1]?.textContent).not.toContain("04:21");
@@ -134,7 +144,7 @@ describe("gap separators in Day sessions (#138)", () => {
     expect(sessions().getByText("2 work sessions")).toBeInTheDocument();
   });
 
-  it("names a gap under a minute at one clock time and keeps a second of Unknown in a summary", () => {
+  it("names a gap under a minute at one clock time", () => {
     render(
       <Harness
         spans={[
@@ -148,6 +158,32 @@ describe("gap separators in Day sessions (#138)", () => {
     );
     expect(sessions().getByRole("button", { name: "Unknown 3s, at 10:00" })).toBeInTheDocument();
     expect(sessions().getAllByTestId("session-gap").map((item) => item.dataset["kind"])).toEqual(["unknown", "unknown"]);
+  });
+
+  it("mentions Unknown time in a session summary once it reaches a second", () => {
+    const block: CapturedWorkBlockV1 = {
+      id: "block-1",
+      deviceId: "workstation-alpha",
+      label: "Release prep",
+      note: "",
+      start: iso(at(9)),
+      end: iso(at(10)),
+      projectMode: "inherit",
+      projectId: null,
+      categoryMode: "inherit",
+      categoryId: null,
+      hidden: false,
+      evidenceFingerprint: null,
+      createdAt: iso(at(12)),
+      updatedAt: iso(at(12)),
+    };
+    render(
+      <Harness
+        workBlocks={[block]}
+        spans={[active(at(9), at(9, 30)), unknown(at(9, 30), at(9, 30, 2)), active(at(9, 30, 2), at(10))]}
+      />,
+    );
+    expect(sessions().getByRole("button", { name: /Release prep/ })).toHaveTextContent("2s unknown");
   });
 
   it("lands on a separator by its clock range", () => {

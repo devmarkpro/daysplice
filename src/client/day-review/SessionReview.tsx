@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type {
   BatchAssignUpdateWorkBlockV1,
   CapturedWorkBlockV1,
@@ -313,7 +313,6 @@ function SessionGapRow({
   const endLabel = formatLocalTimeInTimeZone(gap.end, props.zone);
   const lead = gap.parts[0]?.kind ?? "idle";
   const parts = gap.parts.map((part) => `${GAP_KIND_LABEL[part.kind]} ${formatDurationMs(part.durationMs)}`);
-  const label = parts.join(" · ");
   const range = startLabel === endLabel ? `at ${startLabel}` : `${startLabel} to ${endLabel}`;
   return (
     <li
@@ -329,7 +328,7 @@ function SessionGapRow({
       <button
         type="button"
         className={css.gapSummary}
-        aria-label={`${label}, ${range}`}
+        aria-label={`${parts.join(", ")}, ${range}`}
         aria-expanded={open}
         onClick={toggle}
       >
@@ -344,13 +343,13 @@ function SessionGapRow({
         <span className={css.gapIcon}>
           <DayReviewIcon name={lead} />
         </span>
-        {/* Each kind stays whole, so a narrow row wraps between kinds rather than inside one. */}
+        {/* Each kind stays whole, and the separator sits outside them so a narrow row wraps between kinds. */}
         <span className={css.gapLabel}>
           {parts.map((part, index) => (
-            <span key={part}>
+            <Fragment key={part}>
               {index > 0 && " · "}
-              {part}
-            </span>
+              <span>{part}</span>
+            </Fragment>
           ))}
         </span>
         <span className={css.gapRule} aria-hidden="true" />
@@ -930,8 +929,12 @@ export function DaySessions(
       )}
       <ol className={css.feed}>
         {(() => {
+          // Match against rendered rows, so an anchor on a gap that has no row falls back to its time range.
           const hasExactAnchorMatch =
-            anchor !== null && groups.some((candidate) => candidate.chapterKey === anchor);
+            anchor !== null &&
+            feed.some((item) =>
+              item.kind === "gap" ? item.chapterKeys.includes(anchor) : item.group.chapterKey === anchor,
+            );
           const isOpen = (keys: readonly string[], start: string, last: string) =>
             anchor !== null &&
             (keys.includes(anchor) || (!hasExactAnchorMatch && anchor >= start && anchor < last));

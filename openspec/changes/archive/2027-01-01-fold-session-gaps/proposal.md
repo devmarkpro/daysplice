@@ -11,7 +11,7 @@ Issue #138 collects this.
 - Show Idle and Unknown time between two sessions as a slim separator with its kind and duration, instead of a session row.
   Adjacent gaps share one separator, and the separator doubles as the divider between the sessions around it.
 - Give a break of an hour or more, such as the night before the first session, a taller separator with its start and end times.
-- Don't show a separator for Unknown time under a second with no Idle time around it, and leave sub-second Unknown time out of a session's summary line.
+- Don't show a separator for a gap in which neither kind reaches a second, such as watcher timing, and leave sub-second Unknown time out of a session's summary line.
   The time stays in every total.
 - Keep each separator a button that opens the gap's intervals, with **Inspect** on each one, and give it an accessible name with its kind, duration and clock times.
 

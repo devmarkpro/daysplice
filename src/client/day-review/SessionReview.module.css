@@ -199,9 +199,9 @@
   border-top: 1px dashed var(--ds-edge-strong);
 }
 .gap[data-kind="unknown"] .gapRule {
-  height: 6px;
+  height: var(--ds-space-2);
   border: 1px dashed var(--ds-edge-strong);
-  border-radius: 3px;
+  border-radius: var(--ds-radius-swatch);
   background: repeating-linear-gradient(
     120deg,
     var(--ds-surface-slate) 0 2px,

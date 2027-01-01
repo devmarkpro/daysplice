@@ -22,7 +22,7 @@ It would merge some sessions, which changes what a saved title or a pinned block
 
 A separator shows the glyph of its larger kind and each kind that lasts at least a second with its duration, for example "Idle 12m · Unknown 19s".
 The duration is the sum of the exact member durations, rounded once for display.
-A run with no Idle time and less than a second of Unknown time gets no separator, and its time stays in every total.
+A run in which neither kind reaches a second gets no separator, and its time stays in every total.
 The same one-second limit, `SUB_SECOND_FLICKER_MS`, already collapses quick switches and keeps flicker out of focus scores.
 
 A session's summary line only mentions Unknown time when it reaches a second.
