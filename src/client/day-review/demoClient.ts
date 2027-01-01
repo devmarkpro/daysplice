@@ -814,6 +814,8 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       cacheDir: "demo://in-memory/data/icon-cache",
       entryCount: demoIconCache.entryCount,
       negativeEntryCount: demoIconCache.negativeEntryCount,
+      // The demo never makes icon requests, so nothing can fail.
+      failedLookups: [],
       totalBytes: demoIconCache.totalBytes,
       maxEntries: DEFAULT_ICON_CACHE_MAX_ENTRIES,
       maxBytes: DEFAULT_ICON_CACHE_MAX_BYTES,

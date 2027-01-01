@@ -16,6 +16,7 @@ describe("icon cache v1 JSON contract fixture (#116)", () => {
     expect(status.contractVersion).toBe("1.0");
     expect(status.entryCount).toBe(14);
     expect(status.maxEntries).toBe(500);
+    expect(status.failedLookups).toEqual([{ reason: "not-found", count: 2 }]);
 
     expect(parseIconCacheRefreshRequestV1({})).toEqual({ scope: "all" });
     expect(parseIconCacheRefreshRequestV1({ scope: "site", domain: "github.com" })).toEqual({
@@ -40,9 +41,48 @@ describe("icon cache v1 JSON contract fixture (#116)", () => {
     const cleared = parseIconCacheClearResponseV1({
       contractVersion: "1.0",
       removedCount: 14,
-      status: { ...status, entryCount: 0, negativeEntryCount: 0, totalBytes: 0 },
+      status: { ...status, entryCount: 0, negativeEntryCount: 0, failedLookups: [], totalBytes: 0 },
     });
     expect(cleared.removedCount).toBe(14);
+  });
+
+  it("defaults failed lookups to an empty list for a service that predates them", () => {
+    const fixturePath = path.resolve(process.cwd(), "fixtures/contracts/icon-cache-status.v1.json");
+    const { failedLookups: _omitted, ...olderStatus } = JSON.parse(
+      fs.readFileSync(fixturePath, "utf8"),
+    ) as Record<string, unknown>;
+    expect(parseIconCacheStatusResponseV1(olderStatus).failedLookups).toEqual([]);
+  });
+
+  it("accepts failed lookup counts once per reason in priority order, within the negative count", () => {
+    const fixturePath = path.resolve(process.cwd(), "fixtures/contracts/icon-cache-status.v1.json");
+    const base = JSON.parse(fs.readFileSync(fixturePath, "utf8")) as Record<string, unknown>;
+    const withLookups = (failedLookups: unknown, negativeEntryCount = 5): unknown => ({
+      ...base,
+      negativeEntryCount,
+      failedLookups,
+    });
+
+    expect(
+      parseIconCacheStatusResponseV1(
+        withLookups([
+          { reason: "untrusted-certificate", count: 3 },
+          { reason: "not-found", count: 2 },
+        ]),
+      ).failedLookups,
+    ).toHaveLength(2);
+
+    for (const bad of [
+      [{ reason: "not-found", count: 1 }, { reason: "untrusted-certificate", count: 1 }],
+      [{ reason: "timeout", count: 1 }, { reason: "timeout", count: 1 }],
+      [{ reason: "dns-hijack", count: 1 }],
+      [{ reason: "network", count: 0 }],
+      [{ reason: "network", count: 6 }],
+      [{ reason: "network", count: 1 }],
+      [{ reason: "network", count: 1, domain: "example.org" }],
+    ]) {
+      expect(() => parseIconCacheStatusResponseV1(withLookups(bad))).toThrow();
+    }
   });
 
   it("rejects contradictory refresh scopes and unknown fields", () => {

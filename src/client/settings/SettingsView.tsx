@@ -8,6 +8,7 @@ import {
   type IconCacheRefreshRequestV1,
   type IconCacheRefreshResponseV1,
   type IconCacheStatusResponseV1,
+  type IconLookupFailureReasonV1,
   type IconSettingsV1,
   type IconSourceV1,
   type PartialIconSettingsV1,
@@ -16,7 +17,7 @@ import {
   type SettingsResponseV1,
   type TestAiProviderRequestV1,
 } from "../../contracts/index.ts";
-import { formatDurationMs, formatIconCacheBytes } from "../../domain/index.ts";
+import { formatDurationMs, formatIconCacheBytes, formatIconFailedLookups } from "../../domain/index.ts";
 import { AiProvidersSection } from "../ai/AiProvidersSection.tsx";
 import { AiSettingsTabs } from "../ai/AiSettingsTabs.tsx";
 import { McpSetup } from "../ai/McpSetup.tsx";
@@ -93,6 +94,52 @@ function formatBindAddress(host: string, port: number): string {
 
 function iconsEqual(a: IconSettingsV1, b: IconSettingsV1): boolean {
   return a.enabled === b.enabled && a.fetchOnline === b.fetchOnline && a.source === b.source;
+}
+
+function countFailedLookups(
+  status: IconCacheStatusResponseV1,
+  reasons: readonly IconLookupFailureReasonV1[],
+): number {
+  return status.failedLookups
+    .filter((entry) => reasons.includes(entry.reason))
+    .reduce((sum, entry) => sum + entry.count, 0);
+}
+
+function lookupsLabel(count: number): string {
+  return `${String(count)} ${count === 1 ? "lookup" : "lookups"}`;
+}
+
+/**
+ * Explains the failures a person can act on. A site without an icon is normal, so `not-found`
+ * and the rarer reasons only appear in the counts line.
+ */
+function IconLookupFailureNotes({ status }: { readonly status: IconCacheStatusResponseV1 }) {
+  const certificateCount = countFailedLookups(status, ["untrusted-certificate"]);
+  const connectionCount = countFailedLookups(status, ["network", "timeout"]);
+  return (
+    <>
+      {certificateCount > 0 && (
+        <div className={styles.attentionNote} role="note" data-testid="settings-icon-certificate-note">
+          <DayReviewIcon name="lock" />
+          <p>
+            <strong>Some icons are blocked by an untrusted certificate.</strong> The network returned a
+            certificate this computer doesn&rsquo;t trust for {lookupsLabel(certificateCount)}. If your
+            organization inspects HTTPS traffic, install its root certificate in your system&rsquo;s
+            certificate store, restart Daysplice, then choose <strong>Refresh icon cache</strong>.
+          </p>
+        </div>
+      )}
+      {connectionCount > 0 && (
+        <div className={styles.attentionNote} role="note" data-testid="settings-icon-connection-note">
+          <DayReviewIcon name="info" />
+          <p>
+            {lookupsLabel(connectionCount)} couldn&rsquo;t reach the icon service. Daysplice tries again
+            within an hour, or you can choose <strong>Refresh icon cache</strong> now.
+          </p>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function SettingsView({
@@ -642,6 +689,11 @@ export function SettingsView({
                           ? `${String(cacheStatus.entryCount)} cached ${cacheStatus.entryCount === 1 ? "icon" : "icons"} (${formatIconCacheBytes(cacheStatus.totalBytes)} / ${formatIconCacheBytes(cacheStatus.maxBytes)}) · v${String(cacheStatus.cacheVersion)}`
                           : "Bounded local disk cache under icon-cache/."}
                       </p>
+                      {cacheStatus !== null && cacheStatus.negativeEntryCount > 0 && (
+                        <p className={styles.fieldHint} data-testid="settings-icon-failures">
+                          {formatIconFailedLookups(cacheStatus.negativeEntryCount, cacheStatus.failedLookups)}
+                        </p>
+                      )}
                     </div>
                     <div className={styles.actionGroup}>
                       {refreshIconCache !== undefined && (
@@ -671,6 +723,7 @@ export function SettingsView({
                     <code className={styles.inlineCode}>daysplice icons refresh --all</code> ·{" "}
                     <code className={styles.inlineCode}>daysplice icons clear</code>
                   </p>
+                  {cacheStatus !== null && <IconLookupFailureNotes status={cacheStatus} />}
                   {cacheError !== null && (
                     <div className={styles.errorBanner} role="alert" data-testid="settings-cache-error">
                       <span>{cacheError}</span>

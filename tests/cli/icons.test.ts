@@ -216,3 +216,43 @@ describe("CLI daysplice icons status|refresh|clear (#116)", () => {
     expect(status.source).toBe("google");
   });
 });
+
+describe("CLI daysplice icons status failure reasons (#135)", () => {
+  it("shows failed lookups with their reasons in text and JSON", async () => {
+    const dataDir = createTempDir();
+    const upstream = await startFakeIconUpstream((_provider, domain) =>
+      domain === "no-icon.org"
+        ? { status: 404 }
+        : { status: 200, contentType: "image/png", body: SYNTHETIC_PNG_V1 },
+    );
+    const env = {
+      DAYSPLICE_ICON_TEST_UPSTREAM_URL: upstream.url,
+      DAYSPLICE_ICON_DISABLE_LOCAL_APPS: "1",
+    };
+
+    try {
+      const empty = createBufferedIo(env);
+      expect(await runCli(["icons", "status", "--data-dir", dataDir], empty.io)).toBe(0);
+      expect(empty.getStdout()).toContain("  Failed lookups: 0\n");
+
+      const refresh = createBufferedIo(env);
+      expect(
+        await runCli(["icons", "refresh", "--domain", "no-icon.org", "--data-dir", dataDir, "--json"], refresh.io),
+      ).toBe(0);
+      expect(parseIconCacheRefreshResponseV1(JSON.parse(refresh.getStdout())).failedCount).toBe(1);
+
+      const human = createBufferedIo(env);
+      expect(await runCli(["icons", "status", "--data-dir", dataDir], human.io)).toBe(0);
+      expect(human.getStdout()).toContain("  Failed lookups: 1 (1 no icon available)\n");
+      expect(human.getStdout()).not.toContain("no-icon.org");
+
+      const json = createBufferedIo(env);
+      expect(await runCli(["icons", "status", "--data-dir", dataDir, "--json"], json.io)).toBe(0);
+      expect(parseIconCacheStatusResponseV1(JSON.parse(json.getStdout())).failedLookups).toEqual([
+        { reason: "not-found", count: 1 },
+      ]);
+    } finally {
+      await upstream.close();
+    }
+  });
+});
