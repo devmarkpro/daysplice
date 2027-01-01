@@ -83,6 +83,44 @@ describe("CLI registry parser, help formatter, and safe browser/loopback helpers
       options: { json: true },
       positionals: [],
     });
+
+    expect(
+      parseCliArgv(["config", "get", "icons.fetchOnline", "--json"], CLI_COMMAND_TREE, GLOBAL_OPTIONS),
+    ).toEqual({
+      kind: "command",
+      handlerId: "config.get",
+      commandPath: ["config", "get"],
+      options: { json: true },
+      positionals: ["icons.fetchOnline"],
+    });
+
+    expect(
+      parseCliArgv(["config", "set", "icons.source", "duckduckgo"], CLI_COMMAND_TREE, GLOBAL_OPTIONS),
+    ).toEqual({
+      kind: "command",
+      handlerId: "config.set",
+      commandPath: ["config", "set"],
+      options: {},
+      positionals: ["icons.source", "duckduckgo"],
+    });
+
+    expect(
+      parseCliArgv(["config", "unset", "reportingTimeZone"], CLI_COMMAND_TREE, GLOBAL_OPTIONS),
+    ).toEqual({
+      kind: "command",
+      handlerId: "config.unset",
+      commandPath: ["config", "unset"],
+      options: {},
+      positionals: ["reportingTimeZone"],
+    });
+
+    // Reject missing <value> or disallowed secret key at parse time
+    expect(parseCliArgv(["config", "set", "icons.fetchOnline"], CLI_COMMAND_TREE, GLOBAL_OPTIONS)).toMatchObject({
+      kind: "error",
+    });
+    expect(parseCliArgv(["config", "get", "activityWatchApiKey"], CLI_COMMAND_TREE, GLOBAL_OPTIONS)).toMatchObject({
+      kind: "error",
+    });
   });
 
   it("rejects unknown commands, unknown flags, empty string values, missing values, boolean values, out-of-range ints, and extra positionals", () => {

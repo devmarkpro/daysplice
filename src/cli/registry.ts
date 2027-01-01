@@ -1,4 +1,4 @@
-import { MCP_ALL_SCOPES } from "../contracts/index.ts";
+import { CONFIG_SETTING_KEYS, MCP_ALL_SCOPES } from "../contracts/index.ts";
 
 export type CliOptionValueType = "boolean" | "string" | "int";
 
@@ -6,6 +6,9 @@ export type CliHandlerId =
   | "serve"
   | "status"
   | "config.show"
+  | "config.get"
+  | "config.set"
+  | "config.unset"
   | "mcp.serve"
   | "mcp.token.create"
   | "completion";
@@ -221,8 +224,9 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
     },
     {
       name: "config",
-      summary: "Inspect resolved Daysplice paths and non-secret settings.",
-      description: "Inspect local Daysplice paths and effective configuration.",
+      summary: "Inspect and update resolved Daysplice paths and non-secret settings.",
+      description:
+        "Inspect local Daysplice paths and view or edit non-secret settings in owner-only config.json (mode 0600). Secrets and MCP tokens are never printed or modified by config commands.",
       options: [],
       subcommands: [
         {
@@ -234,8 +238,84 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
           options: [],
           examples: ["daysplice config show", "daysplice config show --json"],
         },
+        {
+          name: "get",
+          handlerId: "config.get",
+          summary: "Print the effective value of one allowlisted setting key.",
+          description:
+            "Prints the effective resolved value of a non-secret setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source). Use --json to include configuredValue and source (config, env, or default).",
+          options: [],
+          positionals: [
+            {
+              name: "key",
+              required: true,
+              enumValues: CONFIG_SETTING_KEYS,
+              description:
+                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source).",
+            },
+          ],
+          examples: [
+            "daysplice config get icons.fetchOnline",
+            "daysplice config get icons.source --json",
+            "daysplice config get reportingTimeZone",
+          ],
+        },
+        {
+          name: "set",
+          handlerId: "config.set",
+          summary: "Validate and persist a setting key in owner-only config.json.",
+          description:
+            "Validates a non-secret setting key and typed value, then atomically updates owner-only config.json (mode 0600) while preserving all existing settings, API keys, and MCP token hashes.",
+          options: [],
+          positionals: [
+            {
+              name: "key",
+              required: true,
+              enumValues: CONFIG_SETTING_KEYS,
+              description:
+                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source).",
+            },
+            {
+              name: "value",
+              required: true,
+              description:
+                "Typed setting value (boolean true/false, icon source auto|duckduckgo|google, valid IANA timezone, or loopback ActivityWatch URL).",
+            },
+          ],
+          examples: [
+            "daysplice config set icons.fetchOnline false",
+            "daysplice config set icons.source duckduckgo",
+            "daysplice config set reportingTimeZone Europe/Amsterdam",
+          ],
+        },
+        {
+          name: "unset",
+          handlerId: "config.unset",
+          summary: "Remove a setting key from config.json to restore its env or default value.",
+          description:
+            "Removes an allowlisted non-secret setting key from owner-only config.json (mode 0600) so the environment or built-in default takes effect, preserving all other settings and secrets.",
+          options: [],
+          positionals: [
+            {
+              name: "key",
+              required: true,
+              enumValues: CONFIG_SETTING_KEYS,
+              description:
+                "Allowlisted dot-path setting key to remove from config.json.",
+            },
+          ],
+          examples: [
+            "daysplice config unset icons.fetchOnline",
+            "daysplice config unset reportingTimeZone --json",
+          ],
+        },
       ],
-      examples: ["daysplice config show", "daysplice config show --json"],
+      examples: [
+        "daysplice config show",
+        "daysplice config get icons.fetchOnline",
+        "daysplice config set icons.fetchOnline false",
+        "daysplice config unset icons.fetchOnline",
+      ],
     },
     {
       name: "mcp",

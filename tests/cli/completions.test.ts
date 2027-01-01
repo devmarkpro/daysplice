@@ -14,7 +14,7 @@ import {
   type CliOptionSpec,
   type CompletionShell,
 } from "../../src/cli/index.ts";
-import { MCP_ALL_SCOPES } from "../../src/contracts/index.ts";
+import { CONFIG_SETTING_KEYS, MCP_ALL_SCOPES } from "../../src/contracts/index.ts";
 
 const tempDirs: string[] = [];
 
@@ -137,8 +137,11 @@ describe("CLI shell completions generated from CLI_COMMAND_TREE (#56)", () => {
 
   it("deterministically covers every registered command, nested subcommand, short/long option, enum value, and path hint in zsh, bash, and fish", () => {
     const tokens = collectRegistryTokens(CLI_COMMAND_TREE, GLOBAL_OPTIONS);
+    expect(tokens.commandNames).toEqual(
+      expect.arrayContaining(["config", "show", "get", "set", "unset"]),
+    );
     expect(tokens.enumValues).toEqual(
-      expect.arrayContaining([...MCP_ALL_SCOPES, "zsh", "bash", "fish"]),
+      expect.arrayContaining([...MCP_ALL_SCOPES, ...CONFIG_SETTING_KEYS, "zsh", "bash", "fish"]),
     );
 
     for (const shell of SUPPORTED_COMPLETION_SHELLS) {

@@ -145,6 +145,10 @@ Charts read the same tokens again when the palette changes.
 Categories keep their assigned color families and text labels across views.
 Focus has a separate blue to orange scale with a labeled midpoint.
 
+**Settings** (`/settings`, `/demo/settings`) provides one sectioned workspace view for **Appearance** (live-synced with the header palette dialog), **Icons & privacy** (persisted to owner-only `config.json` via `/api/v1/settings` or in-memory in Demo), **Data & storage** (read-only resolved paths and `0600` status), and **AI & MCP** (read-only local token status).
+Desktop shows **Settings** in the masthead tool strip (collapsing to an icon at `<= 1120px`); phones place it inside **More** so the Day masthead and busy-phone height budget remain unchanged.
+Opening `/settings` never contacts ActivityWatch, preserves active device, basis, filters and return range across **← Back to review** and browser Back/Forward, and protects unsaved icon-preference drafts with the shared discard confirmation dialog (**Keep editing** focused first).
+
 ## Find a time
 
 Use the clock in Day or Reports, or open the [Week agenda](images/week-agenda.webp).

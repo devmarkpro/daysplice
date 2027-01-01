@@ -29,6 +29,7 @@ import {
   MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
   SESSION_ENDPOINT_PATH,
+  SETTINGS_ENDPOINT_PATH,
   type ApiErrorCodeV1,
 } from "../contracts/index.ts";
 import {
@@ -51,6 +52,7 @@ import {
 } from "./embeddedClient.ts";
 import { registerApiRoutes } from "./routes/index.ts";
 import { createDailyRollupCache } from "./rollupCache.ts";
+import { createFileSettingsStore, type RuntimeSettingsStore } from "./settingsStore.ts";
 import {
   createSqliteTimelineRepository,
   openExistingSqliteTimelineRepository,
@@ -64,6 +66,7 @@ export interface CreateAppOptions {
   readonly uiSessionManager?: UiSessionManager;
   readonly uiBootstrapSecret?: string;
   readonly mcpTokenManager?: McpTokenManager;
+  readonly settingsStore?: RuntimeSettingsStore;
   readonly embeddedClient?: EmbeddedClientStore;
 }
 
@@ -235,6 +238,9 @@ function isAssetOrFilePathname(pathname: string): boolean {
 function getAllowedApiMethods(pathname: string): readonly string[] {
   if (pathname === SESSION_ENDPOINT_PATH) {
     return ["GET", "HEAD", "POST"];
+  }
+  if (pathname === SETTINGS_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "PATCH"];
   }
   if (pathname === EDIT_RULES_ENDPOINT_PATH) {
     return ["GET", "HEAD", "PUT"];
@@ -627,6 +633,26 @@ export async function createApp(
       now: config.now,
     });
 
+  const settingsStore = options.settingsStore ?? createFileSettingsStore(config);
+  const getSettingsServiceSummary = () => {
+    const bound = app.server.address();
+    const resolvedPort =
+      bound !== null && typeof bound === "object" && typeof bound.port === "number" && bound.port > 0
+        ? bound.port
+        : config.port;
+    return {
+      appVersion: config.appVersion,
+      host: config.host,
+      port: resolvedPort,
+      reportingTimeZone: config.reportingTimeZone,
+      activityWatchUrl: config.activityWatchUrl,
+      hasActivityWatchApiKey: config.activityWatchApiKey !== undefined,
+      mcpTokenCount: config.mcpTokens.length,
+      mcpProposalTtlMs: config.mcpProposalTtlMs,
+      serveClient: config.serveClient,
+    };
+  };
+
   const repoLifecycle = createRepositoryLifecycle(config, options.timelineRepository);
   await repoLifecycle.openExistingIfPresent();
 
@@ -734,6 +760,8 @@ export async function createApp(
       activityWatchAdapter,
       uiSessions,
       mcpTokens,
+      settingsStore,
+      getSettingsServiceSummary,
       getRepositoryForRead: repoLifecycle.getForRead,
       getRepositoryForWrite: repoLifecycle.getForWrite,
     });

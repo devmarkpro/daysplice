@@ -1,7 +1,12 @@
 import { assertNoCliSecretFlags } from "../mcp/index.ts";
 import { getPackageVersion } from "../server/config.ts";
 import { runCompletionCommand } from "./commands/completion.ts";
-import { runConfigShowCommand } from "./commands/config.ts";
+import {
+  runConfigGetCommand,
+  runConfigSetCommand,
+  runConfigShowCommand,
+  runConfigUnsetCommand,
+} from "./commands/config.ts";
 import { runMcpServeCommand, runMcpTokenCreateCommand } from "./commands/mcp.ts";
 import { runServeCommand } from "./commands/serve.ts";
 import { runStatusCommand } from "./commands/status.ts";
@@ -87,6 +92,12 @@ function dispatchHandler(
       return runStatusCommand(options, io);
     case "config.show":
       return runConfigShowCommand(options, io);
+    case "config.get":
+      return runConfigGetCommand(options, positionals, io);
+    case "config.set":
+      return runConfigSetCommand(options, positionals, io);
+    case "config.unset":
+      return runConfigUnsetCommand(options, positionals, io);
     case "mcp.serve":
       return runMcpServeCommand(options, rawArgv, io);
     case "mcp.token.create":

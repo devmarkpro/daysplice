@@ -191,4 +191,33 @@ describe("synthetic demo client", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("supports in-memory getSettings and updateSettings with zero network requests (#115)", async () => {
+    const fetchSpy = vi.fn(() => {
+      throw new Error("Demo client must never call fetch");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const client = createDemoClient();
+    const initial = await client.getSettings();
+    expect(initial.settings.icons).toEqual({
+      enabled: true,
+      fetchOnline: true,
+      source: "auto",
+    });
+
+    const updated = await client.updateSettings(
+      { icons: { fetchOnline: false, source: "duckduckgo" } },
+      "demo-csrf",
+    );
+    expect(updated.settings.icons).toEqual({
+      enabled: true,
+      fetchOnline: false,
+      source: "duckduckgo",
+    });
+
+    const reread = await client.getSettings();
+    expect(reread.settings.icons).toEqual(updated.settings.icons);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

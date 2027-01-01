@@ -100,8 +100,8 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
       expect(trailingSpan.sources[0]?.originalEnd).toBe("2026-03-11T04:10:00.000Z");
     }
 
-    // No settings write API exists
-    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    // Settings route rejects disallowed methods and anonymous access; reportingTimeZone stays startup-only (#115)
+    for (const method of ["POST", "PUT", "DELETE"]) {
       const writeRes = await sendRawHttpRequest({
         port: addr.port,
         path: "/api/v1/settings",
@@ -109,10 +109,17 @@ describe("GET /api/v1/timeline canonical reconstruction and reporting timezone",
         headers: { host: `127.0.0.1:${String(addr.port)}` },
       });
       expect(writeRes.statusCode).toBe(405);
-      expect(writeRes.headers["allow"]).toBe("GET, HEAD");
+      expect(writeRes.headers["allow"]).toBe("GET, HEAD, PATCH");
     }
+    const anonPatchRes = await sendRawHttpRequest({
+      port: addr.port,
+      path: "/api/v1/settings",
+      method: "PATCH",
+      headers: { host: `127.0.0.1:${String(addr.port)}` },
+    });
+    expect(anonPatchRes.statusCode).toBe(403);
     const getSettingsRes = await fetch(`${baseUrl}/api/v1/settings`);
-    expect(getSettingsRes.status).toBe(404);
+    expect(getSettingsRes.status).toBe(401);
   });
 
   it("handles 23-hour spring-forward DST, 25-hour fall-back DST, 15m/10m/5m incomplete coverage, missing idle watcher, and arbitrary half-open ranges", async () => {

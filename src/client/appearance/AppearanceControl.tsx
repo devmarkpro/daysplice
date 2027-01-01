@@ -1,30 +1,16 @@
-import { readCssToken } from "../styles/readCssToken.ts";
 import { useContext, useState } from "react";
 import { DayReviewIcon } from "../day-review/Icons.tsx";
 import { WorkspaceDialog } from "../day-review/WorkspaceDialog.tsx";
-import { AppearanceContext, defaultAppearance } from "./appearance.ts";
+import { AppearanceContext, defaultAppearance, readAccentPresets } from "./appearance.ts";
 import styles from "../day-review/DayReview.module.css";
 
-// Resolve preset values when opening the picker. Persist colors, not CSS expressions.
-function readPresets() {
-  return {
-    Glow: defaultAppearance.accent,
-    Lagoon: readCssToken("--ds-preset-lagoon"),
-    Cobalt: readCssToken("--ds-preset-cobalt"),
-    Iris: readCssToken("--ds-preset-iris"),
-    Berry: readCssToken("--ds-preset-berry"),
-    Clay: readCssToken("--ds-preset-clay"),
-    Moss: readCssToken("--ds-preset-moss"),
-  };
-}
-
 export function AppearanceControl() {
-  const [presets, setPresets] = useState<ReturnType<typeof readPresets> | null>(null);
+  const [presets, setPresets] = useState<ReturnType<typeof readAccentPresets> | null>(null);
   const { preference, update } = useContext(AppearanceContext);
   return (
     <>
       <button type="button" className={styles.toolButton} aria-label="Appearance" title="Appearance"
-        aria-haspopup="dialog" onClick={() => setPresets(readPresets())}>
+        aria-haspopup="dialog" onClick={() => setPresets(readAccentPresets())}>
         <DayReviewIcon name="palette" />
       </button>
       {presets && (

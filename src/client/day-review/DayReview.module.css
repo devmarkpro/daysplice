@@ -116,7 +116,8 @@ main.container {
 
 .navigation button:is([aria-pressed="true"], [aria-current="true"]),
 .navigation button:hover,
-.toolButton[aria-expanded="true"] { color: var(--ds-accent-apricot); }
+.toolButton[aria-expanded="true"],
+.toolButton[aria-current="page"] { color: var(--ds-accent-apricot); }
 
 .mastheadTools { margin-left: auto; gap: var(--ds-space-1); }
 .sourceTools { border-left: 1px solid var(--ds-divider-quiet); padding-left: var(--ds-space-4); }

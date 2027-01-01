@@ -306,6 +306,62 @@ describe("DayspliceClient with configurable Transport", () => {
       headers: { "x-daysplice-csrf": "synthetic-csrf-token-0123456789" },
     });
   });
+
+  it("reads and patches /api/v1/settings with CSRF header and strict client-side validation (#115)", async () => {
+    const seenRequests: TransportRequest[] = [];
+    const sampleResponse = {
+      contractVersion: "1.0",
+      settings: { icons: { enabled: true, fetchOnline: false, source: "duckduckgo" } },
+      service: {
+        appVersion: "0.1.0",
+        host: "127.0.0.1",
+        port: 43110,
+        reportingTimeZone: "UTC",
+        activityWatchUrl: "http://127.0.0.1:5600",
+        hasActivityWatchApiKey: false,
+        mcpTokenCount: 0,
+        mcpProposalTtlMs: 600_000,
+        serveClient: true,
+      },
+      paths: {
+        dataDir: "/srv/daysplice-example/data",
+        configPath: "/srv/daysplice-example/data/config.json",
+        databasePath: "/srv/daysplice-example/data/daysplice.sqlite",
+        backupsDir: "/srv/daysplice-example/data/backups",
+        configExists: true,
+        configPermissionsOk: true,
+        configPermissionWarning: null,
+        databaseExists: false,
+      },
+    };
+    const transport: ClientTransport = {
+      async request(req) {
+        seenRequests.push(req);
+        return { status: 200, body: sampleResponse };
+      },
+    };
+
+    const client = createDayspliceClient(transport);
+    const read = await client.getSettings();
+    expect(read.settings.icons.fetchOnline).toBe(false);
+    expect(seenRequests[0]).toMatchObject({ method: "GET", path: "/api/v1/settings" });
+
+    const updated = await client.updateSettings(
+      { icons: { fetchOnline: false, source: "duckduckgo" } },
+      "csrf-token-abc",
+    );
+    expect(updated.settings.icons.source).toBe("duckduckgo");
+    expect(seenRequests[1]).toMatchObject({
+      method: "PATCH",
+      path: "/api/v1/settings",
+      headers: { "x-daysplice-csrf": "csrf-token-abc" },
+    });
+
+    await expect(client.updateSettings({ icons: {} }, "csrf-token-abc")).rejects.toMatchObject({
+      status: 400,
+      code: "invalid-request",
+    });
+  });
 });
 
 describe("createHttpTransport", () => {

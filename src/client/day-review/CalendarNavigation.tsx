@@ -13,7 +13,7 @@ export function usePhoneNavigation() {
 }
 
 const ranges = {
-  day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year", custom: "Custom", reports: "Reports",
+  day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year", custom: "Custom", reports: "Reports", settings: "Settings",
 } as const;
 const longer = ["month", "quarter", "year", "custom"] as const;
 
@@ -43,13 +43,16 @@ interface NavigationProps extends RangeProps {
   readonly tools: ReactNode;
   readonly device: ReactNode;
   readonly pending: number;
+  readonly returnView?: TimelineRangeView;
 }
 
-export function CalendarNavigation({ phone, current, onRange, moreRef, open, onOpen, tools, device, pending }: NavigationProps) {
-  const previousReview = useRef<TimelineRangeView>("day");
+export function CalendarNavigation({ phone, current, onRange, moreRef, open, onOpen, tools, device, pending, returnView }: NavigationProps) {
+  const initialReview = returnView && returnView !== "reports" && returnView !== "settings" ? returnView : "day";
+  const previousReview = useRef<TimelineRangeView>(initialReview);
   useEffect(() => {
-    if (current !== "reports") previousReview.current = current;
-  }, [current]);
+    if (current !== "reports" && current !== "settings") previousReview.current = current;
+    else if (returnView && returnView !== "reports" && returnView !== "settings") previousReview.current = returnView;
+  }, [current, returnView]);
 
   function rangeButton(range: TimelineRangeView) {
     return (
@@ -66,14 +69,14 @@ export function CalendarNavigation({ phone, current, onRange, moreRef, open, onO
     <>
       <div className={styles.navigation} role="group" aria-label={phone ? "Calendar range" : "Workspace"}>
         {phone ? <>{rangeButton("day")}{rangeButton("week")}</> : (
-          <button type="button" aria-pressed={current !== "reports"} onClick={() => onRange(previousReview.current)}>
+          <button type="button" aria-pressed={current !== "reports" && current !== "settings"} onClick={() => onRange(previousReview.current)}>
             <DayReviewIcon name="day" />Review
           </button>
         )}
         {rangeButton("reports")}
         {phone && (
           <button ref={moreRef} type="button" aria-haspopup="dialog" aria-expanded={open}
-            aria-current={longer.some((range) => range === current) ? "true" : undefined}
+            aria-current={current === "settings" || longer.some((range) => range === current) ? "true" : undefined}
             aria-label={pending > 0 ? `More (${pending} pending approvals)` : "More"}
             onClick={() => onOpen(true)}>
             <DayReviewIcon name="layers" />More{pending > 0 && ` (${pending})`}

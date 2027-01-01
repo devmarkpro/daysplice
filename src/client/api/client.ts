@@ -52,9 +52,11 @@ import {
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
+  parseSettingsResponseV1,
   parseTimelineResponseV1,
   parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
+  patchSettingsRequestV1Schema,
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
   repairCorrectionsToWorkBlocksRequestV1Schema,
@@ -65,6 +67,7 @@ import {
   rollupSummaryHttpQueryV1Schema,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
+  SETTINGS_ENDPOINT_PATH,
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
   splitWorkBlockRequestV1Schema,
@@ -99,6 +102,7 @@ import {
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
+  type PatchSettingsRequestV1,
   type PreviewRulesRequestV1,
   type RejectAgentProposalRequestV1,
   type RejectAgentProposalResponseV1,
@@ -111,6 +115,7 @@ import {
   type RevisionsResponseV1,
   type RulesPreviewResponseV1,
   type RulesResponseV1,
+  type SettingsResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type SplitWorkBlockRequestV1,
@@ -178,6 +183,12 @@ export interface DayspliceClient {
   getTimeline(query: TimelineQueryV1, signal?: AbortSignal): Promise<TimelineResponseV1>;
   getSession(signal?: AbortSignal): Promise<UiSessionResponseV1>;
   establishSession(bootstrapSecret?: string, signal?: AbortSignal): Promise<UiSessionResponseV1>;
+  getSettings(signal?: AbortSignal): Promise<SettingsResponseV1>;
+  updateSettings(
+    request: PatchSettingsRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<SettingsResponseV1>;
   getEditedTimeline(
     query: TimelineQueryV1,
     signal?: AbortSignal,
@@ -527,6 +538,39 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         parse: parseUiSessionResponseV1,
         failurePrefix: "UI session establishment failed",
         unexpectedMessage: "The local Daysplice service returned an unexpected session response.",
+      });
+    },
+
+    getSettings(signal?: AbortSignal): Promise<SettingsResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: SETTINGS_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseSettingsResponseV1,
+        failurePrefix: "Settings read failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected settings response.",
+      });
+    },
+
+    async updateSettings(
+      request: PatchSettingsRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<SettingsResponseV1> {
+      const validated = validateInput(
+        patchSettingsRequestV1Schema,
+        request,
+        "Invalid settings update payload.",
+      );
+      return requestAndParse({
+        method: "PATCH",
+        path: SETTINGS_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseSettingsResponseV1,
+        failurePrefix: "Settings update failed",
+        unexpectedMessage: "The local Daysplice service returned an unexpected settings response.",
       });
     },
 

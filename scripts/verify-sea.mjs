@@ -238,13 +238,38 @@ async function main() {
     assert.equal(cfgJson.service.hasActivityWatchApiKey, true);
     assert.equal(cfgJson.paths.dataDir, expectedIsolatedOsDataDir(fakeHomeDir));
 
-    // 3. Shell completions for zsh, bash, and fish
+    // 3. Shell completions for zsh, bash, and fish (including config get/set/unset and setting keys)
     for (const shell of ["zsh", "bash", "fish"]) {
       const comp = await runSea(["completion", shell], { cwd: workDir, env: zeroNodeEnv });
       assert.equal(comp.exitCode, 0, `${shell} completion failed: ${comp.stderr}`);
       assert(comp.stdout.includes("daysplice"));
       assert(comp.stdout.includes("mcp"));
+      assert(comp.stdout.includes("icons.fetchOnline"));
     }
+
+    // 3b. Verify config set / get / unset atomically updates 0600 config.json with zero Node on PATH
+    const setRes = await runSea(
+      ["config", "set", "icons.fetchOnline", "false", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(setRes.exitCode, 0, setRes.stderr);
+    assert.equal(JSON.parse(setRes.stdout).value, false);
+
+    const getRes = await runSea(
+      ["config", "get", "icons.fetchOnline", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(getRes.exitCode, 0, getRes.stderr);
+    assert.equal(JSON.parse(getRes.stdout).value, false);
+    assert.equal(JSON.parse(getRes.stdout).source, "config");
+
+    const unsetRes = await runSea(
+      ["config", "unset", "icons.fetchOnline", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(unsetRes.exitCode, 0, unsetRes.stderr);
+    assert.equal(JSON.parse(unsetRes.stdout).value, true);
+    assert.equal(JSON.parse(unsetRes.stdout).removed, true);
 
     // 4. Provision read-only MCP token via standalone binary
     const tokRes = await runSea(
@@ -340,7 +365,7 @@ async function main() {
     const indexHtml = rootRes.text;
     assert(indexHtml.includes("Daysplice"));
 
-    for (const spaRoute of ["/demo", "/design"]) {
+    for (const spaRoute of ["/demo", "/design", "/settings", "/demo/settings"]) {
       const spaRes = await httpRequest(`${baseUrl}${spaRoute}`, { headers: navHeaders });
       assert.equal(spaRes.status, 200, `SPA fallback failed for ${spaRoute}`);
       assert(String(spaRes.headers["content-type"] ?? "").includes("text/html"));
@@ -402,6 +427,28 @@ async function main() {
     });
     assert.equal(editRes.status, 201, editRes.text);
     assert(fs.existsSync(path.join(dataDir, "daysplice.sqlite")));
+
+    // 7b. Verify authenticated GET & PATCH /api/v1/settings persist cleanly inside SEA
+    const settingsGetRes = await httpRequest(`${baseUrl}/api/v1/settings`, {
+      headers: { Cookie: sessionCookiePair },
+    });
+    assert.equal(settingsGetRes.status, 200, settingsGetRes.text);
+    assert.equal(JSON.parse(settingsGetRes.text).settings.icons.fetchOnline, true);
+
+    const settingsPatchRes = await httpRequest(`${baseUrl}/api/v1/settings`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+        Cookie: sessionCookiePair,
+        "x-daysplice-csrf": sessionJson.csrfToken,
+      },
+      body: JSON.stringify({ icons: { fetchOnline: false, source: "duckduckgo" } }),
+    });
+    assert.equal(settingsPatchRes.status, 200, settingsPatchRes.text);
+    const patchedSettings = JSON.parse(settingsPatchRes.text);
+    assert.equal(patchedSettings.settings.icons.fetchOnline, false);
+    assert.equal(patchedSettings.settings.icons.source, "duckduckgo");
 
     // 8. Verify `daysplice status --json` against SEA server
     const statusRes = await runSea(

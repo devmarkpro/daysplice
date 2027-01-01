@@ -75,7 +75,8 @@ function parseRangeView(view: string | null | undefined): TimelineRangeView {
     view === "quarter" ||
     view === "year" ||
     view === "custom" ||
-    view === "reports"
+    view === "reports" ||
+    view === "settings"
   ) {
     return view;
   }
@@ -112,7 +113,9 @@ export function parseWorkspaceRoute(url: URL): WorkspaceRoute {
       : null;
 
   let resolvedDate: string | null;
-  if (rangeView === "month") {
+  if (rangeView === "settings") {
+    resolvedDate = null;
+  } else if (rangeView === "month") {
     resolvedDate = parseMonthAnchor(legacy ? (query.get("month") ?? query.get("date")) : segments[1]);
   } else if (rangeView === "quarter") {
     resolvedDate = parseQuarterAnchor(
@@ -155,7 +158,9 @@ export function workspaceUrl(route: WorkspaceRoute): string {
   const path = route.mode === "demo" ? ["demo"] : [];
   path.push(route.rangeView);
 
-  if (route.rangeView === "reports") {
+  if (route.rangeView === "settings") {
+    // Settings stays on a clean date-free path while keeping device/basis/filter query params for return navigation.
+  } else if (route.rangeView === "reports") {
     const reportCustom = route.reportPreset === "custom";
     const start = date(route.reportStart);
     const end = date(route.reportEnd);
