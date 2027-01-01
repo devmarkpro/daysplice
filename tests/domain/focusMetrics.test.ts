@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   computeActivityReport,
+  computeCategoryHeatmap,
   computeFocusAnalysis,
   createDefaultGlobalCategories,
   DEFAULT_FOCUS_METRIC_SETTINGS,
   FOCUS_COUNTING_EXAMPLES,
   getLocalWeekRange,
+  hasMissingCoverage,
   normalizeFocusMetricSettings,
   reconstructEditedTimeline,
   reconstructObservedTimeline,
@@ -326,5 +328,183 @@ describe("domain focus, distractions, and context changes (#19)", () => {
     });
     expect(lh30.cells.find((c) => c.slotIndex === 4)?.dstSkipped).toBe(true);
     expect(lh30.cells.find((c) => c.slotIndex === 19)?.focusScore).toBe(100);
+  });
+});
+
+describe("pass-through visits in focus analysis (#144)", () => {
+  const linkedDay = (windowEvents: readonly ObservedWindowEventInput[], settings?: Partial<FocusMetricSettings>) =>
+    runFocusCase({
+      query: utcMar9,
+      windowEvents,
+      idleEvents: [afkEvt("pt-active", "2026-03-09T09:00:00.000Z", "2026-03-09T11:00:00.000Z")],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+      ...(settings !== undefined ? { settings } : {}),
+    }).focus;
+
+  it("defaults to the one-second flicker limit and clamps the threshold to 0-10 seconds", () => {
+    expect(DEFAULT_FOCUS_METRIC_SETTINGS.passThroughMaxSeconds).toBe(1);
+    expect(normalizeFocusMetricSettings({ passThroughMaxSeconds: -3 }).passThroughMaxSeconds).toBe(0);
+    expect(normalizeFocusMetricSettings({ passThroughMaxSeconds: 50 }).passThroughMaxSeconds).toBe(10);
+    expect(normalizeFocusMetricSettings({ passThroughMaxSeconds: Number.NaN }).passThroughMaxSeconds).toBe(1);
+    expect(FOCUS_COUNTING_EXAMPLES.find((example) => example.id === "pass-through")).toMatchObject({ contextChanges: 0, distractions: 0 });
+  });
+
+  it("counts one context change and no distraction for flicker between two contexts", () => {
+    const events = [
+      winEvt("ft1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z", "Code Studio"),
+      winEvt("ft2", "2026-03-09T09:10:00.000Z", "2026-03-09T09:10:00.500Z", "Video Call"),
+      winEvt("ft3", "2026-03-09T09:10:00.500Z", "2026-03-09T09:20:00.000Z", "Docs Reader"),
+    ];
+    const focus = linkedDay(events);
+    expect(focus.totalDistractions).toBe(0);
+    expect(focus.totalContextChanges).toBe(1);
+    expect(focus.transitions[0]).toMatchObject({ fromContextLabel: "Development", toContextLabel: "Research" });
+
+    const off = linkedDay(events, { passThroughMaxSeconds: 0 });
+    expect(off.totalDistractions).toBe(1);
+    expect(off.scoredActiveMs).toBe(focus.scoredActiveMs);
+  });
+
+  it("keeps a run whole when flicker returns to the same context", () => {
+    const events = [
+      winEvt("fb1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:12:00.000Z", "Code Studio"),
+      winEvt("fb2", "2026-03-09T09:12:00.000Z", "2026-03-09T09:12:00.500Z", "Video Call"),
+      winEvt("fb3", "2026-03-09T09:12:00.500Z", "2026-03-09T09:24:00.500Z", "Terminal"),
+    ];
+    const focus = linkedDay(events);
+    expect(focus.totalDistractions).toBe(0);
+    expect(focus.deepFocusRuns).toHaveLength(1);
+    expect(focus.deepFocusRuns[0]?.durationMs).toBe(24 * 60_000 + 500);
+    expect(focus.deepFocusRuns[0]?.intervalIds).toHaveLength(3);
+
+    const off = linkedDay(events, { passThroughMaxSeconds: 0 });
+    expect(off.totalDistractions).toBe(1);
+    expect(off.deepFocusRuns).toHaveLength(0);
+  });
+
+  it("gives flicker at the start of a stretch to the run after it, without bridging the idle break", () => {
+    const { focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("fs1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z", "Code Studio"),
+        winEvt("fs2", "2026-03-09T09:40:00.000Z", "2026-03-09T09:40:00.400Z", "Video Call"),
+        winEvt("fs3", "2026-03-09T09:40:00.400Z", "2026-03-09T10:00:00.000Z", "Docs Reader"),
+      ],
+      idleEvents: [
+        afkEvt("fsa1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z"),
+        afkEvt("fsa2", "2026-03-09T09:20:00.000Z", "2026-03-09T09:40:00.000Z", "afk"),
+        afkEvt("fsa3", "2026-03-09T09:40:00.000Z", "2026-03-09T10:00:00.000Z"),
+      ],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    expect(focus.transitions).toEqual([]);
+    const research = focus.runs.find((run) => run.contextLabel === "Research");
+    expect(research?.start).toBe("2026-03-09T09:40:00.000Z");
+    expect(research?.primaryIntervalId).not.toBe(research?.intervalIds[0]);
+  });
+
+  it("folds flicker at the end of a stretch into the run before it", () => {
+    const { focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("fe1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:30:00.000Z", "Code Studio"),
+        winEvt("fe2", "2026-03-09T09:30:00.000Z", "2026-03-09T09:30:00.300Z", "Video Call"),
+      ],
+      idleEvents: [
+        afkEvt("fea1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:30:00.300Z"),
+        afkEvt("fea2", "2026-03-09T09:30:00.300Z", "2026-03-09T10:00:00.000Z", "afk"),
+      ],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    expect(focus.totalDistractions).toBe(0);
+    expect(focus.runs).toHaveLength(1);
+    expect(focus.runs[0]?.end).toBe("2026-03-09T09:30:00.300Z");
+  });
+
+  it("judges a flicker split by a title change by its whole length", () => {
+    const split = (secondEnd: string) =>
+      linkedDay([
+        winEvt("fl1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z", "Code Studio"),
+        winEvt("fl2", "2026-03-09T09:10:00.000Z", "2026-03-09T09:10:00.600Z", "Video Call", { title: "Lobby" }),
+        winEvt("fl3", "2026-03-09T09:10:00.600Z", secondEnd, "Video Call", { title: "Call" }),
+        winEvt("fl4", secondEnd, "2026-03-09T09:20:00.000Z", "Code Studio"),
+      ]);
+    expect(split("2026-03-09T09:10:00.900Z").totalDistractions).toBe(0);
+    expect(split("2026-03-09T09:10:01.200Z").totalDistractions).toBe(1);
+  });
+});
+
+describe("Unknown hatching ignores watcher seams (#144)", () => {
+  it("keeps a busy bin with one-millisecond seams unhatched and still reports the exact Unknown time", () => {
+    const { report, focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("sm1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z", "Code Studio"),
+        winEvt("sm2", "2026-03-09T09:20:00.001Z", "2026-03-09T09:40:00.000Z", "Terminal"),
+        winEvt("sm3", "2026-03-09T09:40:00.001Z", "2026-03-09T10:00:00.000Z", "Code Studio"),
+        winEvt("gap1", "2026-03-09T10:00:00.000Z", "2026-03-09T10:20:00.000Z", "Code Studio"),
+        winEvt("gap2", "2026-03-09T10:30:00.000Z", "2026-03-09T10:50:00.000Z", "Code Studio"),
+      ],
+      idleEvents: [afkEvt("sma", "2026-03-09T09:00:00.000Z", "2026-03-09T10:50:00.000Z")],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    const seamCell = focus.cells.find((cell) => cell.cellKey === "2026-03-09:9");
+    expect(seamCell?.unknownMs).toBe(2);
+    expect(seamCell?.seamUnknownMs).toBe(2);
+    expect(seamCell && hasMissingCoverage(seamCell)).toBe(false);
+
+    const gapCell = focus.cells.find((cell) => cell.cellKey === "2026-03-09:10");
+    expect(gapCell?.unknownMs).toBe(10 * 60_000);
+    expect(gapCell?.seamUnknownMs).toBe(0);
+    expect(gapCell && hasMissingCoverage(gapCell)).toBe(true);
+
+    const categories = computeCategoryHeatmap({
+      reportingTimeZone: report.reportingTimeZone,
+      rangeStart: report.range.start,
+      rangeEnd: report.range.end,
+      byDay: report.byDay,
+      intervals: report.intervals,
+      coverageSpans: report.coverageSpans,
+      categories: createDefaultGlobalCategories(),
+      binMinutes: 60,
+    });
+    const categorySeamCell = categories.cells.find((cell) => cell.cellKey === "2026-03-09:9");
+    expect(categorySeamCell && hasMissingCoverage(categorySeamCell)).toBe(false);
+  });
+
+  it("treats a few milliseconds of other Unknown time as jitter but hatches a second or more", () => {
+    const jitter = (secondStart: string) =>
+      runFocusCase({
+        query: utcMar9,
+        windowEvents: [
+          winEvt("jt1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:30:00.000Z", "Code Studio"),
+          winEvt("jt2", secondStart, "2026-03-09T09:59:00.000Z", "Code Studio"),
+        ],
+        idleEvents: [afkEvt("jta", "2026-03-09T09:00:00.000Z", "2026-03-09T09:59:00.000Z")],
+        rules: STANDARD_TEST_CATEGORY_RULES,
+      }).focus.cells.find((cell) => cell.cellKey === "2026-03-09:9");
+    const fewMs = jitter("2026-03-09T09:30:00.005Z");
+    expect(fewMs?.unknownMs).toBe(5);
+    expect(fewMs?.seamUnknownMs).toBe(0);
+    expect(fewMs && hasMissingCoverage(fewMs)).toBe(false);
+    const oneSecond = jitter("2026-03-09T09:30:01.000Z");
+    expect(oneSecond && hasMissingCoverage(oneSecond)).toBe(true);
+    expect(hasMissingCoverage({ unknownMs: 1500, seamUnknownMs: 600 })).toBe(false);
+  });
+
+  it("counts a seam at a bin boundary in the bin where it sits", () => {
+    const { focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("sb1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:59:59.999Z", "Code Studio"),
+        winEvt("sb2", "2026-03-09T10:00:00.000Z", "2026-03-09T10:30:00.000Z", "Code Studio"),
+      ],
+      idleEvents: [afkEvt("sba", "2026-03-09T09:00:00.000Z", "2026-03-09T10:30:00.000Z")],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    const cell = focus.cells.find((item) => item.cellKey === "2026-03-09:9");
+    expect(cell?.seamUnknownMs).toBe(1);
+    expect(cell && hasMissingCoverage(cell)).toBe(false);
+    expect(focus.cells.find((item) => item.cellKey === "2026-03-09:10")?.unknownMs).toBe(0);
   });
 });

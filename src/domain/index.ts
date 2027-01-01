@@ -271,6 +271,7 @@ export {
   buildCategoryDistribution,
   buildHeatmapTimeSlots,
   computeCategoryHeatmap,
+  hasMissingCoverage,
   type CategoryDistributionSlice,
   type CategoryHeatmapModel,
   type HeatmapBinMinutes,

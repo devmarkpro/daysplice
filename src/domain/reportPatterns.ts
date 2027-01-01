@@ -8,6 +8,7 @@ import {
   type ReportDailyRow,
   type ReportSourceInterval,
 } from "./reports.ts";
+import { watcherSeams } from "./reviewContinuity.ts";
 import { getLocalDayRange, getZonedDateTimeParts } from "./timeZone.ts";
 
 export type HeatmapBinMinutes = 30 | 60;
@@ -59,6 +60,8 @@ export interface HeatmapCell {
   readonly activeMs: number;
   readonly idleMs: number;
   readonly unknownMs: number;
+  /** The part of `unknownMs` made of one-millisecond watcher seams, which are rounding, not missing data. */
+  readonly seamUnknownMs: number;
   readonly fillRatio: number;
   readonly status: HeatmapCellStatus;
   readonly isMixed: boolean;
@@ -190,6 +193,7 @@ export interface PartitionedTimeBin<TInterval extends PartitionableInterval> {
   readonly activeMs: number;
   readonly idleMs: number;
   readonly unknownMs: number;
+  readonly seamUnknownMs: number;
   readonly status: HeatmapCellStatus;
   readonly intervalIds: readonly string[];
   readonly intervalOverlaps: readonly { readonly item: TInterval; readonly overlapMs: number }[];
@@ -210,6 +214,7 @@ interface MutableBinAccum<TInterval extends PartitionableInterval> {
   activeMs: number;
   idleMs: number;
   unknownMs: number;
+  seamUnknownMs: number;
   readonly ranges: { startMs: number; endMs: number }[];
   readonly intervalOverlapMap: Map<string, { readonly item: TInterval; overlapMs: number }>;
 }
@@ -219,6 +224,18 @@ interface MutableBinAccum<TInterval extends PartitionableInterval> {
  * Heatmap. Steps each local day in 15-minute elapsed sub-chunks so standard, partial-range,
  * 23h spring-forward, 25h fall-back, and 30m DST transitions conserve every millisecond.
  */
+// Matches the sub-second flicker limit: shorter Unknown time between captures is timing jitter.
+const MIN_MISSING_COVERAGE_MS = 1000;
+
+/**
+ * Whether a heatmap cell is missing watcher coverage. One-millisecond watcher seams and other
+ * sub-second gaps come from timing between captures, so they stay in `unknownMs` for exact totals
+ * but don't mark the cell as Unknown.
+ */
+export function hasMissingCoverage(cell: { readonly unknownMs: number; readonly seamUnknownMs: number }): boolean {
+  return cell.unknownMs - cell.seamUnknownMs >= MIN_MISSING_COVERAGE_MS;
+}
+
 export function partitionReportRangeIntoTimeBins<TInterval extends PartitionableInterval>(input: {
   readonly reportingTimeZone: string;
   readonly rangeStartMs: number;
@@ -226,9 +243,14 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
   readonly days: readonly string[];
   readonly intervals: readonly TInterval[];
   readonly coverageSpans?: readonly ReportCoverageSpan[];
+  readonly incompleteRanges?: readonly { readonly start: string; readonly end: string }[];
   readonly binMinutes: HeatmapBinMinutes;
 }): PartitionedTimeGrid<TInterval> {
   const binMs = input.binMinutes * 60_000;
+  const seams = watcherSeams(
+    (input.coverageSpans ?? []).filter((span) => span.kind === "unknown"),
+    input.incompleteRanges,
+  );
   const slots = buildHeatmapTimeSlots(input.binMinutes);
 
   const intervalsByDate = new Map<string, TInterval[]>();
@@ -282,6 +304,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
       activeMs: 0,
       idleMs: 0,
       unknownMs: 0,
+      seamUnknownMs: 0,
       ranges: [],
       intervalOverlapMap: new Map(),
     }));
@@ -342,6 +365,9 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
         if (overlap > 0) {
           if (cov.span.kind === "unknown") {
             acc.unknownMs += overlap;
+            if (seams.get(cov.span.start) === cov.span.end) {
+              acc.seamUnknownMs += overlap;
+            }
           } else {
             acc.idleMs += overlap;
           }
@@ -359,7 +385,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
       const status: HeatmapCellStatus =
         acc.activeMs > 0
           ? "active"
-          : acc.unknownMs > 0
+          : hasMissingCoverage(acc)
             ? "unknown"
             : acc.idleMs > 0
               ? "idle"
@@ -384,6 +410,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
         activeMs: acc.activeMs,
         idleMs: acc.idleMs,
         unknownMs: acc.unknownMs,
+        seamUnknownMs: acc.seamUnknownMs,
         status,
         intervalIds: intervalOverlaps.map((entry) => entry.item.id),
         intervalOverlaps,
@@ -491,7 +518,7 @@ export function computeCategoryHeatmap(input: {
     const dominantCategory = cellCategories[0] ?? null;
     const fillRatio =
       bin.binDurationMs > 0
-        ? Math.min(1, (bin.activeMs > 0 ? bin.activeMs : bin.unknownMs) / bin.binDurationMs)
+        ? Math.min(1, (bin.activeMs > 0 ? bin.activeMs : bin.unknownMs - bin.seamUnknownMs) / bin.binDurationMs)
         : 0;
 
     const cell: HeatmapCell = {
@@ -506,6 +533,7 @@ export function computeCategoryHeatmap(input: {
       activeMs: bin.activeMs,
       idleMs: bin.idleMs,
       unknownMs: bin.unknownMs,
+      seamUnknownMs: bin.seamUnknownMs,
       fillRatio,
       status: bin.status,
       isMixed,

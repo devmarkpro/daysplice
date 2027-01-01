@@ -1,6 +1,7 @@
 import {reviewContinuity} from "./reviewContinuity.ts";
 import { formatDurationMs, formatShortLocalDateLabel } from "./format.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
+import { SUB_SECOND_FLICKER_MS } from "./selectionPlanner.ts";
 import type { Category, Project } from "./organization.ts";
 import {
   partitionReportRangeIntoTimeBins,
@@ -37,6 +38,8 @@ export interface FocusBandLabels {
 }
 
 export interface FocusMetricSettings {
+  /** Visits shorter than this many seconds are window flicker inside the run they interrupt; 0 turns it off. */
+  readonly passThroughMaxSeconds: number;
   readonly briefSwitchMaxMinutes: number;
   readonly idleBreakMinMinutes: number;
   readonly focusRunMinMinutes: number;
@@ -102,6 +105,7 @@ export interface FocusHeatmapCell {
   readonly scoredMs: number;
   readonly idleMs: number;
   readonly unknownMs: number;
+  readonly seamUnknownMs: number;
   readonly status: HeatmapCellStatus;
   readonly focusScore: number | null;
   readonly band: FocusScoreBand | null;
@@ -183,6 +187,8 @@ export const DEFAULT_FOCUS_BAND_LABELS: FocusBandLabels = {
 };
 
 export const DEFAULT_FOCUS_METRIC_SETTINGS: FocusMetricSettings = {
+  // Day sessions collapse the same sub-second captures into flicker groups.
+  passThroughMaxSeconds: SUB_SECOND_FLICKER_MS / 1000,
   briefSwitchMaxMinutes: 3,
   idleBreakMinMinutes: 5,
   focusRunMinMinutes: 20,
@@ -200,6 +206,15 @@ export const FOCUS_COUNTING_EXAMPLES: readonly FocusCountingExample[] = [
     distractions: 0,
     explanation:
       "Tools inside the same category (or uncategorized apps under default Category grouping) never count as distractions or context changes. Switch Context grouping to App / site if you explicitly want every tool switch counted.",
+  },
+  {
+    id: "pass-through",
+    title: "Window flicker",
+    sequence: "Development (12m) → Meeting (under 1s) → Development (12m)",
+    contextChanges: 0,
+    distractions: 0,
+    explanation:
+      "A visit shorter than the pass-through threshold (default 1s) is window flicker, such as focus passing through an app on the way to another. It stays inside the run it interrupts, so Development is one 24m run with no distraction or context change.",
   },
   {
     id: "brief-detour",
@@ -277,6 +292,12 @@ export function normalizeFocusMetricSettings(
         : "category";
 
   return {
+    passThroughMaxSeconds: clampInteger(
+      input?.passThroughMaxSeconds ?? DEFAULT_FOCUS_METRIC_SETTINGS.passThroughMaxSeconds,
+      0,
+      10,
+      DEFAULT_FOCUS_METRIC_SETTINGS.passThroughMaxSeconds,
+    ),
     briefSwitchMaxMinutes: clampInteger(
       input?.briefSwitchMaxMinutes ?? DEFAULT_FOCUS_METRIC_SETTINGS.briefSwitchMaxMinutes,
       1,
@@ -356,6 +377,54 @@ interface MutableRun {
   lastLabel: string;
   readonly intervalIds: string[];
   readonly primaryIntervalId: string;
+}
+
+/**
+ * Folds window flicker into the run it interrupts. A run shorter than `passThroughMs` that links
+ * directly to the run before it joins that run, and a following run with the same context joins
+ * too, so A, flicker, A stays one run. Flicker at the start of a linked stretch joins the run after
+ * it. Only direct links count, so flicker never bridges an idle break or an Unknown gap.
+ */
+function absorbPassThroughRuns(
+  runs: readonly MutableRun[],
+  passThroughMs: number,
+  linked: (earlier: MutableRun, later: MutableRun) => boolean,
+): MutableRun[] {
+  if (passThroughMs <= 0) {
+    return [...runs];
+  }
+  const result: MutableRun[] = [];
+  const leadingFlicker = new Set<MutableRun>();
+  for (const run of runs) {
+    const last = result.at(-1);
+    const isPassThrough = run.activeMs < passThroughMs;
+    if (last === undefined || !linked(last, run)) {
+      result.push(run);
+      if (isPassThrough) leadingFlicker.add(run);
+      continue;
+    }
+    if (leadingFlicker.has(last) && !isPassThrough) {
+      // The stretch opened with flicker, so the first real run takes it over from the start.
+      result[result.length - 1] = {
+        ...run,
+        localDate: last.localDate,
+        start: last.start,
+        startMs: last.startMs,
+        activeMs: last.activeMs + run.activeMs,
+        intervalIds: [...last.intervalIds, ...run.intervalIds],
+      };
+      continue;
+    }
+    if (isPassThrough || last.contextKey === run.contextKey) {
+      last.end = run.end;
+      last.endMs = run.endMs;
+      last.activeMs += run.activeMs;
+      last.intervalIds.push(...run.intervalIds);
+      continue;
+    }
+    result.push(run);
+  }
+  return result;
 }
 
 function buildContextDescriptor(
@@ -614,7 +683,7 @@ export function computeFocusAnalysis(input: {
   };
   const barriers:ParsedSpan[] = [...unknownSpans];
   // 1) Merge contiguous intervals sharing the same context (including midnight-sliced spans)
-  const mutableRuns: MutableRun[] = [];
+  const linkedRuns: MutableRun[] = [];
   let sameContextSwitchCount = 0;
   let totalFocusTaggedMs = 0;
   let totalDistractionTaggedMs = 0;
@@ -635,7 +704,7 @@ export function computeFocusAnalysis(input: {
       if(!fallback.has(item.id)) barriers.push(item);
       continue;
     }
-    const prev = mutableRuns[mutableRuns.length - 1];
+    const prev = linkedRuns[linkedRuns.length - 1];
     if (prev !== undefined && previous.get(item.id)?.id === prev.intervalIds.at(-1) && prev.contextKey === item.contextKey) {
       prev.activeMs += durationMs;
       prev.end = item.interval.end;
@@ -648,7 +717,7 @@ export function computeFocusAnalysis(input: {
       continue;
     }
 
-    mutableRuns.push({
+    linkedRuns.push({
       contextKey: item.contextKey,
       contextLabel: item.contextLabel,
       categoryId: item.interval.categoryId,
@@ -665,6 +734,12 @@ export function computeFocusAnalysis(input: {
       primaryIntervalId: item.id,
     });
   }
+
+  const mutableRuns = absorbPassThroughRuns(
+    linkedRuns,
+    settings.passThroughMaxSeconds * 1000,
+    (earlier, later) => previous.get(later.intervalIds[0] ?? "")?.id === earlier.intervalIds.at(-1),
+  );
 
   const runs: FocusContextRun[] = mutableRuns.map((run, idx) => ({
     id: `run-${String(idx)}`,
@@ -705,7 +780,7 @@ export function computeFocusAnalysis(input: {
     const prevM = mutableRuns[idx - 1];
     const currM = mutableRuns[idx];
     if (!prevM || !currM) return false;
-    return previous.get(currM.primaryIntervalId)?.id === prevM.intervalIds.at(-1) || isContinuousGap(prevM.endMs, currM.startMs);
+    return previous.get(currM.intervalIds[0] ?? "")?.id === prevM.intervalIds.at(-1) || isContinuousGap(prevM.endMs, currM.startMs);
   });
 
   // Precompute per-context sorted run positions and the nearest forward barrier (either a session
@@ -912,6 +987,7 @@ export function computeFocusAnalysis(input: {
     days,
     intervals: parsedIntervals,
     ...(input.coverageSpans !== undefined ? { coverageSpans: input.coverageSpans } : {}),
+    ...(input.incompleteRanges !== undefined ? { incompleteRanges: input.incompleteRanges } : {}),
     binMinutes: input.binMinutes,
   });
 
@@ -984,6 +1060,7 @@ export function computeFocusAnalysis(input: {
       scoredMs,
       idleMs: bin.idleMs,
       unknownMs: bin.unknownMs,
+      seamUnknownMs: bin.seamUnknownMs,
       status: bin.status,
       focusScore: scoreInfo.focusScore,
       band: scoreInfo.band,
