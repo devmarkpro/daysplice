@@ -305,6 +305,15 @@ Keep the exact time fields, quick adjustments and keyboard controls available as
 Alt and the arrow keys move the block, Alt with either bracket adjusts the start and Alt with minus or equals adjusts the end.
 Enter applies a keyboard change and Escape cancels it.
 
+## Daily brief
+
+Open the Assistant from the Edited day total, where people already check the time they spent.
+The button adds one row to the desktop summary. On phones the active time links to the same control below the timeline.
+The panel uses the approvals header, scrolls inside the summary rail and keeps the timeline available during a run.
+Give the heading focus on open. Escape and Close return focus to the button.
+Keep citations next to the text. Each one focuses the collapsed session with a visible landing marker, even when the day was showing intervals.
+Keep the copy fields editable and show **Out of date** beside the manual regenerate action.
+
 ## Settings: AI & MCP
 
 Use the Daybreak segmented control for Providers, Data, History and MCP.

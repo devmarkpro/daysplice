@@ -1,0 +1,36 @@
+import { briefArtifactV1Schema, type AiBriefScopeV1, type AiBriefV1, type BriefArtifactV1, type BriefResponseV1 } from "../contracts/aiBrief.ts";
+import { CONTRACT_VERSION, type AiPacketPreviewRequestV1, type AiRunErrorV1, type AiRunLedgerRecordV1 } from "../contracts/index.ts";
+import { validateBrief } from "../domain/aiGrounding.ts";
+import { AiPolicyConflict } from "./aiPolicy.ts";
+import type { PacketProjection } from "./aiTimeline.ts";
+
+export function verifyBriefScope(query: AiPacketPreviewRequestV1, scope: AiBriefScopeV1) {
+  if (query.feature !== "daily-brief" || query.date !== scope.date || query.deviceId !== scope.deviceId ||
+      (query.basis ?? "edited") !== "edited") throw new AiPolicyConflict("packet-changed");
+}
+
+export function savedBrief(artifact: BriefArtifactV1 | null, source: PacketProjection, enabled: boolean,
+  error: AiRunErrorV1 | null = null): BriefResponseV1 {
+  const stale = !!artifact && (artifact.evidenceFingerprint !== source.evidenceFingerprint ||
+    artifact.policyRevision !== source.preview.manifest.policyRevision);
+  const approvedProviderId = source.preview.rememberedApprovalActive ? source.preview.providerId : null;
+  return { contractVersion: CONTRACT_VERSION, artifact, stale, enabled, approvedProviderId, error };
+}
+
+export function makeBrief(source: PacketProjection, brief: AiBriefV1, run: AiRunLedgerRecordV1) {
+  const { preview, anchors, evidenceFingerprint } = source;
+  const blockers = validateBrief(brief, preview.packet);
+  if (blockers === null) throw new RangeError("Invalid daily brief.");
+  return briefArtifactV1Schema.parse({ kind: "daily-brief", basis: "edited", runId: run.id, providerId: run.providerId,
+    promptVersion: run.promptVersion, createdAt: run.createdAt, evidenceFingerprint, policyRevision: run.policyRevision,
+    brief, facts: preview.packet.facts, citations: anchors, blockers });
+}
+
+export function briefRun(source: PacketProjection, metadata: Pick<AiRunLedgerRecordV1,
+  "id" | "providerVersion" | "effort" | "status" | "errorCode" | "outputHash" | "latencyMs" | "createdAt">): AiRunLedgerRecordV1 {
+  const { providerId, model, packetHash, manifest } = source.preview;
+  if (!providerId || !model) throw new AiPolicyConflict("packet-changed");
+  return { feature: "daily-brief", providerId, model, packetHash, promptVersion: "brief.v1",
+    packetBytes: manifest.utf8Bytes, approxTokens: manifest.approxTokens, policyRevision: manifest.policyRevision,
+    disclosedFields: manifest.disclosedFields, ...metadata };
+}

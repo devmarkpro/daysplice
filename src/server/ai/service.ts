@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AiPolicyConflict } from "../../shared/aiPolicy.ts";
 import fs from "node:fs";
 import type { z } from "zod";
 import {
@@ -58,6 +59,7 @@ export class AiSettingsValidationError extends Error {
 }
 
 export interface AiStructuredRunRequest<T> {
+  readonly beforeSend?: () => void;
   readonly providerId: AiProviderIdV1;
   readonly priority: AiRunPriorityV1;
   readonly promptText: string;
@@ -392,6 +394,7 @@ export function createAiService(
             return makeErrorResult(err, doctorReport.status.version);
           }
 
+          request.beforeSend?.();
           const rawResult = await runHardenedCliProcess({
             executablePath: doctorReport.resolvedExecutablePath,
             prepare: ({ emptyCwd, ioDir }) =>
@@ -502,6 +505,7 @@ export function createAiService(
         request.signal,
       );
     } catch (error: unknown) {
+      if (error instanceof AiPolicyConflict) throw error;
       if (error instanceof AiQueueError) {
         if (error.code === "cancelled") {
           return makeErrorResult(createAiRunError("cancelled", provider.id), null);

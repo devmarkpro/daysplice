@@ -26,6 +26,7 @@ export interface AiPacketInput {
   projects: Catalog;
   categories: Catalog;
   hiddenStrings: readonly string[];
+  distractionStarts?: ReadonlySet<string>;
   registrableDomain: (host: string) => string | null;
   byteLength: (serialized: string) => number;
 }
@@ -144,6 +145,7 @@ function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
 }
 
 interface Chapter {
+  distractions: number;
   start: string;
   end: string;
   ms: number;
@@ -168,6 +170,7 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
     return id && spans.every((span) => span[key] === id) ? filter.safe(names.get(id) ?? "", 120) || null : null;
   };
   const chapter: Chapter = {
+    distractions: 0,
     kind: block ? "work-block" : first.kind === "manual-entry" ? "manual-entry" : "session",
     start: first.start, end: spans.at(-1)?.end ?? first.end, ms: 0,
     label: fields.workBlockLabels ? filter.safe(metadata?.label ?? "", 200) : "",
@@ -244,13 +247,18 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
     for (const group of reviewSessions(pieces, date, EMPTY_ORGANIZATION_FILTER, { workBlocks: blocks })) {
       const active = group.members.map((m) => m.span).filter((s): s is Active => s.kind === "active" || s.kind === "manual-entry");
       const chapter = chapterFor(active, group.block, fields, filter, input.registrableDomain);
-      if (chapter) chapters.push(chapter);
+      if (chapter) {
+        chapter.distractions = active.filter((s) => input.distractionStarts?.has(s.start)).length;
+        chapters.push(chapter);
+      }
     }
   }
   return { chapters, localDates, counts };
 }
 
-export function buildAiPacket(input: AiPacketInput): { packet: AiPacketV1; manifest: AiPacketManifestV1 } {
+export function buildAiPacket(input: AiPacketInput): {
+  packet: AiPacketV1; manifest: AiPacketManifestV1; anchors: { handle: string; start: string }[];
+} {
   const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
   const fields = disclosureFor(policy, feature);
   const { chapters, localDates, counts } = collectChapters(input, fields);
@@ -280,11 +288,16 @@ export function buildAiPacket(input: AiPacketInput): { packet: AiPacketV1; manif
     if (keep < ranked.length) fact("Other sessions", ranked.slice(keep).reduce((a, c) => a + c.ms, 0));
     if (fields.clockTimes) disclosed.add("clockTimes");
     const sessions: AiPacketSessionV1[] = [];
+    // Local navigation metadata, deliberately outside the serialized projection.
+    const anchors: { handle: string; start: string }[] = [];
     const selected = new Set(ranked.slice(0, keep));
     for (const chapter of chapters) {
       if (!selected.has(chapter)) continue;
       const { kind, label, note, project, category, start, end, ms, titles, urls, patterns } = chapter;
       const handle = `${kind === "work-block" ? "b" : kind === "manual-entry" ? "m" : "s"}${sessions.length + 1}`;
+      anchors.push({ handle, start });
+      if (chapter.distractions) facts.push({ id: `f${facts.length + 1}`, kind: "count",
+        label: `${handle} distractions`, count: chapter.distractions });
       if (label) disclosed.add("workBlockLabels");
       if (project) disclosed.add("projects");
       if (category) disclosed.add("categories");
@@ -310,7 +323,7 @@ export function buildAiPacket(input: AiPacketInput): { packet: AiPacketV1; manif
     const packet: AiPacketV1 = { schemaVersion: 1, feature, deviceLabel: "Device A", basis, reportingTimeZone,
       range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions };
     const utf8Bytes = input.byteLength(JSON.stringify(packet));
-    return { packet, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
+    return { packet, anchors, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
       ...counts, includedSessionCount: sessions.length, compactedSessionCount: chapters.length - sessions.length,
       utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: max, compactionSteps: steps } };
   }

@@ -11,6 +11,12 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Write a standup
+
+Open **Daily brief & standup** under the Edited total in Day. Check the [activity preview](docs/AI.md#preview-a-day), generate a brief and follow the citations back to the timeline.
+Edit your draft and copy it as plain text or Markdown. Try `/demo/day/2026-03-09` without a provider.
+See [Daily brief and standup](docs/AI.md#daily-brief-and-standup) for setup and storage.
+
 ## Preview AI data
 
 Open **Settings → AI & MCP → Data**, choose a feature and date, and select **Preview data**.

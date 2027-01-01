@@ -1,3 +1,4 @@
+import type { BriefArtifactV1, BriefKey } from "../../contracts/aiBrief.ts";
 import type {
   AiDisclosurePolicyV1, AiPolicyResponseV1, AiPacketPreviewResponseV1, AiRunLedgerRecordV1,
   AiRunsListResponseV1, PutAiDisclosurePolicyRequestV1,
@@ -468,6 +469,8 @@ export interface CancelAgentProposalCommand {
 }
 
 export interface AiStorage {
+  getBrief(key: BriefKey): BriefArtifactV1 | null;
+  saveBrief(key: BriefKey, artifact: BriefArtifactV1, run: AiRunLedgerRecordV1): void;
   getAiPolicy(): AiDisclosurePolicyV1;
   putAiPolicy(input: PutAiDisclosurePolicyRequestV1): AiPolicyResponseV1;
   rememberAiPreview(preview: AiPacketPreviewResponseV1, remember: boolean): AiPolicyResponseV1;

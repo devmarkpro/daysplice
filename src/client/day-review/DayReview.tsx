@@ -55,6 +55,7 @@ import {
 } from "../reports/ReportsWorkspace.tsx";
 import reportStyles from "../reports/ReportsWorkspace.module.css";
 import { AgentApprovalsPanel } from "./AgentApprovalsPanel.tsx";
+import { BriefPanel } from "../ai/BriefPanel.tsx";
 import approvalsStyles from "./AgentApprovalsPanel.module.css";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
@@ -251,6 +252,8 @@ export function DayReview({
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const briefTrigger = useRef<HTMLButtonElement>(null);
   const approvalHeadingRef = useRef<HTMLHeadingElement>(null);
   const queueTriggerRef = useRef<HTMLButtonElement>(null);
   const queueReturn = useRef(false);
@@ -544,6 +547,20 @@ export function DayReview({
       const chapter = panelRef.current?.querySelector<HTMLButtonElement>('[data-story-end] > button[aria-expanded="true"]');
       chapter?.focus({ preventScroll: true });
       chapter?.scrollIntoView({ block: "center" });
+    });
+  }
+  function landOnBriefSession(start: string) {
+    setDayAnchor(null);
+    dayScrollYRef.current = null;
+    setScale((previous) => ({ ...previous, day: true }));
+    requestAnimationFrame(() => {
+      const chapters = panelRef.current?.querySelectorAll<HTMLElement>("[data-story-start-ms]");
+      const instant = Date.parse(start);
+      const target = Array.from(chapters ?? []).find((element) => Number(element.dataset["storyStartMs"]) <= instant
+        && Number(element.dataset["storyEndMs"]) > instant);
+      const button = target?.querySelector("button");
+      button?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
     });
   }
   useLayoutEffect(() => {
@@ -2089,6 +2106,7 @@ export function DayReview({
   );
   const homePath = review.mode === "demo" ? "/demo" : "/";
   const phoneDay = phone && review.rangeView === "day";
+  const canShowBrief = review.rangeView === "day" && review.viewBasis === "edited" && !!review.selectedDate && !!readyTimeline;
   const dayActive = phoneDay && readyTimeline ? formatDurationMs(readyTimeline[review.viewBasis].totals.activeMs) : null;
   const filtered = hasActiveOrganizationFilter(review.organizationFilter);
   const showFilters = !phoneDay || filtersOpen;
@@ -2615,7 +2633,16 @@ export function DayReview({
           {!isFullWidthView && (
             <div ref={railRef} className={styles.rail}>
               <div ref={setInspectorHost} className={styles.inspectorHost} />
+              {briefOpen && canShowBrief && readyTimeline && review.selectedDate && <BriefPanel
+                key={visit} timeline={readyTimeline} api={review.aiData} demo={review.mode === "demo"}
+                deviceId={readyTimeline.device.deviceId} date={review.selectedDate} onCitation={landOnBriefSession}
+                onSettings={() => switchRangeView("settings")}
+                onClose={() => { setBriefOpen(false); requestAnimationFrame(() => briefTrigger.current?.focus()); }} />}
               <DaySummarySidebar
+                briefControl={canShowBrief && <button type="button" ref={briefTrigger} className={styles.secondaryButton}
+                  aria-expanded={briefOpen} onClick={() => setBriefOpen(!briefOpen)}>
+                  <DayReviewIcon name="notebook" />{briefOpen ? "Close daily brief" : "Daily brief & standup"}
+                </button>}
                 mode={review.mode}
                 rangeView={review.rangeView === "week" ? "week" : "day"}
                 viewBasis={review.viewBasis}

@@ -41,6 +41,7 @@ function CoverageRing({ stops }: { readonly stops: ReturnType<typeof coverageSto
 }
 
 export interface DaySummarySidebarProps {
+  readonly briefControl?: React.ReactNode;
   readonly mode: ReviewMode;
   readonly rangeView: TimelineRangeView;
   readonly viewBasis: TimelineViewBasis;
@@ -95,6 +96,7 @@ function ServiceStatusBody({
 }
 
 export function DaySummarySidebar({
+  briefControl,
   mode,
   rangeView,
   viewBasis,
@@ -241,6 +243,7 @@ export function DaySummarySidebar({
         <p className={styles.zoneFootnote}>
           Manual entries replace covered Observed time in Edited.
         </p>
+        {briefControl}
 
         {weeklyEditedTotals !== null && weekRangeLabel !== null && (
           <div className={styles.weekTotalsBlock} data-testid="week-edited-summary">

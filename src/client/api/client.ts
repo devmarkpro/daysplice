@@ -1,4 +1,6 @@
 import type { z } from "zod";
+import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, briefResponseV1Schema, generateBriefV1Schema,
+  type AiBriefScopeV1, type BriefResponseV1, type GenerateBriefV1 } from "../../contracts/aiBrief.ts";
 import {
   AI_PROVIDERS_ENDPOINT_PATH,
   AI_POLICY_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH, AI_RUNS_ENDPOINT_PATH,
@@ -202,6 +204,8 @@ export type RollupSummaryQuery = (
 
 export interface DayspliceClient {
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  readBrief(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<BriefResponseV1>;
+  generateBrief(input: GenerateBriefV1, csrf: string, signal?: AbortSignal): Promise<BriefResponseV1>;
   putAiPolicy(input: PutAiDisclosurePolicyRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPolicyResponseV1>;
   previewAiPacket(input: AiPacketPreviewRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPacketPreviewResponseV1>;
   verifyAiPacket(input: VerifyAiPacketRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPolicyResponseV1>;
@@ -680,6 +684,18 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    readBrief(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: AI_BRIEF_PATH, parse: briefResponseV1Schema.parse,
+        body: validateInput(aiBriefScopeV1Schema, input, "Choose a device and day."),
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot read brief", unexpectedMessage: "Unexpected brief response." });
+    },
+    generateBrief(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: AI_GENERATE_BRIEF_PATH, parse: briefResponseV1Schema.parse,
+        body: validateInput(generateBriefV1Schema, input, "Check the preview and writing preferences."),
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot generate brief", unexpectedMessage: "Unexpected brief response." });
+    },
     getAiPolicy(signal) {
       return requestAndParse({ method: "GET", path: AI_POLICY_ENDPOINT_PATH, parse: parseAiPolicyResponseV1,
         ...(signal ? { signal } : {}), failurePrefix: "Cannot read AI settings", unexpectedMessage: "Unexpected policy response." });

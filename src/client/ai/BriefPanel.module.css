@@ -1,0 +1,35 @@
+.panel {
+  composes: panel from "../day-review/AgentApprovalsPanel.module.css";
+  max-height: 72dvh;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+}
+.panel > * { flex-shrink: 0; min-width: 0; }
+.panel ul { padding-inline-start: var(--ds-space-4); margin: 0; }
+.panel li + li { margin-top: var(--ds-space-2); }
+.panel li button {
+  margin-inline-start: var(--ds-space-1);
+  font: inherit;
+  font-weight: 600;
+  min-height: var(--ds-control-height);
+  min-width: var(--ds-touch-target);
+  background: var(--ds-soft-accent);
+  color: var(--ds-text-primary);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-accent-edge);
+  padding-inline: var(--ds-space-2);
+  cursor: pointer;
+}
+.panel textarea {
+  font: inherit;
+  padding: var(--ds-space-2);
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-block);
+  color: var(--ds-text-primary);
+  background: var(--ds-surface-slate);
+}
+.panel :is(button, input, textarea, summary, select):focus-visible { outline: var(--ds-focus-ring); }
+.panel dl { margin: 0; font-variant-numeric: tabular-nums; }
+.panel dd { margin: 0; font-weight: 600; }
