@@ -122,7 +122,8 @@ gallery("phone examples show long labels, dense activity and recoverable failure
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(page.locator("body")).not.toContainText("Synthetic window detail");
   await page.goto(`${origin}/design/controls?sample=fragmented`);
-  await expect(page.getByRole("region", { name: "Day sessions" })).toBeVisible();
+  const sessions = page.getByRole("region", { name: "Day sessions" });
+  await expect(sessions.getByRole("listitem").first()).toBeInViewport({ ratio: 1 });
   await page.goto(`${origin}/design/controls?sample=dense`);
   await expect(page.getByTestId("edited-active-total")).toHaveText("8h 20m");
   await page.goto(`${origin}/design/controls?sample=week`);
