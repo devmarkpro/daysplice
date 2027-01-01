@@ -21,6 +21,9 @@ describe("Docker packaging and multi-registry publishing guardrails", () => {
     expect(dockerfile).toMatch(/ALPINE_IMAGE=alpine:3\.\d+@sha256:[0-9a-f]{64}/);
     expect(dockerfile).toContain("USER 10001:10001");
     expect(dockerfile).toContain("DAYSPLICE_CONTAINER_MODE=true");
+    expect(dockerfile).toContain("libstdc++.so.6");
+    expect(dockerfile).toContain("libgcc_s.so.1");
+    expect(dockerfile).toContain("libatomic.so.1");
     expect(dockerfile).toContain("/api/v1/health");
     expect(dockerfile).toContain("VOLUME [\"/data\"]");
     // Runtime stage must not invoke apk add (keeps image offline-reproducible and minimal)

@@ -21,34 +21,7 @@ import {
   resolveServerConfig,
 } from "../../src/server/config.ts";
 import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
-
-function httpRequest(
-  urlString: string,
-  options: { readonly method?: string; readonly headers?: Record<string, string> } = {},
-): Promise<{ readonly status: number; readonly headers: http.IncomingHttpHeaders; readonly text: string }> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      urlString,
-      {
-        method: options.method ?? "GET",
-        headers: options.headers ?? {},
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => {
-          resolve({
-            status: res.statusCode ?? 0,
-            headers: res.headers,
-            text: Buffer.concat(chunks).toString("utf8"),
-          });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
-  });
-}
+import { rawHttpUrlRequest as httpRequest } from "../helpers/serverTestUtils.ts";
 
 describe("Container-mode networking and ActivityWatch host-gateway compatibility", () => {
   const tempDirs: string[] = [];

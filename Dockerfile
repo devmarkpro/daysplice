@@ -56,6 +56,7 @@ RUN addgroup -g 10001 -S daysplice \
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/lib/libstdc++.so.6 /usr/lib/libstdc++.so.6
 COPY --from=node-runtime /usr/lib/libgcc_s.so.1 /usr/lib/libgcc_s.so.1
+COPY --from=node-runtime /usr/lib/libatomic.so.1 /usr/lib/libatomic.so.1
 COPY --from=builder /build/dist/bundle/daysplice.cjs /app/daysplice.cjs
 COPY --from=builder /build/dist/bundle/package.json /app/package.json
 COPY --from=builder /build/dist/bundle/client /app/client

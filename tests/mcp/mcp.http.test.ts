@@ -13,51 +13,13 @@ import {
 import { createDayspliceMcpHttpHandler } from "../../src/mcp/index.ts";
 import { createDayspliceService, type DayspliceService } from "../../src/server/service.ts";
 import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
+import { rawHttpUrlRequest as rawHttpRequest } from "../helpers/serverTestUtils.ts";
 
 const READ_TOKEN = "dsp_mcp_http_readonly_test_token_0123456789abcdef";
 const WRITE_TOKEN = "dsp_mcp_http_write_test_token_0123456789abcdef01";
 const REVOKED_TOKEN = "dsp_mcp_http_revoked_test_token_0123456789abcdef";
 const EXPIRED_TOKEN = "dsp_mcp_http_expired_test_token_0123456789abcdef";
 const PRIVATE_TITLE = "Synthetic Private Streamable HTTP Title";
-
-function rawHttpRequest(
-  urlString: string,
-  options: {
-    readonly method?: string;
-    readonly headers?: Record<string, string>;
-    readonly body?: string;
-  } = {},
-): Promise<{
-  readonly status: number;
-  readonly headers: http.IncomingHttpHeaders;
-  readonly text: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      urlString,
-      {
-        method: options.method ?? "GET",
-        headers: options.headers ?? {},
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => {
-          resolve({
-            status: res.statusCode ?? 0,
-            headers: res.headers,
-            text: Buffer.concat(chunks).toString("utf8"),
-          });
-        });
-      },
-    );
-    req.on("error", reject);
-    if (options.body !== undefined) {
-      req.write(options.body);
-    }
-    req.end();
-  });
-}
 
 async function startFakeActivityWatch(): Promise<{
   readonly url: string;
