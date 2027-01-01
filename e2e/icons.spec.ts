@@ -366,7 +366,7 @@ test("Demo mode displays bundled local app icons across Day, Week, Reports, and 
     // Demo Day Sessions renders expanded subitem compact icons cleanly with zero overflow or network calls
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Sessions", exact: true }).click();
-    await page.locator('[aria-label="Day sessions"] button[aria-expanded="false"]').first().click();
+    await page.locator('[aria-label="Day sessions"] [data-story-end] > button[aria-expanded="false"]').first().click();
     await expect(
       page.locator('[role="group"] [data-testid="tool-icon"][data-size="compact"]').first(),
     ).toBeVisible();

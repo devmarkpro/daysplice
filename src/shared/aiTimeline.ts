@@ -4,8 +4,12 @@ import {
   type AssignmentRule, type CapturedWorkBlock, type Category, type Project, type ReconstructedEditedTimeline,
 } from "../domain/index.ts";
 import { digestJson, projectPacket } from "./aiPreview.ts";
+import { titleCandidates, type TitleTarget } from "../domain/aiTitles.ts";
+import type { TitleSuggestion } from "../contracts/aiTitles.ts";
 
 interface TimelineInput {
+  titles?: readonly TitleSuggestion[];
+  incomplete?: readonly { start: string; end: string }[];
   edited: ReconstructedEditedTimeline;
   reportingTimeZone: string;
   projects: readonly Project[];
@@ -27,6 +31,18 @@ export async function projectTimelinePacket(input: TimelineInput) {
   const spans = basis === "observed" ? observed.spans : edited.spans;
   const key = { deviceId: query.deviceId, rangeStart, rangeEnd };
   const distractionStarts = new Set<string>();
+  const targets: TitleTarget[] = [];
+  const titleTargets = new Map<string, TitleTarget>();
+  if (feature === "session-titles" && query.date && basis === "edited") {
+    const ignored = new Set(input.titles?.filter((s) => s.status !== "accepted").map((s) => s.targetFingerprint));
+    for (const { identity, ...details } of titleCandidates(edited, workBlocks, query.date)) {
+      if (input.incomplete?.some((r) => Date.parse(r.start) < Date.parse(details.end) && Date.parse(r.end) > Date.parse(details.start))) continue;
+      const targetFingerprint = await digestJson([key.deviceId, identity, policy.policyRevision]);
+      const target = { ...details, targetFingerprint };
+      targets.push(target);
+      if (!ignored.has(targetFingerprint)) titleTargets.set(target.start, target);
+    }
+  }
   let fingerprint = "";
   if (feature === "daily-brief") {
     const report = computeActivityReport({ observed, edited, rangeStart, rangeEnd, rangeDurationMs,
@@ -38,9 +54,10 @@ export async function projectTimelinePacket(input: TimelineInput) {
     fingerprint = await digestJson([capture, spans, workBlocks, input.rules, reportingTimeZone, policy.policyRevision]);
   }
   const result = await projectPacket({ policy, basis, feature, reportingTimeZone, rangeStart, rangeEnd,
-    spans, projects, categories, workBlocks, hiddenStrings, distractionStarts }, input.providerId, input.model, input.now);
+    spans, projects, categories, workBlocks, hiddenStrings, distractionStarts,
+    ...(feature === "session-titles" ? { titleTargets } : {}) }, input.providerId, input.model, input.now);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
-  return { ...result, evidenceFingerprint, key };
+  return { ...result, evidenceFingerprint, key, targets };
 }
 
 export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>>;

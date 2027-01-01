@@ -22,6 +22,7 @@ export const apiErrorCodeV1Schema = z.enum([
   "proposal-already-resolved",
   "proposal-queue-full",
   "packet-changed",
+  "suggestion-stale",
   "packet-expired",
   "device-not-found",
   "response-too-large",

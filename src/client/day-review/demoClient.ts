@@ -1,5 +1,8 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
+import { titleReviewSchema, type TitleSuggestion } from "../../contracts/aiTitles.ts";
+import { planTitleBlocks, selectTitles } from "../../domain/aiTitles.ts";
+import { titleResults, titleRows, verifyTitleScope } from "../../shared/titles.ts";
 import { aiBriefV1Schema, type BriefArtifactV1 } from "../../contracts/aiBrief.ts";
 import { briefRun, makeBrief, savedBrief, verifyBriefScope } from "../../shared/brief.ts";
 import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, revisePolicy,
@@ -466,6 +469,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }
 
   function recordDemoCommit(params: {
+    readonly sourceSuggestionId?: string;
     readonly operation: EditOperationV1;
     readonly deviceId: string | null;
     readonly nextEntries: SavedTimelineEntry[];
@@ -516,6 +520,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     }
     revision += 1;
     revisionLog.unshift({
+      ...(params.sourceSuggestionId ? { sourceSuggestionId: params.sourceSuggestionId, sourceProvider: "demo" } : {}),
       revision,
       operation: params.operation,
       deviceId: params.deviceId,
@@ -872,6 +877,9 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
 
   const previews = new AiPacketPreviewStore();
   const briefs = new Map<string, BriefArtifactV1>();
+  const suggestions = new Map<string, TitleSuggestion>();
+  const forDay = ({ deviceId, date }: { deviceId: string; date?: string | undefined }) => [...suggestions.values()]
+    .filter((s) => s.deviceId === deviceId && s.date === date);
   let policy = defaultAiPolicy();
   let runs: ReturnType<typeof parseAiRunsListResponseV1>["runs"] = parseAiRunsListResponseV1(demoRuns).runs.map((run) => ({
     ...run, providerId: "demo" as const, providerVersion: "synthetic-1.0", model: "demo-fast",
@@ -884,7 +892,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     if (resolveObservedTimelineRange(domainQuery).rangeDurationMs > MAX_REPORT_RANGE_MS) {
       throw new DayspliceApiError("Choose a range of up to 336 hours.", 400, "invalid-request");
     }
-    const { device, reconstructed } = computeDemoTimeline(timelineQuery(query));
+    const { device, reconstructed, coverage } = computeDemoTimeline(timelineQuery(query));
     const deviceId = device.deviceId;
     const blocks = workBlocks.filter((item) => item.deviceId === deviceId);
     const edited = reconstructEditedTimeline({
@@ -895,7 +903,8 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     });
     const currentRevision = revision;
     const result = await projectTimelinePacket({
-      policy, query, edited, projects, categories, workBlocks: blocks, rules,
+      policy, query, edited, projects, categories, workBlocks: blocks, rules, titles: forDay(query),
+      incomplete: coverage.incompleteRanges,
       reportingTimeZone: parsedDemoDataset.reportingTimeZone, hiddenStrings: [deviceId, device.hostname],
       providerId: "demo", model: demoPreference.model, now: Date.now(),
     });
@@ -905,6 +914,48 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }
 
   return {
+    async readTitles(scope) {
+      const source = await rebuildPreview({ ...scope, feature: "session-titles", expectedRevision: policy.policyRevision });
+      return titleResults(forDay(scope), source.targets, true);
+    },
+    async generateTitles(input, _csrf, signal) {
+      const binding = previews.consume("demo", input.approval, Date.now());
+      verifyTitleScope(binding.query, input);
+      const source = await rebuildPreview(binding.query);
+      binding.verify(source.preview, Date.now());
+      const output = { suggestions: source.preview.packet.sessions.slice(0, 40).map((s) => {
+        const context = [s.project, s.tools[0]?.name, s.category].find((name) => name && /^[\p{L} &'-]{1,36}$/u.test(name));
+        return { handle: s.handle, title: context ? `Work with ${context}` : "Review ongoing work",
+          summary: `Active for {${s.durationFactId}} in this session.` };
+      }) };
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
+        status: "ok", errorCode: null, outputHash: await digestJson(output), latencyMs: 0, createdAt: new Date().toISOString() });
+      signal?.throwIfAborted();
+      const rows = titleRows(source, output, run.id);
+      policy = setInspectorPreference(policy, source.preview, input.approval.remember, run.createdAt).policy;
+      for (const row of rows) suggestions.set(row.id, row);
+      runs.unshift(run);
+      return titleResults(forDay(input), source.targets, true);
+    },
+    async reviewTitles(raw) {
+      const input = titleReviewSchema.parse(raw);
+      const { deviceId, date } = input;
+      const source = await rebuildPreview({ deviceId, date, feature: "session-titles", expectedRevision: policy.policyRevision });
+      const { accepted, dismissed } = selectTitles(input, forDay(input), source.targets);
+      const changed = accepted.length + dismissed.length;
+      if (!changed) throw new DayspliceApiError("The selected work changed. Refresh the suggestions.", 409, "suggestion-stale");
+      const first = accepted[0]?.suggestion;
+      if (first) {
+        const { after } = planTitleBlocks(accepted, workBlocks, DEMO_NOW_ISO, () => `blk-${crypto.randomUUID()}`);
+        const ids = after.map((block) => block.id);
+        recordDemoCommit({ deviceId, operation: "accept-ai-suggestions", nextEntries: entries, nextHidden: hiddenSpans,
+          nextWorkBlocks: [...workBlocks.filter((b) => !ids.includes(b.id)), ...after], sourceSuggestionId: first.id,
+          entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], affectedWorkBlockIds: ids, pushUndo: true });
+      }
+      for (const row of [...dismissed, ...accepted.map((item) => item.suggestion)]) suggestions.set(row.id, row);
+      return titleResults(forDay(input), source.targets, true, changed);
+    },
     async readBrief({ deviceId, date }) {
       const source = await rebuildPreview({ deviceId, date, feature: "daily-brief", expectedRevision: policy.policyRevision });
       return savedBrief(briefs.get(JSON.stringify(source.key)) ?? null, source, true);

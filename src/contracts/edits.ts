@@ -715,6 +715,7 @@ export const editOperationV1Schema = z.enum([
   "merge-work-blocks",
   "convert-work-block-to-entry",
   "repair-corrections-to-work-blocks",
+  "accept-ai-suggestions",
   "replace-rules",
   "undo",
 ]);
@@ -738,6 +739,8 @@ export const editMutationResponseV1Schema = z.object({
 export const editActorKindV1Schema = z.enum(["ui", "mcp-approved"]);
 
 export const revisionSummaryV1Schema = z.object({
+  sourceSuggestionId: z.uuid().optional(),
+  sourceProvider: z.string().max(60).optional(),
   revision: z.number().int().positive(),
   operation: editOperationV1Schema,
   deviceId: z.string().min(1).max(256).nullable(),

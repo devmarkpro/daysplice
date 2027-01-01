@@ -33,3 +33,17 @@
 .panel :is(button, input, textarea, summary, select):focus-visible { outline: var(--ds-focus-ring); }
 .panel dl { margin: 0; font-variant-numeric: tabular-nums; }
 .panel dd { margin: 0; font-weight: 600; }
+.inlineTitle {
+  composes: panel from "./AiData.module.css";
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  gap: var(--ds-space-2);
+  border-inline-start: var(--ds-space-1) solid var(--ds-accent-apricot);
+  background: var(--ds-soft-accent);
+  margin: 0 var(--ds-space-3) var(--ds-space-2);
+}
+.inlineTitle label { flex: 1 1 var(--ds-picker-compact); }
+.inlineTitle > * { min-width: 0; }

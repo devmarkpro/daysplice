@@ -305,6 +305,12 @@ Keep the exact time fields, quick adjustments and keyboard controls available as
 Alt and the arrow keys move the block, Alt with either bracket adjusts the start and Alt with minus or equals adjusts the end.
 Enter applies a keyboard change and Escape cancels it.
 
+## Title my day
+
+Keep **Title my day** beside the session count on Edited Day. Use a short suggestion row below each eligible header, with buttons outside its disclosure control.
+Put the summary and batch checkboxes in the review panel. The inline title and the panel share one edit so the person can switch between them.
+Mark stale items **Out of date** and keep dismissal available. Use the existing timeline Undo for the whole selection.
+
 ## Daily brief
 
 Open the Assistant from the Edited day total, where people already check the time they spent.

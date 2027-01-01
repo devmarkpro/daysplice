@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { DEFAULT_AI_PROVIDER_CATALOG_V1, aiProviderIdV1Schema } from "../../contracts/ai.ts";
 import type {
   AgentProposalOperationV1,
   AgentProposalRecordV1,
@@ -876,7 +877,7 @@ export function AgentApprovalsPanel({
                         <td>r{String(rev.revision)}</td>
                         <td>{rev.operation}</td>
                         <td>
-                          {rev.actorKind === "mcp-approved"
+                          {rev.sourceSuggestionId ? `Accepted AI suggestion (${sourceLabel(rev.sourceProvider)})` : rev.actorKind === "mcp-approved"
                             ? `MCP approved (${rev.actorTokenLabel ?? rev.actorTokenId ?? "token"})`
                             : "Daysplice UI"}
                         </td>
@@ -896,4 +897,8 @@ export function AgentApprovalsPanel({
       )}
     </section>
   );
+}
+function sourceLabel(id?: string) {
+  const provider = aiProviderIdV1Schema.safeParse(id);
+  return provider.success ? DEFAULT_AI_PROVIDER_CATALOG_V1[provider.data].label : id === "demo" ? "Demo provider" : "Local provider";
 }

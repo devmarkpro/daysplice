@@ -166,6 +166,7 @@ function mapApiErrorCodeToMcpCode(code: ApiErrorCodeV1): McpErrorCodeV1 {
     case "method-not-allowed":
       return "read-only-mode";
     case "packet-changed":
+    case "suggestion-stale":
     case "packet-expired":
       return "internal-error"; // UI-only errors are outside the MCP contract.
   }

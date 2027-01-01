@@ -49,6 +49,7 @@ import {
 } from "./activitywatch/index.ts";
 import { createAiService, type AiService } from "./ai/index.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../contracts/aiBrief.ts";
+import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH } from "../contracts/aiTitles.ts";
 import {
   createMcpTokenManager,
   createUiSessionManager,
@@ -264,6 +265,7 @@ function isAssetOrFilePathname(pathname: string): boolean {
 function getAllowedApiMethods(pathname: string): readonly string[] {
   if (pathname === AI_POLICY_ENDPOINT_PATH) return ["GET", "HEAD", "PUT"];
   if (pathname === AI_BRIEF_PATH || pathname === AI_GENERATE_BRIEF_PATH) return ["POST"];
+  if ([AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH].includes(pathname)) return ["POST"];
   if (pathname === AI_RUNS_ENDPOINT_PATH) return ["GET", "HEAD", "DELETE"];
   if (pathname === AI_PACKETS_PREVIEW_ENDPOINT_PATH || pathname === AI_PACKETS_VERIFY_ENDPOINT_PATH) return ["POST"];
   if (pathname === SESSION_ENDPOINT_PATH) {

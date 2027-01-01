@@ -4,6 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
 import { createAiStorage } from "./aiStorage.ts";
+import { createTitleStorage } from "./titleStorage.ts";
+import type { AiRunLedgerRecordV1 } from "../../contracts/aiPolicy.ts";
 import {
   MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
   type AgentProposalDomainV1,
@@ -342,6 +344,21 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       );
     `,
   },
+  {
+    version: 8,
+    name: "008_ai_suggestions",
+    sql: `
+      CREATE TABLE ai_suggestions (
+        id TEXT PRIMARY KEY, device_id TEXT NOT NULL, local_date TEXT NOT NULL,
+        kind TEXT NOT NULL, target_fingerprint TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'dismissed')),
+        suggestion_json TEXT NOT NULL CHECK (json_valid(suggestion_json))
+      );
+      CREATE INDEX idx_suggestions_scope ON ai_suggestions (device_id, local_date, kind);
+      ALTER TABLE revision_log ADD COLUMN source_suggestion_id TEXT;
+      ALTER TABLE revision_log ADD COLUMN source_provider TEXT;
+    `,
+  },
 ];
 
 function ensureOwnerOnlyDirectory(dirPath: string): void {
@@ -572,6 +589,8 @@ interface RawRuleRow {
 }
 
 interface RawRevisionRow {
+  readonly source_suggestion_id?: string | null;
+  readonly source_provider?: string | null;
   readonly revision: number;
   readonly operation: string;
   readonly device_id: string | null;
@@ -743,6 +762,8 @@ function mapRevisionSummaryFields(row: Omit<RawRevisionRow, "snapshot_json">): R
     createdAt: row.created_at,
     undoneByRevision: row.undone_by_revision === null ? null : Number(row.undone_by_revision),
     actorKind,
+    ...(row.source_suggestion_id ? { sourceSuggestionId: row.source_suggestion_id } : {}),
+    ...(row.source_provider ? { sourceProvider: row.source_provider } : {}),
     ...(row.actor_token_id !== undefined && row.actor_token_id !== null
       ? { actorTokenId: row.actor_token_id }
       : {}),
@@ -1054,6 +1075,7 @@ export async function createSqliteTimelineRepository(
   const listRevisionsStmt = db.prepare(`
     SELECT revision, operation, device_id, created_at, undone_by_revision,
            actor_kind, actor_token_id, actor_token_label, proposal_id, approved_at
+           ${schemaVersion >= 8 ? ", source_suggestion_id, source_provider" : ""}
     FROM revision_log
     ORDER BY revision DESC
     LIMIT ?
@@ -1338,6 +1360,10 @@ export async function createSqliteTimelineRepository(
         record.approvedAt ?? null,
         JSON.stringify(record.snapshot),
       );
+      if (record.sourceSuggestionId) {
+        db.prepare("UPDATE revision_log SET source_suggestion_id=?, source_provider=? WHERE revision=?")
+          .run(record.sourceSuggestionId, record.sourceProvider ?? null, record.revision);
+      }
     },
     findLatestUndoableRevision(): StoredRevisionRecord | undefined {
       const row = latestUndoableStmt.get() as RawRevisionRow | undefined;
@@ -1511,9 +1537,31 @@ export async function createSqliteTimelineRepository(
 
   let closed = false;
 
+  function insertRun(run: AiRunLedgerRecordV1) {
+    db.prepare("INSERT INTO ai_runs (id, created_at, metadata_json) VALUES (?, ?, ?)")
+      .run(run.id, run.createdAt, JSON.stringify(run));
+  }
+
   return {
     schemaVersion,
     lastPreMigrationBackupPath,
+    ...createTitleStorage(backend, runTransaction, {
+      insertRun,
+      read({ deviceId, date }) {
+        const rows = db.prepare(`SELECT s.suggestion_json, a.artifact_json FROM ai_suggestions s
+          JOIN ai_artifacts a ON a.device_id=s.device_id AND a.kind='session-summary:' || s.id
+            AND a.range_start=json_extract(s.suggestion_json, '$.start') AND a.range_end=json_extract(s.suggestion_json, '$.end')
+            AND a.basis='edited' WHERE s.device_id=? AND s.local_date=? AND s.kind='session-title' ORDER BY s.rowid`).all(deviceId, date);
+        return rows.map((r) => ({ ...JSON.parse(String(r["suggestion_json"])), ...JSON.parse(String(r["artifact_json"])) }));
+      },
+      write({ summary, ...row }) {
+        db.prepare(`INSERT INTO ai_suggestions VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET status=excluded.status, suggestion_json=excluded.suggestion_json`)
+          .run(row.id, row.deviceId, row.date, row.kind, row.targetFingerprint, row.status, JSON.stringify(row));
+        db.prepare(`INSERT INTO ai_artifacts VALUES (?, ?, ?, 'edited', ?, ?) ON CONFLICT DO NOTHING`)
+          .run(row.deviceId, row.start, row.end, `session-summary:${row.id}`, JSON.stringify({ summary }));
+      },
+    }, now),
     ...createAiStorage({
       getBrief({ deviceId, rangeStart, rangeEnd }) {
         const row = db.prepare(`SELECT artifact_json FROM ai_artifacts WHERE device_id=? AND range_start=?
@@ -1533,10 +1581,7 @@ export async function createSqliteTimelineRepository(
           ON CONFLICT(singleton) DO UPDATE SET policy_revision=excluded.policy_revision,
             policy_json=excluded.policy_json`).run(policy.policyRevision, JSON.stringify(policy));
       },
-      insert(run) {
-        db.prepare("INSERT INTO ai_runs (id, created_at, metadata_json) VALUES (?, ?, ?)")
-          .run(run.id, run.createdAt, JSON.stringify(run));
-      },
+      insert: insertRun,
       recent(limit) {
         const rows = db.prepare(`SELECT metadata_json, count(*) OVER () AS total
           FROM ai_runs ORDER BY created_at DESC, id DESC LIMIT ?`).all(limit);

@@ -1,4 +1,7 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { z } from "zod";
+import type { AiRunLedgerRecordV1, AiRunErrorV1, VerifyAiPacketRequestV1 } from "../../contracts/index.ts";
+import type { TimelineStorageRepository } from "../storage/index.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, aiBriefV1Schema, generateBriefV1Schema } from "../../contracts/aiBrief.ts";
 import type { AiPacketPreviewRequestV1 } from "../../contracts/aiPolicy.ts";
 import { validateBrief } from "../../domain/aiGrounding.ts";
@@ -11,12 +14,11 @@ import { createAiRunError } from "../ai/index.ts";
 import type { AiPolicyRouteOptions } from "./aiPolicy.ts";
 import { createResponseAbortSignal, sendInvalidRequest } from "./routeHelpers.ts";
 
-type Rebuild = (query: AiPacketPreviewRequestV1, reply: FastifyReply) => Promise<(PacketProjection & { assertCurrent(): void }) | null>;
+export type Rebuild = (query: AiPacketPreviewRequestV1, reply: FastifyReply) => Promise<(PacketProjection & { assertCurrent(): void }) | null>;
 
 // Registered only inside the UI-session and CSRF protected AI plugin.
 export function registerBriefRoutes(api: FastifyInstance, options: AiPolicyRouteOptions, previews: AiPacketPreviewStore, rebuild: Rebuild) {
   const settings = () => options.aiService.getAiConfig().settings;
-  const now = () => options.now().getTime();
   api.post(AI_BRIEF_PATH, async (request, reply) => {
     const parsed = aiBriefScopeV1Schema.safeParse(request.body);
     if (!parsed.success) return sendInvalidRequest(reply, "Choose a device and day.");
@@ -30,16 +32,42 @@ export function registerBriefRoutes(api: FastifyInstance, options: AiPolicyRoute
   api.post(AI_GENERATE_BRIEF_PATH, async (request, reply) => {
     const parsed = generateBriefV1Schema.safeParse(request.body);
     if (!parsed.success) return sendInvalidRequest(reply, "Check the preview and writing preferences.");
+    const { approval, style } = parsed.data;
+    return runApproved(request, reply, options, previews, rebuild, approval, {
+      check: (query) => verifyBriefScope(query, parsed.data),
+      schema: (source) => aiBriefV1Schema.refine((data) => validateBrief(data, source.preview.packet) !== null),
+      jsonSchemaString: briefJsonSchema,
+      prompt: (source, repair) => briefPrompt(source.preview.packet, style, repair),
+      save(repo, source, data, run) {
+        const artifact = makeBrief(source, data, run);
+        repo.saveBrief(source.key, artifact, run);
+        return savedBrief(artifact, source, true);
+      },
+      fail: (repo, source, error) => savedBrief(repo.getBrief(source.key), source, true, error),
+    });
+  });
+}
+
+export async function runApproved<T, R>(request: FastifyRequest, reply: FastifyReply, options: AiPolicyRouteOptions,
+  previews: AiPacketPreviewStore, rebuild: Rebuild, approval: VerifyAiPacketRequestV1, feature: {
+    check(query: AiPacketPreviewRequestV1): void;
+    schema(source: PacketProjection): z.ZodType<T>;
+    jsonSchemaString: string;
+    prompt(source: PacketProjection, repair: boolean): string;
+    save(repo: TimelineStorageRepository, source: PacketProjection, data: T, run: AiRunLedgerRecordV1): R;
+    fail(repo: TimelineStorageRepository, source: PacketProjection, error: AiRunErrorV1 | null): R;
+  }) {
+    const now = () => options.now().getTime();
+    const settings = () => options.aiService.getAiConfig().settings;
     const session = options.uiSessions.getSessionFromRequest(request);
     if (!session) throw new AiPolicyConflict("packet-expired");
-    const { approval, style } = parsed.data;
     const binding = previews.consume(session.sessionId, approval, now());
-    verifyBriefScope(binding.query, parsed.data);
+    feature.check(binding.query);
     const { signal, cleanup } = createResponseAbortSignal(reply);
     try {
       const source = await rebuild(binding.query, reply);
       if (!source) return reply;
-      const { preview, key } = source;
+      const { preview } = source;
       const { providerId, model, packet } = preview;
       if (!providerId || providerId === "demo" || !model || !settings().enabled) {
         return sendInvalidRequest(reply, "Enable a provider in Settings → AI & MCP.");
@@ -56,11 +84,11 @@ export function registerBriefRoutes(api: FastifyInstance, options: AiPolicyRoute
       };
       beforeSend();
       if (approval.remember !== preview.rememberedApprovalActive) repo.rememberAiPreview(preview, approval.remember);
-      const outputSchema = aiBriefV1Schema.refine((data) => validateBrief(data, packet) !== null);
+      const outputSchema = feature.schema(source);
       for (const repair of [false, true]) {
         beforeSend();
         const result = await options.aiService.runStructured({ providerId, model, signal, beforeSend,
-          priority: "interactive", outputSchema, jsonSchemaString: briefJsonSchema, promptText: briefPrompt(packet, style, repair) });
+          priority: "interactive", outputSchema, jsonSchemaString: feature.jsonSchemaString, promptText: feature.prompt(source, repair) });
         const { runId, providerVersion, effort, latencyMs, completedAt } = result.envelope;
         const outputHash = result.ok ? await digestJson(result.data) : null;
         const error = signal.aborted ? createAiRunError("cancelled", providerId) : result.ok ? null : result.error;
@@ -68,15 +96,12 @@ export function registerBriefRoutes(api: FastifyInstance, options: AiPolicyRoute
           outputHash: error ? null : outputHash, errorCode: error?.code ?? null,
           status: !error ? "ok" : error.code === "cancelled" ? "cancelled" : "error" });
         if (result.ok && !error) {
-          const artifact = makeBrief(source, result.data, run);
           try { source.assertCurrent(); } catch (cause) { repo.recordAiRun(run); throw cause; }
-          repo.saveBrief(key, artifact, run);
-          return savedBrief(artifact, source, true);
+          return feature.save(repo, source, result.data, run);
         }
         repo.recordAiRun(run);
-        if (error?.code !== "invalid-output" || repair) return savedBrief(repo.getBrief(key), source, true, error);
+        if (error?.code !== "invalid-output" || repair) return feature.fail(repo, source, error);
       }
-      throw new Error("Unexpected brief retry state.");
+      throw new Error("Unexpected AI retry state.");
     } finally { cleanup(); }
-  });
 }

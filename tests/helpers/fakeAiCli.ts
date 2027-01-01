@@ -8,6 +8,7 @@ export type FakeAiCliScenario =
   | "slow"
   | "brief-repair"
   | "brief-invalid"
+  | "session-titles"
   | "hang"
   | "crash"
   | "garbage"
@@ -275,6 +276,13 @@ function emitProviderToolUse() {
       const message = "The selected model is not supported when using this account. " + CFG.secretSentinel;
       process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message } }) + "\\n");
       process.exitCode = 1;
+      break;
+    }
+    case "session-titles": {
+      const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
+      emitProviderSuccess({ suggestions: packet.sessions.map((s) => ({
+        handle: s.handle, title: "Review design notes", summary: "Worked for {" + s.durationFactId + "} on the draft."
+      })) });
       break;
     }
     case "brief-invalid":

@@ -147,6 +147,9 @@ interface MutationCallbacks {
 
 export interface DayReviewController {
   readonly aiData: {
+    readTitles: (scope: Parameters<DayspliceClient["readTitles"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readTitles"]>;
+    generateTitles: (input: Parameters<DayspliceClient["generateTitles"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateTitles"]>;
+    reviewTitles: (input: Parameters<DayspliceClient["reviewTitles"]>[0]) => ReturnType<DayspliceClient["reviewTitles"]>;
     readBrief: (scope: Parameters<DayspliceClient["readBrief"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readBrief"]>;
     generateBrief: (input: Parameters<DayspliceClient["generateBrief"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateBrief"]>;
     load: DayspliceClient["getAiPolicy"];
@@ -1752,6 +1755,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
   const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+    readTitles: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readTitles(scope, csrf, signal), signal),
+    generateTitles: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateTitles(input, csrf, signal), signal),
+    async reviewTitles(input) {
+      setIsMutating(true);
+      try {
+        const result = await runWithCsrfRetry((csrf) => activeClient.reviewTitles(input, csrf));
+        if (input.action === "approve") {
+          announce(`Accepted ${result.changed} session ${result.changed === 1 ? "title" : "titles"}. Undo restores the previous labels.`);
+          setMutationRefresh((n) => n + 1);
+        }
+        return result;
+      } finally { setIsMutating(false); }
+    },
     readBrief: (input, signal) => runWithCsrfRetry((csrf) => activeClient.readBrief(input, csrf, signal), signal),
     generateBrief: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateBrief(input, csrf, signal), signal),
     load: (signal) => runWithCsrfRetry(() => activeClient.getAiPolicy(signal), signal),
@@ -1765,7 +1781,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     verify: (input) => runWithCsrfRetry((csrf) => activeClient.verifyAiPacket(input, csrf)),
     history: (signal) => runWithCsrfRetry(() => activeClient.getAiRuns(signal), signal),
     forget: () => runWithCsrfRetry((csrf) => activeClient.clearAiRuns(csrf)),
-  }), [activeClient, preferred, selectedDeviceId, runWithCsrfRetry]);
+  }), [activeClient, preferred, selectedDeviceId, runWithCsrfRetry, announce]);
 
   const previewRules = useCallback(
     (request: PreviewRulesRequestV1, signal?: AbortSignal): Promise<RulesPreviewResponseV1> =>

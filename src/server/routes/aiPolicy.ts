@@ -8,6 +8,7 @@ import { MAX_REPORT_RANGE_MS } from "../../domain/index.ts";
 import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, timelineQuery } from "../../shared/aiPolicy.ts";
 import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import { registerBriefRoutes } from "./aiBrief.ts";
+import { registerTitleRoutes } from "./aiTitles.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { AiService } from "../ai/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
@@ -43,17 +44,21 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     const id = settings.activeProvider;
     const basis = query.basis ?? "edited";
     const { projects, categories, workBlocks } = read.deviceState;
+    const scope = query.feature === "session-titles" && query.date ? { deviceId: query.deviceId, date: query.date } : null;
+    const titles = () => scope ? options.getRepositoryForRead()?.listTitles(scope) ?? [] : [];
+    const snapshot = titles();
     const result = await projectTimelinePacket({
       policy, query: { ...query, basis }, reportingTimeZone: options.reportingTimeZone,
       edited: read.edited, rules: options.getRepositoryForRead()?.listRules().rules ?? [],
       providerId: id, model: id ? settings.providers[id].model : null, now: now(),
-      projects, categories, workBlocks,
+      projects, categories, workBlocks, titles: snapshot,
+      incomplete: [...read.evidence.incompleteRanges, ...(read.evidence.webIncompleteRanges ?? [])],
       hiddenStrings: [...options.aiHiddenStrings, read.deviceId, read.evidence.device.hostname],
     });
     const assertCurrent = () => {
       const latest = options.aiService.getAiConfig().settings;
       if (latest.activeProvider !== id || (id && latest.providers[id].model !== result.preview.model) ||
-        current().policyRevision !== policy.policyRevision ||
+        current().policyRevision !== policy.policyRevision || (scope && JSON.stringify(titles()) !== JSON.stringify(snapshot)) ||
         (options.getRepositoryForRead()?.getState().currentRevision ?? 0) !== read.deviceState.revision) {
         throw new AiPolicyConflict("packet-changed");
       }
@@ -81,6 +86,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       return reply.code(409).send({ contractVersion: CONTRACT_VERSION, code: error.code, message: error.message });
     });
     registerBriefRoutes(api, options, previews, rebuild);
+    registerTitleRoutes(api, options, previews, rebuild);
     api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));
     api.put(AI_POLICY_ENDPOINT_PATH, async (request, reply) => {
       const parsed = putAiDisclosurePolicyRequestV1Schema.safeParse(request.body);

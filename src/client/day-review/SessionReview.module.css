@@ -316,6 +316,13 @@
 }
 @media (max-width: 620px) {
   .heading { padding-block: var(--ds-space-1); }
+  .heading:has(> button[aria-controls="title-review"]) { padding-block: 0; }
+  .heading > button[aria-controls="title-review"] { position: relative; }
+  .heading > button[aria-controls="title-review"]::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--ds-space-1) - 1px) 0;
+  }
   .icon {
     display: none;
   }

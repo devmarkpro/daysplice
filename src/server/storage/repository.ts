@@ -1,4 +1,5 @@
 import type { BriefArtifactV1, BriefKey } from "../../contracts/aiBrief.ts";
+import type { AiTitleStorage } from "./titleStorage.ts";
 import type {
   AiDisclosurePolicyV1, AiPolicyResponseV1, AiPacketPreviewResponseV1, AiRunLedgerRecordV1,
   AiRunsListResponseV1, PutAiDisclosurePolicyRequestV1,
@@ -479,7 +480,7 @@ export interface AiStorage {
   clearAiRuns(): number;
 }
 
-export interface TimelineStorageRepository extends AiStorage {
+export interface TimelineStorageRepository extends AiStorage, AiTitleStorage {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
   listOrganization(): OrganizationState;
   listRules(): RulesState;
