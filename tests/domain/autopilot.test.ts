@@ -5,6 +5,9 @@ import output from "../../fixtures/contracts/autopilot-organize.v1.json";
 import preview from "../../fixtures/contracts/ai-packet-preview.v1.json";
 import { autopilotRunSchema, autopilotSettingsSchema, organizeSchema } from "../../src/contracts/autopilot.ts";
 import { aiPacketV1Schema } from "../../src/contracts/aiPolicy.ts";
+import { reconstructEditedTimeline, reconstructObservedTimeline } from "../../src/domain/index.ts";
+import { projectTimelinePacket } from "../../src/shared/aiTimeline.ts";
+import { defaultAiPolicy } from "../../src/shared/aiPolicy.ts";
 import { budgetBlock, filterActions, mustPause, nextNightly, supportedRule } from "../../src/domain/autopilot.ts";
 
 const run = autopilotRunSchema.parse(raw);
@@ -13,6 +16,27 @@ if (!prefs) throw new Error("Missing test preferences");
 const sample = organizeSchema.parse(output);
 const packet = aiPacketV1Schema.parse({ ...preview.packet, feature: "autopilot", catalog: [{ id: "p1", name: "Design" }],
   sessions: [{ ...preview.packet.sessions[0], project: null, unassigned: ["project"] }] });
+
+it("allows classification on a completed labeled block without disclosing or replacing its label", async () => {
+  const start = "2026-03-09T08:00:00.000Z";
+  const end = "2026-03-09T08:30:00.000Z";
+  const deviceId = "test";
+  const reportingTimeZone = "UTC";
+  const workBlocks = [{ deviceId, start, end, id: "blk-written", label: "Previous generated label", note: "Not shared", hidden: false,
+    projectMode: "inherit" as const, projectId: null, categoryMode: "inherit" as const, categoryId: null, createdAt: start, updatedAt: start, evidenceFingerprint: null }];
+  const observed = reconstructObservedTimeline({ query: { kind: "half-open-range", deviceId, start, end, reportingTimeZone },
+    windowEvents: [{ deviceId, start, end, app: "Editor", title: "Document", eventId: "1", bucketId: "window" }],
+    idleEvents: [{ deviceId, start, end, status: "not-afk", eventId: "2", bucketId: "afk" }] });
+  const edited = reconstructEditedTimeline({ deviceId, observed, workBlocks, entries: [], hiddenSpans: [] });
+  const project = (ms: number) => projectTimelinePacket({ edited, reportingTimeZone, workBlocks, projects: [], categories: [], rules: [],
+    policy: defaultAiPolicy(), hiddenStrings: [], providerId: "claude", model: "default", now: Date.parse(end) + ms,
+    query: { feature: "autopilot", deviceId, date: "2026-03-09", expectedRevision: 1 } });
+  expect((await project(1199999)).preview.packet.sessions).toHaveLength(0);
+  const source = await project(1200000);
+  expect(source.targets).toEqual([]);
+  expect(source.preview.packet.sessions[0]).toMatchObject({ canTitle: false, unassigned: ["project", "category"] });
+  expect(JSON.stringify(source.preview.packet)).not.toMatch(/Previous generated label|Not shared/);
+});
 
 it("uses the next real wall minute in a gap and fires just once during a repeated hour", () => {
   const next = (now: string, at: string) => new Date(nextNightly(Date.parse(now), "America/New_York", at)).toISOString();

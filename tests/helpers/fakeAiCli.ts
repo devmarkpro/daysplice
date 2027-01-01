@@ -291,7 +291,7 @@ function emitProviderToolUse() {
         const packet = JSON.parse(stdin.trim().split("\\n").at(-1));
         if (stdin.includes("Synthetic private title") || stdin.includes("Review design notes")) throw new Error("Unexpected disclosure");
         const anomaly = fs.existsSync(__filename + ".anomaly");
-        emitProviderSuccess({ titles: packet.sessions.map((s) => ({ handle: anomaly ? "unknown" : s.handle, title: "Review design notes" })), assignments: [], rules: [] });
+        emitProviderSuccess({ titles: packet.sessions.filter((s) => s.canTitle).map((s) => ({ handle: anomaly ? "unknown" : s.handle, title: "Review design notes" })), assignments: [], rules: [] });
       }
       break;
     }

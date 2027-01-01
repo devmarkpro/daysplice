@@ -1026,7 +1026,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
             pendingRun.plan.run.date !== date) throw new AiPolicyConflict("packet-changed");
       } else {
         const { packet, packetHash } = source.preview;
-        const titles = prefs.actions.titles ? packet.sessions.slice(0, 5).map(({ handle }) => ({ handle, title: "Review design notes" })) : [];
+        const titles = prefs.actions.titles ? packet.sessions.filter((s) => s.canTitle).slice(0, 5).map(({ handle }) => ({ handle, title: "Review design notes" })) : [];
         const choice = packet.catalog?.find((c) => c.id.startsWith("c"))?.id;
         const assignments = choice && prefs.actions.assignments ? packet.sessions.filter((s) => s.unassigned?.includes("category")).slice(0, 2).map(({ handle }) => ({ handle, choice })) : [];
         const initial = newRun(prefs, "manual", date, packetHash, nextDemoNowIso());

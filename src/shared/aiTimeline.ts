@@ -36,12 +36,14 @@ export async function projectTimelinePacket(input: TimelineInput) {
   const titleTargets = new Map<string, TitleTarget>();
   if ((feature === "session-titles" || feature === "autopilot") && query.date && basis === "edited") {
     const ignored = new Set(input.titles?.filter((s) => s.status !== "accepted").map((s) => s.targetFingerprint));
-    for (const { identity, ...details } of titleCandidates(edited, workBlocks, query.date)) {
-      if (feature === "autopilot" && Date.parse(details.end) > input.now - 20 * 60_000) continue;
+    for (const { identity, ...details } of titleCandidates(edited, workBlocks, query.date, feature === "autopilot")) {
+      const block = details.workBlockId ? workBlocks.find((b) => b.id === details.workBlockId) : undefined;
+      if (feature === "autopilot" && Date.parse(block?.end ?? details.end) > input.now - 20 * 60_000) continue;
       if (input.incomplete?.some((r) => Date.parse(r.start) < Date.parse(details.end) && Date.parse(r.end) > Date.parse(details.start))) continue;
       const targetFingerprint = await digestJson([key.deviceId, identity, policy.policyRevision]);
       const target = { ...details, targetFingerprint };
-      targets.push(target);
+      // Existing labels exclude only the title action. An unassigned field may still qualify.
+      if (!block?.label.trim()) targets.push(target);
       if (!ignored.has(targetFingerprint)) titleTargets.set(target.start, target);
     }
   }

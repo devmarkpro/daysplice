@@ -82,7 +82,7 @@ export function filterActions(output: OrganizeOutput, packet: AiPacketV1, prefs:
   const seen = new Set<string>();
   const titles = output.titles.filter(({ handle, title }) => {
     const s = sessions.get(handle);
-    if (!prefs.actions.titles || !s || s.kind === "manual-entry" || seen.has(handle) ||
+    if (!prefs.actions.titles || !s || s.canTitle === false || s.kind === "manual-entry" || seen.has(handle) ||
       !groundedText(title, [...s.tools.map((t) => t.name), ...(s.sanitizedTitles ?? [])], new Set())) return false;
     seen.add(handle);
     return true;

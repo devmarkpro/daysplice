@@ -262,6 +262,7 @@ export const aiPacketSessionV1Schema = z.strictObject({
   rulePatterns: z.array(z.string().min(1).max(256)).optional(),
   unassigned: z.array(z.enum(["project", "category"])).optional(),
   manualExample: z.boolean().optional(),
+  canTitle: z.boolean().optional(),
 });
 export type AiPacketSessionV1 = z.infer<typeof aiPacketSessionV1Schema>;
 
