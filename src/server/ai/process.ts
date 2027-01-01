@@ -319,9 +319,11 @@ function isPosixProcessGroupAlive(pid: number): boolean {
 }
 
 function killWindowsProcessTree(pid: number, force: boolean): void {
+  const systemRoot = process.env["SYSTEMROOT"] ?? "C:\\Windows";
+  const taskkillPath = path.win32.join(systemRoot, "System32", "taskkill.exe");
   const args = force ? ["/PID", String(pid), "/T", "/F"] : ["/PID", String(pid), "/T"];
   try {
-    const killer = spawn("taskkill", args, {
+    const killer = spawn(taskkillPath, args, {
       shell: false,
       windowsHide: true,
       stdio: "ignore",

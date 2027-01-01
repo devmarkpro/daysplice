@@ -45,12 +45,20 @@ export function extractStructuredJson(
     // Allow a single strictly fenced ```json ... ``` response with no surrounding text
   }
 
-  const fencedMatch = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
-  if (fencedMatch?.[1] !== undefined) {
-    try {
-      return { ok: true, value: JSON.parse(fencedMatch[1].trim()) };
-    } catch {
-      return { ok: false };
+  if (trimmed.startsWith("```") && trimmed.endsWith("```")) {
+    const firstNewline = trimmed.indexOf("\n");
+    if (firstNewline > 0) {
+      const openingFence = trimmed.slice(0, firstNewline).trim().toLowerCase();
+      if (openingFence === "```" || openingFence === "```json") {
+        const innerWithClosing = trimmed.slice(firstNewline + 1, -3);
+        if (innerWithClosing.endsWith("\n")) {
+          try {
+            return { ok: true, value: JSON.parse(innerWithClosing.trim()) };
+          } catch {
+            return { ok: false };
+          }
+        }
+      }
     }
   }
 
