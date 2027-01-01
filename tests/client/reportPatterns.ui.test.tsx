@@ -123,7 +123,7 @@ function createPatternsTransport() {
 
 describe("CategoryDistributionRing and WeeklyCategoryHeatmap UI (#18)", () => {
   it("renders ranked category legend with expandable Other, switches heatmap 60m/30m bins, explains mixed & unknown cells in accessible table, and restores bin state on Back to report", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#all");
     render(<App client={createDayspliceClient(createPatternsTransport())} />);
 
     const distSection = await screen.findByTestId("category-distribution-section");

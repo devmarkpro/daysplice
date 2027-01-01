@@ -14,6 +14,11 @@ Existing `?view=` bookmarks still work.
 ## Explore reports
 
 Open `/demo/reports` to explore sample activity without connecting to ActivityWatch.
+Reports starts with one question at a time.
+Choose a section such as **Focus** or **Tools**, or use **All sections** to compare charts on the same page.
+A link such as `/demo/reports/week/2026-03-09#focus` opens that section directly.
+On a phone, open **Presets, granularity and export** in Custom for shortcuts and CSV downloads.
+
 Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
 The demo has one week of data, so the comparison offers a three-day example within that week.
 In **Edited**, choose **Edit** in the Week inspector or beside a supporting interval in Reports to make a correction without leaving your view.

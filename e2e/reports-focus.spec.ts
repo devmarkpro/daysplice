@@ -47,6 +47,7 @@ test("focus heatmap, daily comparison lines, user-defined labels/thresholds, cou
       ]);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Focus", exact: true }).click();
       const focusSection = page.getByTestId("focus-analysis-section");
       await expect(focusSection).toBeVisible();
 
@@ -152,6 +153,7 @@ test("high-score transition and mixed-category markers are readable in either th
       };
     });
     await page.getByRole("button", { name: "Reports", exact: true }).click();
+    await page.getByRole("button", { name: "All sections", exact: true }).click();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       for (const chart of ["focus-heatmap-canvas", "weekly-category-heatmap-canvas"]) {

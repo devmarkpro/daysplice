@@ -70,6 +70,7 @@ test("Sankey flow diagram end-to-end: range -> category -> tool flows, legible p
       expect(entryRes.status()).toBe(201);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("button", { name: "All sections", exact: true }).click();
       const sankeySection = page.getByRole("region", {
         name: "How did time divide across categories and tools?",
       });

@@ -86,7 +86,7 @@ function createTreemapTransport(options?: { readonly empty?: boolean }) {
 
 describe("CategoryTreemapSection UI (#20)", () => {
   it("renders nested category totals, handles repeated apps & Unattributed manual entries, expands grouped tiny tiles into a sorted list, supports keyboard drill-down, and restores state on Back to report", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#treemap");
     render(<App client={createDayspliceClient(createTreemapTransport())} />);
 
     const treemapSection = await screen.findByTestId("category-treemap-section");
@@ -151,7 +151,7 @@ describe("CategoryTreemapSection UI (#20)", () => {
   });
 
   it("renders an explicit empty state when the filtered report has zero active intervals", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#treemap");
     render(<App client={createDayspliceClient(createTreemapTransport({ empty: true }))} />);
 
     const treemapSection = await screen.findByTestId("category-treemap-section");

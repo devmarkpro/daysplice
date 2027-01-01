@@ -80,7 +80,7 @@ function createFocusTransport() {
 
 describe("FocusAnalysisSection UI (#19)", () => {
   it("exposes user-defined labels, thresholds, category roles & counting examples, inspects counted transitions, separates empty vs missing days, and restores custom settings on Back to report", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#focus");
     render(<App client={createDayspliceClient(createFocusTransport())} />);
 
     const focusSection = await screen.findByTestId("focus-analysis-section");

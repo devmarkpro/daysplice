@@ -154,6 +154,7 @@ export function CustomRangeControlsPanel({
   onChangeDisplayMode,
   onOpenReportsRange,
 }: CustomRangeControlsPanelProps) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [csvNotice, setCsvNotice] = useState<{
     readonly rollupRef: RollupSummaryResponseV1;
     readonly granularity: RollupGranularityV1;
@@ -338,6 +339,10 @@ export function CustomRangeControlsPanel({
         />
       </div>
 
+      <button type="button" className={`${baseStyles.compactButton} ${styles.optionsToggle}`}
+        aria-expanded={optionsOpen} onClick={() => setOptionsOpen(!optionsOpen)}>
+        Presets, granularity and export
+      </button>
       <div className={styles.presetRow}>
         <div className={styles.presetGroup} role="group" aria-label="Custom range presets">
           {presets.map((preset) => {

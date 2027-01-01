@@ -102,6 +102,7 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
 
       // 2) Switch to Reports via shared Calendar range switcher
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Breakdown", exact: true }).click();
       const workspace = page.getByTestId("reports-workspace");
       await expect(workspace).toBeVisible();
 
@@ -168,6 +169,7 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
       await expect(page.getByTestId("reports-workspace")).toBeVisible();
       await expect(page.getByLabel("Filter by project")).toHaveValue(atlasProjectId);
       await expect(page.getByTestId("report-drilldown-panel")).toContainText("Planning call");
+      await expect(page).toHaveURL(/#breakdown$/);
 
       // 6) Max range enforcement (>14 days rejected clearly)
       await page.getByRole("button", { name: "Custom range" }).click();

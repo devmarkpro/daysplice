@@ -34,6 +34,7 @@ test("read ordered days, open intervals and compare scored bins using only synth
       .first()
       .press("Enter");
     await expect(area.getByRole("table", { name: "Focus rhythm intervals" })).toBeVisible();
+    await page.getByRole("button", { name: "All sections" }).click();
     await page.getByRole("group", { name: "Focus heatmap bin size" }).getByText("30m bins").click();
     await expect(area.getByRole("table", { name: "Focus rhythm intervals" })).toHaveCount(0);
     await button("Compare periods").click();
@@ -124,6 +125,7 @@ test("failed prior reads leave current totals usable and retry with the same bas
     const area = page.getByRole("region", { name: "Time insights" });
     await expect(area).toBeVisible();
     expect(queries).toHaveLength(1);
+    await page.getByRole("button", { name: "All sections" }).click();
     await area.getByRole("button", { name: "Compare periods" }).click();
     await expect(area.getByRole("alert")).toBeVisible();
     await expect(page.getByTestId("weekly-category-heatmap-section")).toBeVisible();

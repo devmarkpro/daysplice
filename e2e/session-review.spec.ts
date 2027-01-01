@@ -67,6 +67,7 @@ test("treemap tiles remember separate pages even on the same date", async ({ pag
     const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
     try {
       await page.goto(`${server.baseUrl}/reports/week/2026-03-09?device=work-mac`);
+      await page.getByRole("link", { name: "Tools", exact: true }).click();
       const section = page.getByTestId("category-treemap-section");
       await section.getByRole("button", { name: "Show treemap table" }).click();
       const tree = section.getByRole("table", {
@@ -127,6 +128,11 @@ test("unscored days keep coverage in the tooltip and readable capture times", as
       await expect(detail).toContainText("09:00 – 09:29:59");
       await expect(detail).toContainText("09:29:59.655 – 09:29:59.855");
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Distribution", exact: true }).click();
+      await page.getByRole("button", { name: "View apps and sites" }).press("Enter");
+      await expect(page.getByRole("tab", { name: "Apps & sites" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByTestId("report-breakdown-table")).toContainText("Studio");
+      await page.getByRole("link", { name: "Focus", exact: true }).click();
       const chart = page.getByTestId("daily-focus-lines-canvas");
       await expect(chart.locator("canvas").first()).toBeVisible();
       await chart.hover({ position: { x: 70, y: 80 } });
@@ -183,6 +189,7 @@ test("busy days and weeks start with a bounded overview and keep exact evidence"
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await button("Reports").click();
       await expect(page.getByLabel("Color ribbons by")).toHaveValue("tool");
+      await button("All sections").click();
       await expect(page.getByTestId("focus-overall-score")).not.toContainText("100/100");
       await button("Mon, Mar 9").first().click();
       const table = page.getByRole("table", { name: "Day ribbon intervals" });
@@ -395,6 +402,7 @@ test("the current scale and report grouping survive edits that cross the default
       await expect(panel).toHaveCount(0);
       await expect(page.getByRole("table", { name: "Day ribbon intervals" })).toContainText("Research");
       await expect(page.getByLabel("Color ribbons by")).toHaveValue("tool");
+      await page.getByRole("link", { name: "Breakdown" }).click();
       await expect(page.getByRole("tab", { name: "Apps & sites" })).toHaveAttribute(
         "aria-selected",
         "true",

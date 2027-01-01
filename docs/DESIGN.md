@@ -254,7 +254,14 @@ The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 
 
 ## Reports
 
-Use the section links below the totals to jump to insights, distribution, weekly patterns, focus, tools, time flow or the breakdown.
+Start with day ribbons and mount only the selected question unless the person chooses **All sections**.
+Keep the seven existing section fragments and use `#all` for the combined report.
+Choosing a question replaces the current fragment without adding a history entry.
+Preserve the section with the table and interval selections when returning from Day.
+When all the time is unassigned, offer the apps and sites breakdown from Distribution.
+
+On phones, put active time and incomplete coverage notices first and move secondary metrics below the primary content.
+Keep the Custom dates visible and put presets, granularity and export behind one labeled control.
 Keep the desktop header available so changing appearance doesn't require scrolling away from a chart.
 
 **Insights** answers three questions about the selected device, filters and basis.
@@ -276,7 +283,9 @@ The [examples](images/report-insights.webp) use the sample rules in `/demo`, not
   The paired bars show recorded duration and the lines show how those durations accumulated through each period.
   No recorded history means no comparison, and a zero baseline has no percentage change.
 
-Start with the selected range and total, then a distribution and a weekly pattern. Give dense treemaps and flow diagrams a full-width view. Let people switch views while keeping filters. Each chart needs a question, units, a readable legend, a keyboard-accessible detail view, a table alternative and a route to the underlying intervals.
+Give dense treemaps and flow diagrams a full-width view.
+Let people switch views while keeping filters.
+Each chart needs a question, units, a readable legend, a keyboard-accessible detail view, a table alternative and a route to the underlying intervals.
 
 - Show duration alongside percentages. Compute before rounding. Explain “Other” and allow expansion. For flows, every parent total must reconcile with its children.
 - Keep day order, time scale and timezone aligned across heatmaps. Explain the bin size and any mixed-category cell. A tooltip should include its range, category breakdown and coverage.

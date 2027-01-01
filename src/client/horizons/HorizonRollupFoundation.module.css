@@ -917,3 +917,10 @@
     filter: none;
   }
 }
+
+@media (max-width: 760px) {
+  .workspace { gap: var(--ds-space-3); }
+  .summaryGrid { display: contents; }
+  .summaryGrid > .summaryCard:not(.summaryCardPrimary) { order: 1; }
+  .summaryCardPrimary { padding: var(--ds-space-3); }
+}
