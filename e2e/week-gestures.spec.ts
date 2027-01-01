@@ -40,10 +40,12 @@ test("weekly cross-date move and midnight resize: drag between columns, resize a
       await expect(page.getByTestId("entry-editor-panel")).toHaveCount(0);
 
       // 2. Drag Roadmap sync horizontally from Monday column into Tuesday column (exact 15m duration preserved!)
+      // The editor can close before the refreshed week has replaced the previous grid.
+      await expect(page.getByRole("button", { name: /Mon, Mar 9 23:30 – 23:55, Nightly check/ })).toBeVisible();
       const monSync = page.getByRole("button", {
         name: /Mon, Mar 9 09:15 – 09:30, Roadmap sync/,
       });
-      await monSync.scrollIntoViewIfNeeded();
+      await monSync.hover();
       const monBox = await monSync.boundingBox();
       const tueHeaderBox = await page.getByTestId("week-col-header-2026-03-10").boundingBox();
       expect(monBox).not.toBeNull();
@@ -89,6 +91,7 @@ test("weekly cross-date move and midnight resize: drag between columns, resize a
       const tueSyncBottomHandle = tueSync
         .locator("..")
         .locator('[data-gesture-handle="resize-end"]');
+      await tueSyncBottomHandle.hover();
       const syncHandleBox = await tueSyncBottomHandle.boundingBox();
       const box1000 = await tick1000.boundingBox();
       expect(syncHandleBox).not.toBeNull();

@@ -200,7 +200,7 @@ describe("Yearly view 4-quarter overview, 12-month stacked trend, calendar-week 
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("2024");
     });
-    expect(screen.getByTestId("year-leap-chip")).toHaveTextContent("366-day leap year");
+    expect(await screen.findByTestId("year-leap-chip")).toHaveTextContent("366-day leap year");
     expect(
       screen.getByRole("button", { name: /^Thursday, February 29, 2024:/ }),
     ).toBeInTheDocument();
