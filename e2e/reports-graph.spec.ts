@@ -168,20 +168,23 @@ test.describe("Reports graph (#123)", () => {
           await section.getByLabel("Minimum switches per line").selectOption("3");
           await section.getByRole("button", { name: "Only linked tools" }).click();
           await expect(section.getByTestId("graph-hidden-note")).toContainText("lines are hidden");
+          await section.getByRole("button", { name: "Only linked tools" }).click();
+          await section.getByLabel("Minimum switches per line").selectOption("1");
 
           await section.getByRole("button", { name: "Show tables" }).click();
-          const tail = section.getByTestId("graph-tools-table").getByRole("button", { name: "Show all 120 tools" });
-          await tail.click();
+          await section.getByRole("button", { name: `Show all ${String(DENSE_TOOL_COUNT)} tools` }).click();
+          const note = section.getByTestId("graph-hidden-note");
+          const before = await note.textContent();
           const last = section.getByTestId("graph-tools-table").getByRole("row").last().getByRole("button");
           const name = (await last.textContent()) ?? "";
           await last.click();
           await expect(section.getByTestId("graph-inspector").getByRole("heading")).toContainText(name.trim());
-          // A selected tool stays visible even when the limits would hide it.
-          await expect(section.getByTestId("graph-hidden-note")).toContainText("Showing 51 tools");
+          // The selected tool takes the place of the shortest visible tool, so the hidden time changes.
+          await expect(note).toContainText(`Showing 50 tools of ${String(DENSE_TOOL_COUNT)}.`);
+          await expect(note).not.toHaveText(before ?? "");
           await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
           await page.setViewportSize({ width: 1440, height: 900 });
-          await section.getByRole("button", { name: "Only linked tools" }).click();
-          await section.getByLabel("Minimum switches per line").selectOption("1");
+          await section.getByTestId("graph-inspector").getByRole("button", { name: "Clear" }).click();
         }
       } finally {
         await server.stop();
