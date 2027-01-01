@@ -41,6 +41,7 @@ import {
   type EditOperationV1,
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
+  type IncompleteRangeV1,
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
@@ -152,10 +153,27 @@ function buildDemoDiscoveredDevices(): DiscoveredDeviceV1[] {
     }));
 }
 
-function buildDemoEvidenceForDevice(device: DiscoveredDeviceV1): {
-  readonly windowEvents: ObservedWindowEventInput[];
-  readonly idleEvents: ObservedIdleEventInput[];
-} {
+interface DemoEvidence {
+  readonly windowEvents: readonly ObservedWindowEventInput[];
+  readonly idleEvents: readonly ObservedIdleEventInput[];
+  readonly incompleteRanges?: readonly IncompleteRangeV1[];
+}
+
+function coverageForRange(
+  evidence: DemoEvidence,
+  { rangeStart, rangeEnd }: { rangeStart: string; rangeEnd: string },
+) {
+  const incompleteRanges = (evidence.incompleteRanges ?? [])
+    .filter(({ start, end }) => start < rangeEnd && end > rangeStart)
+    .map((range) => ({
+      ...range,
+      start: range.start < rangeStart ? rangeStart : range.start,
+      end: range.end > rangeEnd ? rangeEnd : range.end,
+    }));
+  return { truncated: incompleteRanges.length > 0, incompleteRanges };
+}
+
+function buildDemoEvidenceForDevice(device: DiscoveredDeviceV1): DemoEvidence {
   const windowEvents: ObservedWindowEventInput[] = [];
   if (device.windowBucketId !== null) {
     const rawWindows = parsedDemoDataset.windowEventsByBucket[device.windowBucketId] ?? [];
@@ -234,11 +252,16 @@ interface DemoSnapshot {
  * Pure local synthetic DayspliceClient powered by fixtures/synthetic/dense-week.v1.json
  * and the shared domain reconstruction engine. Never sends any network or ActivityWatch traffic.
  */
-export function createDemoClient({ sampleRules = false } = {}): DayspliceClient {
+export function createDemoClient({ sampleRules = false, evidence: exampleEvidence, extraProjects = [] }: {
+  readonly sampleRules?: boolean;
+  readonly evidence?: typeof buildDemoEvidenceForDevice;
+  readonly extraProjects?: readonly Project[];
+} = {}): DayspliceClient {
   const discoveredDevices = buildDemoDiscoveredDevices();
   const deviceMap = new Map(discoveredDevices.map((device) => [device.deviceId, device]));
+  const buildEvidence = exampleEvidence ?? buildDemoEvidenceForDevice;
   const evidenceByDevice = new Map(
-    discoveredDevices.map((device) => [device.deviceId, buildDemoEvidenceForDevice(device)]),
+    discoveredDevices.map((device) => [device.deviceId, buildEvidence(device)]),
   );
 
   let nextIdCounter = 1;
@@ -246,6 +269,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
   let entries: SavedTimelineEntry[] = [];
   let hiddenSpans: HiddenTimelineSpan[] = [];
   let projects: Project[] = [
+    ...extraProjects,
     {
       id: "proj-atlas",
       name: "Atlas",
@@ -287,11 +311,10 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
   function getEvidenceForLocalDates(
     device: DiscoveredDeviceV1,
     dates: readonly string[],
-  ): {
-    readonly windowEvents: readonly ObservedWindowEventInput[];
-    readonly idleEvents: readonly ObservedIdleEventInput[];
-  } {
+  ): DemoEvidence {
     const base = evidenceByDevice.get(device.deviceId) ?? { windowEvents: [], idleEvents: [] };
+    // An explicit example owns its whole date range, including empty days.
+    if (exampleEvidence) return base;
     const generated = generateDemoSyntheticYearEventsForDates(
       device,
       dates,
@@ -351,7 +374,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       watcherState,
       observed,
       edited,
-      incompleteRanges: [],
+      incompleteRanges: coverageForRange(evidence, observed).incompleteRanges,
     });
     if (dayFacts === undefined) {
       throw new Error(`Failed to compute demo rollup facts for ${localDate}.`);
@@ -687,6 +710,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     return {
       device,
       reconstructed,
+      coverage: coverageForRange(evidence, reconstructed),
       state,
       responseQuery:
         query.kind === "local-day"
@@ -727,7 +751,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     },
 
     async getTimeline(query: TimelineQueryV1): Promise<TimelineResponseV1> {
-      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(query);
+      const { device, reconstructed, state, responseQuery, coverage } = computeDemoTimeline(query);
 
       return parseTimelineResponseV1({
         contractVersion: CONTRACT_VERSION,
@@ -741,8 +765,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           durationMs: reconstructed.rangeDurationMs,
         },
         state,
-        truncated: false,
-        incompleteRanges: [],
+        ...coverage,
         spans: reconstructed.spans,
         totals: reconstructed.totals,
       });
@@ -752,7 +775,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     establishSession: buildDemoSession,
 
     async getEditedTimeline(query: TimelineQueryV1): Promise<EditedTimelineResponseV1> {
-      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(query);
+      const { device, reconstructed, state, responseQuery, coverage } = computeDemoTimeline(query);
       const rangeStartMs = Date.parse(reconstructed.rangeStart);
       const rangeEndMs = Date.parse(reconstructed.rangeEnd);
 
@@ -812,8 +835,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           durationMs: reconstructed.rangeDurationMs,
         },
         state,
-        truncated: false,
-        incompleteRanges: [],
+        ...coverage,
         revision,
         canUndo: undoStack.length > 0,
         projects: sortCatalogItems(projects),
@@ -854,7 +876,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           "invalid-request",
         );
       }
-      const { device, reconstructed, state, responseQuery } = computeDemoTimeline(
+      const { device, reconstructed, state, responseQuery, coverage } = computeDemoTimeline(
         query.timelineQuery,
       );
       const deviceEntries = entries.filter((item) => item.deviceId === device.deviceId);
@@ -898,8 +920,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         query: responseQuery,
         range: report.range,
         state,
-        truncated: false,
-        incompleteRanges: [],
+        ...coverage,
         revision,
         projects: sortedProjects,
         categories: sortedCategories,

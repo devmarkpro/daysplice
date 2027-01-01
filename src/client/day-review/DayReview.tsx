@@ -81,6 +81,7 @@ import {
 import type { WeekGestureTarget } from "./useWeekTimelineGesture.ts";
 
 export interface DayReviewProps {
+  readonly exampleName?: string;
   readonly liveClient: DayspliceClient;
   readonly initialMode?: ReviewMode;
   readonly initialDate?: string;
@@ -109,7 +110,7 @@ function ErrorStatePanel({
 }: {
   readonly error: LoadError;
   readonly onRetry: () => void;
-  readonly onOpenDemo: () => void;
+  readonly onOpenDemo: (() => void) | undefined;
 }) {
   const isAuthError = error.code === "activitywatch-auth-required";
   const isUnavailable = error.code === "activitywatch-unavailable";
@@ -137,9 +138,11 @@ function ErrorStatePanel({
         <button type="button" className={styles.primaryButton} onClick={onRetry}>
           Retry connection
         </button>
-        <button type="button" className={styles.secondaryButton} onClick={onOpenDemo}>
-          Open Demo mode
-        </button>
+        {onOpenDemo && (
+          <button type="button" className={styles.secondaryButton} onClick={onOpenDemo}>
+            Open Demo mode
+          </button>
+        )}
       </div>
     </div>
   );
@@ -210,6 +213,7 @@ function restoreIntervalFocus(panel: HTMLElement, trigger: HTMLElement, correcti
 }
 
 export function DayReview({
+  exampleName,
   liveClient,
   initialMode,
   initialDate,
@@ -279,6 +283,7 @@ export function DayReview({
 
   const review = useDayReview({
     liveClient,
+    ...(exampleName ? { exampleClient: liveClient } : {}),
     onHistoryRestore: (route) => {
       if (route.rangeView === "reports" && route.mode === reportReturnContext?.mode && reportReturnContext) {
         setRestoredReportSnapshot({ id: ++restoredReportIdRef.current, snapshot: reportReturnContext.snapshot });
@@ -1535,7 +1540,7 @@ export function DayReview({
         <ErrorStatePanel
           error={activeError}
           onRetry={review.retry}
-          onOpenDemo={() => switchSource("demo")}
+          onOpenDemo={exampleName ? undefined : () => switchSource("demo")}
         />
       );
     }
@@ -1965,6 +1970,7 @@ export function DayReview({
       </button>
     </div>
   );
+  const homePath = review.mode === "demo" ? "/demo" : "/";
   const phoneDay = phone && review.rangeView === "day";
   const dayActive = phoneDay && readyTimeline ? formatDurationMs(readyTimeline[review.viewBasis].totals.activeMs) : null;
   const filtered = hasActiveOrganizationFilter(review.organizationFilter);
@@ -1976,7 +1982,7 @@ export function DayReview({
     <div className={styles.page} data-approvals={approvalsPanelOpen}>
       <header className={styles.masthead}>
         <div className={styles.container}>
-          <a href={review.mode === "demo" ? "/demo" : "/"} className={styles.brand}>
+          <a href={exampleName ? "/design/controls" : homePath} className={styles.brand}>
             <img src={dark ? "/assets/daysplice-dark.svg" : "/assets/daysplice.svg"} alt="" />
             Daysplice
           </a>
@@ -1984,7 +1990,11 @@ export function DayReview({
             moreRef={moreRef} open={moreOpen} onOpen={setMoreOpen} tools={workspaceTools}
             device={devicePicker} pending={displayedPendingProposalCount} />
           <div className={styles.sourceTools}>
-            {review.mode === "demo" && (
+            {exampleName ? (
+              <a className={styles.designLink} data-testid="demo-badge" href="/design/controls">
+                Gallery · {exampleName}
+              </a>
+            ) : review.mode === "demo" && (
               <>
                 <span className={styles.demoPill} data-testid="demo-badge">Demo data</span>
                 <button type="button" className={styles.toolButton}

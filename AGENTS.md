@@ -15,7 +15,9 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - `npm run mcp:token` generates a 256-bit scoped local `dsp_mcp_...` token and `tokenSha256` snippet for owner-only `config.json` (read-only defaults with all sensitive fields redacted).
 - `npm run mcp` starts the standalone read-only stdio MCP server (`dist/mcp/mcp/main.js`) calling loopback Fastify with `DAYSPLICE_MCP_TOKEN_FILE` (chmod 600) or `DAYSPLICE_MCP_TOKEN`. See `docs/MCP.md`.
 - `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright day review, demo, live fake-upstream, showcase, and built MCP stdio checks against the built server).
-- Compare the six `/design` images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container. Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates. Keep ordinary runs read-only for reference images.
+- Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
+  Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates.
+  Keep ordinary runs read-only for reference images.
 
 ## OpenSpec workflow
 
@@ -55,7 +57,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 - Look for existing patterns under `src/client/ui/` and in the working views before adding a control.
   Use UI Pro for alternatives and record adopted decisions in `docs/DESIGN.md` and `src/client/styles/tokens.css`.
-  Preview shared controls at `/design/controls` in development and test the working views with the synthetic [busy phone check](docs/DESIGN.md#busy-phone-check).
+  Preview shared controls and [synthetic workloads](docs/DESIGN.md#working-examples) at `/design/controls` in development.
+  Exercise a failure case and a realistic workload in the working view, including the [busy phone check](docs/DESIGN.md#busy-phone-check).
 
 - For incremental UI work, follow [Daybreak](docs/DESIGN.md#daybreak) and its design review guidance before choosing a visual treatment.
   Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.

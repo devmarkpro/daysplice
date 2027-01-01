@@ -12,8 +12,9 @@ if (rootElement === null) {
 
 function ClientRoute() {
   if (window.location.pathname === "/design") return <Showcase />;
-  if (Gallery && window.location.pathname === "/design/controls") {
-    return <Suspense fallback={null}><Gallery /></Suspense>;
+  if (window.location.pathname === "/design/controls" || window.location.pathname === "/design/controls/") {
+    // A development link opened in the built app must never start a live review.
+    return Gallery ? <Suspense fallback={null}><Gallery /></Suspense> : <Showcase />;
   }
   return <App />;
 }

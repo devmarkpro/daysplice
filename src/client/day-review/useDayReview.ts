@@ -99,6 +99,7 @@ export type AsyncResource<T> =
   | { readonly status: "error"; readonly error: LoadError };
 
 export interface UseDayReviewOptions {
+  readonly exampleClient?: DayspliceClient;
   readonly liveClient: DayspliceClient;
   readonly onHistoryRestore: (route: WorkspaceRoute) => void;
   readonly initialMode?: ReviewMode;
@@ -329,8 +330,15 @@ function chooseDefaultDeviceId(
 }
 
 export function useDayReview(options: UseDayReviewOptions): DayReviewController {
-  const demoClient = useMemo(() => createDemoClient({ sampleRules: true }), []);
-  const urlDefaults = useMemo(() => parseWorkspaceRoute(new URL(window.location.href)), []);
+  const demoClient = useMemo(
+    () => options.exampleClient ?? createDemoClient({ sampleRules: true }),
+    [options.exampleClient],
+  );
+  const urlDefaults = useMemo(() => {
+    // The gallery owns its search parameters. A sample always starts from demo defaults.
+    const url = options.exampleClient ? new URL("/demo", window.location.href) : new URL(window.location.href);
+    return parseWorkspaceRoute(url);
+  }, [options.exampleClient]);
 
   const [mode, setModeState] = useState<ReviewMode>(
     () => options.initialMode ?? urlDefaults.mode ?? "live",
@@ -1870,7 +1878,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       },
     }));
     options.onHistoryRestore(route);
-  });
+  }, options.exampleClient === undefined);
 
   const setDeviceId = useCallback(
     (deviceId: string) => {

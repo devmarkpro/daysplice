@@ -56,6 +56,25 @@ Check the working appearance at `/design/controls` with `npm run dev:client`.
 The development gallery uses local controls without a service connection and shares the app’s saved appearance.
 Keep the fixed `/design` snapshots independent.
 
+## Working examples
+
+Run `npm run dev:client` and open the [gallery](images/gallery-index.webp) at `/design/controls`.
+Choose a workload to open the actual workspace, including the editor, inspectors and report controls.
+For example, compare **Quiet day** with **Dense day** to see what happens when three captures become 10,000.
+Check that the [fragmented phone example](images/gallery-fragmented.webp) shows the first session without scrolling.
+Use **Partial day** to check the difference between missing coverage and **Empty day**, or **Offline** to check recovery with **Retry connection**.
+
+The example stays in the URL while you switch views.
+Reload to reset the activity and edits, or select the example name to return to the gallery.
+Appearance preferences survive a reload just as they do in the app.
+If you open a gallery link in the built app, it shows the fixed synthetic showcase instead of your activity.
+
+Add a case to `src/client/design/workloads.ts` with fixed dates and invented names.
+Reuse the demo client and the working controls instead of copying a form or chart into the gallery.
+Check the expected counts and totals in `tests/client/workloads.test.ts`.
+Run `npm run test:e2e -- workload-gallery` to check keyboard selection, saved appearance, reduced motion, phone safe areas and local edits without service requests.
+Keep shared control styles in `src/client/ui` and extend `tests/boundaries/daybreak-styles.test.ts` when another view adopts them.
+
 ## Busy phone check
 
 Open Day on a phone and keep the date, active total, basis and first activity in reach.
@@ -242,9 +261,14 @@ Reject a stale preview with `409 revision-conflict` and preserve manual override
 
 The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 March 2026 with Atlas timeline selected in Day and Week. Each capture starts at 1440, 1024 or 390 px wide and 900 px high. It includes the full page with the timeline at its initial scroll position.
 
+The [working Day images](../e2e/__screenshots__/chromium/working-references.spec.ts/) show the same date in `/demo` at 1440 px in light mode and 390 px in dark mode.
+These capture the first viewport so moving the first activity below the fold is visible in review.
+
 1. Run the [Linux reproduction command](../README.md#local-reproduction) from the repository root. It uses the same Chromium build, fonts and CPU architecture as CI. Native runs still check keyboard use, layout, contrast and motion.
 2. Inspect the expected, actual and diff images in the [Playwright report](../README.md#failure-artifacts). A normal comparison fails on a missing or changed image and leaves the reference untouched.
-3. For an intentional change, use the same Docker command with `npm ci --ignore-scripts && npm run build && npm run test:e2e -- --grep reference --update-snapshots=all` as its final shell command. This replaces all six local PNGs. Check the diff against the previous version and run the original comparison again.
+3. For an intentional working view change, use the same Docker command with `npm ci --ignore-scripts && npm run build && npm run test:e2e -- working-references.spec.ts --update-snapshots=all` as its final shell command.
+   Only substitute `showcase.spec.ts --grep reference` when changing the fixed showcase itself.
+   Check the diff against the previous version and run the original comparison again.
 4. Attach the synthetic candidates and any changed example states for review. Explain the decision here and include only approved references with the change.
 
 ## Interaction
