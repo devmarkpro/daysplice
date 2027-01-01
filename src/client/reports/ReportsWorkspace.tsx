@@ -36,6 +36,8 @@ import { colorVarForCategoryColor } from "./echartsTheme.ts";
 import { FocusAnalysisSection } from "./FocusAnalysisSection.tsx";
 import { formatAttributionKindBadge, ReportIntervalsTable, ReportPages } from "./ReportIntervalsTable.tsx";
 import { ReportSankeySection } from "./ReportSankeySection.tsx";
+import { ReportGraphSection } from "./graph/ReportGraphSection.tsx";
+import { DEFAULT_ACTIVITY_GRAPH_UI_STATE, type ActivityGraphUiState } from "./graph/graphPresentation.ts";
 import styles from "./ReportsWorkspace.module.css";
 import { WeeklyCategoryHeatmap } from "./WeeklyCategoryHeatmap.tsx";
 
@@ -88,6 +90,7 @@ export interface ReportUiSnapshot {
   readonly treemapSelectedTileKey?: string | null;
   readonly sankeySelectedId?: string | null;
   readonly sankeyOtherExpanded?: boolean;
+  readonly graph?: ActivityGraphUiState;
 }
 
 export interface ReportsWorkspaceProps {
@@ -284,6 +287,9 @@ export function ReportsWorkspace({
   );
   const [sankeyOtherExpanded, setSankeyOtherExpanded] = useState(
     initialSnapshot?.sankeyOtherExpanded ?? false,
+  );
+  const [graphState, setGraphState] = useState<ActivityGraphUiState>(
+    initialSnapshot?.graph ?? DEFAULT_ACTIVITY_GRAPH_UI_STATE,
   );
   const [drilldown, setDrilldown] = useState<ReportDrilldownSelection | null>(
     initialSnapshot?.drilldown ?? null,
@@ -654,6 +660,7 @@ export function ReportsWorkspace({
       treemapSelectedTileKey,
       sankeySelectedId,
       sankeyOtherExpanded,
+      graph: graphState,
     });
   }
 
@@ -920,6 +927,17 @@ export function ReportsWorkspace({
             otherExpanded={sankeyOtherExpanded}
             onChangeSelectedId={setSankeySelectedId}
             onChangeOtherExpanded={setSankeyOtherExpanded}
+            onOpenIntervalInDayView={openIntervalWithSnapshot}
+          />}
+
+          {showing("graph") && <ReportGraphSection
+            report={report}
+            showChart={displayMode === "chart-and-table"}
+            projectMap={projectMap}
+            categoryMap={categoryMap}
+            briefVisitMaxMinutes={focusSettings.briefSwitchMaxMinutes}
+            state={graphState}
+            onChangeState={setGraphState}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />}
 

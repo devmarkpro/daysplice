@@ -69,6 +69,8 @@ A link such as `/demo/reports/week/2026-03-09#focus` opens that section directly
 On phones, expand the presets and export control in Custom for shortcuts, CSV downloads and eligible Reports ranges.
 
 Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
+Open **Graph** to see which apps and sites you switch between, the groups of tools you work in and the tools you use on their own.
+Select a tool for its local graph and supporting intervals, or use the tools and switches tables from the keyboard.
 The demo has one week of data, so the comparison offers a three-day example within that week.
 In **Edited**, choose **Edit** in the Week inspector or beside a supporting interval in Reports to make a correction without leaving your view.
 

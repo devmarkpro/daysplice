@@ -320,6 +320,25 @@ function createPureLayerConfig({
   };
 }
 
+const CLIENT_RESTRICTED_SYNTAX = [
+  {
+    selector:
+      "MemberExpression[property.name='fetch'][object.name=/^(window|globalThis|self)$/]",
+    message:
+      "Use DayspliceClient and its Transport interface instead of calling fetch through window/globalThis/self.",
+  },
+  {
+    selector: "ImportExpression[source.value=/(?:\\.\\.\\/)+cli(?:$|\\/)/]",
+    message: "Client modules cannot dynamically import CLI code.",
+  },
+];
+
+const GRAPH_LAYOUT_IMPORT_RESTRICTION = {
+  selector: "ImportDeclaration[source.value=/^d3-/]",
+  message:
+    "Import d3 force modules only in src/client/reports/graph/activityGraphLayout.ts so they stay in the lazily loaded graph chunk.",
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -393,19 +412,7 @@ export default tseslint.config(
           message: "Node globals are forbidden in browser client code.",
         },
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "MemberExpression[property.name='fetch'][object.name=/^(window|globalThis|self)$/]",
-          message:
-            "Use DayspliceClient and its Transport interface instead of calling fetch through window/globalThis/self.",
-        },
-        {
-          selector: "ImportExpression[source.value=/(?:\\.\\.\\/)+cli(?:$|\\/)/]",
-          message: "Client modules cannot dynamically import CLI code.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...CLIENT_RESTRICTED_SYNTAX, GRAPH_LAYOUT_IMPORT_RESTRICTION],
       "no-restricted-imports": [
         "error",
         {
@@ -461,6 +468,13 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+  // The force layout loads with the lazy graph chunk, so only its layout module may import d3-force
+  {
+    files: ["src/client/reports/graph/activityGraphLayout.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...CLIENT_RESTRICTED_SYNTAX],
     },
   },
   // Allow fetch strictly inside the browser HTTP transport adapter

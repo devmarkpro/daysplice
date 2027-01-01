@@ -9,6 +9,7 @@ const sections = {
   focus: "Focus",
   treemap: "Tools",
   flow: "Time flow",
+  graph: "Graph",
   breakdown: "Breakdown",
 };
 
