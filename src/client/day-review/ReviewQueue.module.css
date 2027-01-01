@@ -33,6 +33,7 @@
 .evidence li { padding-block: var(--ds-space-2); }
 .evidence li + li { border-top: 1px solid var(--ds-divider-quiet); }
 .identity { flex: 1 1 24ch; min-width: 0; }
+.itemHeading { display: inline-flex; align-items: center; gap: var(--ds-space-2); }
 .identity span { display: block; }
 .actions button { min-height: var(--ds-touch-target); }
 @media (max-width: 359px) {

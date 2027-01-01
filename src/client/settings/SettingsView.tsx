@@ -314,7 +314,7 @@ export function SettingsView({
                   onClick={() => updateAppearance({ ...preference, mode: themeMode })}
                 >
                   <DayReviewIcon
-                    name={themeMode === "system" ? "monitor" : themeMode === "dark" ? "idle" : "sun"}
+                    name={themeMode === "system" ? "monitor" : themeMode === "dark" ? "moon" : "sun"}
                   />
                   {themeMode === "system" ? "System" : themeMode === "dark" ? "Dark" : "Light"}
                 </button>

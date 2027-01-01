@@ -23,7 +23,7 @@ export function AppearanceControl() {
                 {(["system", "light", "dark"] as const).map((mode) => (
                   <button key={mode} type="button" aria-pressed={preference.mode === mode}
                     onClick={() => update({ ...preference, mode })}>
-                    <DayReviewIcon name={mode === "system" ? "monitor" : mode === "dark" ? "idle" : "sun"} />
+                    <DayReviewIcon name={mode === "system" ? "monitor" : mode === "dark" ? "moon" : "sun"} />
                     {mode === "system" ? "System" : mode === "dark" ? "Dark" : "Light"}
                   </button>
                 ))}

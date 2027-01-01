@@ -41,6 +41,7 @@ import batchCss from "./BatchAssignControls.module.css";
 import { EvidencePager, useEvidencePage } from "./EvidencePager.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
+import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import { toolIdentity } from "./toolIdentity.ts";
@@ -121,6 +122,9 @@ function MemberRow({
       <span className={css.memberLabel}>
         <strong className={css.captureName}>
           {classifiable && <i aria-hidden="true" style={{ backgroundColor: tone(span, props) }} />}
+          {span.kind === "active" && (
+            <ToolIcon label={label} kind={span.site !== undefined ? "site" : "app"} size="compact" />
+          )}
           {label}
         </strong>
         {categoryLabel && <small>{categoryLabel}</small>}
@@ -178,12 +182,33 @@ function QuickSwitches({ entry, originals, props }: {
   const labels = entry.distinctLabels.slice(0, 3);
   const extra = entry.distinctLabels.length - labels.length;
   const date = entry.members[0]?.localDate;
+  const switchTools = useMemo<readonly ToolIconStackItem[]>(() => {
+    const seen = new Set<string>();
+    const items: ToolIconStackItem[] = [];
+    for (const member of entry.members) {
+      if (member.span.kind !== "active") continue;
+      const itemLabel = reviewLabel(member.span);
+      const itemKind = member.span.site !== undefined ? "site" : "app";
+      const itemKey = `${itemKind}:${itemLabel}`;
+      if (seen.has(itemKey)) continue;
+      seen.add(itemKey);
+      items.push({ key: itemKey, label: itemLabel, kind: itemKind });
+    }
+    return items;
+  }, [entry.members]);
   if (!date) return null;
   return (
     <div className={css.flickerGroup} data-testid="session-flicker-group">
       <div className={css.flickerRow}>
         <div className={css.switchSummary}>
-          <strong>{entry.members.length} quick switches (&lt;1s each)</strong>
+          <div className={css.switchHeading}>
+            {switchTools.length >= 2 ? (
+              <ToolIconStack items={switchTools} />
+            ) : switchTools[0] !== undefined ? (
+              <ToolIcon label={switchTools[0].label} kind={switchTools[0].kind} size="compact" />
+            ) : null}
+            <strong>{entry.members.length} quick switches (&lt;1s each)</strong>
+          </div>
           <span>{labels.join(", ")}{extra > 0 && ` +${extra} more`}</span>
           <span>{time(entry.start, props.zone, date, true)} – {time(entry.end, props.zone, date, true)}</span>
         </div>
@@ -342,9 +367,17 @@ function Chapter({
       ? "clock"
       : primary.kind === "active"
         ? toolIdentity(title, !!primary.site).icon
-        : active
+        : primary.kind === "manual-entry"
           ? "manual"
-          : "clock";
+          : primary.kind === "idle"
+            ? "idle"
+            : primary.kind === "hidden"
+              ? "hidden"
+              : primary.kind === "unknown"
+                ? "unknown"
+                : active
+                  ? "manual"
+                  : "clock";
   const filtered = hasActiveOrganizationFilter(props.filter);
   const fallbackLabel =
     props.colorBy === "category" && active ? (category?.name ?? "Unassigned") : title;
@@ -352,6 +385,30 @@ function Chapter({
     block !== undefined && block.label.trim().length > 0 ? block.label.trim() : fallbackLabel;
   const tools = group.tools.slice(0, 3).map((item) => reviewLabel(item.span));
   const rest = group.tools.length - tools.length;
+  const primaryToolKey =
+    primary !== undefined && primary.kind === "active"
+      ? `${primary.site !== undefined ? "site" : "app"}:${reviewLabel(primary)}`
+      : null;
+  const secondaryToolTotals = new Map<string, { readonly item: ToolIconStackItem; ms: number }>();
+  for (const member of group.members) {
+    if (member.span.kind !== "active") continue;
+    const itemLabel = reviewLabel(member.span);
+    const itemKind = member.span.site !== undefined ? "site" : "app";
+    const itemKey = `${itemKind}:${itemLabel}`;
+    if (itemKey === primaryToolKey) continue;
+    const existing = secondaryToolTotals.get(itemKey);
+    if (existing !== undefined) {
+      existing.ms += member.span.durationMs;
+    } else {
+      secondaryToolTotals.set(itemKey, {
+        item: { key: itemKey, label: itemLabel, kind: itemKind },
+        ms: member.span.durationMs,
+      });
+    }
+  }
+  const secondaryToolIcons: readonly ToolIconStackItem[] = [...secondaryToolTotals.values()]
+    .sort((a, b) => b.ms - a.ms)
+    .map((entry) => entry.item);
   const displayStartIso = first?.span.start ?? chapterStartIso;
   const displayEndIso = last?.span.end ?? chapterEndIso;
   const startLabel = formatLocalTimeInTimeZone(displayStartIso, props.zone);
@@ -575,18 +632,26 @@ function Chapter({
               {driftLabel !== null ? ` · ${driftLabel}` : ""}
             </small>
           )}
-          {ranked.length > 1 && group.totals.active > 0 && (
-            <span className={css.mix} aria-hidden="true">
-              {ranked.slice(0, 5).map(({ span, ms }) => (
-                <i
-                  key={
-                    props.colorBy === "category"
-                      ? (getSpanOrganization(span).categoryId ?? "none")
-                      : reviewLabel(span)
-                  }
-                  style={{ width: `${(100 * ms) / group.totals.active}%`, background: tone(span, props) }}
-                />
-              ))}
+          {((secondaryToolIcons.length >= 2 && (active || hasBlock)) ||
+            (ranked.length > 1 && group.totals.active > 0)) && (
+            <span className={css.mixRow} aria-hidden="true">
+              {secondaryToolIcons.length >= 2 && (active || hasBlock) && (
+                <ToolIconStack items={secondaryToolIcons} />
+              )}
+              {ranked.length > 1 && group.totals.active > 0 && (
+                <span className={css.mix}>
+                  {ranked.slice(0, 5).map(({ span, ms }) => (
+                    <i
+                      key={
+                        props.colorBy === "category"
+                          ? (getSpanOrganization(span).categoryId ?? "none")
+                          : reviewLabel(span)
+                      }
+                      style={{ width: `${(100 * ms) / group.totals.active}%`, background: tone(span, props) }}
+                    />
+                  ))}
+                </span>
+              )}
             </span>
           )}
         </span>

@@ -54,12 +54,19 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
           duration: 600,
           data: { app: "InternalProprietaryTool", title: "Local build (synthetic)" },
         },
+        // Short multi-tool session with quick switches (<1s) for ToolIconStack & QuickSwitches E2E coverage
+        { id: 4, timestamp: "2026-03-09T10:15:00.000Z", duration: 120, data: { app: "Slack", title: "Triage (synthetic)" } },
+        { id: 5, timestamp: "2026-03-09T10:17:00.000Z", duration: 90, data: { app: "Figma", title: "Icons (synthetic)" } },
+        { id: 6, timestamp: "2026-03-09T10:18:30.000Z", duration: 60, data: { app: "Obsidian", title: "Notes (synthetic)" } },
+        { id: 7, timestamp: "2026-03-09T10:19:30.000Z", duration: 0.4, data: { app: "Slack", title: "Ping (synthetic)" } },
+        { id: 8, timestamp: "2026-03-09T10:19:30.400Z", duration: 0.3, data: { app: "Figma", title: "Check (synthetic)" } },
+        { id: 9, timestamp: "2026-03-09T10:19:30.700Z", duration: 0.3, data: { app: "Obsidian", title: "Back (synthetic)" } },
       ],
       "aw-watcher-afk_dev-mac": [
         {
           id: 10,
           timestamp: "2026-03-09T09:00:00.000Z",
-          duration: 3600,
+          duration: 5400,
           data: { status: "not-afk" },
         },
       ],
@@ -270,6 +277,18 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
           expect(Math.abs(metrics.imgW - metrics.parentW), `${label} app img fills tile edge-to-edge`).toBeLessThanOrEqual(1);
         }
       }
+      if (dayTab === "Sessions") {
+        // Multi-tool session renders overlapping secondary icon card stack + expanded subitems + quick-switches stack
+        const sessionStack = page.getByTestId("tool-icon-stack").first();
+        await expect(sessionStack).toBeVisible();
+        await sessionStack.locator("xpath=ancestor::button[1]").click();
+        await expect(
+          page.locator('[role="group"] [data-testid="tool-icon"][data-size="compact"]').first(),
+        ).toBeVisible();
+        const flickerGroup = page.getByTestId("session-flicker-group").first();
+        await expect(flickerGroup).toBeVisible();
+        await expect(flickerGroup.getByTestId("tool-icon-stack")).toBeVisible();
+      }
     }
 
     await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
@@ -307,6 +326,7 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
     await page.getByRole("button", { name: "← Back to review", exact: true }).click();
     await expect(page.getByRole("region", { name: /Day (?:timeline|sessions)/ })).toBeVisible();
     await expect(page.locator('[data-testid="tool-icon"] img')).toHaveCount(0);
+    await expect(page.getByTestId("tool-icon-stack")).toHaveCount(0);
 
     // Browser NEVER sent a single request outside loopback origin
     expect(externalUrls).toEqual([]);
@@ -343,7 +363,16 @@ test("Demo mode displays bundled local app icons across Day, Week, Reports, and 
     await expect(page.locator('[data-testid="tool-icon"] img')).toHaveCount(0);
     await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
 
-    // Navigate Demo Week and Reports Breakdown -> bundled icons render cleanly with zero network traffic
+    // Demo Day Sessions renders expanded subitem compact icons cleanly with zero overflow or network calls
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Sessions", exact: true }).click();
+    await page.locator('[aria-label="Day sessions"] button[aria-expanded="false"]').first().click();
+    await expect(
+      page.locator('[role="group"] [data-testid="tool-icon"][data-size="compact"]').first(),
+    ).toBeVisible();
+    await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
+
+    // Navigate Demo Week and Reports Breakdown -> bundled icons and grouped Other ToolIconStack render with zero network traffic
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Week", exact: true }).click();
     await expect(page.locator('[data-testid="tool-icon"] img')).toHaveCount(0);
@@ -352,6 +381,7 @@ test("Demo mode displays bundled local app icons across Day, Week, Reports, and 
     await page.getByRole("link", { name: "Breakdown", exact: true }).click();
     await page.getByRole("tab", { name: "Apps & sites", exact: true }).click();
     await expect(page.locator('[data-testid="tool-icon"] svg[data-bundled-icon]').first()).toBeVisible();
+    await expect(page.getByTestId("tool-icon-stack").first()).toBeVisible();
     await expect(page.locator('[data-testid="tool-icon"] img')).toHaveCount(0);
 
     // Demo Settings Refresh and Clear work purely in memory

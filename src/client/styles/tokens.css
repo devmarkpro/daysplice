@@ -103,6 +103,11 @@
   --ds-icon-plate-border: rgb(255 255 255 / 14%);
   --ds-icon-plate-radius: 5px;
   --ds-icon-app-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  --ds-stack-card-size: 22px;
+  --ds-stack-card-glyph: 13px;
+  --ds-stack-overlap: -5px;
+  --ds-stack-overlap-hover: 4px;
+  --ds-stack-card-shadow: 0 2px 6px rgb(0 0 0 / 42%);
   --ds-brand-mark-size: 28px;
   --ds-sidebar-min: 280px;
   --ds-sidebar-max: 360px;
@@ -328,6 +333,7 @@
   --ds-icon-plate: #ffffff;
   --ds-icon-plate-border: var(--ds-divider-quiet);
   --ds-icon-app-shadow: 0 1px 2px rgb(19 16 28 / 12%);
+  --ds-stack-card-shadow: 0 2px 5px rgb(19 16 28 / 14%);
 }
 
 :root[data-appearance="dark"] {
@@ -353,6 +359,7 @@
   --ds-icon-plate: #dce0ea;
   --ds-icon-plate-border: rgb(255 255 255 / 14%);
   --ds-icon-app-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  --ds-stack-card-shadow: 0 2px 6px rgb(0 0 0 / 45%);
 }
 
 :root[data-appearance="light"][data-surface="neutral"] {

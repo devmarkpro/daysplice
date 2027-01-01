@@ -5,6 +5,7 @@ import {
   inspectTime, lookupClock, zoomAround, type InspectionWindow, type LocalDayRange,
 } from "../../domain/index.ts";
 import { DayReviewIcon } from "./Icons.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
@@ -120,7 +121,13 @@ function Selection({ source, item, close }: Pick<AgendaProps, "source" | "close"
   }
   return (
     <div className={styles.selection}>
-      <div><strong>{item.label}</strong>
+      <div>
+        <strong className={styles.rowHeading}>
+          {item.kind === "active" && (
+            <ToolIcon label={item.label} kind={item.site ? "site" : "app"} size="compact" />
+          )}
+          {item.label}
+        </strong>
         {(item.kind === "active" || item.kind === "manual-entry") && <div>
           {project?.name ?? "No project"} · {category?.name ?? "No category"}
         </div>}
@@ -234,7 +241,25 @@ function Agenda({ source, day: { range, items }, close }: AgendaProps) {
         {view.rows.slice(offset, offset + pageSize).map(({ item, from, durationMs }) => (
           <li key={item.key}>
             <button type="button" aria-pressed={selected?.item === item} onClick={() => position(from)}>
-              <span>{label(from)}</span><strong style={{ borderInlineStartColor: tone(item) }}>{item.label}</strong>
+              <span>{label(from)}</span>
+              <strong style={{ borderInlineStartColor: tone(item) }}>
+                {item.kind === "active" ? (
+                  <ToolIcon label={item.label} kind={item.site ? "site" : "app"} size="compact" />
+                ) : (
+                  <DayReviewIcon
+                    name={
+                      item.kind === "manual-entry"
+                        ? "manual"
+                        : item.kind === "idle"
+                          ? "idle"
+                          : item.kind === "hidden"
+                            ? "hidden"
+                            : "unknown"
+                    }
+                  />
+                )}
+                <span>{item.label}</span>
+              </strong>
               <span>{duration(durationMs)}</span>
             </button>
           </li>

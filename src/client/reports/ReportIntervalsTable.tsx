@@ -8,6 +8,7 @@ import {
   getLocalDayRange,
 } from "../../domain/index.ts";
 import { ReportEditButton } from "./ReportEditButton.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
 export function formatAttributionKindBadge(kind: "site" | "app" | "unattributed"): string {
@@ -138,7 +139,18 @@ export function ReportIntervalsTable({
                     </div>
                   </td>
                   <td>
-                    <strong>{interval.label}</strong>
+                    <span className={styles.labelCell}>
+                      {interval.kind === "active" &&
+                        (interval.attributionKey.startsWith("site:") ||
+                          interval.attributionKey.startsWith("app:")) && (
+                          <ToolIcon
+                            label={interval.label}
+                            kind={interval.attributionKey.startsWith("site:") ? "site" : "app"}
+                            size="compact"
+                          />
+                        )}
+                      <strong>{interval.label}</strong>
+                    </span>
                     {interval.viaApp !== null && (
                       <div className={styles.metaText}>via {interval.viaApp}</div>
                     )}

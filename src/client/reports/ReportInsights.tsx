@@ -15,6 +15,8 @@ import {
 } from "../../domain/index.ts";
 import { toolIdentity } from "../day-review/toolIdentity.ts";
 import { getOrganizationToneVar } from "../day-review/organizationColors.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
+import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { ReportIntervalsTable, type ReportIntervalsTableProps } from "./ReportIntervalsTable.tsx";
 import { PeriodComparison } from "./PeriodComparison.tsx";
 import styles from "./ReportsWorkspace.module.css";
@@ -111,6 +113,7 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
         id: item.key,
         label: item.label,
         time: item.durationMs,
+        toolKind: item.kind === "site" || item.kind === "app" ? item.kind : null,
         color:
           item.kind === "unattributed"
             ? "var(--ds-category-unassigned)"
@@ -120,11 +123,15 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
       id: item.filterValue,
       label: item.name,
       time: item.durationMs,
+      toolKind: null,
       color: getOrganizationToneVar(item.color),
     };
   });
   const groups = new Map(legend.map((item) => [item.id, item]));
   const { top, remaining, otherMs } = ribbonLegend(legend);
+  const remainingToolIcons: ToolIconStackItem[] = remaining
+    .filter((item): item is typeof item & { readonly toolKind: "site" | "app" } => item.toolKind !== null)
+    .map((item) => ({ key: item.id, label: item.label, kind: item.toolKind }));
   const pattern = useId();
   function group(span: ReportSourceIntervalV1) {
     const id = ribbonGroup(span, key);
@@ -283,19 +290,28 @@ function Ribbons({ report, showChart, selection, change, ...table }: InsightData
             {top.map((item) => (
               <span key={item.id}>
                 <i style={{ background: item.color }} />
+                {item.toolKind !== null && (
+                  <ToolIcon label={item.label} kind={item.toolKind} size="compact" />
+                )}
                 {item.label} · {formatDurationMs(item.time)}
               </span>
             ))}
           </div>
           {remaining.length > 0 && (
             <details>
-              <summary>
-                Other ({remaining.length}) · {formatDurationMs(otherMs)}
+              <summary className={css.otherSummary}>
+                {remainingToolIcons.length > 0 && <ToolIconStack items={remainingToolIcons} />}
+                <span>
+                  Other ({remaining.length}) · {formatDurationMs(otherMs)}
+                </span>
               </summary>
               <div className={css.legend}>
                 {remaining.map((item) => (
                   <span key={item.id}>
                     <i style={{ background: item.color }} />
+                    {item.toolKind !== null && (
+                      <ToolIcon label={item.label} kind={item.toolKind} size="compact" />
+                    )}
                     {item.label} · {formatDurationMs(item.time)}
                   </span>
                 ))}

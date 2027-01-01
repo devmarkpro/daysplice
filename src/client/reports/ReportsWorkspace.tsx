@@ -1,5 +1,6 @@
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
+import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { TimeInspector } from "../day-review/TimeInspector.tsx";
 import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
@@ -112,6 +113,7 @@ interface DimensionTableRow {
   readonly fullLabel: string;
   readonly colorVar: string;
   readonly iconKind?: "site" | "app";
+  readonly stackItems?: readonly ToolIconStackItem[];
   readonly kindBadge: string | null;
   readonly detail: string;
   readonly durationMs: number;
@@ -417,9 +419,26 @@ export function ReportsWorkspace({
         totalMs,
         { maxVisible: 6, expanded: otherExpanded },
       );
+      const visibleKeys = new Set(
+        grouped
+          .filter((entry) => !entry.isOther && entry.item !== null)
+          .map((entry) => entry.key),
+      );
+      const hiddenStackItems: ToolIconStackItem[] = report.byAttribution
+        .filter(
+          (row) => !visibleKeys.has(row.key) && (row.kind === "site" || row.kind === "app"),
+        )
+        .map((row) => ({
+          key: row.key,
+          label: row.label,
+          kind: row.kind === "site" ? "site" : "app",
+        }));
       return grouped.map((entry) => {
         if (entry.isOther || entry.item === null) {
-          return makeGroupedOtherRow(entry, "apps and sites");
+          return {
+            ...makeGroupedOtherRow(entry, "apps and sites"),
+            ...(hiddenStackItems.length > 0 ? { stackItems: hiddenStackItems } : {}),
+          };
         }
         const row = entry.item.raw;
         const viaDetail = row.viaApps.length > 0 ? `via ${row.viaApps.join(", ")}` : "";
@@ -1022,7 +1041,9 @@ export function ReportsWorkspace({
                           >
                             <td>
                               <span className={styles.labelCell}>
-                                {row.iconKind !== undefined ? (
+                                {row.stackItems !== undefined && row.stackItems.length > 0 ? (
+                                  <ToolIconStack items={row.stackItems} />
+                                ) : row.iconKind !== undefined ? (
                                   <ToolIcon label={row.label} kind={row.iconKind} size="compact" />
                                 ) : (
                                   <span
