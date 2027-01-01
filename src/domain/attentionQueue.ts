@@ -10,21 +10,33 @@ export interface AttentionItem extends InspectionInterval {
   readonly manualProject?: boolean;
   readonly manualCategory?: boolean;
   readonly site?: boolean;
-  readonly selection?: { readonly continuationGroupId: string };
 }
 
-function repeatedAssignments<T extends AttentionItem>(items: readonly T[]) {
-  const groups = new Map<string, Set<string>>();
+// Both timelines are chronological. An edit or midnight can split one capture,
+// and a watcher event can span an idle break, so use the original Observed span.
+function* assignedCaptures<T extends AttentionItem>(items: readonly T[], observed: readonly InspectionInterval[]) {
+  let index = 0;
+  for (const item of items) {
+    if (item.kind !== "active" || (!item.manualProject && !item.manualCategory)) continue;
+    const start = Date.parse(item.start);
+    let capture = observed[index];
+    while (capture && Date.parse(capture.end) <= start) {
+      index++;
+      capture = observed[index];
+    }
+    if (capture?.kind === "active" && Date.parse(capture.start) <= start) yield { item, capture };
+  }
+}
+
+function repeatedAssignments<T extends AttentionItem>(items: readonly T[], observed: readonly InspectionInterval[]) {
+  const groups = new Map<string, Set<InspectionInterval>>();
   const matches = new Set<T>();
   const candidates: { item: T; key: string }[] = [];
-  for (const item of items) {
-    if (item.kind !== "active" || !item.selection) continue;
-    const captureId = item.selection.continuationGroupId;
+  for (const { item, capture } of assignedCaptures(items, observed)) {
     const remember = (field: string, id: string) => {
       const key = JSON.stringify([item.site, item.label, field, id]);
-      const captures = groups.get(key) ?? new Set<string>();
-      // Both halves of an overnight capture are evidence for one assignment.
-      captures.add(captureId);
+      const captures = groups.get(key) ?? new Set<InspectionInterval>();
+      captures.add(capture);
       groups.set(key, captures);
       candidates.push({ item, key });
     };
@@ -39,6 +51,7 @@ function repeatedAssignments<T extends AttentionItem>(items: readonly T[]) {
 
 export function attentionQueue<T extends AttentionItem>(
   items: readonly T[],
+  observed: readonly InspectionInterval[],
   incompleteRanges: readonly { start: string; end: string }[] = [],
 ) {
   const active = items.filter((item) => item.kind === "active" || item.kind === "manual-entry");
@@ -49,7 +62,7 @@ export function attentionQueue<T extends AttentionItem>(
   const groups = {
     project: active.filter((item) => !item.projectId),
     category: active.filter((item) => !item.categoryId),
-    repeated: repeatedAssignments(active),
+    repeated: repeatedAssignments(active, observed),
     unknown: unknown.filter((item) => !isSeam(item)),
     idle: items.filter((item) => item.kind === "idle"),
     seams: unknown.filter(isSeam),

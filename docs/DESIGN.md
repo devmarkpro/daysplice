@@ -157,7 +157,7 @@ Show the reasons separately without a combined score, warning count or total.
 For example, 15 minutes without a project or category appears under both headings but contributes only 15 minutes to active time.
 
 Count repeated assignments only when the same tool or site has the same explicit project or category on distinct captures.
-Do not count automatic rule matches or the two halves of a single overnight capture as repeated work.
+Do not count automatic rule matches or fragments of one capture split by midnight or a manual entry as repeated work.
 Filters apply to activity, while idle, unknown time and isolated one-millisecond watcher gaps still describe the full range.
 Keep adjacent pieces of a gap across midnight and gaps in incomplete reads under unknown coverage.
 Keep pending proposals separate and label their scope across devices.

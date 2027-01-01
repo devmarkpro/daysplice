@@ -69,8 +69,9 @@ function EvidenceList({ items, source, close }: QueueProps & { readonly items: r
 }
 
 export function ReviewQueue({ source, close, days }: QueueProps & { readonly days: readonly AgendaDay[] }) {
-  const { incompleteRanges } = source.timeline;
-  const groups = useMemo(() => attentionQueue(days.flatMap((day) => day.items), incompleteRanges), [days, incompleteRanges]);
+  const { observed, incompleteRanges } = source.timeline;
+  const groups = useMemo(() => attentionQueue(days.flatMap((day) => day.items), observed.spans, incompleteRanges),
+    [days, observed.spans, incompleteRanges]);
   const [selected, setSelected] = useState<Reason | null>(null);
   return (
     <section className={css.queue} aria-label="Review queue">
