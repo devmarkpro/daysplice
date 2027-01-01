@@ -71,7 +71,8 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
       await page.getByRole("button", { name: "Reports", exact: true }).click();
       await page.getByRole("link", { name: "Focus", exact: true }).click();
       const focusSection = page.getByTestId("focus-analysis-section");
-      await expect(focusSection).toBeVisible();
+      // Wait for the loaded report, so the baseline text describes real data rather than a loading state.
+      await expect(focusSection).toContainText("Not enough context to rate focus");
       const baselineFocusText = await focusSection.innerText();
       await page.getByRole("button", { name: "Day", exact: true }).click();
       await page.getByRole("button", { name: "Sessions", exact: true }).click();
@@ -103,10 +104,9 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
       // Check Reports Focus view: 500ms bare-browser flicker does NOT inflate transitions or regress score
       await page.getByRole("button", { name: "Reports", exact: true }).click();
       await page.getByRole("link", { name: "Focus", exact: true }).click();
-      await expect(page.getByTestId("focus-overall-score")).toBeVisible();
-      await expect(focusSection).not.toContainText("unless assigned");
-      const assignedScore = await page.getByTestId("focus-overall-score").textContent();
-      expect(assignedScore).toContain("100/100");
+      // Right after the assignment the section can still show the unscored report, so wait for the new score.
+      await expect(page.getByTestId("focus-overall-score")).toContainText("100/100");
+      await expect(focusSection).not.toContainText("Not enough context to rate focus");
       expect(baselineFocusText).not.toContain("Google Chrome");
 
       // Back to Day Sessions: Observed is read-only with Switch to Edited cue (chapter stays open via anchor!)
