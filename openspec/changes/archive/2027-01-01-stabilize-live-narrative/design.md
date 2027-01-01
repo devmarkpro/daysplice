@@ -4,4 +4,4 @@ The receipt keeps the server's preview time and the latest reported end for each
 
 That minute can span two reporting dates. Bypass the daily cache for those dates so verification checks the recorded bounds and never caches a clipped day for ordinary reports.
 
-Only the in-memory receipt knows these cutoffs. Keep the receipt single-use and check expiry against the live clock. New previews and saved-review reads use fresh evidence.
+Only the in-memory receipt knows these cutoffs. Keep the receipt single-use and check both receipt expiry and historical cache age against the live clock. New previews and saved-review reads use fresh evidence.

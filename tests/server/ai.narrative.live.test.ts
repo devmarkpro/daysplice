@@ -95,6 +95,20 @@ it("keeps separate live cutoffs for two previews and rechecks settings approval 
   expect(send).not.toHaveBeenCalled();
 });
 
+it("rechecks expired historical facts even when the live cutoff is pinned", async () => {
+  const { post, preview, send, window, afk, advance } = await setup();
+  window.timestamp = afk.timestamp = "2026-12-29T09:00:00Z";
+  expect((await post(NARRATIVE_PATH, scope)).statusCode).toBe(200);
+  advance(599);
+  const { approval } = await preview();
+  window.duration -= 120;
+  advance(2); // The cached day expired, but the preview is only two seconds old.
+  const result = await post(NARRATIVE_GENERATE_PATH, { ...scope, approval });
+  expect(result.statusCode).toBe(409);
+  expect(result.json().code).toBe("packet-changed");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it.each([
   ["UTC", "2027-01-01T00:00:03Z"],
   ["Europe/Amsterdam", "2026-12-31T23:00:03Z"],

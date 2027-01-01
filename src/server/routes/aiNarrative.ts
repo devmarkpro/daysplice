@@ -26,7 +26,8 @@ function clipEvents<T extends { bucketId: string; start: string; end: string }>(
 // A running watcher extends the last event in place. Re-read the same observable
 // prefix for both the rollup and focus, without caching any event text or totals.
 function narrativeReads(options: ReportRouteOptions, saved?: NarrativeReadBounds) {
-  const asOfMs = saved?.asOfMs ?? options.now().getTime();
+  const nowMs = options.now().getTime();
+  const asOfMs = saved?.asOfMs ?? nowMs;
   const throughMs = new Map(saved?.throughMs);
   const liveStart = asOfMs - LIVE_EDGE_MS;
   const firstLiveDate = formatLocalDateInTimeZone(liveStart, options.reportingTimeZone);
@@ -34,12 +35,12 @@ function narrativeReads(options: ReportRouteOptions, saved?: NarrativeReadBounds
   const adapter = options.activityWatchAdapter;
   const reads: ReportRouteOptions = {
     ...options, now: () => new Date(asOfMs),
-    // For the first minute after midnight, yesterday can still have a live
-    // heartbeat. Read it directly and keep clipped facts out of the shared cache.
+    // Only the capture cutoff is pinned. Age historical facts on the real clock,
+    // and bypass the cache for both dates when the last minute crosses midnight.
     rollupCache: {
       ...options.rollupCache,
-      get: (key) => key.localDate >= firstLiveDate ? null : options.rollupCache.get(key),
-      set: (row) => { if (row.facts.localDate < firstLiveDate) options.rollupCache.set(row); },
+      get: (key) => key.localDate >= firstLiveDate ? null : options.rollupCache.get({ ...key, nowMs }),
+      set: (row) => { if (row.facts.localDate < firstLiveDate) options.rollupCache.set({ ...row, nowMs }); },
     },
     activityWatchAdapter: {
       ...adapter,
