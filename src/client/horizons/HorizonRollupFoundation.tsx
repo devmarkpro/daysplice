@@ -1,20 +1,18 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type {
   RollupGranularityV1,
   RollupSummaryResponseV1,
 } from "../../contracts/index.ts";
 import type { LongRangeHorizon, RollupColorBy } from "../../domain/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
-import styles from "./HorizonRollupFoundation.module.css";
 import {
-  HorizonBreakdownSection,
-  HorizonCoverageBanner,
-  HorizonDailyTable,
-  HorizonGroupedPeriodTable,
-  HorizonSummaryStrip,
-  buildMonthlyTableRows,
-  buildWeeklyTableRows,
-} from "./HorizonRollupShared.tsx";
+  CustomHorizonView,
+  CustomRangeControlsPanel,
+  buildCustomRollupModel,
+  type CustomDisplayMode,
+  type CustomTableTab,
+} from "./CustomHorizonView.tsx";
+import styles from "./HorizonRollupFoundation.module.css";
 import {
   MonthHorizonView,
   type MonthDisplayMode,
@@ -37,6 +35,7 @@ export interface HorizonRollupFoundationProps {
   readonly customStartDate: string;
   readonly customEndDate: string;
   readonly customRangeError: string | null;
+  readonly anchorDate?: string | null;
   readonly onChangeCustomDates: (startDate: string, endDate: string) => void;
   readonly onRetry: () => void;
   readonly onOpenDay: (localDate: string) => void;
@@ -44,16 +43,7 @@ export interface HorizonRollupFoundationProps {
   readonly onOpenMonth: (monthKey: string) => void;
   readonly onOpenQuarter: (quarterKey: string) => void;
   readonly onOpenYear: (yearKey: string) => void;
-}
-
-function defaultGranularityForHorizon(
-  horizon: LongRangeHorizon,
-  recommended: RollupGranularityV1,
-): RollupGranularityV1 {
-  if (horizon === "month") return "day";
-  if (horizon === "quarter") return "week";
-  if (horizon === "year") return "month";
-  return recommended;
+  readonly onOpenReportsRange?: (startDate: string, endDate: string) => void;
 }
 
 export function HorizonRollupFoundation({
@@ -62,6 +52,7 @@ export function HorizonRollupFoundation({
   customStartDate,
   customEndDate,
   customRangeError,
+  anchorDate = null,
   onChangeCustomDates,
   onRetry,
   onOpenDay,
@@ -69,13 +60,10 @@ export function HorizonRollupFoundation({
   onOpenMonth,
   onOpenQuarter,
   onOpenYear,
+  onOpenReportsRange,
 }: HorizonRollupFoundationProps) {
-  const [granularityOverride, setGranularityOverride] = useState<{
-    readonly scope: string;
-    readonly value: RollupGranularityV1;
-  } | null>(null);
-  // Keep Month, Quarter, and Year presentation choices above loading boundaries so changing
-  // period/filter/basis never resets Color by, display mode, or table tab selections.
+  // Keep presentation choices above loading boundaries so changing period/filter/basis
+  // never resets Color by, display mode, or table tab selections.
   const [monthColorBy, setMonthColorBy] = useState<RollupColorBy>("category");
   const [monthDisplayMode, setMonthDisplayMode] = useState<MonthDisplayMode>("visual");
   const [monthTableTab, setMonthTableTab] = useState<MonthTableTab>("day");
@@ -85,85 +73,81 @@ export function HorizonRollupFoundation({
   const [yearColorBy, setYearColorBy] = useState<RollupColorBy>("category");
   const [yearDisplayMode, setYearDisplayMode] = useState<YearDisplayMode>("visual");
   const [yearTableTab, setYearTableTab] = useState<YearTableTab>("month");
+  const [customColorBy, setCustomColorBy] = useState<RollupColorBy>("category");
+  const [customDisplayMode, setCustomDisplayMode] = useState<CustomDisplayMode>("visual");
+  const [customGranularityOverride, setCustomGranularityOverride] = useState<{
+    readonly rangeKey: string;
+    readonly value: RollupGranularityV1;
+  } | null>(null);
+  const [customTableTabOverride, setCustomTableTabOverride] = useState<{
+    readonly rangeKey: string;
+    readonly value: CustomTableTab;
+  } | null>(null);
 
   const rollup = rollupResource?.status === "ready" ? rollupResource.data : null;
-  const scope = rollup
-    ? `${horizon}:${rollup.range.startDate}:${rollup.range.endDate}:${rollup.basis}:${rollup.filter.projectId ?? ""}:${rollup.filter.categoryId ?? ""}`
-    : horizon;
   const isPending =
     (rollupResource === null || rollupResource.status === "loading") && customRangeError === null;
-  const activeGranularity: RollupGranularityV1 =
-    granularityOverride !== null && granularityOverride.scope === scope
-      ? granularityOverride.value
-      : rollup !== null
-        ? defaultGranularityForHorizon(horizon, rollup.recommendedGranularity)
-        : horizon === "month"
-          ? "day"
-          : horizon === "quarter"
-            ? "week"
-            : "month";
 
-  const hasSpecializedView =
-    (horizon === "month" || horizon === "quarter" || horizon === "year") && rollup !== null;
+  const customModel = useMemo(
+    () =>
+      horizon === "custom" && rollup !== null
+        ? buildCustomRollupModel(rollup, customColorBy)
+        : null,
+    [horizon, rollup, customColorBy],
+  );
+
+  const customRangeKey =
+    rollup !== null ? `${rollup.range.startDate}:${rollup.range.endDate}` : "";
+  const recommendedCustomGranularity: RollupGranularityV1 =
+    customModel?.recommendedGranularity ?? rollup?.recommendedGranularity ?? "day";
+  const hasManualCustomGranularity =
+    customGranularityOverride !== null &&
+    customGranularityOverride.rangeKey === customRangeKey &&
+    customGranularityOverride.value !== recommendedCustomGranularity;
+  const activeCustomGranularity: RollupGranularityV1 = hasManualCustomGranularity
+    ? customGranularityOverride.value
+    : recommendedCustomGranularity;
+  const activeCustomTableTab: CustomTableTab =
+    customTableTabOverride !== null && customTableTabOverride.rangeKey === customRangeKey
+      ? customTableTabOverride.value
+      : activeCustomGranularity;
+
+  const handleChangeCustomDates = (nextStart: string, nextEnd: string): void => {
+    if (nextStart !== customStartDate || nextEnd !== customEndDate) {
+      setCustomGranularityOverride(null);
+      setCustomTableTabOverride(null);
+    }
+    onChangeCustomDates(nextStart, nextEnd);
+  };
 
   return (
     <div className={styles.workspace} data-testid="horizon-rollup-workspace" data-horizon={horizon}>
-      {!hasSpecializedView && (
-        <div className={styles.controlsPanel}>
-          <div className={styles.controlsRow}>
-            {horizon === "custom" ? (
-              <div className={styles.customDateRow} role="group" aria-label="Custom date range">
-                <label className={styles.fieldGroup}>
-                  <span className={styles.fieldLabel}>Start date</span>
-                  <input
-                    type="date"
-                    className={styles.dateInput}
-                    aria-label="Custom start date"
-                    value={customStartDate}
-                    onChange={(event) => onChangeCustomDates(event.target.value, customEndDate)}
-                  />
-                </label>
-                <label className={styles.fieldGroup}>
-                  <span className={styles.fieldLabel}>End date</span>
-                  <input
-                    type="date"
-                    className={styles.dateInput}
-                    aria-label="Custom end date"
-                    value={customEndDate}
-                    onChange={(event) => onChangeCustomDates(customStartDate, event.target.value)}
-                  />
-                </label>
-              </div>
-            ) : (
-              <p className={styles.metaText}>
-                {rollup !== null
-                  ? `${rollup.range.startDate} to ${rollup.range.endDate} · ${String(rollup.range.dayCount)} ${rollup.range.dayCount === 1 ? "day" : "days"} · ${rollup.reportingTimeZone}`
-                  : "Bounded long-range rollup across local calendar days."}
-              </p>
-            )}
-
-            {rollup !== null && (
-              <div className={styles.modeSwitch} role="group" aria-label="Rollup bucket granularity">
-                {(["day", "week", "month"] as const).map((grain) => (
-                  <button
-                    key={grain}
-                    type="button"
-                    aria-pressed={activeGranularity === grain}
-                    onClick={() => setGranularityOverride({ scope, value: grain })}
-                  >
-                    {grain === "day" ? "Daily" : grain === "week" ? "Weekly" : "Monthly"}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {customRangeError !== null && (
-            <div className={styles.errorBanner} role="alert" data-testid="custom-range-error">
-              <span>{customRangeError}</span>
-            </div>
-          )}
-        </div>
+      {horizon === "custom" && (
+        <CustomRangeControlsPanel
+          customStartDate={customStartDate}
+          customEndDate={customEndDate}
+          customRangeError={customRangeError}
+          anchorDate={anchorDate}
+          rollup={rollup}
+          model={customModel}
+          activeGranularity={activeCustomGranularity}
+          isManualGranularity={hasManualCustomGranularity}
+          colorBy={customColorBy}
+          displayMode={customDisplayMode}
+          onChangeCustomDates={handleChangeCustomDates}
+          onChangeGranularity={(granularity) => {
+            if (customRangeKey === "") return;
+            setCustomGranularityOverride({ rangeKey: customRangeKey, value: granularity });
+            setCustomTableTabOverride({ rangeKey: customRangeKey, value: granularity });
+          }}
+          onResetGranularity={() => {
+            setCustomGranularityOverride(null);
+            setCustomTableTabOverride(null);
+          }}
+          onChangeColorBy={setCustomColorBy}
+          onChangeDisplayMode={setCustomDisplayMode}
+          {...(onOpenReportsRange !== undefined ? { onOpenReportsRange } : {})}
+        />
       )}
 
       {rollupResource?.status === "error" && (
@@ -235,59 +219,24 @@ export function HorizonRollupFoundation({
         />
       )}
 
-      {rollup !== null && horizon !== "month" && horizon !== "quarter" && horizon !== "year" && (
-        <>
-          <HorizonCoverageBanner rollup={rollup} onRetry={onRetry} />
-          <HorizonSummaryStrip rollup={rollup} />
-
-          <section className={styles.sectionCard} aria-label="Period rollup buckets">
-            <div className={styles.sectionHeader}>
-              <div>
-                <h2 className={styles.sectionTitle}>
-                  {activeGranularity === "day"
-                    ? "Daily totals"
-                    : activeGranularity === "week"
-                      ? "Weekly totals"
-                      : "Monthly totals"}
-                </h2>
-                <p className={styles.metaText}>
-                  {activeGranularity === "day"
-                    ? "Every local calendar day in the selected horizon, including empty and partial days."
-                    : activeGranularity === "week"
-                      ? "ISO Monday–Sunday weeks clipped cleanly to the selected horizon."
-                      : "Calendar months clipped cleanly to the selected horizon."}
-                </p>
-              </div>
-              <span className={styles.metaText}>
-                Recommended granularity: <strong>{rollup.recommendedGranularity}</strong>
-              </span>
-            </div>
-
-            <div className={styles.tableWrap}>
-              {activeGranularity === "day" ? (
-                <HorizonDailyTable
-                  days={rollup.byDay}
-                  reportingTimeZone={rollup.reportingTimeZone}
-                  onOpenDay={onOpenDay}
-                />
-              ) : activeGranularity === "week" ? (
-                <HorizonGroupedPeriodTable
-                  tableLabel="Weekly rollup summary"
-                  periodColumnLabel="Week"
-                  rows={buildWeeklyTableRows(rollup, onOpenWeek)}
-                />
-              ) : (
-                <HorizonGroupedPeriodTable
-                  tableLabel="Monthly rollup summary"
-                  periodColumnLabel="Month"
-                  rows={buildMonthlyTableRows(rollup, onOpenMonth)}
-                />
-              )}
-            </div>
-          </section>
-
-          <HorizonBreakdownSection rollup={rollup} scope={scope} />
-        </>
+      {rollup !== null && horizon === "custom" && customModel !== null && (
+        <CustomHorizonView
+          rollup={rollup}
+          model={customModel}
+          activeGranularity={activeCustomGranularity}
+          isManualGranularity={hasManualCustomGranularity}
+          colorBy={customColorBy}
+          displayMode={customDisplayMode}
+          tableTab={activeCustomTableTab}
+          onChangeTableTab={(tab) =>
+            setCustomTableTabOverride({ rangeKey: customRangeKey, value: tab })
+          }
+          onRetry={onRetry}
+          onOpenDay={onOpenDay}
+          onOpenWeek={onOpenWeek}
+          onOpenMonth={onOpenMonth}
+          onOpenQuarter={onOpenQuarter}
+        />
       )}
     </div>
   );

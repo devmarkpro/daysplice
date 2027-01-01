@@ -433,6 +433,25 @@ export {
   type YearViewModel,
 } from "./yearView.ts";
 export {
+  CUSTOM_MEDIUM_MAX_DAYS,
+  CUSTOM_REPORTS_MAX_DAYS,
+  CUSTOM_SHORT_MAX_DAYS,
+  ROLLUP_CSV_COLUMNS,
+  buildCustomViewModel,
+  classifyCustomRangeTier,
+  computeCustomRangePresets,
+  serializeRollupCsv,
+  type BuildCustomViewModelInput,
+  type CustomBucketColumnModel,
+  type CustomGranularitySeries,
+  type CustomRangePreset,
+  type CustomRangePresetId,
+  type CustomRangeTier,
+  type CustomViewModel,
+  type SerializeRollupCsvInput,
+  type SerializedRollupCsv,
+} from "./customView.ts";
+export {
   buildQuarterViewModel,
   type BuildQuarterViewModelInput,
   type QuarterAllocationMonthCell,

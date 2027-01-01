@@ -529,7 +529,7 @@ export function DayReview({
   }
 
   function handleDrillDownFromHorizon(
-    targetView: "day" | "week",
+    targetView: "day" | "week" | "month" | "quarter",
     targetDate: string,
   ): void {
     if (isLongRangeHorizonView(review.rangeView)) {
@@ -550,7 +550,7 @@ export function DayReview({
     setSelectedInterval(null);
     if (targetView === "day") {
       dayScrollYRef.current = null;
-    } else {
+    } else if (targetView === "week") {
       weekScrollPosRef.current = null;
     }
     review.setDate(targetDate);
@@ -1470,6 +1470,7 @@ export function DayReview({
           customStartDate={review.customStartDate}
           customEndDate={review.customEndDate}
           customRangeError={review.customRangeError}
+          anchorDate={review.todayDate}
           onChangeCustomDates={review.setCustomDates}
           onRetry={review.refreshTimeline}
           onOpenDay={(localDate) => {
@@ -1479,21 +1480,37 @@ export function DayReview({
             handleDrillDownFromHorizon("week", localDate);
           }}
           onOpenMonth={(monthKey) => {
+            if (review.rangeView === "custom") {
+              handleDrillDownFromHorizon("month", `${monthKey}-01`);
+              return;
+            }
             setHorizonReturnContext(null);
             review.setDate(`${monthKey}-01`);
             review.setRangeView("month");
           }}
           onOpenQuarter={(quarterKey) => {
-            setHorizonReturnContext(null);
             const { year, quarter } = parseIsoQuarterKey(quarterKey);
             const startMonth = String((quarter - 1) * 3 + 1).padStart(2, "0");
-            review.setDate(`${String(year).padStart(4, "0")}-${startMonth}-01`);
+            const startDate = `${String(year).padStart(4, "0")}-${startMonth}-01`;
+            if (review.rangeView === "custom") {
+              handleDrillDownFromHorizon("quarter", startDate);
+              return;
+            }
+            setHorizonReturnContext(null);
+            review.setDate(startDate);
             review.setRangeView("quarter");
           }}
           onOpenYear={(yearKey) => {
             setHorizonReturnContext(null);
             review.setDate(`${yearKey}-01-01`);
             review.setRangeView("year");
+          }}
+          onOpenReportsRange={(startDate, endDate) => {
+            setReportReturnContext(null);
+            setHorizonReturnContext(null);
+            setRestoredReportSnapshot(null);
+            review.setReportCustomDates(startDate, endDate);
+            review.setRangeView("reports");
           }}
         />
       );
@@ -2085,10 +2102,11 @@ export function DayReview({
               </div>
             )}
 
-            {!isFullWidthView &&
-              reportReturnContext === null &&
+            {reportReturnContext === null &&
               horizonReturnContext !== null &&
-              horizonReturnContext.mode === review.mode && (
+              horizonReturnContext.mode === review.mode &&
+              review.rangeView !== horizonReturnContext.horizon &&
+              review.rangeView !== "reports" && (
                 <div
                   className={reportStyles.backToReportBanner}
                   role="region"

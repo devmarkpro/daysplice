@@ -687,6 +687,11 @@
   background-repeat: repeat-y, no-repeat;
 }
 
+.sharedChartGridLines[data-scrollable-dense="true"],
+.sharedChartXAxis[data-scrollable-dense="true"] {
+  min-width: calc(var(--ds-chart-bar-count, 1) * var(--ds-custom-dense-bar-min));
+}
+
 .sharedChartBarsGrid {
   display: grid;
   height: 100%;
@@ -782,6 +787,16 @@
   min-width: 0;
   white-space: nowrap;
   line-height: 1.2;
+}
+
+.sharedChartXTick:first-child {
+  justify-self: start;
+  text-align: left;
+}
+
+.sharedChartXTick:last-child {
+  justify-self: end;
+  text-align: right;
 }
 
 .sharedChartXTickSelected {
