@@ -4,7 +4,9 @@ import {
   CONTRACT_VERSION,
   convertWorkBlockToEntryRequestV1Schema,
   createWorkBlockRequestV1Schema,
+  DEFAULT_ICON_SETTINGS_V1,
   deleteWorkBlockRequestV1Schema,
+  MCP_DEFAULT_PROPOSAL_TTL_MS,
   mergeWorkBlocksRequestV1Schema,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
@@ -13,6 +15,8 @@ import {
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
   parseRollupSummaryResponseV1,
+  parseSettingsResponseV1,
+  patchSettingsRequestV1Schema,
   repairCorrectionsToWorkBlocksRequestV1Schema,
   rollupSummaryHttpQueryV1Schema,
   splitWorkBlockRequestV1Schema,
@@ -25,6 +29,7 @@ import {
   parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
+  type AppSettingsV1,
   type BatchAssignRequestV1,
   type ConvertWorkBlockToEntryRequestV1,
   type CorrectCapturedSpanRequestV1,
@@ -45,6 +50,7 @@ import {
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
+  type PatchSettingsRequestV1,
   type PreviewRulesRequestV1,
   type RepairCorrectionsToWorkBlocksRequestV1,
   type ReplaceRulesRequestV1,
@@ -56,6 +62,7 @@ import {
   type RevisionSummaryV1,
   type RulesPreviewResponseV1,
   type RulesResponseV1,
+  type SettingsResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type SplitWorkBlockRequestV1,
@@ -717,6 +724,40 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
           ? ({ kind: "local-day", localDate: query.localDate } as const)
           : ({ kind: "half-open-range" } as const),
     };
+  }
+
+  let demoSettings: AppSettingsV1 = {
+    icons: { ...DEFAULT_ICON_SETTINGS_V1 },
+  };
+
+  function buildDemoSettingsResponse(): SettingsResponseV1 {
+    return parseSettingsResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      settings: {
+        icons: { ...demoSettings.icons },
+      },
+      service: {
+        appVersion: "demo",
+        host: "127.0.0.1",
+        port: 43110,
+        reportingTimeZone: parsedDemoDataset.reportingTimeZone,
+        activityWatchUrl: "http://127.0.0.1:5600",
+        hasActivityWatchApiKey: false,
+        mcpTokenCount: 0,
+        mcpProposalTtlMs: MCP_DEFAULT_PROPOSAL_TTL_MS,
+        serveClient: true,
+      },
+      paths: {
+        dataDir: "demo://in-memory/data",
+        configPath: "demo://in-memory/data/config.json",
+        databasePath: "demo://in-memory/data/daysplice.sqlite",
+        backupsDir: "demo://in-memory/data/backups",
+        configExists: true,
+        configPermissionsOk: true,
+        configPermissionWarning: null,
+        databaseExists: true,
+      },
+    });
   }
 
   return {
@@ -2685,6 +2726,26 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         404,
         "not-found",
       );
+    },
+
+    async getSettings(): Promise<SettingsResponseV1> {
+      return buildDemoSettingsResponse();
+    },
+
+    async updateSettings(rawRequest: PatchSettingsRequestV1): Promise<SettingsResponseV1> {
+      const request = parseDemoRequest(
+        patchSettingsRequestV1Schema,
+        rawRequest,
+        "Invalid settings update payload.",
+      );
+      demoSettings = {
+        icons: {
+          enabled: request.icons?.enabled ?? demoSettings.icons.enabled,
+          fetchOnline: request.icons?.fetchOnline ?? demoSettings.icons.fetchOnline,
+          source: request.icons?.source ?? demoSettings.icons.source,
+        },
+      };
+      return buildDemoSettingsResponse();
     },
   };
 }

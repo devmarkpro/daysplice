@@ -1,0 +1,685 @@
+import { useContext, useEffect, useMemo, useState } from "react";
+import {
+  ICON_SOURCES,
+  type IconSettingsV1,
+  type IconSourceV1,
+  type PartialIconSettingsV1,
+  type PatchSettingsRequestV1,
+  type SettingsResponseV1,
+} from "../../contracts/index.ts";
+import { formatDurationMs } from "../../domain/index.ts";
+import {
+  AppearanceContext,
+  defaultAppearance,
+  readAccentPresets,
+} from "../appearance/appearance.ts";
+import { DayReviewIcon } from "../day-review/Icons.tsx";
+import type { ReviewMode } from "../day-review/useDayReview.ts";
+import styles from "./SettingsView.module.css";
+
+export interface SettingsViewProps {
+  readonly mode: ReviewMode;
+  readonly loadSettings: (signal?: AbortSignal) => Promise<SettingsResponseV1>;
+  readonly updateSettings: (
+    request: PatchSettingsRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: SettingsResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly onDirtyChange: (dirty: boolean) => void;
+}
+
+type SettingsSectionId = "appearance" | "icons" | "storage" | "ai-mcp";
+
+const SECTIONS: readonly { readonly id: SettingsSectionId; readonly label: string }[] = [
+  { id: "appearance", label: "Appearance" },
+  { id: "icons", label: "Icons & privacy" },
+  { id: "storage", label: "Data & storage" },
+  { id: "ai-mcp", label: "AI & MCP" },
+];
+
+const ICON_SOURCE_LABELS: Readonly<Record<IconSourceV1, string>> = {
+  auto: "Auto",
+  duckduckgo: "DuckDuckGo",
+  google: "Google",
+};
+
+function formatBindAddress(host: string, port: number): string {
+  const formattedHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `http://${formattedHost}:${String(port)}`;
+}
+
+function iconsEqual(a: IconSettingsV1, b: IconSettingsV1): boolean {
+  return a.enabled === b.enabled && a.fetchOnline === b.fetchOnline && a.source === b.source;
+}
+
+export function SettingsView({
+  mode,
+  loadSettings,
+  updateSettings,
+  onDirtyChange,
+}: SettingsViewProps) {
+  const { preference, update: updateAppearance } = useContext(AppearanceContext);
+  const presets = useMemo(() => readAccentPresets(), []);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>("appearance");
+  const [reloadCount, setReloadCount] = useState(0);
+
+  const [loadState, setLoadState] = useState<
+    | { readonly status: "loading" }
+    | { readonly status: "ready"; readonly data: SettingsResponseV1 }
+    | { readonly status: "error"; readonly message: string }
+  >({ status: "loading" });
+
+  const [draftIcons, setDraftIcons] = useState<IconSettingsV1 | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function fetchSettings(): Promise<void> {
+      try {
+        const data = await loadSettings(controller.signal);
+        if (!controller.signal.aborted) {
+          setLoadState({ status: "ready", data });
+          setDraftIcons({ ...data.settings.icons });
+        }
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const message =
+          error instanceof Error && error.message.length > 0
+            ? error.message
+            : "Could not load settings from the local Daysplice service.";
+        setLoadState({ status: "error", message });
+      }
+    }
+
+    void fetchSettings();
+    return () => {
+      controller.abort();
+    };
+  }, [loadSettings, mode, reloadCount]);
+
+  const savedIcons = loadState.status === "ready" ? loadState.data.settings.icons : null;
+  const isDirty = savedIcons !== null && draftIcons !== null && !iconsEqual(savedIcons, draftIcons);
+
+  useEffect(() => {
+    onDirtyChange(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange(false);
+    };
+  }, [onDirtyChange]);
+
+  function jumpToSection(id: SettingsSectionId): void {
+    setActiveSection(id);
+    const element = document.getElementById(`settings-section-${id}`);
+    if (element !== null && typeof element.scrollIntoView === "function") {
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      element.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    }
+  }
+
+  function updateDraftIcons(partial: Partial<IconSettingsV1>): void {
+    setDraftIcons((current) => (current === null ? null : { ...current, ...partial }));
+    setSaveError(null);
+    setSaveMessage(null);
+  }
+
+  async function handleSaveIcons(): Promise<void> {
+    if (draftIcons === null || savedIcons === null || isSaving || !isDirty) {
+      return;
+    }
+    const changedIcons: {
+      enabled?: boolean;
+      fetchOnline?: boolean;
+      source?: IconSourceV1;
+    } = {};
+    if (draftIcons.enabled !== savedIcons.enabled) {
+      changedIcons.enabled = draftIcons.enabled;
+    }
+    if (draftIcons.fetchOnline !== savedIcons.fetchOnline) {
+      changedIcons.fetchOnline = draftIcons.fetchOnline;
+    }
+    if (draftIcons.source !== savedIcons.source) {
+      changedIcons.source = draftIcons.source;
+    }
+    const iconPatch: PartialIconSettingsV1 = changedIcons;
+
+    setIsSaving(true);
+    setSaveError(null);
+    setSaveMessage(null);
+    const result = await updateSettings({ icons: iconPatch });
+    setIsSaving(false);
+    if (result.ok) {
+      setLoadState({ status: "ready", data: result.response });
+      setDraftIcons({ ...result.response.settings.icons });
+      setSaveMessage(
+        mode === "demo"
+          ? "Demo icon preferences updated in memory."
+          : "Saved icon preferences to owner-only config.json.",
+      );
+    } else {
+      setSaveError(result.message);
+    }
+  }
+
+  function handleResetIcons(): void {
+    if (savedIcons === null) {
+      return;
+    }
+    setDraftIcons({ ...savedIcons });
+    setSaveError(null);
+    setSaveMessage(null);
+  }
+
+  return (
+    <div className={styles.layout} data-testid="settings-view">
+      <nav className={styles.sectionNav} aria-label="Settings sections">
+        {SECTIONS.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            className={styles.sectionNavButton}
+            aria-current={activeSection === section.id ? "true" : undefined}
+            onClick={() => jumpToSection(section.id)}
+          >
+            {section.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className={styles.sections}>
+        {/* 1. Appearance */}
+        <section
+          id="settings-section-appearance"
+          className={styles.card}
+          aria-labelledby="settings-appearance-heading"
+        >
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 id="settings-appearance-heading" className={styles.cardTitle}>
+                Appearance
+              </h2>
+              <p className={styles.cardLead}>
+                Saved in this browser and applied before Daysplice renders. Changes stay synced with
+                the header palette button.
+              </p>
+            </div>
+          </div>
+
+          <fieldset className={styles.fieldGroup}>
+            <legend>Theme</legend>
+            <div className={styles.modeSwitch}>
+              {(["system", "light", "dark"] as const).map((themeMode) => (
+                <button
+                  key={themeMode}
+                  type="button"
+                  aria-pressed={preference.mode === themeMode}
+                  onClick={() => updateAppearance({ ...preference, mode: themeMode })}
+                >
+                  <DayReviewIcon
+                    name={themeMode === "system" ? "monitor" : themeMode === "dark" ? "idle" : "sun"}
+                  />
+                  {themeMode === "system" ? "System" : themeMode === "dark" ? "Dark" : "Light"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className={styles.fieldGroup}>
+            <legend>Surface tone</legend>
+            <div className={styles.modeSwitch}>
+              {(["cool", "neutral", "warm"] as const).map((surface) => (
+                <button
+                  key={surface}
+                  type="button"
+                  aria-pressed={preference.surface === surface}
+                  onClick={() => updateAppearance({ ...preference, surface })}
+                >
+                  {surface === "cool" ? "Cool" : surface === "neutral" ? "Neutral" : "Warm"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className={styles.fieldGroup}>
+            <legend>Accent color</legend>
+            <div className={styles.swatches}>
+              {Object.entries(presets).map(([name, accent]) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={styles.swatchButton}
+                  style={{ backgroundColor: accent }}
+                  aria-label={name}
+                  title={name}
+                  aria-pressed={preference.accent.toLowerCase() === accent.toLowerCase()}
+                  onClick={() => updateAppearance({ ...preference, accent })}
+                />
+              ))}
+              <label className={styles.customColorLabel}>
+                <input
+                  type="color"
+                  aria-label="Custom accent"
+                  defaultValue={preference.accent}
+                  key={preference.accent}
+                  ref={(input) => {
+                    if (!input) return;
+                    const commit = () => updateAppearance({ ...preference, accent: input.value });
+                    input.addEventListener("change", commit);
+                    return () => input.removeEventListener("change", commit);
+                  }}
+                />
+                Custom
+              </label>
+            </div>
+            <p className={styles.fieldHint}>
+              Daysplice adjusts accent luminance for contrast. Category and tool colors remain
+              independent.
+            </p>
+          </fieldset>
+
+          <fieldset className={styles.fieldGroup}>
+            <legend>Day spacing</legend>
+            <div className={styles.modeSwitch}>
+              {(["comfortable", "compact"] as const).map((density) => (
+                <button
+                  key={density}
+                  type="button"
+                  aria-pressed={preference.density === density}
+                  onClick={() => updateAppearance({ ...preference, density })}
+                >
+                  {density === "compact" ? "Compact" : "Comfortable"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className={styles.fieldGroup}>
+            <legend>Timeline color key</legend>
+            <div className={styles.modeSwitch}>
+              {(["tool", "category"] as const).map((colorBy) => (
+                <button
+                  key={colorBy}
+                  type="button"
+                  aria-pressed={preference.colorBy === colorBy}
+                  onClick={() => updateAppearance({ ...preference, colorBy })}
+                >
+                  {colorBy === "tool" ? "App & site" : "Category"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className={styles.footerRow}>
+            <span className={styles.fieldHint}>Applies immediately across all views.</span>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => updateAppearance(defaultAppearance)}
+            >
+              Reset appearance
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Icons & privacy */}
+        <section
+          id="settings-section-icons"
+          className={styles.card}
+          aria-labelledby="settings-icons-heading"
+        >
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 id="settings-icons-heading" className={styles.cardTitle}>
+                Icons &amp; privacy
+              </h2>
+              <p className={styles.cardLead}>
+                Control app and website icon preferences persisted in owner-only{" "}
+                <code className={styles.inlineCode}>config.json</code>.
+              </p>
+            </div>
+            {isDirty && (
+              <span className={styles.statusBadge} data-tone="accent" data-testid="settings-dirty-badge">
+                Unsaved changes
+              </span>
+            )}
+          </div>
+
+          {mode === "demo" && (
+            <div className={styles.noticeBanner} role="note">
+              <span>
+                Demo mode keeps icon preference changes in memory for this visit and makes zero API
+                or network requests.
+              </span>
+            </div>
+          )}
+
+          {loadState.status === "loading" && (
+            <p className={styles.fieldHint} role="status">
+              Loading settings…
+            </p>
+          )}
+
+          {loadState.status === "error" && (
+            <div className={styles.errorBanner} role="alert" data-testid="settings-load-error">
+              <span>{loadState.message}</span>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setLoadState({ status: "loading" });
+                  setDraftIcons(null);
+                  setSaveError(null);
+                  setSaveMessage(null);
+                  setReloadCount((c) => c + 1);
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loadState.status === "ready" && draftIcons !== null && (
+            <>
+              <fieldset className={styles.fieldGroup} disabled={isSaving}>
+                <legend>Show app &amp; site icons</legend>
+                <div className={styles.modeSwitch}>
+                  <button
+                    type="button"
+                    aria-pressed={draftIcons.enabled}
+                    onClick={() => updateDraftIcons({ enabled: true })}
+                  >
+                    On
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!draftIcons.enabled}
+                    onClick={() => updateDraftIcons({ enabled: false })}
+                  >
+                    Off
+                  </button>
+                </div>
+                <p className={styles.fieldHint}>
+                  When off, Daysplice displays built-in monochrome category glyphs everywhere.
+                </p>
+              </fieldset>
+
+              <fieldset className={styles.fieldGroup} disabled={isSaving || !draftIcons.enabled}>
+                <legend>Fetch icons online</legend>
+                <div className={styles.modeSwitch}>
+                  <button
+                    type="button"
+                    aria-pressed={draftIcons.fetchOnline}
+                    onClick={() => updateDraftIcons({ fetchOnline: true })}
+                  >
+                    On
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!draftIcons.fetchOnline}
+                    onClick={() => updateDraftIcons({ fetchOnline: false })}
+                  >
+                    Off
+                  </button>
+                </div>
+                <p className={styles.fieldHint}>
+                  Restricts online lookups strictly to public website domains cached locally on the
+                  server. Full URLs, window titles, private browsing, localhost, and internal
+                  domains are never sent. CLI:{" "}
+                  <code className={styles.inlineCode}>
+                    daysplice config set icons.fetchOnline false
+                  </code>
+                </p>
+              </fieldset>
+
+              <fieldset
+                className={styles.fieldGroup}
+                disabled={isSaving || !draftIcons.enabled || !draftIcons.fetchOnline}
+              >
+                <legend>Icon source</legend>
+                <div className={styles.modeSwitch}>
+                  {ICON_SOURCES.map((source) => (
+                    <button
+                      key={source}
+                      type="button"
+                      aria-pressed={draftIcons.source === source}
+                      onClick={() => updateDraftIcons({ source })}
+                    >
+                      {ICON_SOURCE_LABELS[source]}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.fieldHint}>
+                  Auto tries DuckDuckGo icons first and falls back to Google favicons when cached
+                  icon fetching is enabled (#116).
+                </p>
+              </fieldset>
+
+              {saveError !== null && (
+                <div className={styles.errorBanner} role="alert" data-testid="settings-save-error">
+                  <span>{saveError}</span>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    disabled={isSaving}
+                    onClick={() => void handleSaveIcons()}
+                  >
+                    Retry save
+                  </button>
+                </div>
+              )}
+
+              <div className={styles.footerRow}>
+                <div>
+                  {saveMessage !== null ? (
+                    <p className={styles.statusText} role="status" data-testid="settings-save-status">
+                      {saveMessage}
+                    </p>
+                  ) : (
+                    <span className={styles.fieldHint}>
+                      {isDirty ? "Save to persist to config.json." : "Up to date."}
+                    </span>
+                  )}
+                </div>
+                <div className={styles.actionGroup}>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    disabled={!isDirty || isSaving}
+                    onClick={handleResetIcons}
+                  >
+                    Reset changes
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={!isDirty || isSaving}
+                    onClick={() => void handleSaveIcons()}
+                  >
+                    {isSaving ? "Saving…" : "Save changes"}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* 3. Data & storage */}
+        <section
+          id="settings-section-storage"
+          className={styles.card}
+          aria-labelledby="settings-storage-heading"
+        >
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 id="settings-storage-heading" className={styles.cardTitle}>
+                Data &amp; storage
+              </h2>
+              <p className={styles.cardLead}>
+                Read-only resolved paths and startup settings for this local Daysplice service.
+              </p>
+            </div>
+          </div>
+
+          {loadState.status === "ready" ? (
+            <>
+              {loadState.data.paths.configPermissionWarning !== null && (
+                <div className={styles.errorBanner} role="alert">
+                  <span>{loadState.data.paths.configPermissionWarning}</span>
+                </div>
+              )}
+
+              <dl className={styles.definitionList} data-testid="settings-storage-details">
+                <div className={styles.definitionRow}>
+                  <dt>Reporting timezone</dt>
+                  <dd>
+                    <span>{loadState.data.service.reportingTimeZone}</span>
+                    <span className={styles.statusBadge}>CLI / restart</span>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>ActivityWatch URL</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>
+                      {loadState.data.service.activityWatchUrl}
+                    </code>
+                    <span className={styles.statusBadge}>Read-only loopback</span>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>Bind address</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>
+                      {formatBindAddress(loadState.data.service.host, loadState.data.service.port)}
+                    </code>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>Data directory</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>{loadState.data.paths.dataDir}</code>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>Config file</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>{loadState.data.paths.configPath}</code>
+                    <span
+                      className={styles.statusBadge}
+                      data-tone={
+                        !loadState.data.paths.configPermissionsOk
+                          ? "warn"
+                          : loadState.data.paths.configExists
+                            ? "ok"
+                            : "neutral"
+                      }
+                    >
+                      {!loadState.data.paths.configPermissionsOk
+                        ? "Permission warning"
+                        : loadState.data.paths.configExists
+                          ? "0600 owner-only"
+                          : "Created on save"}
+                    </span>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>SQLite database</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>{loadState.data.paths.databasePath}</code>
+                    <span
+                      className={styles.statusBadge}
+                      data-tone={loadState.data.paths.databaseExists ? "ok" : "neutral"}
+                    >
+                      {loadState.data.paths.databaseExists ? "Present" : "Created on first edit"}
+                    </span>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>Backups directory</dt>
+                  <dd>
+                    <code className={styles.inlineCode}>{loadState.data.paths.backupsDir}</code>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>ActivityWatch API key</dt>
+                  <dd>
+                    <span>
+                      {loadState.data.service.hasActivityWatchApiKey ? "Configured" : "Not set"}
+                    </span>
+                  </dd>
+                </div>
+              </dl>
+
+              <p className={styles.fieldHint}>
+                Startup settings such as <code className={styles.inlineCode}>reportingTimeZone</code>{" "}
+                and <code className={styles.inlineCode}>activityWatchUrl</code> can be updated with{" "}
+                <code className={styles.inlineCode}>daysplice config set &lt;key&gt; &lt;value&gt;</code>{" "}
+                and take effect on service restart. API keys, MCP tokens, bootstrap secrets, and
+                executable paths are never exposed or editable from the browser.
+              </p>
+            </>
+          ) : (
+            <p className={styles.fieldHint}>
+              {loadState.status === "loading"
+                ? "Inspecting local paths…"
+                : "Retry loading settings above to inspect local paths."}
+            </p>
+          )}
+        </section>
+
+        {/* 4. AI & MCP */}
+        <section
+          id="settings-section-ai-mcp"
+          className={styles.card}
+          aria-labelledby="settings-ai-mcp-heading"
+        >
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 id="settings-ai-mcp-heading" className={styles.cardTitle}>
+                AI &amp; MCP
+              </h2>
+              <p className={styles.cardLead}>
+                Scoped local MCP access status and home for upcoming Bring-your-own AI settings.
+              </p>
+            </div>
+          </div>
+
+          {loadState.status === "ready" && (
+            <dl className={styles.definitionList}>
+              <div className={styles.definitionRow}>
+                <dt>Registered MCP tokens</dt>
+                <dd>
+                  <span>
+                    {String(loadState.data.service.mcpTokenCount)}{" "}
+                    {loadState.data.service.mcpTokenCount === 1 ? "token" : "tokens"}
+                  </span>
+                </dd>
+              </div>
+              <div className={styles.definitionRow}>
+                <dt>Agent proposal expiry</dt>
+                <dd>
+                  <span>{formatDurationMs(loadState.data.service.mcpProposalTtlMs)}</span>
+                </dd>
+              </div>
+            </dl>
+          )}
+
+          <p className={styles.fieldHint}>
+            Provision scoped read-only MCP tokens from the terminal (secrets stay out of the browser
+            and <code className={styles.inlineCode}>config.json</code> stores SHA-256 hashes only):
+          </p>
+          <pre className={styles.commandBox}>
+            daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
+          </pre>
+        </section>
+      </div>
+    </div>
+  );
+}

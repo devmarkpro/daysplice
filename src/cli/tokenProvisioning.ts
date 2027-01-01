@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -23,7 +21,15 @@ import {
   parseLocalConfigFileJson,
   readOwnerOnlyFileUtf8,
 } from "../server/config.ts";
+import {
+  commitOwnerOnlyConfigFile,
+  ensureSafeParentDirectory,
+  withConfigFileLock,
+  writeNewOwnerOnlyFile,
+} from "../server/configStore.ts";
 import { CliUsageError } from "./context.ts";
+
+export { ensureSafeParentDirectory };
 
 export const DEFAULT_MCP_TOKEN_ID = "local-agent-readonly";
 export const DEFAULT_MCP_TOKEN_LABEL = "Local MCP Client (read-only)";
@@ -31,10 +37,6 @@ export const DEFAULT_MCP_TOKEN_LABEL = "Local MCP Client (read-only)";
 const isoDatetimeWithOffsetSchema = z.iso.datetime({ offset: true });
 const SENSITIVE_SCOPE_SET: ReadonlySet<string> = new Set(MCP_SENSITIVE_READ_SCOPES);
 const WRITE_SCOPE_SET: ReadonlySet<string> = new Set(MCP_WRITE_PROPOSAL_SCOPES);
-const DARWIN_SYSTEM_ROOT_SYMLINKS = new Set(["/var", "/tmp", "/etc"]);
-const LOCK_WAIT_INTERVAL_MS = 25;
-const LOCK_MAX_WAIT_MS = 3_000;
-const LOCK_WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
 export interface ValidatedTokenCreateInput {
   readonly id: string;
@@ -132,154 +134,6 @@ function getErrnoCode(error: unknown): string {
     : "";
 }
 
-function isAllowedSystemRootSymlink(
-  candidatePath: string,
-  stat: fs.Stats,
-  platform: NodeJS.Platform,
-): boolean {
-  return (
-    platform === "darwin" &&
-    DARWIN_SYSTEM_ROOT_SYMLINKS.has(candidatePath) &&
-    stat.uid === 0
-  );
-}
-
-/**
- * Inspects every existing ancestor directory of `targetFilePath` all the way to
- * filesystem root, rejecting symlinked ancestors (except macOS root-owned
- * compatibility links `/var`, `/tmp`, `/etc`), and optionally creates missing
- * child directory segments with owner-only `0o700` permissions.
- */
-export function ensureSafeParentDirectory(
-  targetFilePath: string,
-  label: string,
-  options: { readonly create: boolean; readonly platform?: NodeJS.Platform | undefined },
-): void {
-  const platform = options.platform ?? process.platform;
-  const parentDir = path.dirname(targetFilePath);
-
-  // Collect all path segments from parentDir up to filesystem root
-  const chain: string[] = [];
-  let cursor = parentDir;
-  while (true) {
-    chain.push(cursor);
-    const next = path.dirname(cursor);
-    if (next === cursor) {
-      break;
-    }
-    cursor = next;
-  }
-
-  // Inspect existing ancestors from shallowest to deepest so any symlinked ancestor is rejected
-  const missingSegments: string[] = [];
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const seg = chain[i];
-    if (seg === undefined) {
-      continue;
-    }
-    try {
-      const stat = fs.lstatSync(seg);
-      if (stat.isSymbolicLink()) {
-        if (!isAllowedSystemRootSymlink(seg, stat, platform)) {
-          throw new Error(`${label} parent directory "${seg}" must not be a symbolic link.`);
-        }
-        // Verify resolved OS compatibility symlink points to a directory
-        if (!fs.statSync(seg).isDirectory()) {
-          throw new Error(`${label} parent path "${seg}" is not a directory.`);
-        }
-      } else if (!stat.isDirectory()) {
-        throw new Error(`${label} parent path "${seg}" is not a directory.`);
-      }
-    } catch (error: unknown) {
-      if (getErrnoCode(error) !== "ENOENT") {
-        throw error;
-      }
-      missingSegments.push(seg);
-    }
-  }
-
-  if (!options.create) {
-    return;
-  }
-
-  for (const dirToCreate of missingSegments) {
-    fs.mkdirSync(dirToCreate, { mode: 0o700 });
-    if (platform !== "win32") {
-      fs.chmodSync(dirToCreate, 0o700);
-    }
-  }
-}
-
-function writeAllUtf8Sync(fd: number, content: string): void {
-  const buffer = Buffer.from(content, "utf8");
-  let offset = 0;
-  while (offset < buffer.length) {
-    const written = fs.writeSync(fd, buffer, offset, buffer.length - offset);
-    if (written <= 0) {
-      throw new Error("Short write while persisting owner-only file.");
-    }
-    offset += written;
-  }
-}
-
-/**
- * Atomically creates a brand-new owner-only (`0600`) regular file without
- * following symlinks, writes every UTF-8 byte, fsyncs, and removes the partial
- * file if any step fails.
- */
-function writeNewOwnerOnlyFile(
-  filePath: string,
-  content: string,
-  label: string,
-  platform: NodeJS.Platform,
-): void {
-  const openFlags =
-    fs.constants.O_CREAT |
-    fs.constants.O_EXCL |
-    fs.constants.O_WRONLY |
-    (fs.constants.O_NOFOLLOW ?? 0);
-
-  let fd: number;
-  try {
-    fd = fs.openSync(filePath, openFlags, 0o600);
-  } catch (error: unknown) {
-    const code = getErrnoCode(error);
-    if (code === "ELOOP") {
-      throw new Error(`${label} "${filePath}" must not be a symbolic link.`, { cause: error });
-    }
-    if (code === "EEXIST") {
-      throw new Error(
-        `${label} "${filePath}" already exists. Choose a new path or remove the existing file first.`,
-        { cause: error },
-      );
-    }
-    throw new Error(`Unable to create ${label.toLowerCase()} "${filePath}".`, { cause: error });
-  }
-
-  let completed = false;
-  try {
-    if (platform !== "win32") {
-      fs.fchmodSync(fd, 0o600);
-    }
-    writeAllUtf8Sync(fd, content);
-    fs.fsyncSync(fd);
-    completed = true;
-  } finally {
-    try {
-      fs.closeSync(fd);
-    } catch {
-      // Ensure partial-file rollback still executes even if closeSync fails
-    }
-    if (!completed) {
-      try {
-        fs.unlinkSync(filePath);
-      } catch {
-        // Ignore cleanup failure after write error
-      }
-    }
-  }
-}
-
 export function writeOwnerOnlyTokenFile(
   rawPath: string,
   token: string,
@@ -309,69 +163,12 @@ export function writeOwnerOnlyTokenFile(
   return resolvedPath;
 }
 
-/**
- * Serializes cross-process `config.json` registration transactions via an
- * exclusive owner-only lock file (`<configPath>.lock`) created atomically with
- * `O_CREAT | O_EXCL | O_NOFOLLOW`.
- */
 export function withConfigRegistrationLock<T>(
   configPath: string,
   fn: () => T,
   options: { readonly platform?: NodeJS.Platform | undefined } = {},
 ): T {
-  const platform = options.platform ?? process.platform;
-  ensureSafeParentDirectory(configPath, "Config file", { create: true, platform });
-
-  const lockPath = `${configPath}.lock`;
-  const lockFlags =
-    fs.constants.O_CREAT |
-    fs.constants.O_EXCL |
-    fs.constants.O_WRONLY |
-    (fs.constants.O_NOFOLLOW ?? 0);
-
-  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
-  let acquired = false;
-
-  while (!acquired) {
-    try {
-      const fd = fs.openSync(lockPath, lockFlags, 0o600);
-      try {
-        writeAllUtf8Sync(fd, `${String(process.pid)}\n`);
-      } finally {
-        fs.closeSync(fd);
-      }
-      acquired = true;
-    } catch (error: unknown) {
-      const code = getErrnoCode(error);
-      if (code === "ELOOP") {
-        throw new Error(`Config lock path "${lockPath}" must not be a symbolic link.`, {
-          cause: error,
-        });
-      }
-      if (code !== "EEXIST") {
-        throw new Error(`Unable to acquire config registration lock "${lockPath}".`, {
-          cause: error,
-        });
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(
-          `Timed out waiting for concurrent config registration lock "${lockPath}". Retry or remove stale lock if no other daysplice command is running.`,
-          { cause: error },
-        );
-      }
-      Atomics.wait(LOCK_WAIT_BUFFER, 0, 0, LOCK_WAIT_INTERVAL_MS);
-    }
-  }
-
-  try {
-    return fn();
-  } finally {
-    try {
-      fs.unlinkSync(lockPath);
-    } catch {
-      // Ignore lock cleanup failure on exit
-    }
-  }
+  return withConfigFileLock(configPath, fn, options);
 }
 
 export function prepareMcpTokenRegistration(options: {
@@ -435,51 +232,7 @@ export function commitMcpTokenRegistration(
   prepared: PreparedConfigRegistration,
   options: { readonly platform?: NodeJS.Platform } = {},
 ): void {
-  const platform = options.platform ?? process.platform;
-  const { configPath, serializedJson } = prepared;
-
-  ensureSafeParentDirectory(configPath, "Config file", { create: true, platform });
-
-  // Guard against symlink swap before creating temp file
-  try {
-    const existing = fs.lstatSync(configPath);
-    if (existing.isSymbolicLink()) {
-      throw new Error(`Local config file "${configPath}" must not be a symbolic link.`);
-    }
-    if (!existing.isFile()) {
-      throw new Error(`Local config file "${configPath}" must be a regular file.`);
-    }
-  } catch (error: unknown) {
-    if (getErrnoCode(error) !== "ENOENT") {
-      throw error;
-    }
-  }
-
-  const tempPath = `${configPath}.tmp.${randomBytes(8).toString("hex")}`;
-  writeNewOwnerOnlyFile(tempPath, serializedJson, "Temporary config file", platform);
-
-  try {
-    // Final non-symlink check right before atomic rename
-    try {
-      const targetStat = fs.lstatSync(configPath);
-      if (targetStat.isSymbolicLink() || !targetStat.isFile()) {
-        throw new Error(`Local config file "${configPath}" must be a regular non-symlink file.`);
-      }
-    } catch (error: unknown) {
-      if (getErrnoCode(error) !== "ENOENT") {
-        throw error;
-      }
-    }
-
-    fs.renameSync(tempPath, configPath);
-  } catch (error: unknown) {
-    try {
-      fs.unlinkSync(tempPath);
-    } catch {
-      // Ignore temp cleanup error
-    }
-    throw error;
-  }
+  commitOwnerOnlyConfigFile(prepared.configPath, prepared.serializedJson, options);
 }
 
 export function createScopedMcpTokenEntry(input: ValidatedTokenCreateInput): {

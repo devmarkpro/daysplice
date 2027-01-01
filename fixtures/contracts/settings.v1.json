@@ -1,0 +1,31 @@
+{
+  "contractVersion": "1.0",
+  "settings": {
+    "icons": {
+      "enabled": true,
+      "fetchOnline": true,
+      "source": "auto"
+    }
+  },
+  "service": {
+    "appVersion": "0.1.0",
+    "host": "127.0.0.1",
+    "port": 43110,
+    "reportingTimeZone": "America/New_York",
+    "activityWatchUrl": "http://127.0.0.1:5600",
+    "hasActivityWatchApiKey": false,
+    "mcpTokenCount": 1,
+    "mcpProposalTtlMs": 600000,
+    "serveClient": true
+  },
+  "paths": {
+    "dataDir": "/srv/daysplice-example/data",
+    "configPath": "/srv/daysplice-example/data/config.json",
+    "databasePath": "/srv/daysplice-example/data/daysplice.sqlite",
+    "backupsDir": "/srv/daysplice-example/data/backups",
+    "configExists": true,
+    "configPermissionsOk": true,
+    "configPermissionWarning": null,
+    "databaseExists": true
+  }
+}

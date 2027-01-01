@@ -8,12 +8,14 @@ import { registerHealthRoutes, type HealthRouteOptions } from "./health.ts";
 import { registerMcpRoutes, type McpRouteOptions } from "./mcp.ts";
 import { registerReportRoutes, type ReportRouteOptions } from "./reports.ts";
 import { registerSessionRoutes, type SessionRouteOptions } from "./session.ts";
+import { registerSettingsRoutes, type SettingsRouteOptions } from "./settings.ts";
 import { registerTimelineRoutes, type TimelineRouteOptions } from "./timeline.ts";
 
 export type ApiRouteOptions = HealthRouteOptions &
   ActivityWatchRouteOptions &
   TimelineRouteOptions &
   SessionRouteOptions &
+  SettingsRouteOptions &
   EditRouteOptions &
   ReportRouteOptions &
   McpRouteOptions;
@@ -26,6 +28,7 @@ export function registerApiRoutes(
   registerActivityWatchRoutes(app, options);
   registerTimelineRoutes(app, options);
   registerSessionRoutes(app, options);
+  registerSettingsRoutes(app, options);
   registerEditRoutes(app, options);
   registerReportRoutes(app, options);
   registerMcpRoutes(app, options);

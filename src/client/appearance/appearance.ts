@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { z } from "zod";
 import { relativeLuminance } from "../styles/contrast.ts";
+import { readCssToken } from "../styles/readCssToken.ts";
 
 export const appearanceSchema = z.object({
   mode: z.enum(["system", "light", "dark"]),
@@ -50,4 +51,17 @@ export const AppearanceContext = createContext({
 
 export function useChartPalette() {
   return useContext(AppearanceContext).palette;
+}
+
+// Resolve preset values from CSS tokens so stored preferences persist literal colors.
+export function readAccentPresets(): Readonly<Record<string, string>> {
+  return {
+    Glow: defaultAppearance.accent,
+    Lagoon: readCssToken("--ds-preset-lagoon") || "#008575",
+    Cobalt: readCssToken("--ds-preset-cobalt") || "#3467df",
+    Iris: readCssToken("--ds-preset-iris") || "#8653df",
+    Berry: readCssToken("--ds-preset-berry") || "#d14474",
+    Clay: readCssToken("--ds-preset-clay") || "#dd6633",
+    Moss: readCssToken("--ds-preset-moss") || "#648f32",
+  };
 }

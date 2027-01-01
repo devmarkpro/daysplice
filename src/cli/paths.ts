@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { getPackageRoot } from "../server/config.ts";
+import { inspectOwnerOnlyConfigPaths, type InspectedConfigDataPaths } from "../server/configStore.ts";
 import { isSeaRuntime } from "../server/embeddedClient.ts";
 
 export interface ResolveCliDataDirOptions {
@@ -15,19 +16,7 @@ export interface ResolveCliDataDirOptions {
   readonly isSea?: boolean;
 }
 
-export interface InspectedCliDataPaths {
-  readonly dataDir: string;
-  readonly configPath: string;
-  readonly databasePath: string;
-  readonly backupsDir: string;
-  readonly dataDirExists: boolean;
-  readonly dataDirIsSymlink: boolean;
-  readonly configExists: boolean;
-  readonly configIsSymlink: boolean;
-  readonly configPermissionsOk: boolean;
-  readonly configPermissionWarning: string | null;
-  readonly databaseExists: boolean;
-}
+export type InspectedCliDataPaths = InspectedConfigDataPaths;
 
 export function isRunningAsSea(): boolean {
   return isSeaRuntime();
@@ -114,83 +103,17 @@ export function inspectCliDataPaths(options: {
   readonly getuid?: (() => number) | undefined;
 }): InspectedCliDataPaths {
   const cwd = options.cwd ?? process.cwd();
-  const platform = options.platform ?? process.platform;
-  const defaultGetuid =
-    typeof process.getuid === "function" ? process.getuid.bind(process) : undefined;
-  const getuid = options.getuid ?? defaultGetuid;
-
   const dataDir = path.resolve(cwd, options.dataDir);
   const explicitCfg = options.explicitConfigPath?.trim();
   const configPath =
     explicitCfg !== undefined && explicitCfg.length > 0
       ? path.resolve(cwd, explicitCfg)
       : path.join(dataDir, "config.json");
-  const databasePath = path.join(dataDir, "daysplice.sqlite");
-  const backupsDir = path.join(dataDir, "backups");
 
-  let dataDirExists = false;
-  let dataDirIsSymlink = false;
-  try {
-    const dirStat = fs.lstatSync(dataDir);
-    dataDirExists = true;
-    dataDirIsSymlink = dirStat.isSymbolicLink();
-  } catch {
-    // Missing or inaccessible data directory keeps defaults (false)
-  }
-
-  const databaseExists = fs.existsSync(databasePath);
-
-  let configExists = false;
-  let configIsSymlink = false;
-  let configPermissionsOk = !dataDirIsSymlink;
-  let configPermissionWarning: string | null = dataDirIsSymlink
-    ? `Data directory "${dataDir}" must not be a symbolic link.`
-    : null;
-
-  const appendWarning = (message: string): void => {
-    configPermissionsOk = false;
-    configPermissionWarning =
-      configPermissionWarning === null ? message : `${configPermissionWarning} ${message}`;
-  };
-
-  try {
-    const stat = fs.lstatSync(configPath);
-    configExists = true;
-    if (stat.isSymbolicLink()) {
-      configIsSymlink = true;
-      appendWarning(`Config file "${configPath}" must not be a symbolic link.`);
-    } else if (!stat.isFile()) {
-      appendWarning(`Config path "${configPath}" must be a regular file.`);
-    } else if (platform !== "win32") {
-      if ((stat.mode & 0o077) !== 0) {
-        appendWarning(
-          `Config file "${configPath}" has overly broad permissions; run "chmod 600 ${configPath}".`,
-        );
-      } else if (getuid !== undefined && stat.uid !== getuid()) {
-        appendWarning(`Config file "${configPath}" is not owned by the current user.`);
-      }
-    }
-  } catch (error: unknown) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? String((error as { readonly code: unknown }).code)
-        : "";
-    if (code !== "ENOENT") {
-      appendWarning(`Unable to inspect config file "${configPath}".`);
-    }
-  }
-
-  return {
+  return inspectOwnerOnlyConfigPaths({
     dataDir,
     configPath,
-    databasePath,
-    backupsDir,
-    dataDirExists,
-    dataDirIsSymlink,
-    configExists,
-    configIsSymlink,
-    configPermissionsOk,
-    configPermissionWarning,
-    databaseExists,
-  };
+    platform: options.platform,
+    getuid: options.getuid,
+  });
 }

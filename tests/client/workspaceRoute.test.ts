@@ -26,6 +26,12 @@ it.each([
   ["/month/2026-13", "/month"],
   ["/quarter/2026-Q9", "/quarter"],
   ["/year/26", "/year"],
+  // Settings canonical paths & legacy normalization (#115)
+  ["/settings", "/settings"],
+  ["/demo/settings", "/demo/settings"],
+  ["/?view=settings&device=workstation-alpha&basis=observed&project=proj-atlas", "/settings?device=workstation-alpha&basis=observed&project=proj-atlas"],
+  ["/demo?view=settings&category=cat-development", "/demo/settings?category=cat-development"],
+  ["/settings/2026-03-09", "/settings"],
 ])("normalizes %s and reloads without drift", (source, target) => {
   expect(workspaceUrl(parse(source))).toBe(target);
   expect(workspaceUrl(parse(target))).toBe(target);

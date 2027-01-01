@@ -1,0 +1,245 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createDayspliceClient,
+  type ClientTransport,
+  type TransportRequest,
+} from "../../src/client/api/index.ts";
+import { App } from "../../src/client/App.tsx";
+import { storageKey as appearanceStorageKey } from "../../src/client/appearance/appearance.ts";
+import {
+  DEFAULT_ICON_SETTINGS_V1,
+  DEVICES_ENDPOINT_PATH,
+  HEALTH_ENDPOINT_PATH,
+  SESSION_ENDPOINT_PATH,
+  SETTINGS_ENDPOINT_PATH,
+  type IconSettingsV1,
+} from "../../src/contracts/index.ts";
+
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem(appearanceStorageKey);
+  window.history.replaceState(null, "", "/");
+});
+
+function createSettingsLiveTransport(options: {
+  readonly failNextPatch?: boolean;
+  readonly failDevices?: boolean;
+  readonly onRequest?: (req: TransportRequest) => void;
+} = {}): ClientTransport {
+  let icons: IconSettingsV1 = { ...DEFAULT_ICON_SETTINGS_V1 };
+  let shouldFailPatch = options.failNextPatch === true;
+
+  const buildPayload = () => ({
+    contractVersion: "1.0",
+    settings: { icons: { ...icons } },
+    service: {
+      appVersion: "0.1.0",
+      host: "127.0.0.1",
+      port: 43110,
+      reportingTimeZone: "Europe/Amsterdam",
+      activityWatchUrl: "http://127.0.0.1:5600",
+      hasActivityWatchApiKey: true,
+      mcpTokenCount: 2,
+      mcpProposalTtlMs: 600_000,
+      serveClient: true,
+    },
+    paths: {
+      dataDir: "/srv/daysplice-example/data",
+      configPath: "/srv/daysplice-example/data/config.json",
+      databasePath: "/srv/daysplice-example/data/daysplice.sqlite",
+      backupsDir: "/srv/daysplice-example/data/backups",
+      configExists: true,
+      configPermissionsOk: true,
+      configPermissionWarning: null,
+      databaseExists: true,
+    },
+  });
+
+  return {
+    async request(req) {
+      options.onRequest?.(req);
+      if (req.path === HEALTH_ENDPOINT_PATH) {
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            service: "daysplice",
+            status: "ok",
+            appVersion: "0.1.0",
+            reportingTimeZone: "Europe/Amsterdam",
+            activityWatchMode: "not-contacted",
+            checkedAt: "2026-03-10T10:00:00.000Z",
+          },
+        };
+      }
+      if (req.path === DEVICES_ENDPOINT_PATH) {
+        if (options.failDevices) {
+          return {
+            status: 503,
+            body: {
+              contractVersion: "1.0",
+              code: "activitywatch-unavailable",
+              message: "ActivityWatch is unavailable.",
+            },
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            reportingTimeZone: "Europe/Amsterdam",
+            status: "ready",
+            devices: [],
+          },
+        };
+      }
+      if (req.path === SESSION_ENDPOINT_PATH) {
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            authenticated: true,
+            csrfToken: "csrf-settings-token",
+            expiresAt: "2027-01-02T00:00:00.000Z",
+          },
+        };
+      }
+      if (req.path === SETTINGS_ENDPOINT_PATH && req.method === "GET") {
+        return { status: 200, body: buildPayload() };
+      }
+      if (req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH") {
+        if (shouldFailPatch) {
+          shouldFailPatch = false;
+          return {
+            status: 500,
+            body: {
+              contractVersion: "1.0",
+              code: "internal-error",
+              message: "Simulated config save failure.",
+            },
+          };
+        }
+        const body = req.body as { readonly icons?: Partial<IconSettingsV1> };
+        icons = {
+          enabled: body.icons?.enabled ?? icons.enabled,
+          fetchOnline: body.icons?.fetchOnline ?? icons.fetchOnline,
+          source: body.icons?.source ?? icons.source,
+        };
+        return { status: 200, body: buildPayload() };
+      }
+      return {
+        status: 404,
+        body: { contractVersion: "1.0", code: "not-found", message: "Not found" },
+      };
+    },
+  };
+}
+
+describe("SettingsView and /settings workspace integration (#115)", () => {
+  it("loads /settings without contacting ActivityWatch, updates appearance & icon settings, handles failed saves with retry, and guards unsaved drafts", async () => {
+    const requests: TransportRequest[] = [];
+    const client = createDayspliceClient(
+      createSettingsLiveTransport({
+        failNextPatch: true,
+        failDevices: true,
+        onRequest: (req) => requests.push(req),
+      }),
+    );
+
+    window.history.replaceState(null, "", "/settings");
+    render(<App client={client} initialMode="live" initialRangeView="settings" />);
+
+    expect(await screen.findByTestId("settings-view")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-storage-details")).toBeTruthy();
+    });
+
+    // Opening /settings directly must never call /api/v1/devices (ActivityWatch)
+    expect(requests.some((req) => req.path === DEVICES_ENDPOINT_PATH)).toBe(false);
+
+    // Read-only storage & security details appear without secrets
+    const storage = screen.getByTestId("settings-storage-details");
+    expect(storage.textContent).toContain("Europe/Amsterdam");
+    expect(storage.textContent).toContain("/srv/daysplice-example/data/config.json");
+    expect(storage.textContent).toContain("0600 owner-only");
+    expect(storage.textContent).toContain("Configured");
+
+    // Appearance changes apply live to root dataset and localStorage
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(document.documentElement.dataset["appearance"]).toBe("dark");
+    expect(JSON.parse(localStorage.getItem(appearanceStorageKey) ?? "{}")).toMatchObject({
+      mode: "dark",
+    });
+
+    // Toggle Fetch icons online -> Off marks dirty
+    const fetchOnlineGroup = screen.getByRole("group", { name: "Fetch icons online" });
+    fireEvent.click(within(fetchOnlineGroup).getByRole("button", { name: "Off" }));
+    expect(screen.getByTestId("settings-dirty-badge")).toBeTruthy();
+
+    // Attempting to navigate away while dirty prompts DiscardDialog with Keep editing first
+    fireEvent.click(screen.getByRole("button", { name: "← Back to review" }));
+    const keepButton = await screen.findByRole("button", { name: "Keep editing" });
+    expect(keepButton).toBeTruthy();
+    fireEvent.click(keepButton);
+    // Draft remains on screen
+    expect(screen.getByTestId("settings-dirty-badge")).toBeTruthy();
+
+    // Attempting to navigate away via brand home link while dirty also prompts DiscardDialog
+    fireEvent.click(screen.getByRole("link", { name: "Daysplice" }));
+    const keepFromBrand = await screen.findByRole("button", { name: "Keep editing" });
+    fireEvent.click(keepFromBrand);
+    expect(screen.getByTestId("settings-dirty-badge")).toBeTruthy();
+
+    // First save fails -> keeps draft and exposes Retry save
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByTestId("settings-save-error")).toBeTruthy();
+    expect(screen.getByTestId("settings-dirty-badge")).toBeTruthy();
+
+    // Retry save succeeds -> sends ONLY changed field (partial PATCH), clears dirty badge
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-save-status").textContent).toContain("Saved icon preferences");
+    });
+    expect(screen.queryByTestId("settings-dirty-badge")).toBeNull();
+    const patchRequests = requests.filter(
+      (req) => req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH",
+    );
+    expect(patchRequests.at(-1)?.body).toEqual({ icons: { fetchOnline: false } });
+  });
+
+  it("operates strictly in-memory on /demo/settings with zero API calls", async () => {
+    const liveRequests: TransportRequest[] = [];
+    const liveClient = createDayspliceClient(
+      createSettingsLiveTransport({
+        onRequest: (req) => liveRequests.push(req),
+      }),
+    );
+    const fetchSpy = vi.fn(() => {
+      throw new Error("Demo settings must never call fetch");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    try {
+      window.history.replaceState(null, "", "/demo/settings");
+      render(<App client={liveClient} initialMode="demo" initialRangeView="settings" />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-storage-details")).toBeTruthy();
+      });
+      const sourceGroup = screen.getByRole("group", { name: "Icon source" });
+      fireEvent.click(within(sourceGroup).getByRole("button", { name: "DuckDuckGo" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-save-status").textContent).toContain("Demo icon preferences");
+      });
+
+      expect(liveRequests).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

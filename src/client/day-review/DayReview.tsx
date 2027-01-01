@@ -9,7 +9,7 @@ import {DaySessions, WeekOverview} from "./SessionReview.tsx";
 import { DayMap } from "./DayMap.tsx";
 import { TimeInspector } from "./TimeInspector.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   CategoryV1,
   EditedTimelineResponseV1,
@@ -47,6 +47,7 @@ import {
 } from "../../domain/index.ts";
 import type { DayspliceClient } from "../api/index.ts";
 import { HorizonRollupFoundation } from "../horizons/HorizonRollupFoundation.tsx";
+import { SettingsView } from "../settings/SettingsView.tsx";
 import {
   ReportsWorkspace,
   type ReportUiSnapshot,
@@ -75,6 +76,7 @@ import {
   type ReviewMode,
   type TimelineRangeView,
 } from "./useDayReview.ts";
+import { readHistoryReturnMetadata, type NonSettingsRangeView } from "./useWorkspaceHistory.ts";
 import {
   WeekTimelineGrid,
   type SelectedIntervalRef,
@@ -171,6 +173,9 @@ function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): stri
 }
 
 function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError | null {
+  if (review.rangeView === "settings") {
+    return null;
+  }
   if (review.health.status === "error") {
     return review.health.error;
   }
@@ -285,11 +290,34 @@ export function DayReview({
   const organizeButtonRef = useRef<HTMLButtonElement>(null);
   const rulesButtonRef = useRef<HTMLButtonElement>(null);
   const approvalsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsDirtyRef = useRef(false);
+  const [settingsResetVersion, setSettingsResetVersion] = useState(0);
+  const [pendingSettingsLeave, setPendingSettingsLeave] = useState<(() => void) | null>(null);
+  const [lastNonSettingsView, setLastNonSettingsView] = useState<NonSettingsRangeView>(() =>
+    exampleName ? "day" : (readHistoryReturnMetadata().returnView ?? "day"),
+  );
+  const handleSettingsDirtyChange = useCallback((dirty: boolean) => {
+    settingsDirtyRef.current = dirty;
+  }, []);
 
   const review = useDayReview({
     liveClient,
     ...(exampleName ? { exampleClient: liveClient } : {}),
-    onHistoryRestore: (route) => {
+    returnView: lastNonSettingsView,
+    onGuardLeave: (resume) => {
+      if (settingsDirtyRef.current) {
+        setPendingSettingsLeave(() => resume);
+        return true;
+      }
+      return false;
+    },
+    onHistoryRestore: (route, historyMeta) => {
+      if (route.rangeView !== "settings") {
+        setLastNonSettingsView(route.rangeView);
+      } else if (historyMeta.returnView !== null) {
+        setLastNonSettingsView(historyMeta.returnView);
+      }
       if (route.rangeView === "reports" && route.mode === reportReturnContext?.mode && reportReturnContext) {
         setRestoredReportSnapshot({ id: ++restoredReportIdRef.current, snapshot: reportReturnContext.snapshot });
       } else {
@@ -307,8 +335,9 @@ export function DayReview({
     ...(initialRangeView !== undefined ? { initialRangeView } : {}),
   });
 
+  const isSettingsView = review.rangeView === "settings";
   const isLongRangeView = isLongRangeHorizonView(review.rangeView);
-  const isFullWidthView = review.rangeView === "reports" || isLongRangeView;
+  const isFullWidthView = review.rangeView === "reports" || isLongRangeView || isSettingsView;
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   const readyReport =
@@ -321,6 +350,9 @@ export function DayReview({
       : null;
 
   const headingLabel = (() => {
+    if (isSettingsView) {
+      return "Settings";
+    }
     if (review.rangeView === "reports") {
       if (review.selectedDate === null || reportingTimeZone === null) {
         return "Reports";
@@ -402,6 +434,7 @@ export function DayReview({
     (isLongRangeView && review.rollupSummary?.status === "error");
 
   const isLoading =
+    !isSettingsView &&
     activeError === null &&
     (review.health.status === "loading" ||
       review.devices.status === "loading" ||
@@ -659,35 +692,50 @@ export function DayReview({
     review.setRangeView(ctx.horizon);
   }
 
+  function guardSettingsLeave(action: () => void): void {
+    if (isSettingsView && settingsDirtyRef.current) {
+      setPendingSettingsLeave(() => action);
+      return;
+    }
+    action();
+  }
+
   function switchSource(mode: ReviewMode) {
-    setReportReturnContext(null);
-    setHorizonReturnContext(null);
-    setRestoredReportSnapshot(null);
-    setDayAnchor(null);
-    review.setMode(mode);
+    guardSettingsLeave(() => {
+      setReportReturnContext(null);
+      setHorizonReturnContext(null);
+      setRestoredReportSnapshot(null);
+      setDayAnchor(null);
+      review.setMode(mode);
+    });
   }
 
   function switchRangeView(nextView: TimelineRangeView): void {
     if (nextView === review.rangeView) {
       return;
     }
-    if (review.rangeView === "day") {
-      const list = panelRef.current?.querySelector<HTMLElement>(`.${styles.timelineViewport}`);
-      if (list && getComputedStyle(list).overflowY === "visible") {
-        dayScrollYRef.current = { page: true, top: window.scrollY };
+    guardSettingsLeave(() => {
+      if (review.rangeView !== "settings") {
+        setLastNonSettingsView(review.rangeView);
       }
-    }
-    if (nextView === "reports") {
-      setRestoredReportSnapshot(null);
-      setReportReturnContext(null);
-      setHorizonReturnContext(null);
-    } else if (isLongRangeHorizonView(nextView)) {
-      setHorizonReturnContext(null);
-    }
-    // The fixed phone navigation can be activated far below the date controls.
-    // Day restores its saved offset when its list mounts.
-    if (phone) window.scrollTo(0, 0);
-    review.setRangeView(nextView);
+      if (review.rangeView === "day") {
+        const list = panelRef.current?.querySelector<HTMLElement>(`.${styles.timelineViewport}`);
+        if (list && getComputedStyle(list).overflowY === "visible") {
+          dayScrollYRef.current = { page: true, top: window.scrollY };
+        }
+      }
+      if (nextView === "reports") {
+        setRestoredReportSnapshot(null);
+        setReportReturnContext(null);
+        setHorizonReturnContext(null);
+      } else if (isLongRangeHorizonView(nextView)) {
+        setHorizonReturnContext(null);
+      }
+      // The fixed phone navigation can be activated far below the date controls.
+      // Day restores its saved offset when its list mounts.
+      if (phone) window.scrollTo(0, 0);
+      review.setRangeView(nextView);
+    });
   }
 
   function handleSelectInterval(next: SelectedIntervalRef): void {
@@ -1553,6 +1601,18 @@ export function DayReview({
   }
 
   function renderMainContent() {
+    if (isSettingsView) {
+      return (
+        <SettingsView
+          key={`${review.mode}:${String(settingsResetVersion)}`}
+          mode={review.mode}
+          loadSettings={review.loadSettings}
+          updateSettings={review.updateSettings}
+          onDirtyChange={handleSettingsDirtyChange}
+        />
+      );
+    }
+
     if (activeError !== null) {
       return (
         <ErrorStatePanel
@@ -1996,6 +2056,25 @@ export function DayReview({
           </span>
         )}
       </button>
+      <button
+        ref={settingsButtonRef}
+        type="button"
+        className={styles.toolButton}
+        aria-label="Settings"
+        title="Settings"
+        aria-current={isSettingsView ? "page" : undefined}
+        disabled={isEditBusy}
+        onClick={() => {
+          leaveToolMenu();
+          closeEditor({ restoreFocus: false });
+          setOrganizationPanelOpen(false);
+          setRulesPanelOpen(false);
+          setApprovalsPanelOpen(false);
+          switchRangeView("settings");
+        }}
+      >
+        <DayReviewIcon name="settings" /><span>Settings</span>
+      </button>
     </div>
   );
   const homePath = review.mode === "demo" ? "/demo" : "/";
@@ -2033,13 +2112,34 @@ export function DayReview({
     <div className={styles.page} data-approvals={approvalsPanelOpen}>
       <header className={styles.masthead}>
         <div className={styles.container}>
-          <a href={exampleName ? "/design/controls" : homePath} className={styles.brand}>
+          <a
+            href={exampleName ? "/design/controls" : homePath}
+            className={styles.brand}
+            onClick={(event) => {
+              if (
+                exampleName ||
+                !isSettingsView ||
+                !settingsDirtyRef.current ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              ) {
+                return;
+              }
+              event.preventDefault();
+              guardSettingsLeave(() => {
+                review.setRangeView("day");
+              });
+            }}
+          >
             <img src={dark ? "/assets/daysplice-dark.svg" : "/assets/daysplice.svg"} alt="" />
             Daysplice
           </a>
           <CalendarNavigation phone={phone} current={review.rangeView} onRange={switchRangeView}
             moreRef={moreRef} open={moreOpen} onOpen={setMoreOpen} tools={workspaceTools}
-            device={devicePicker} pending={displayedPendingProposalCount} />
+            device={devicePicker} pending={displayedPendingProposalCount} returnView={lastNonSettingsView} />
           <div className={styles.sourceTools}>
             {exampleName ? (
               <a className={styles.designLink} data-testid="demo-badge" href="/design/controls">
@@ -2060,6 +2160,37 @@ export function DayReview({
         </div>
       </header>
       <main className={styles.container}>
+        {pendingSettingsLeave !== null && (
+          <DiscardDialog
+            message="Your unsaved settings changes will be lost. Saved preferences will stay in place."
+            keep={() => setPendingSettingsLeave(null)}
+            discard={() => {
+              const nextAction = pendingSettingsLeave;
+              settingsDirtyRef.current = false;
+              setSettingsResetVersion((current) => current + 1);
+              setPendingSettingsLeave(null);
+              nextAction();
+            }}
+          />
+        )}
+        {isSettingsView ? (
+          <div className={styles.toolbar}>
+            <div className={styles.dateControls}>
+              <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle}>
+                Settings
+              </h1>
+            </div>
+            <div className={styles.toolbarRight}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => switchRangeView(lastNonSettingsView)}
+              >
+                ← Back to {lastNonSettingsView === "reports" ? "reports" : "review"}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className={styles.toolbar}>
           <div className={styles.dateControls}>
             <div className={styles.dateHeading}>
@@ -2205,6 +2336,7 @@ export function DayReview({
             )}
           </div>
         </div>
+        )}
 
         <div className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
           {review.statusAnnouncement !== null ? (
@@ -2224,21 +2356,23 @@ export function DayReview({
             className={styles.timelinePanel}
             data-color-by={colorBy}
             aria-label={
-              review.rangeView === "reports"
-                ? review.viewBasis === "edited"
-                  ? "Edited activity reports"
-                  : "Observed activity reports"
-                : isLongRangeView
+              isSettingsView
+                ? "Daysplice settings"
+                : review.rangeView === "reports"
                   ? review.viewBasis === "edited"
-                    ? `Edited ${review.rangeView} rollup`
-                    : `Observed ${review.rangeView} rollup`
-                  : review.rangeView === "week"
+                    ? "Edited activity reports"
+                    : "Observed activity reports"
+                  : isLongRangeView
                     ? review.viewBasis === "edited"
-                      ? "Edited week activity"
-                      : "Observed week activity"
-                    : review.viewBasis === "edited"
-                      ? "Edited day activity"
-                      : "Observed day activity"
+                      ? `Edited ${review.rangeView} rollup`
+                      : `Observed ${review.rangeView} rollup`
+                    : review.rangeView === "week"
+                      ? review.viewBasis === "edited"
+                        ? "Edited week activity"
+                        : "Observed week activity"
+                      : review.viewBasis === "edited"
+                        ? "Edited day activity"
+                        : "Observed day activity"
             }
           >
             {!isFullWidthView && reportReturnContext !== null && (
@@ -2276,7 +2410,8 @@ export function DayReview({
               </div>
             )}
 
-            {reportReturnContext === null &&
+            {!isSettingsView &&
+              reportReturnContext === null &&
               horizonReturnContext !== null &&
               horizonReturnContext.mode === review.mode &&
               review.rangeView !== horizonReturnContext.horizon &&
@@ -2314,6 +2449,7 @@ export function DayReview({
                 </div>
               )}
 
+            {!isSettingsView && (
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>
                 {dayActive !== null && <h2 className={styles.srOnly}>Timeline</h2>}
@@ -2410,6 +2546,7 @@ export function DayReview({
                 <DayReviewIcon name="clock" />{reportingTimeZone ?? "Local time"}
               </span>
             </div>
+            )}
             {review.rangeView === "day" && readyTimeline !== null && (
               <DayMap grouped={overview}
                 selectedKey={selectedInterval?.selectionKey}
@@ -2422,7 +2559,7 @@ export function DayReview({
                 categories={catalogCategories}
               />
             )}
-            {(showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
+            {!isSettingsView && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
                 collapsed={!showFilters}
                 projects={catalogProjects}

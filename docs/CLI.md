@@ -68,7 +68,7 @@ You can also run the built entrypoint directly without `npm link`: `./dist/cli/c
 | `-V`, `--version` | — | Print the Daysplice CLI version and contract version. |
 | `--data-dir <path>` | `DAYSPLICE_DATA_DIR` | Override the local data directory (`daysplice.sqlite`, `backups/`, `config.json`). |
 | `--config <path>` | `DAYSPLICE_CONFIG_PATH` | Explicit path to owner-only `config.json` (`0600` on POSIX). |
-| `--json` | — | Print machine-readable JSON where supported (`status`, `config show`, `mcp token create`). |
+| `--json` | — | Print machine-readable JSON where supported (`status`, `config show`, `config get`, `config set`, `config unset`, `mcp token create`). |
 
 ### Default data directory resolution
 
@@ -115,6 +115,23 @@ Prints resolved paths and non-secret effective settings (never prints API keys, 
 daysplice config show
 daysplice config show --json
 ```
+
+### `daysplice config get`, `set`, and `unset`
+
+Inspect or atomically update allowlisted non-secret settings in owner-only `config.json` (mode `0600`, serialized via `<configPath>.lock` while preserving API keys, MCP token hashes, and all other keys):
+
+```sh
+daysplice config get icons.fetchOnline
+daysplice config get icons.fetchOnline --json
+daysplice config set icons.fetchOnline false
+daysplice config set icons.source duckduckgo
+daysplice config set reportingTimeZone Europe/Amsterdam
+daysplice config unset icons.fetchOnline
+```
+
+- **Allowlisted dot-path keys:** `reportingTimeZone` (valid IANA timezone), `activityWatchUrl` (loopback `http://` or `https://` URL), `icons.enabled` (`true` | `false`), `icons.fetchOnline` (`true` | `false`), and `icons.source` (`auto` | `duckduckgo` | `google`).
+- **Secret isolation:** Attempts to read, set, or unset secret keys (`activityWatchApiKey`, `mcpTokens`) or unknown keys fail with exit code `2` without modifying `config.json`.
+- **Precedence:** CLI flags > environment variables (`DAYSPLICE_TIMEZONE`, `DAYSPLICE_AW_URL`, `DAYSPLICE_ICONS_ENABLED`, `DAYSPLICE_ICONS_FETCH_ONLINE`, `DAYSPLICE_ICONS_SOURCE`) > `config.json` > built-in defaults. Runtime icon preferences sync automatically with a running `daysplice serve` process; startup settings (`reportingTimeZone`, `activityWatchUrl`) take effect after restarting `daysplice serve`.
 
 ### `daysplice mcp token create`
 

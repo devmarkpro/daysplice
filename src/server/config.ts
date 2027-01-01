@@ -5,9 +5,15 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  DEFAULT_ICON_SETTINGS_V1,
+  iconSourceV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   MCP_MAX_PROPOSAL_TTL_MS,
   MCP_MIN_PROPOSAL_TTL_MS,
+  partialIconSettingsV1Schema,
+  type IconSettingsV1,
+  type IconSourceV1,
+  type PartialIconSettingsV1,
 } from "../contracts/index.ts";
 import { assertValidReportingTimeZone } from "../domain/index.ts";
 import {
@@ -48,6 +54,7 @@ export const localConfigFileSchema = z.strictObject({
   activityWatchUrl: z.string().min(1).optional(),
   activityWatchApiKey: z.string().optional(),
   mcpTokens: z.array(mcpTokenConfigEntrySchema).max(32).optional(),
+  icons: partialIconSettingsV1Schema.optional(),
 });
 
 export interface ActivityWatchAdapterConfig {
@@ -71,6 +78,7 @@ export interface ServerConfig {
   readonly host: string;
   readonly port: number;
   readonly dataDir: string;
+  readonly configPath: string;
   readonly clientDistDir: string;
   readonly serveClient: boolean;
   readonly reportingTimeZone: string;
@@ -79,6 +87,8 @@ export interface ServerConfig {
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens: readonly NormalizedMcpTokenRecord[];
   readonly mcpProposalTtlMs: number;
+  readonly icons: IconSettingsV1;
+  readonly iconOverrides: PartialIconSettingsV1;
   readonly activityWatch: ActivityWatchAdapterConfig;
   readonly rollup: RollupConfig;
   readonly appVersion: string;
@@ -106,6 +116,7 @@ export interface ServerConfigOverrides {
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
   readonly mcpProposalTtlMs?: number;
+  readonly icons?: PartialIconSettingsV1;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly rollup?: Partial<RollupConfig>;
   readonly localConfigPath?: string;
@@ -408,6 +419,7 @@ export interface LocalConfigFileData {
   readonly activityWatchUrl?: string;
   readonly activityWatchApiKey?: string;
   readonly mcpTokens?: readonly McpTokenConfigInput[];
+  readonly icons?: PartialIconSettingsV1;
 }
 
 export const MAX_LOCAL_CONFIG_FILE_BYTES = 1_048_576;
@@ -512,7 +524,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
   const parsed = localConfigFileSchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new Error(
-      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens).`,
+      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens, icons).`,
     );
   }
 
@@ -521,6 +533,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
     activityWatchUrl?: string;
     activityWatchApiKey?: string;
     mcpTokens?: readonly McpTokenConfigInput[];
+    icons?: PartialIconSettingsV1;
   } = {};
   if (parsed.data.reportingTimeZone !== undefined) {
     result.reportingTimeZone = parsed.data.reportingTimeZone;
@@ -534,21 +547,47 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
   if (parsed.data.mcpTokens !== undefined) {
     result.mcpTokens = parsed.data.mcpTokens;
   }
+  if (parsed.data.icons !== undefined) {
+    const cleanIcons: {
+      enabled?: boolean;
+      fetchOnline?: boolean;
+      source?: IconSourceV1;
+    } = {};
+    if (parsed.data.icons.enabled !== undefined) {
+      cleanIcons.enabled = parsed.data.icons.enabled;
+    }
+    if (parsed.data.icons.fetchOnline !== undefined) {
+      cleanIcons.fetchOnline = parsed.data.icons.fetchOnline;
+    }
+    if (parsed.data.icons.source !== undefined) {
+      cleanIcons.source = parsed.data.icons.source;
+    }
+    if (Object.keys(cleanIcons).length > 0) {
+      result.icons = cleanIcons;
+    }
+  }
   return result;
 }
 
-function loadLocalConfigFile(
+export function resolveLocalConfigPath(
   explicitPath: string | undefined,
   dataDir: string,
   cwd: string,
-): LocalConfigFileData {
-  const isExplicit = explicitPath !== undefined && explicitPath.trim() !== "";
-  const filePath = isExplicit
-    ? path.resolve(cwd, explicitPath.trim())
-    : path.join(dataDir, "config.json");
+): { readonly configPath: string; readonly isExplicit: boolean } {
+  const trimmed = explicitPath?.trim();
+  const isExplicit = trimmed !== undefined && trimmed.length > 0;
+  return {
+    configPath: isExplicit ? path.resolve(cwd, trimmed) : path.join(dataDir, "config.json"),
+    isExplicit,
+  };
+}
 
+function loadLocalConfigFile(
+  configPath: string,
+  isExplicit: boolean,
+): LocalConfigFileData {
   const rawText = readOwnerOnlyFileUtf8(
-    filePath,
+    configPath,
     "Local config file",
     MAX_LOCAL_CONFIG_FILE_BYTES,
     isExplicit,
@@ -557,7 +596,98 @@ function loadLocalConfigFile(
     return {};
   }
 
-  return parseLocalConfigFileJson(rawText, filePath);
+  return parseLocalConfigFileJson(rawText, configPath);
+}
+
+function parseOptionalBooleanEnv(raw: string | undefined, envName: string): boolean | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0") {
+    return false;
+  }
+  throw new Error(`Invalid boolean environment value for ${envName}: "${raw}".`);
+}
+
+function parseOptionalIconSourceEnv(
+  raw: string | undefined,
+  envName: string,
+): IconSourceV1 | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const parsed = iconSourceV1Schema.safeParse(raw.trim().toLowerCase());
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid icon source environment value for ${envName}: "${raw}". Expected auto, duckduckgo, or google.`,
+    );
+  }
+  return parsed.data;
+}
+
+export function resolvePinnedIconOverrides(
+  overrides: PartialIconSettingsV1 | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): PartialIconSettingsV1 {
+  const envEnabled = parseOptionalBooleanEnv(
+    env["DAYSPLICE_ICONS_ENABLED"],
+    "DAYSPLICE_ICONS_ENABLED",
+  );
+  const envFetchOnline = parseOptionalBooleanEnv(
+    env["DAYSPLICE_ICONS_FETCH_ONLINE"],
+    "DAYSPLICE_ICONS_FETCH_ONLINE",
+  );
+  const envSource = parseOptionalIconSourceEnv(
+    env["DAYSPLICE_ICONS_SOURCE"],
+    "DAYSPLICE_ICONS_SOURCE",
+  );
+
+  const pinned: {
+    enabled?: boolean;
+    fetchOnline?: boolean;
+    source?: IconSourceV1;
+  } = {};
+  const enabled = overrides?.enabled ?? envEnabled;
+  if (enabled !== undefined) {
+    pinned.enabled = enabled;
+  }
+  const fetchOnline = overrides?.fetchOnline ?? envFetchOnline;
+  if (fetchOnline !== undefined) {
+    pinned.fetchOnline = fetchOnline;
+  }
+  const source = overrides?.source ?? envSource;
+  if (source !== undefined) {
+    pinned.source = source;
+  }
+  return pinned;
+}
+
+export function applyIconSettingsPrecedence(
+  pinnedOverrides: PartialIconSettingsV1,
+  localConfigIcons: PartialIconSettingsV1 | undefined,
+): IconSettingsV1 {
+  return {
+    enabled:
+      pinnedOverrides.enabled ?? localConfigIcons?.enabled ?? DEFAULT_ICON_SETTINGS_V1.enabled,
+    fetchOnline:
+      pinnedOverrides.fetchOnline ??
+      localConfigIcons?.fetchOnline ??
+      DEFAULT_ICON_SETTINGS_V1.fetchOnline,
+    source: pinnedOverrides.source ?? localConfigIcons?.source ?? DEFAULT_ICON_SETTINGS_V1.source,
+  };
+}
+
+export function resolveIconSettings(
+  overrides: PartialIconSettingsV1 | undefined,
+  localConfigIcons: PartialIconSettingsV1 | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): IconSettingsV1 {
+  const pinned = resolvePinnedIconOverrides(overrides, env);
+  return applyIconSettingsPrecedence(pinned, localConfigIcons);
 }
 
 function resolveActivityWatchAdapterConfig(
@@ -775,11 +905,12 @@ export function resolveServerConfig(
   const port = assertValidPort(overrides.port ?? parsePort(env["DAYSPLICE_PORT"], 43110));
   const dataDir = path.resolve(cwd, overrides.dataDir ?? env["DAYSPLICE_DATA_DIR"] ?? "data");
 
-  const localConfig = loadLocalConfigFile(
+  const { configPath, isExplicit } = resolveLocalConfigPath(
     overrides.localConfigPath ?? env["DAYSPLICE_CONFIG_PATH"],
     dataDir,
     cwd,
   );
+  const localConfig = loadLocalConfigFile(configPath, isExplicit);
 
   const configuredClientDir = overrides.clientDistDir ?? env["DAYSPLICE_CLIENT_DIST_DIR"];
   const clientDistDir =
@@ -828,6 +959,8 @@ export function resolveServerConfig(
     MCP_MIN_PROPOSAL_TTL_MS,
     MCP_MAX_PROPOSAL_TTL_MS,
   );
+  const iconOverrides = resolvePinnedIconOverrides(overrides.icons, env);
+  const icons = applyIconSettingsPrecedence(iconOverrides, localConfig.icons);
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const rollup = resolveRollupConfig(overrides.rollup, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
@@ -838,6 +971,7 @@ export function resolveServerConfig(
     host,
     port,
     dataDir,
+    configPath,
     clientDistDir,
     serveClient,
     reportingTimeZone,
@@ -846,6 +980,8 @@ export function resolveServerConfig(
     ...(uiBootstrapSecret !== undefined ? { uiBootstrapSecret } : {}),
     mcpTokens,
     mcpProposalTtlMs,
+    icons,
+    iconOverrides,
     activityWatch,
     rollup,
     appVersion,

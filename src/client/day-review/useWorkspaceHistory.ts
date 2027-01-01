@@ -3,9 +3,81 @@ import {
   getQuarterKeyForDate,
   getYearKeyForDate,
   isValidIsoDate,
+  type ReportRangePreset,
 } from "../../domain/index.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { TimelineRangeView } from "./useDayReview.ts";
 import { parseWorkspaceRoute, workspaceUrl, type WorkspaceRoute } from "./workspaceRoute.ts";
+
+export type NonSettingsRangeView = Exclude<TimelineRangeView, "settings">;
+
+export interface HistoryReturnMetadata {
+  readonly anchor: string | null;
+  readonly returnView: NonSettingsRangeView | null;
+  readonly customStart: string | null;
+  readonly customEnd: string | null;
+  readonly reportPreset: ReportRangePreset | null;
+  readonly reportStart: string | null;
+  readonly reportEnd: string | null;
+}
+
+function parseNonSettingsRangeView(value: unknown): NonSettingsRangeView | null {
+  if (
+    value === "day" ||
+    value === "week" ||
+    value === "month" ||
+    value === "quarter" ||
+    value === "year" ||
+    value === "custom" ||
+    value === "reports"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function parseReportPresetValue(value: unknown): ReportRangePreset | null {
+  if (value === "day" || value === "week" || value === "custom") {
+    return value;
+  }
+  return null;
+}
+
+function parseIsoDateValue(value: unknown): string | null {
+  return typeof value === "string" && isValidIsoDate(value) ? value : null;
+}
+
+export function readHistoryReturnMetadata(rawState?: unknown): HistoryReturnMetadata {
+  let state: unknown = rawState;
+  if (state === undefined) {
+    try {
+      state = typeof window !== "undefined" ? window.history.state : null;
+    } catch {
+      state = null;
+    }
+  }
+  if (typeof state !== "object" || state === null) {
+    return {
+      anchor: null,
+      returnView: null,
+      customStart: null,
+      customEnd: null,
+      reportPreset: null,
+      reportStart: null,
+      reportEnd: null,
+    };
+  }
+  const record = state as Record<string, unknown>;
+  return {
+    anchor: parseIsoDateValue(record["anchor"]),
+    returnView: parseNonSettingsRangeView(record["returnView"]),
+    customStart: parseIsoDateValue(record["customStart"]),
+    customEnd: parseIsoDateValue(record["customEnd"]),
+    reportPreset: parseReportPresetValue(record["reportPreset"]),
+    reportStart: parseIsoDateValue(record["reportStart"]),
+    reportEnd: parseIsoDateValue(record["reportEnd"]),
+  };
+}
 
 function shouldRestoreAnchorDate(route: WorkspaceRoute, anchor: string): boolean {
   if (!route.date || route.rangeView === "custom" || route.reportPreset === "custom") {
@@ -27,12 +99,15 @@ function shouldRestoreAnchorDate(route: WorkspaceRoute, anchor: string): boolean
 export function useWorkspaceHistory(
   route: WorkspaceRoute,
   resolvedDate: string | null,
-  restore: (route: WorkspaceRoute) => void,
+  restore: (route: WorkspaceRoute, historyMeta: HistoryReturnMetadata) => void,
   syncWorkspaceUrl = true,
+  guardLeave?: (resume: () => void) => boolean,
+  returnView?: NonSettingsRangeView,
 ) {
   const current = useRef<{ visit: string; index: number; reports: boolean } | null>(null);
   const restoring = useRef(false);
   const onRestore = useEffectEvent(restore);
+  const onGuardLeave = useEffectEvent((resume: () => void) => guardLeave?.(resume) ?? false);
   const url = workspaceUrl(route);
   const visit = `${url.split("?")[0]}:${route.device ?? ""}`;
 
@@ -42,12 +117,27 @@ export function useWorkspaceHistory(
     const index = (previous?.index ?? window.history.state?.dayspliceIndex ?? 0) + Number(push);
     const reports = route.rangeView === "reports";
     const hash = reports && (!push || previous?.reports) ? window.location.hash : "";
-    const state = { dayspliceIndex: index, anchor: resolvedDate };
+    const effectiveReturnView: NonSettingsRangeView =
+      route.rangeView === "settings" ? (returnView ?? "day") : route.rangeView;
+    const state = {
+      dayspliceIndex: index,
+      anchor: resolvedDate,
+      returnView: effectiveReturnView,
+      customStart: parseIsoDateValue(route.customStart),
+      customEnd: parseIsoDateValue(route.customEnd),
+      reportPreset: route.reportPreset,
+      reportStart: parseIsoDateValue(route.reportStart),
+      reportEnd: parseIsoDateValue(route.reportEnd),
+    };
     try {
       if (!syncWorkspaceUrl) {
         // The gallery keeps its own address, but Reports still writes a section fragment.
         if (!reports && window.location.hash) {
-          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          window.history.replaceState(
+            window.history.state,
+            "",
+            window.location.pathname + window.location.search,
+          );
         }
         return;
       }
@@ -58,7 +148,19 @@ export function useWorkspaceHistory(
     }
     current.current = { visit, index, reports };
     restoring.current = false;
-  }, [syncWorkspaceUrl, url, visit, resolvedDate, route.rangeView]);
+  }, [
+    syncWorkspaceUrl,
+    url,
+    visit,
+    resolvedDate,
+    route.rangeView,
+    route.customStart,
+    route.customEnd,
+    route.reportPreset,
+    route.reportStart,
+    route.reportEnd,
+    returnView,
+  ]);
 
   useEffect(() => {
     if (!syncWorkspaceUrl) return;
@@ -80,16 +182,21 @@ export function useWorkspaceHistory(
         dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
         return;
       }
+      if (previous && Number.isSafeInteger(index) && index !== previous.index) {
+        const delta = previous.index - index;
+        if (onGuardLeave(() => { window.history.go(-delta); })) {
+          window.history.go(delta);
+          return;
+        }
+      }
       if (previous && Number.isSafeInteger(index)) previous.index = index;
       restoring.current = true;
-      const anchor = event.state?.anchor;
-      if (
-        typeof anchor === "string" &&
-        isValidIsoDate(anchor) &&
-        shouldRestoreAnchorDate(route, anchor)
-      ) {
-        onRestore({ ...route, date: anchor });
-      } else onRestore(route);
+      const meta = readHistoryReturnMetadata(event.state);
+      if (meta.anchor !== null && shouldRestoreAnchorDate(route, meta.anchor)) {
+        onRestore({ ...route, date: meta.anchor }, meta);
+      } else {
+        onRestore(route, meta);
+      }
     }
     window.addEventListener("popstate", go);
     return () => window.removeEventListener("popstate", go);

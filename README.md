@@ -6,7 +6,7 @@
 
 ## Workspace links
 
-Open `/day` for today, `/week/2026-03-09` for a specific week, `/month/2026-03`, `/quarter/2026-Q1`, `/year/2026`, `/custom/2026-02-15/2026-03-20` for long-range rollups, or `/reports/custom/2026-03-12/2026-03-14` for a detailed report range.
+Open `/day` for today, `/week/2026-03-09` for a specific week, `/month/2026-03`, `/quarter/2026-Q1`, `/year/2026`, `/custom/2026-02-15/2026-03-20` for long-range rollups, `/reports/custom/2026-03-12/2026-03-14` for a detailed report range, or `/settings` for Appearance, Icons & privacy, and local storage status.
 Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
@@ -124,6 +124,9 @@ Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under 
 ./dist/cli/cli/main.js serve --open    # Start the loopback UI/API and open it in your browser
 ./dist/cli/cli/main.js status --json   # Check local Daysplice service, ActivityWatch, and config.json health
 ./dist/cli/cli/main.js config show     # Print resolved OS data paths and secret-free effective settings
+./dist/cli/cli/main.js config get icons.fetchOnline
+./dist/cli/cli/main.js config set icons.fetchOnline false
+./dist/cli/cli/main.js config unset icons.fetchOnline
 ./dist/cli/cli/main.js mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
 ./dist/cli/cli/main.js mcp serve --token-file ~/.config/daysplice/mcp.token
 ./dist/cli/cli/main.js completion zsh  # Also supports bash and fish; see docs/CLI.md
@@ -150,7 +153,7 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
 | `DAYSPLICE_DATA_DIR` | `./data` in a source checkout; OS app data dir in standalone `daysplice` CLI | Injectable local data directory path (also checked for optional owner-only `config.json`). |
-| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, and `mcpTokens`. |
+| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, `mcpTokens`, and `icons`. |
 | `DAYSPLICE_MCP_TOKEN` | None | Optional single local MCP Bearer token (min 32 chars) registered on Fastify or consumed by the stdio MCP process (`DAYSPLICE_MCP_TOKEN_FILE` preferred for MCP). |
 | `DAYSPLICE_MCP_SCOPES` | Safe read-only defaults | Optional comma-separated user-granted scopes for `DAYSPLICE_MCP_TOKEN` on Fastify (sensitive scopes stay OFF unless explicitly listed). |
 | `DAYSPLICE_MCP_TOKEN_FILE` | None | Recommended owner-only (`0600` on POSIX) token file path read by the stdio MCP server (`npm run mcp`). |

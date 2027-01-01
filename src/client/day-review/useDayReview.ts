@@ -19,6 +19,7 @@ import type {
   HideCapturedSpanRequestV1,
   MergeEntriesRequestV1,
   MergeWorkBlocksRequestV1,
+  PatchSettingsRequestV1,
   PreviewRulesRequestV1,
   ProjectV1,
   RejectAgentProposalRequestV1,
@@ -31,6 +32,7 @@ import type {
   RevisionsResponseV1,
   RulesPreviewResponseV1,
   RulesResponseV1,
+  SettingsResponseV1,
   SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
   SplitWorkBlockRequestV1,
@@ -64,7 +66,12 @@ import {
   type RollupSummaryQuery,
 } from "../api/index.ts";
 import { parseWorkspaceRoute, type WorkspaceRoute } from "./workspaceRoute.ts";
-import { useWorkspaceHistory } from "./useWorkspaceHistory.ts";
+import {
+  readHistoryReturnMetadata,
+  useWorkspaceHistory,
+  type HistoryReturnMetadata,
+  type NonSettingsRangeView,
+} from "./useWorkspaceHistory.ts";
 import { createDemoClient, DEMO_DEFAULT_DATE } from "./demoClient.ts";
 
 export type ReviewMode = "live" | "demo";
@@ -76,7 +83,8 @@ export type TimelineRangeView =
   | "quarter"
   | "year"
   | "custom"
-  | "reports";
+  | "reports"
+  | "settings";
 
 export function isLongRangeHorizonView(view: TimelineRangeView): view is LongRangeHorizon {
   return view === "month" || view === "quarter" || view === "year" || view === "custom";
@@ -100,7 +108,9 @@ export type AsyncResource<T> =
 export interface UseDayReviewOptions {
   readonly exampleClient?: DayspliceClient;
   readonly liveClient: DayspliceClient;
-  readonly onHistoryRestore: (route: WorkspaceRoute) => void;
+  readonly onHistoryRestore: (route: WorkspaceRoute, historyMeta: HistoryReturnMetadata) => void;
+  readonly onGuardLeave?: (resume: () => void) => boolean;
+  readonly returnView?: NonSettingsRangeView;
   readonly initialMode?: ReviewMode;
   readonly initialDate?: string;
   readonly initialDeviceId?: string;
@@ -285,6 +295,13 @@ export interface DayReviewController {
     | { readonly ok: true; readonly response: RejectAgentProposalResponseV1 }
     | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
   >;
+  readonly loadSettings: (signal?: AbortSignal) => Promise<SettingsResponseV1>;
+  readonly updateSettings: (
+    request: PatchSettingsRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: SettingsResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
   readonly undoLatest: () => Promise<boolean>;
 }
 
@@ -355,18 +372,34 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     projectId: urlDefaults.projectFilter ?? null,
     categoryId: urlDefaults.categoryFilter ?? null,
   }));
+  const [initialHistoryMeta] = useState<HistoryReturnMetadata>(() =>
+    options.exampleClient === undefined
+      ? readHistoryReturnMetadata()
+      : readHistoryReturnMetadata(null),
+  );
   const [reportPreset, setReportPresetState] = useState<ReportRangePreset>(
-    () => urlDefaults.reportPreset ?? "week",
+    () =>
+      urlDefaults.rangeView === "settings" && initialHistoryMeta.reportPreset !== null
+        ? initialHistoryMeta.reportPreset
+        : (urlDefaults.reportPreset ?? "week"),
   );
   const [reportCustomDates, setReportCustomDatesState] = useState<{
     readonly touched: boolean;
     readonly startDate: string;
     readonly endDate: string;
-  }>(() => ({
-    touched: urlDefaults.reportStart !== null && urlDefaults.reportEnd !== null,
-    startDate: urlDefaults.reportStart ?? "",
-    endDate: urlDefaults.reportEnd ?? "",
-  }));
+  }>(() => {
+    const start =
+      urlDefaults.reportStart ??
+      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.reportStart : null);
+    const end =
+      urlDefaults.reportEnd ??
+      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.reportEnd : null);
+    return {
+      touched: start !== null && end !== null,
+      startDate: start ?? "",
+      endDate: end ?? "",
+    };
+  });
   const [customHorizonDatesByMode, setCustomHorizonDatesByMode] = useState<
     Readonly<
       Record<
@@ -379,10 +412,16 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       >
     >
   >(() => {
+    const customStart =
+      urlDefaults.customStart ??
+      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.customStart : null);
+    const customEnd =
+      urlDefaults.customEnd ??
+      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.customEnd : null);
     const urlCustom = {
-      touched: urlDefaults.customStart !== null && urlDefaults.customEnd !== null,
-      startDate: urlDefaults.customStart ?? "",
-      endDate: urlDefaults.customEnd ?? "",
+      touched: customStart !== null && customEnd !== null,
+      startDate: customStart ?? "",
+      endDate: customEnd ?? "",
     };
     const empty = { touched: false, startDate: "", endDate: "" };
     return {
@@ -423,7 +462,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       options.initialDate !== undefined && isValidIsoDate(options.initialDate)
         ? options.initialDate
         : null;
-    const validUrl = urlDefaults.date ?? null;
+    const validUrl =
+      urlDefaults.date ??
+      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.anchor : null);
     return {
       live: validInitial ?? (urlDefaults.mode !== "demo" ? validUrl : null),
       demo: validInitial ?? (urlDefaults.mode === "demo" ? validUrl : null),
@@ -543,8 +584,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [healthEntry, activeClient, scopeKey],
   );
 
-  // 2. Load devices once health is ready
-  const shouldLoadDevices = health.status === "ready";
+  // 2. Load devices once health is ready (skip contacting ActivityWatch while viewing Settings)
+  const shouldLoadDevices = health.status === "ready" && rangeView !== "settings";
   useEffect(() => {
     if (!shouldLoadDevices) {
       return;
@@ -585,10 +626,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const devices = useMemo<AsyncResource<DevicesResponseV1>>(
     () =>
-      !shouldLoadDevices || devicesEntry.client !== activeClient || devicesEntry.key !== scopeKey
-        ? { status: "loading" }
-        : devicesEntry.resource,
-    [shouldLoadDevices, devicesEntry, activeClient, scopeKey],
+      devicesEntry.client === activeClient && devicesEntry.key === scopeKey
+        ? devicesEntry.resource
+        : { status: "loading" },
+    [devicesEntry, activeClient, scopeKey],
   );
 
   const todayDate = useMemo(() => {
@@ -1718,6 +1759,45 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient],
   );
 
+  const loadSettings = useCallback(
+    async (signal?: AbortSignal): Promise<SettingsResponseV1> => {
+      try {
+        return await activeClient.getSettings(signal);
+      } catch (firstError: unknown) {
+        if (firstError instanceof DayspliceApiError && firstError.status === 401) {
+          await ensureCsrfToken(true, signal);
+          return activeClient.getSettings(signal);
+        }
+        throw firstError;
+      }
+    },
+    [activeClient, ensureCsrfToken],
+  );
+
+  const updateSettings = useCallback(
+    async (
+      request: PatchSettingsRequestV1,
+    ): Promise<
+      | { readonly ok: true; readonly response: SettingsResponseV1 }
+      | { readonly ok: false; readonly message: string }
+    > => {
+      setIsMutating(true);
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.updateSettings(request, csrf),
+        );
+        announce("Saved Daysplice settings.");
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(error, "Could not save settings. Please retry.");
+        return { ok: false, message: mapped.message };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry],
+  );
+
   const approveAgentProposal = useCallback(
     async (
       proposalId: string,
@@ -1842,25 +1922,52 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     projectFilter: organizationFilter.projectId, categoryFilter: organizationFilter.categoryId,
     reportStart: effectiveReportCustomStart, reportEnd: effectiveReportCustomEnd,
     customStart: effectiveCustomStartDate, customEnd: effectiveCustomEndDate,
-  }, selectedDate, (route) => {
+  }, selectedDate, (route, historyMeta) => {
     setMode(route.mode);
     setRangeView(route.rangeView);
     setViewBasis(route.viewBasis);
     setOrganizationFilter({ projectId: route.projectFilter, categoryId: route.categoryFilter });
     setPreferredDeviceByMode((current) => ({ ...current, [route.mode]: route.device }));
     setDateByMode((current) => ({ ...current, [route.mode]: route.date }));
-    setReportPreset(route.reportPreset);
-    setReportCustomDatesState({ touched: route.reportStart !== null && route.reportEnd !== null, startDate: route.reportStart ?? "", endDate: route.reportEnd ?? "" });
-    setCustomHorizonDatesByMode((current) => ({
-      ...current,
-      [route.mode]: {
-        touched: route.customStart !== null && route.customEnd !== null,
-        startDate: route.customStart ?? "",
-        endDate: route.customEnd ?? "",
-      },
-    }));
-    options.onHistoryRestore(route);
-  }, options.exampleClient === undefined);
+    if (route.rangeView === "settings") {
+      if (historyMeta.reportPreset !== null) {
+        setReportPreset(historyMeta.reportPreset);
+      }
+      if (historyMeta.reportStart !== null && historyMeta.reportEnd !== null) {
+        setReportCustomDatesState({
+          touched: true,
+          startDate: historyMeta.reportStart,
+          endDate: historyMeta.reportEnd,
+        });
+      }
+      if (historyMeta.customStart !== null && historyMeta.customEnd !== null) {
+        setCustomHorizonDatesByMode((current) => ({
+          ...current,
+          [route.mode]: {
+            touched: true,
+            startDate: historyMeta.customStart as string,
+            endDate: historyMeta.customEnd as string,
+          },
+        }));
+      }
+    } else {
+      setReportPreset(route.reportPreset);
+      setReportCustomDatesState({
+        touched: route.reportStart !== null && route.reportEnd !== null,
+        startDate: route.reportStart ?? "",
+        endDate: route.reportEnd ?? "",
+      });
+      setCustomHorizonDatesByMode((current) => ({
+        ...current,
+        [route.mode]: {
+          touched: route.customStart !== null && route.customEnd !== null,
+          startDate: route.customStart ?? "",
+          endDate: route.customEnd ?? "",
+        },
+      }));
+    }
+    options.onHistoryRestore(route, historyMeta);
+  }, options.exampleClient === undefined, options.onGuardLeave, options.returnView);
 
   const setDeviceId = useCallback(
     (deviceId: string) => {
@@ -2073,6 +2180,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     loadRevisions,
     approveAgentProposal,
     rejectAgentProposal,
+    loadSettings,
+    updateSettings,
     undoLatest,
   };
 }

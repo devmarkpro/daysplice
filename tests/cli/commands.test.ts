@@ -353,3 +353,219 @@ describe("CLI commands: config show, status, and serve validation (#54)", () => 
     expect(serveCapture.getStderr()).toContain("Could not open browser automatically: spawn xdg-open ENOENT");
   });
 });
+
+describe("CLI commands: config get / set / unset (#115)", () => {
+  it("reads defaults, sets typed values atomically at 0600, preserves secrets, shows env precedence, and unsets cleanly", async () => {
+    const dataDir = harness.createTempDir();
+    const configPath = path.join(dataDir, "config.json");
+    const awKey = "cli-config-aw-secret-777";
+    const mcp = generateLocalMcpToken();
+
+    // Seed config.json with existing secret & MCP token hash
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify(
+        {
+          activityWatchApiKey: awKey,
+          mcpTokens: [
+            {
+              id: "existing-tok",
+              label: "Existing Token",
+              tokenSha256: mcp.tokenSha256,
+              scopes: [...DEFAULT_MCP_READ_SCOPES],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+
+    // 1. Default get (plain + JSON)
+    const defaultPlain = createBufferedIo({ env: {} });
+    expect(
+      await runCli(["config", "get", "icons.fetchOnline", "--data-dir", dataDir], defaultPlain.io),
+    ).toBe(0);
+    expect(defaultPlain.getStdout()).toBe("true\n");
+
+    const defaultJson = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "get", "icons.fetchOnline", "--data-dir", dataDir, "--json"],
+        defaultJson.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(defaultJson.getStdout())).toMatchObject({
+      key: "icons.fetchOnline",
+      value: true,
+      configuredValue: null,
+      source: "default",
+      configPath,
+    });
+
+    // 2. Set icons.fetchOnline, icons.source, reportingTimeZone, activityWatchUrl
+    const setOnline = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "set", "icons.fetchOnline", "false", "--data-dir", dataDir, "--json"],
+        setOnline.io,
+      ),
+    ).toBe(0);
+    expect(setOnline.getStdout()).not.toContain(awKey);
+    expect(setOnline.getStdout()).not.toContain(mcp.tokenSha256);
+    expect(JSON.parse(setOnline.getStdout())).toMatchObject({
+      key: "icons.fetchOnline",
+      value: false,
+      configuredValue: false,
+      source: "config",
+      updated: true,
+      restartRequired: false,
+    });
+
+    const setSource = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "set", "icons.source", "duckduckgo", "--data-dir", dataDir],
+        setSource.io,
+      ),
+    ).toBe(0);
+    expect(setSource.getStdout()).toContain("icons.source = duckduckgo");
+
+    const setZone = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "set", "reportingTimeZone", "Europe/Amsterdam", "--data-dir", dataDir],
+        setZone.io,
+      ),
+    ).toBe(0);
+    expect(setZone.getStdout()).toContain("restart any running `daysplice serve`");
+
+    const setAw = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "set", "activityWatchUrl", "http://127.0.0.1:5678/", "--data-dir", dataDir, "--json"],
+        setAw.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(setAw.getStdout())).toMatchObject({
+      key: "activityWatchUrl",
+      value: "http://127.0.0.1:5678",
+      configuredValue: "http://127.0.0.1:5678",
+      restartRequired: true,
+    });
+
+    // Verify 0600 permissions and untouched secrets on disk
+    if (process.platform !== "win32") {
+      expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+    }
+    const rawDisk = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    expect(rawDisk["activityWatchApiKey"]).toBe(awKey);
+    expect(rawDisk["mcpTokens"]).toHaveLength(1);
+    expect(rawDisk["icons"]).toEqual({ fetchOnline: false, source: "duckduckgo" });
+
+    // 3. Env override precedence reflected in `config get --json`
+    const envGet = createBufferedIo({ env: { DAYSPLICE_ICONS_FETCH_ONLINE: "true" } });
+    expect(
+      await runCli(
+        ["config", "get", "icons.fetchOnline", "--data-dir", dataDir, "--json"],
+        envGet.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(envGet.getStdout())).toMatchObject({
+      key: "icons.fetchOnline",
+      value: true,
+      configuredValue: false,
+      source: "env",
+    });
+
+    // 4. `config show --json` includes effective icons settings and omits secrets
+    const showCap = createBufferedIo({ env: {} });
+    expect(await runCli(["config", "show", "--data-dir", dataDir, "--json"], showCap.io)).toBe(0);
+    expect(showCap.getStdout()).not.toContain(awKey);
+    expect(showCap.getStdout()).not.toContain(mcp.tokenSha256);
+    const showJson = JSON.parse(showCap.getStdout()) as {
+      service: { icons: { enabled: boolean; fetchOnline: boolean; source: string } };
+    };
+    expect(showJson.service.icons).toEqual({
+      enabled: true,
+      fetchOnline: false,
+      source: "duckduckgo",
+    });
+
+    // 5. Unset restores defaults and cleans empty icons block while preserving secrets
+    const unsetOnline = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "unset", "icons.fetchOnline", "--data-dir", dataDir, "--json"],
+        unsetOnline.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(unsetOnline.getStdout())).toMatchObject({
+      key: "icons.fetchOnline",
+      value: true,
+      configuredValue: null,
+      source: "default",
+      removed: true,
+    });
+
+    const unsetSource = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "unset", "icons.source", "--data-dir", dataDir, "--json"],
+        unsetSource.io,
+      ),
+    ).toBe(0);
+    const afterUnset = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    expect(afterUnset["icons"]).toBeUndefined();
+    expect(afterUnset["activityWatchApiKey"]).toBe(awKey);
+    expect(afterUnset["mcpTokens"]).toHaveLength(1);
+  });
+
+  it("rejects secret/unknown keys and invalid values with exit 2, and refuses broad or symlinked config.json with exit 1", async () => {
+    const dataDir = harness.createTempDir();
+
+    // Secret and unknown keys -> exit 2
+    for (const argv of [
+      ["config", "get", "activityWatchApiKey", "--data-dir", dataDir],
+      ["config", "get", "mcpTokens", "--data-dir", dataDir],
+      ["config", "set", "mcpTokens", "[]", "--data-dir", dataDir],
+      ["config", "set", "activityWatchApiKey", "leak", "--data-dir", dataDir],
+      ["config", "unset", "mcpTokens", "--data-dir", dataDir],
+      ["config", "set", "icons.fetchOnline", "maybe", "--data-dir", dataDir],
+      ["config", "set", "icons.enabled", "1", "--data-dir", dataDir],
+      ["config", "set", "icons.source", "unknown-source", "--data-dir", dataDir],
+      ["config", "set", "reportingTimeZone", "Mars/Olympus_Mons", "--data-dir", dataDir],
+      ["config", "set", "activityWatchUrl", "https://example.com", "--data-dir", dataDir],
+    ]) {
+      const cap = createBufferedIo({ env: {} });
+      expect(await runCli(argv, cap.io)).toBe(2);
+      expect(cap.getStderr()).toContain("Error:");
+    }
+    expect(fs.existsSync(path.join(dataDir, "config.json"))).toBe(false);
+
+    // Broad 0644 permissions -> exit 1 without overwriting (explicit chmod defeats strict umask)
+    if (process.platform !== "win32") {
+      const cfgPath = path.join(dataDir, "config.json");
+      fs.writeFileSync(cfgPath, '{"icons":{"fetchOnline":true}}\n', { mode: 0o644 });
+      fs.chmodSync(cfgPath, 0o644);
+      const badPerm = createBufferedIo({ env: {}, platform: "darwin" });
+      expect(
+        await runCli(["config", "set", "icons.fetchOnline", "false", "--data-dir", dataDir], badPerm.io),
+      ).toBe(1);
+      expect(badPerm.getStderr()).toMatch(/chmod 600/);
+      expect(fs.readFileSync(cfgPath, "utf8")).toContain('"fetchOnline":true');
+
+      // Symlinked config.json -> exit 1
+      const target = path.join(harness.createTempDir(), "real.json");
+      fs.writeFileSync(target, "{}\n", { mode: 0o600 });
+      fs.unlinkSync(cfgPath);
+      fs.symlinkSync(target, cfgPath);
+      const symlinkCap = createBufferedIo({ env: {} });
+      expect(
+        await runCli(["config", "set", "icons.fetchOnline", "false", "--data-dir", dataDir], symlinkCap.io),
+      ).toBe(1);
+      expect(symlinkCap.getStderr()).toMatch(/symbolic link/i);
+    }
+  });
+});
