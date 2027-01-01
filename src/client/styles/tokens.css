@@ -156,6 +156,8 @@
   --ds-year-heatmap-cell: 14px;
   --ds-year-heatmap-gap: 3px;
   --ds-year-heatmap-rail-width: 30px;
+  --ds-custom-month-card-min: 220px;
+  --ds-custom-dense-bar-min: 14px;
   --ds-year-heat-1: color-mix(in srgb, var(--ds-accent-apricot) 32%, var(--ds-bg-ink));
   --ds-year-heat-2: color-mix(in srgb, var(--ds-accent-apricot) 55%, var(--ds-bg-ink));
   --ds-year-heat-3: color-mix(in srgb, var(--ds-accent-apricot) 78%, var(--ds-bg-ink));

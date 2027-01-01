@@ -20,6 +20,7 @@ import {
   type HeatmapBinMinutes,
   type ReportRangePreset,
 } from "../../domain/index.ts";
+import { downloadTextBlobFile } from "../shared/downloadBlob.ts";
 import { ReportInsights, type InsightSelection } from "./ReportInsights.tsx";
 import type { DayspliceClient } from "../api/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
@@ -327,7 +328,6 @@ export function ReportsWorkspace({
       report.incompleteRanges.length > 0 ||
       (report.webIncompleteRanges?.length ?? 0) > 0;
 
-    let objectUrl: string | null = null;
     try {
       const csv = serializeReportCsv({
         basis: report.basis,
@@ -350,20 +350,7 @@ export function ReportsWorkspace({
         return;
       }
 
-      const blob = new Blob([csv.content], { type: csv.mimeType });
-      objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = csv.filename;
-      link.style.display = "none";
-      document.body.append(link);
-      link.click();
-      link.remove();
-
-      // Defer revocation so Safari and Firefox finish reading the Blob after click() returns.
-      const urlToRevoke = objectUrl;
-      objectUrl = null;
-      window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 30_000);
+      downloadTextBlobFile(csv.content, csv.mimeType, csv.filename);
 
       const partialNote = hasPartialCoverage ? " Partial watcher coverage flagged." : "";
       setCsvNotice({
@@ -374,9 +361,6 @@ export function ReportsWorkspace({
           : `Exported ${String(csv.intervalRowCount)} filtered ${csv.intervalRowCount === 1 ? "row" : "rows"} (${formatDurationMs(csv.totalDurationMs)}) as ${csv.filename}. Private titles, full URLs, and notes omitted.${partialNote}`,
       });
     } catch {
-      if (objectUrl !== null) {
-        URL.revokeObjectURL(objectUrl);
-      }
       setCsvNotice({
         reportRef: report,
         kind: "error",

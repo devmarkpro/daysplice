@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ROLLUP_MAX_SAFE_YEAR,
   ROLLUP_MIN_SAFE_YEAR,
@@ -215,6 +215,7 @@ export function HorizonStackedBarChart({
   onSelectKey,
   groupLabel,
   dense = false,
+  scrollableDense = false,
 }: {
   readonly items: readonly StackedBarChartItem[];
   readonly axis: DurationAxisScale;
@@ -222,6 +223,7 @@ export function HorizonStackedBarChart({
   readonly onSelectKey: (key: string) => void;
   readonly groupLabel: string;
   readonly dense?: boolean;
+  readonly scrollableDense?: boolean;
 }) {
   const barRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -251,6 +253,9 @@ export function HorizonStackedBarChart({
   }
 
   const colTemplate = `repeat(${String(Math.max(1, items.length))}, minmax(0, 1fr))`;
+  const scrollVarStyle = scrollableDense
+    ? ({ "--ds-chart-bar-count": String(Math.max(1, items.length)) } as CSSProperties)
+    : undefined;
 
   return (
     <div className={styles.sharedChartWrap}>
@@ -260,7 +265,11 @@ export function HorizonStackedBarChart({
         ))}
       </div>
       <div className={styles.sharedChartPlotArea}>
-        <div className={styles.sharedChartGridLines}>
+        <div
+          className={styles.sharedChartGridLines}
+          data-scrollable-dense={scrollableDense ? "true" : "false"}
+          style={scrollVarStyle}
+        >
           <div
             className={styles.sharedChartBarsGrid}
             data-dense={dense ? "true" : "false"}
@@ -329,7 +338,11 @@ export function HorizonStackedBarChart({
         <div
           className={styles.sharedChartXAxis}
           data-dense={dense ? "true" : "false"}
-          style={{ gridTemplateColumns: colTemplate }}
+          data-scrollable-dense={scrollableDense ? "true" : "false"}
+          style={{
+            gridTemplateColumns: colTemplate,
+            ...scrollVarStyle,
+          }}
           aria-hidden="true"
         >
           {items.map((item) => {
