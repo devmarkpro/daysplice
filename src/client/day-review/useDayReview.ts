@@ -369,7 +369,8 @@ export interface DayReviewController {
     | { readonly ok: true; readonly response: AiProviderTestResponseV1 }
     | { readonly ok: false; readonly message: string }
   >;
-  readonly undoLatest: () => Promise<boolean>;
+  /** Pass the revision the Undo is for, so a later change is never undone in its place. */
+  readonly undoLatest: (expectedRevision?: number) => Promise<boolean>;
 }
 
 function toLoadError(error: unknown, fallbackMessage: string): LoadError {
@@ -2303,13 +2304,15 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
 
   const undoLatest = useCallback(
-    () =>
+    (forRevision?: number) =>
       runMutation(
-        (csrf, expectedRevision) =>
-          activeClient.undoLatest(
+        (csrf, currentRevision) => {
+          const expectedRevision = forRevision ?? currentRevision;
+          return activeClient.undoLatest(
             expectedRevision !== undefined ? { expectedRevision } : {},
             csrf,
-          ),
+          );
+        },
         "Undid the last edit.",
         "Could not undo the last edit. Please retry.",
       ),

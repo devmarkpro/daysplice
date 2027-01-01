@@ -551,6 +551,15 @@ export {
 export type { ProjectedMcpWorkBlock } from "./mcpProjection.ts";
 export type { ReviewSessionsOptions } from "./reviewSessions.ts";
 export {
+  organizeUnassignedTime,
+  type OrganizeCondition,
+  type OrganizeCoverage,
+  type OrganizeGroup,
+  type OrganizeOptions,
+  type OrganizeResult,
+  type OrganizeSample,
+} from "./organizeTime.ts";
+export {
   buildQuarterViewModel,
   type BuildQuarterViewModelInput,
   type QuarterAllocationMonthCell,

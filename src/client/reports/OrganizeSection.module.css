@@ -1,0 +1,284 @@
+.applied,
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  margin-block: var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border-left: var(--ds-indicator-size) solid var(--ds-status-ok);
+  background: color-mix(in srgb, var(--ds-status-ok) 8%, var(--ds-surface-slate));
+  font-size: var(--ds-text-meta-size);
+}
+.error {
+  border-left-color: var(--ds-status-error);
+  background: color-mix(in srgb, var(--ds-status-error) 8%, var(--ds-surface-slate));
+}
+
+.coverage {
+  display: grid;
+  gap: var(--ds-space-2);
+  margin-block: var(--ds-space-4);
+}
+.headline {
+  margin: 0;
+  color: var(--ds-text-secondary);
+}
+.headline strong {
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-section-size);
+  font-variant-numeric: tabular-nums;
+}
+/* A 100% bar: the legend names every part with its time, so no color carries meaning alone. */
+.meter {
+  display: flex;
+  height: var(--ds-space-3);
+  overflow: hidden;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-divider-quiet);
+}
+.meter > span {
+  flex-basis: 0;
+  min-width: 0;
+}
+[data-part="organized"] {
+  --part: var(--ds-status-ok);
+}
+[data-part="ready"] {
+  --part: var(--ds-category-unassigned);
+}
+[data-part="manual"] {
+  --part: color-mix(in srgb, var(--ds-category-unassigned) 40%, var(--ds-surface-slate));
+}
+.meter > span {
+  background: var(--part);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-5);
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+}
+.legend > div {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+.legend > div::before {
+  content: "";
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+  background: var(--part);
+}
+.legend dt {
+  color: var(--ds-text-secondary);
+}
+.legend dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin-block: var(--ds-space-3);
+  color: var(--ds-text-secondary);
+}
+
+.groups {
+  display: grid;
+  gap: var(--ds-space-3);
+  margin: var(--ds-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.group {
+  --icon-column: calc(var(--ds-control-height) + var(--ds-space-3));
+  display: grid;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-surface-slate);
+}
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+}
+.groupIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ds-control-height);
+  height: var(--ds-control-height);
+  border-radius: var(--ds-radius-icon);
+  background: color-mix(in srgb, var(--ds-category-unassigned) 14%, var(--ds-surface-slate));
+  color: var(--ds-text-secondary);
+}
+.groupText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.groupText span {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+.groupDuration {
+  flex: none;
+  align-self: flex-start;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.share {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  margin-inline-start: var(--icon-column);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Each bar uses the meter's "A rule can assign" color, so a group reads as a slice of that part. */
+.shareTrack {
+  flex: 1;
+  height: var(--ds-space-1);
+  overflow: hidden;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-divider-quiet);
+}
+.shareTrack > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ds-category-unassigned);
+}
+.groupBody {
+  display: grid;
+  gap: var(--ds-space-2);
+  margin-inline-start: var(--icon-column);
+}
+.ruleText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ds-space-2);
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+}
+.ruleLabel {
+  color: var(--ds-text-secondary);
+  font-weight: 600;
+}
+.ruleChip {
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.groupActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-2) var(--ds-space-3);
+}
+.picker {
+  display: grid;
+  flex: 0 1 17rem;
+  gap: var(--ds-space-1);
+  min-width: 11rem;
+}
+.picker label {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+.hint {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+/* A wide card reads as one sentence: when the rule matches, assign these. */
+@container (min-width: 880px) {
+  .groupBody {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: var(--ds-space-4);
+  }
+  .ruleText {
+    min-height: var(--ds-control-height);
+    align-items: center;
+  }
+  .groupActions {
+    flex-wrap: nowrap;
+  }
+  .picker {
+    flex: 0 0 15rem;
+  }
+  .hint,
+  .samples {
+    grid-column: 1 / -1;
+  }
+  .hint {
+    justify-self: end;
+  }
+}
+/* On a narrow card the icon column wastes width the pickers need. */
+@container (max-width: 560px) {
+  .share,
+  .groupBody {
+    margin-inline-start: 0;
+  }
+  .picker {
+    flex: 1 1 11rem;
+  }
+  .groupActions > button {
+    flex: 1 1 100%;
+  }
+}
+.samples summary {
+  width: fit-content;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  cursor: pointer;
+}
+.samples ul {
+  display: grid;
+  gap: var(--ds-space-2);
+  margin: var(--ds-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ds-text-meta-size);
+}
+.samples li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--ds-space-2);
+}
+.sampleTime,
+.sampleMeta {
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sampleTitle {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .samples li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .sampleTitle {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

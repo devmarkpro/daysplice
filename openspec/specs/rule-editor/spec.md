@@ -19,3 +19,12 @@ The rule editor SHALL run read-only dry-run previews over a selectable sample ra
 #### Scenario: Dry-run preview, stale-preview rejection, explicit apply, block explanation, and undo
 - **WHEN** a person runs a dry-run preview on a chosen range, edits the draft or encounters an intervening timeline revision change before applying, refreshes the preview, explicitly applies the ruleset, inspects an expanded block with a manual override, and triggers Undo
 - **THEN** running preview persists nothing and leaves revision unchanged, any draft edit or server `409 revision-conflict` blocks apply until a fresh preview succeeds, applying updates live timelines across all history with match explanations and a Reset-to-automatic control on overridden blocks, and Undo restores the previous ruleset revision while preserving existing manual overrides
+
+### Requirement: Review a rule prepared by another view
+The rule builder SHALL accept a rule prepared by another view, add it after the saved rules with a unique id, focus its name and preview the preparing view's date range.
+The prepared rule SHALL follow the same validation, dry run, apply and Undo as any draft.
+
+#### Scenario: Open a prepared rule
+- **GIVEN** a rule prepared from a weekly report with an id that a saved rule already uses
+- **WHEN** the rule builder opens
+- **THEN** the rule appears last with a new id and its name focused, and the custom dry-run range covers that week

@@ -3,6 +3,7 @@ import styles from "./ReportsWorkspace.module.css";
 
 const sections = {
   insights: "Insights",
+  organize: "Organize",
   narrative: "Narrative",
   distribution: "Distribution",
   patterns: "Weekly pattern",

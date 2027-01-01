@@ -26,6 +26,7 @@ import {
 } from "../../domain/index.ts";
 import { downloadTextBlobFile } from "../shared/downloadBlob.ts";
 import { ReportNavigation, useReportSection, type ReportSection } from "./ReportNavigation.tsx";
+import { OrganizeSection, type OrganizeApi } from "./OrganizeSection.tsx";
 import { ReportInsights, type InsightSelection } from "./ReportInsights.tsx";
 import type { DayspliceClient } from "../api/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
@@ -95,6 +96,8 @@ export interface ReportUiSnapshot {
 
 export interface ReportsWorkspaceProps {
   readonly narrative?: React.ReactNode;
+  /** Groups unassigned time and opens the rule builder. */
+  readonly organize: OrganizeApi;
   readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportResource: AsyncResource<ReportSummaryResponseV1> | null;
   readonly rangeError: string | null;
@@ -234,6 +237,7 @@ function buildOrgDimensionRows(
 
 export function ReportsWorkspace({
   narrative,
+  organize,
   loadReportSummary,
   reportResource,
   rangeError,
@@ -841,11 +845,12 @@ export function ReportsWorkspace({
               </p>
             </div>
 
-            {!phone && <ReportCoverage report={report} />}
+            {!phone && <ReportCoverage report={report} onOrganize={() => choose("organize")} />}
           </section>
 
           <ReportNavigation section={section} onChange={choose} />
           {showing("narrative") && narrative}
+          {showing("organize") && <OrganizeSection api={organize} report={report} />}
 
           {showing("insights") && focus && <ReportInsights
             report={report} focus={focus} selection={insight}
@@ -1160,7 +1165,7 @@ export function ReportsWorkspace({
           )}
           {phone && (
             <section className={styles.summaryGrid} aria-label="Report coverage details">
-              <ReportCoverage report={report} />
+              <ReportCoverage report={report} onOrganize={() => choose("organize")} />
             </section>
           )}
         </>
@@ -1170,7 +1175,13 @@ export function ReportsWorkspace({
   );
 }
 
-function ReportCoverage({ report }: { readonly report: ReportSummaryResponseV1 }) {
+function ReportCoverage({
+  report,
+  onOrganize,
+}: {
+  readonly report: ReportSummaryResponseV1;
+  readonly onOrganize: () => void;
+}) {
   return (
     <>
       <div className={styles.summaryCard}>
@@ -1184,6 +1195,11 @@ function ReportCoverage({ report }: { readonly report: ReportSummaryResponseV1 }
           Category unassigned {formatDurationMs(report.totals.unassignedCategoryMs)} · Project
           unassigned {formatDurationMs(report.totals.unassignedProjectMs)}
         </p>
+        {report.totals.unassignedAnyMs > 0 && (
+          <button type="button" className={styles.secondaryButton} onClick={onOrganize}>
+            Organize unassigned time
+          </button>
+        )}
       </div>
 
       <div className={styles.summaryCard}>

@@ -59,6 +59,12 @@ export interface RulesPanelProps {
     | { readonly ok: true; readonly response: RulesResponseV1 }
     | { readonly ok: false; readonly stalePreview: boolean; readonly message: string }
   >;
+  /** A rule another view prepared, added after the saved rules so it still goes through the dry run. */
+  readonly initialDraft?: AssignmentRuleDraftInputV1 | undefined;
+  /** The range that prepared the draft, previewed instead of a single day. */
+  readonly initialPreviewDates?: { readonly startDate: string; readonly endDate: string } | undefined;
+  /** Called after an apply that still includes the prepared rule, with its saved name and the new revision. */
+  readonly onInitialDraftApplied?: ((applied: { readonly ruleName: string; readonly revision: number }) => void) | undefined;
 }
 
 const FIELD_LABELS: Readonly<Record<AssignmentRuleFieldV1, string>> = {
@@ -773,6 +779,9 @@ export function RulesPanel({
   onLoadRules,
   onPreviewRules,
   onApplyRules,
+  initialDraft,
+  initialPreviewDates,
+  onInitialDraftApplied,
 }: RulesPanelProps) {
   const panelHeadingId = useId();
   const previewHeadingId = useId();
@@ -786,6 +795,8 @@ export function RulesPanel({
   const previewAbortRef = useRef<AbortController | null>(null);
   const hasLoadedOnceRef = useRef(false);
   const savedKeyRef = useRef("[]");
+  // The id the prepared rule got, which differs from the draft's when a saved rule already used it.
+  const preparedRuleIdRef = useRef<string | null>(null);
   const pendingReorderFocusRef = useRef<string | null>(null);
 
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -796,16 +807,18 @@ export function RulesPanel({
   const [draftRules, setDraftRules] = useState<LocalRuleDraft[]>([]);
   const [previewDate, setPreviewDate] = useState<string | null>(null);
   const selectedDate = previewDate ?? reviewDate;
-  const [previewScope, setPreviewScope] = useState<RulesPreviewScope>("day");
+  const [previewScope, setPreviewScope] = useState<RulesPreviewScope>(
+    initialPreviewDates !== undefined ? "custom" : "day",
+  );
   const [customDates, setCustomDates] = useState<{
     readonly touched: boolean;
     readonly startDate: string;
     readonly endDate: string;
-  }>({
-    touched: false,
-    startDate: selectedDate,
-    endDate: selectedDate,
-  });
+  }>(
+    initialPreviewDates !== undefined
+      ? { touched: true, ...initialPreviewDates }
+      : { touched: false, startDate: selectedDate, endDate: selectedDate },
+  );
 
   const effectiveCustomStartDate = customDates.touched ? customDates.startDate : selectedDate;
   const effectiveCustomEndDate = customDates.touched ? customDates.endDate : selectedDate;
@@ -846,6 +859,14 @@ export function RulesPanel({
       projectId: rule.projectId,
       categoryId: rule.categoryId,
     };
+  }
+
+  function withInitialDraft(loaded: LocalRuleDraft[], draft: AssignmentRuleDraftInputV1): LocalRuleDraft[] {
+    const taken = new Set(loaded.map((rule) => rule.id));
+    let id = draft.id;
+    for (let suffix = 2; taken.has(id); suffix += 1) id = `${draft.id}-${String(suffix)}`;
+    preparedRuleIdRef.current = id;
+    return [...loaded, toLocalDraft({ ...draft, id }, loaded.length)];
   }
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -973,11 +994,19 @@ export function RulesPanel({
         savedKeyRef.current = nextSavedKey;
 
         setSavedRules(loadedLocal);
+        const prepared = isFirstLoad && initialDraft !== undefined ? withInitialDraft(loadedLocal, initialDraft) : null;
         setDraftRules((currentDraft) =>
-          isFirstLoad || serializeContractDrafts(toContractDrafts(currentDraft)) === prevSavedKey
+          prepared ??
+          (isFirstLoad || serializeContractDrafts(toContractDrafts(currentDraft)) === prevSavedKey
             ? loadedLocal
-            : currentDraft,
+            : currentDraft),
         );
+        if (prepared !== null) {
+          const index = prepared.length - 1;
+          requestAnimationFrame(() =>
+            document.querySelector<HTMLInputElement>(`[data-testid="rule-card-${String(index)}"] input[type="text"]`)?.focus(),
+          );
+        }
         setPreviewSnapshot((current) =>
           current !== null && current.result.baseRevision !== res.revision ? null : current,
         );
@@ -1154,6 +1183,11 @@ export function RulesPanel({
       setSavedRules(appliedLocal);
       setDraftRules(appliedLocal);
       setPreviewSnapshot(null);
+      const prepared = outcome.response.rules.find((rule) => rule.id === preparedRuleIdRef.current);
+      if (prepared !== undefined) {
+        preparedRuleIdRef.current = null;
+        onInitialDraftApplied?.({ ruleName: prepared.name, revision: outcome.response.revision });
+      }
       return;
     }
 
