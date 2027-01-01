@@ -31,6 +31,11 @@ export function usePickerPopup(open: boolean, activeId: string | undefined) {
       list.showPopover();
     }
     const place = () => placePopup(anchor, list);
+    // Retain combobox focus for content and padding without cancelling a native scrollbar drag.
+    const keepInputFocus = (event: MouseEvent) => {
+      if (event.target !== list || event.offsetX < list.clientWidth) event.preventDefault();
+    };
+    list.addEventListener("mousedown", keepInputFocus);
     place();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     observer?.observe(anchor);
@@ -40,6 +45,7 @@ export function usePickerPopup(open: boolean, activeId: string | undefined) {
     window.visualViewport?.addEventListener("resize", place);
     window.visualViewport?.addEventListener("scroll", place);
     return () => {
+      list.removeEventListener("mousedown", keepInputFocus);
       observer?.disconnect();
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);

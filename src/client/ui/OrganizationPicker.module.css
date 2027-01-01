@@ -73,7 +73,8 @@
 .option[data-active="true"] { background: var(--ds-soft-accent); box-shadow: inset 0 0 0 1px var(--ds-accent-edge); }
 .popup p, .option small { color: var(--ds-text-secondary); font-size: inherit; font-weight: 400; }
 .popup p { margin: 0; padding: var(--ds-space-2) var(--ds-space-3); }
-.popup [role="alert"] { color: var(--ds-status-error); }
+.popup [role="alert"], .failure { color: var(--ds-status-error); }
+.failure { margin: var(--ds-space-1) 0 0; overflow-wrap: anywhere; }
 @media (max-width: 720px), (pointer: coarse) {
   .field .control input { min-height: var(--ds-touch-target); font-size: max(1rem, var(--ds-text-body-size)); }
   .field[data-filter="true"] { width: 100%; }

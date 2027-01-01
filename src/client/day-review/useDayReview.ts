@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ApiErrorCodeV1,
   ApproveAgentProposalRequestV1,
@@ -1093,7 +1093,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [fallbackCatalogSource?.categories],
   );
 
-  useEffect(() => {
+  // Retry is enabled by this commit. A passive effect can leave the previous revision visible to that click.
+  useLayoutEffect(() => {
     if (rangeView === "reports") {
       currentRevisionRef.current =
         reportSummary?.status === "ready" ? reportSummary.data.revision : undefined;

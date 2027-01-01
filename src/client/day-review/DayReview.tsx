@@ -397,6 +397,9 @@ export function DayReview({
     review.rangeView !== "custom" &&
     !(review.rangeView === "reports" && review.reportPreset === "custom");
   const activeError = resolveActiveError(review);
+  const catalogRefreshFailed = activeError !== null ||
+    (review.rangeView === "reports" && review.reportSummary?.status === "error") ||
+    (isLongRangeView && review.rollupSummary?.status === "error");
 
   const isLoading =
     activeError === null &&
@@ -1335,8 +1338,8 @@ export function DayReview({
         projects={catalogProjects}
         categories={catalogCategories}
         isSaving={review.isMutating}
-        isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext || activeError !== null}
-        onRetryCatalog={activeError ? review.refreshTimeline : undefined}
+        isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext || catalogRefreshFailed}
+        onRetryCatalog={catalogRefreshFailed ? review.refreshTimeline : undefined}
         rulesRefreshVersion={review.rulesRefreshVersion}
         onClose={() => {
           review.clearMutationError();

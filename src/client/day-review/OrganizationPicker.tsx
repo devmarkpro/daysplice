@@ -75,7 +75,7 @@ export function OrganizationPicker(props: PickerProps) {
   const listId = useId();
   const [query, setQuery] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
-  const [problem, setProblem] = useState<{ error: string; saved: boolean } | null>(null);
+  const [problem, setProblem] = useState<{ error: string; saved: boolean; name: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [created, setCreated] = useState<Item | null>(null);
   const restoreFocus = useRef(false);
@@ -113,6 +113,10 @@ export function OrganizationPicker(props: PickerProps) {
 
   if (!open && query !== null) search(null);
 
+  function openSearch() {
+    if (!open && !pending) search(problem && !problem.saved ? problem.name : "");
+  }
+
   async function choose(choice: Choice) {
     if (disabled || pending) return;
     if (!choice.create) {
@@ -136,7 +140,7 @@ export function OrganizationPicker(props: PickerProps) {
         guard.onConflict();
         return;
       }
-      setProblem(result);
+      setProblem({ ...result, name: choice.value });
       return;
     }
     setCreated(result.item);
@@ -155,7 +159,7 @@ export function OrganizationPicker(props: PickerProps) {
       event.preventDefault();
       event.stopPropagation();
       if (!open) {
-        search("");
+        openSearch();
         return;
       }
       const count = choices.length;
@@ -170,7 +174,7 @@ export function OrganizationPicker(props: PickerProps) {
     } else if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      if (!open) search("");
+      if (!open) openSearch();
       else if (active) void choose(active);
     }
   }
@@ -183,19 +187,20 @@ export function OrganizationPicker(props: PickerProps) {
         aria-busy={pending} autoComplete="off" spellCheck={false} disabled={disabled && !pending}
         readOnly={pending || disabled} data-value={value} value={query ?? display ?? ""}
         placeholder={filter ? "Search…" : "Find or add…"}
-        onFocus={(event) => event.currentTarget.select()} onClick={() => { if (!open) search(""); }}
+        onFocus={(event) => event.currentTarget.select()} onClick={openSearch}
         onChange={(event) => search(event.target.value)} onKeyDown={handleKey}
-        onBlur={() => { if (!pending) search(null); }} />
+        onBlur={(event) => {
+          // Disabling an editor fieldset can blur its input before the write finishes.
+          if (pending && event.currentTarget.matches(":disabled")) return;
+          restoreFocus.current = false;
+          search(null);
+        }} />
       <DayReviewIcon name={open ? "up" : "down"} />
     </div>
-    {open && <div ref={popup} className={styles.popup} onMouseDown={(event) => {
-      // Keep focus on the input for content and padding, but let the native scrollbar drag.
-      if (event.target !== event.currentTarget || event.nativeEvent.offsetX < event.currentTarget.clientWidth) {
-        event.preventDefault();
-      }
-    }}>
+    {!open && problem && <p className={styles.failure} role="alert">{problem.name}: {problem.error}</p>}
+    {open && <div ref={popup} className={styles.popup}>
       <div role="listbox" id={listId} aria-label={kind === "project" ? "Project options" : "Category options"}>
-        {choices.map((choice, i) => <div role="option" id={`${listId}-${i}`} key={choice.create ? "create" : `item:${choice.value}`}
+        {choices.map((choice, i) => <div role="option" tabIndex={-1} id={`${listId}-${i}`} key={choice.create ? "create" : `item:${choice.value}`}
           aria-selected={!choice.create && value === choice.value} data-active={index === i} data-create={choice.create}
           data-value={choice.create ? undefined : choice.value} className={styles.option}
           onClick={() => void choose(choice)}>

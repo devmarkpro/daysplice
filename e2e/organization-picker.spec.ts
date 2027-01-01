@@ -1,10 +1,22 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { chooseOrganization, createOrganization } from "./organization-picker.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const demo = test.extend<{ workspace: string }>({
+const test = base.extend<{ workspace: string; day: Page }>({
+  day: async ({ page }, use) => {
+    const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+    const app = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+    try {
+      await page.goto(`${app.baseUrl}/day/2026-03-09?device=workstation-alpha`);
+      await use(page);
+    } finally {
+      await app.stop();
+      await fake.close();
+    }
+  },
+
   workspace: async ({ page }, use) => {
     const app = await startBuiltLoopbackServer();
     const calls: string[] = [];
@@ -21,7 +33,7 @@ const demo = test.extend<{ workspace: string }>({
   },
 });
 
-demo("search uses the displayed name, confirms a choice and keeps Escape inside the editor", async ({ page, workspace }) => {
+test("search uses the displayed name, confirms a choice and keeps Escape inside the editor", async ({ page, workspace }) => {
   await page.goto(workspace);
   await button(page, "New entry").click();
   const editor = page.getByTestId("entry-editor-panel");
@@ -45,7 +57,7 @@ demo("search uses the displayed name, confirms a choice and keeps Escape inside 
   await expect(button(page, "Undo last edit")).toBeDisabled();
 });
 
-demo("new names in sessions and the Week drawer wait for Apply", async ({ page, workspace }) => {
+test("new names in sessions and the Week drawer wait for Apply", async ({ page, workspace }) => {
   await page.goto(workspace);
   await button(page, "Sessions").click();
   const sessions = page.getByRole("region", { name: "Day sessions" });
@@ -69,7 +81,7 @@ demo("new names in sessions and the Week drawer wait for Apply", async ({ page, 
   await expect(drawer.getByRole("button", { name: "Reset to auto" })).toBeVisible();
 });
 
-demo("creating in a sticky batch and Work Block retains the selection and the editor revision", async ({ page, workspace }) => {
+test("creating in a sticky batch and Work Block retains the selection and the editor revision", async ({ page, workspace }) => {
   await page.goto(workspace);
   const boxes = page.getByRole("region", { name: "Day timeline" }).getByRole("checkbox");
   await boxes.nth(0).check();
@@ -90,7 +102,7 @@ demo("creating in a sticky batch and Work Block retains the selection and the ed
   await expect(page.getByRole("region", { name: "Day sessions" })).toContainText("Planning kickoff");
 });
 
-demo("a new rule target preserves the draft and requires a fresh preview", async ({ page, workspace }) => {
+test("a new rule target preserves the draft and requires a fresh preview", async ({ page, workspace }) => {
   await page.goto(workspace);
   await button(page, "Rules").click();
   const rules = page.getByTestId("rules-editor-panel");
@@ -106,10 +118,10 @@ demo("a new rule target preserves the draft and requires a fresh preview", async
   await expect(rules.getByTestId("rules-preview-results")).toBeVisible();
 });
 
-demo.describe("touch assignment", () => {
-  demo.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+test.describe("touch assignment", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  demo("Undo drops a deleted draft choice without losing the other field", async ({ page, workspace }) => {
+  test("Undo drops a deleted draft choice without losing the other field", async ({ page, workspace }) => {
     await page.goto(workspace);
     await button(page, "Sessions").tap();
     await page.getByRole("region", { name: "Day sessions" }).getByRole("button", { name: /captures/ }).first().tap();
@@ -133,7 +145,7 @@ demo.describe("touch assignment", () => {
   });
 });
 
-demo("color suggestions agree across contexts and archived names can only filter historical time", async ({ page, workspace }) => {
+test("color suggestions agree across contexts and archived names can only filter historical time", async ({ page, workspace }) => {
   await page.goto(workspace);
   await button(page, "New entry").click();
   const project = page.getByTestId("entry-editor-panel").getByLabel("Project", { exact: true });
@@ -171,21 +183,7 @@ demo("color suggestions agree across contexts and archived names can only filter
   await expect(page.getByText("No matching project.")).toBeVisible();
 });
 
-const service = test.extend<{ day: Page }>({
-  day: async ({ page }, use) => {
-    const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
-    const app = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
-    try {
-      await page.goto(`${app.baseUrl}/day/2026-03-09?device=workstation-alpha`);
-      await use(page);
-    } finally {
-      await app.stop();
-      await fake.close();
-    }
-  },
-});
-
-service("direct assignment saves the returned ID, never rewrites Observed, and undo keeps the new catalog item", async ({ day: page }) => {
+test("direct assignment saves the returned ID, never rewrites Observed, and undo keeps the new catalog item", async ({ day: page }) => {
   await page.getByRole("button", { name: /Code Studio.*09:00/ }).click();
   const field = page.getByLabel(/Project for Code Studio 09:00/);
   await createOrganization(field, "Signal log");
@@ -207,7 +205,7 @@ service("direct assignment saves the returned ID, never rewrites Observed, and u
   expect(new URL(page.url()).searchParams.get("project")).toBe(project);
 });
 
-service("a catalog conflict cannot advance a Work Block draft past another tab's override", async ({ day: page }) => {
+test("a catalog conflict cannot advance a Work Block draft past another tab's override", async ({ day: page }) => {
   await button(page, "Sessions").click();
   const sessions = page.getByRole("region", { name: "Day sessions" });
   await sessions.getByRole("button", { name: /capture/ }).first().click();
@@ -233,32 +231,39 @@ service("a catalog conflict cannot advance a Work Block draft past another tab's
   await other.close();
 });
 
-service("a failed catalog refresh leaves rule inputs and selections intact until retry", async ({ day: page }) => {
-  await button(page, "Rules").click();
-  const panel = page.getByTestId("rules-editor-panel");
-  await button(page, "+ Add rule").click();
-  const rule = panel.getByTestId("rule-card-0");
-  await rule.getByLabel("Rule name").fill("Follow up");
-  await rule.getByLabel(/Condition 1 pattern/).fill("Studio");
-  const field = rule.getByLabel("Assign project");
-  let writes = 0;
-  page.on("request", (request) => {
-    if (request.method() === "POST" && request.url().endsWith("/edits/projects")) writes++;
+for (const [path, endpoint] of [
+  ["day/2026-03-09", "edits/timeline"],
+  ["reports/week/2026-03-09", "reports/summary"],
+  ["month/2026-03", "reports/rollup"],
+] as const) {
+  test(`a failed catalog refresh keeps the rule draft in ${path}`, async ({ day: page }) => {
+    await page.goto(new URL(`/${path}?device=workstation-alpha`, page.url()).href);
+    await button(page, "Rules").click();
+    const panel = page.getByTestId("rules-editor-panel");
+    await button(page, "+ Add rule").click();
+    const rule = panel.getByTestId("rule-card-0");
+    await rule.getByLabel("Rule name").fill("Follow up");
+    await rule.getByLabel(/Condition 1 pattern/).fill("Studio");
+    const field = rule.getByLabel("Assign project");
+    let writes = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/edits/projects")) writes++;
+    });
+    await page.route(`**/${endpoint}?*`, (route) => route.abort(), { times: 1 });
+    await field.fill("Field notes");
+    await field.press("Enter");
+    await expect(panel.getByRole("button", { name: "Retry refresh" })).toBeVisible();
+    await expect(field).toHaveValue("Field notes");
+    await expect(button(page, "Run dry-run preview")).toBeDisabled();
+    await panel.getByRole("button", { name: "Retry refresh" }).click();
+    await expect(button(page, "Run dry-run preview")).toBeEnabled();
+    await expect(rule.getByLabel("Rule name")).toHaveValue("Follow up");
+    await expect(field).toHaveValue("Field notes");
+    expect(writes).toBe(1);
   });
-  await page.route("**/edits/timeline?*", (route) => route.abort(), { times: 1 });
-  await field.fill("Field notes");
-  await field.press("Enter");
-  await expect(panel.getByRole("button", { name: "Retry refresh" })).toBeVisible();
-  await expect(field).toHaveValue("Field notes");
-  await expect(button(page, "Run dry-run preview")).toBeDisabled();
-  await panel.getByRole("button", { name: "Retry refresh" }).click();
-  await expect(button(page, "Run dry-run preview")).toBeEnabled();
-  await expect(rule.getByLabel("Rule name")).toHaveValue("Follow up");
-  await expect(field).toHaveValue("Field notes");
-  expect(writes).toBe(1);
-});
+}
 
-service("failed creation blocks a batch until the person cancels the failed choice", async ({ day: page }) => {
+test("failed creation blocks a batch until the person cancels the failed choice", async ({ day: page }) => {
   await button(page, "Sessions").click();
   const sessions = page.getByRole("region", { name: "Day sessions" });
   await sessions.getByRole("button", { name: /capture/ }).first().click();
@@ -275,4 +280,79 @@ service("failed creation blocks a batch until the person cancels the failed choi
   await project.press("Escape");
   await expect(apply).toBeEnabled();
   await expect(batch.getByLabel(/Batch category/)).toHaveValue("Research");
+});
+
+test("the first enabled retry uses the refreshed revision and keeps the chosen project", async ({ day: page }) => {
+  await button(page, "New entry").click();
+  const editor = page.getByTestId("entry-editor-panel");
+  await editor.getByLabel("Label", { exact: true }).fill("Local draft");
+  await createOrganization(editor.getByLabel("Project", { exact: true }), "Lighthouse");
+  await expect(button(page, "Save entry")).toBeEnabled();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await button(other, "New entry").click();
+  await other.getByLabel("Label", { exact: true }).fill("External edit");
+  await other.getByLabel("Start time").fill("10:00");
+  await other.getByLabel("End time").fill("10:15");
+  await button(other, "Save entry").click();
+  await expect(other.getByTestId("entry-editor-panel")).toHaveCount(0);
+  await other.close();
+
+  const revisions: number[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/edits/entries")) {
+      revisions.push((request.postDataJSON() as { expectedRevision: number }).expectedRevision);
+    }
+  });
+  // Exercise the first instant the button is usable, before a passive effect could update the revision.
+  await editor.evaluate((panel) => {
+    const observer = new MutationObserver(() => {
+      const retry = Array.from(panel.querySelectorAll("button")).find((b) => b.textContent === "Retry save" && !b.disabled);
+      if (retry) {
+        observer.disconnect();
+        retry.click();
+      }
+    });
+    observer.observe(panel, { subtree: true, attributes: true, childList: true });
+  });
+  await button(page, "Save entry").click();
+  await expect.poll(() => revisions).toEqual([1, 2]);
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Local draft.*Lighthouse/ })).toBeVisible();
+});
+
+test("leaving a pending create closes search but keeps a late failure visible", async ({ day: page }) => {
+  await button(page, "Sessions").click();
+  const sessions = page.getByRole("region", { name: "Day sessions" });
+  await sessions.getByRole("button", { name: /capture/ }).first().click();
+  const batch = page.getByTestId("session-batch-assign");
+  const field = batch.getByLabel(/Batch project/);
+  const earlier = await field.inputValue();
+  await chooseOrganization(batch.getByLabel(/Batch category/), "Research");
+  const pending = Promise.withResolvers<undefined>();
+  await page.route("**/edits/projects", async (route) => {
+    await pending.promise;
+    await route.abort();
+  }, { times: 1 });
+  try {
+    await field.fill("Outreach");
+    await field.press("Enter");
+    await expect(field).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Tab");
+    await expect(field).not.toBeFocused();
+  } finally {
+    pending.resolve(undefined);
+  }
+  await expect(batch.getByRole("alert")).toBeVisible();
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+  await expect(field).toHaveValue(earlier);
+  await expect(batch.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
+  await expect(field).not.toBeFocused();
+  await field.press("Enter");
+  await expect(field).toHaveValue("Outreach");
+  await expect(batch.getByRole("option", { name: /Create project.*Outreach/ })).toBeVisible();
+  await field.press("Enter");
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+  await expect(field).toHaveValue("Outreach");
+  await expect(batch.getByRole("alert")).toHaveCount(0);
 });
