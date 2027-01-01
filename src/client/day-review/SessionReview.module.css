@@ -141,6 +141,9 @@
 .gap + .chapter {
   border-top-color: transparent;
 }
+.gap:first-child {
+  border-top: 1px solid var(--ds-divider-quiet);
+}
 .gap[data-landed="true"] {
   outline: var(--ds-selection);
   outline-offset: -2px;
@@ -183,7 +186,10 @@
   flex: none;
 }
 .gapLabel {
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+.gapLabel > span {
   white-space: nowrap;
 }
 /* The same dashed gap language as the Intervals gap cards, with the Unknown hatch for missing coverage. */

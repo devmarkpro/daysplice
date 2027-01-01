@@ -42,6 +42,7 @@ const hidden = (from: number, to: number): EditedTimelineSpan => ({
   originalStart: iso(from),
   originalEnd: iso(to),
   sourceAnchors: [],
+  sourceStatus: "none",
 });
 
 function feed(spans: readonly EditedTimelineSpan[], workBlocks?: readonly CapturedWorkBlock[]) {

@@ -312,9 +312,8 @@ function SessionGapRow({
   const startLabel = formatLocalTimeInTimeZone(gap.start, props.zone);
   const endLabel = formatLocalTimeInTimeZone(gap.end, props.zone);
   const lead = gap.parts[0]?.kind ?? "idle";
-  const label = gap.parts
-    .map((part) => `${GAP_KIND_LABEL[part.kind]} ${formatDurationMs(part.durationMs)}`)
-    .join(" · ");
+  const parts = gap.parts.map((part) => `${GAP_KIND_LABEL[part.kind]} ${formatDurationMs(part.durationMs)}`);
+  const label = parts.join(" · ");
   const range = startLabel === endLabel ? `at ${startLabel}` : `${startLabel} to ${endLabel}`;
   return (
     <li
@@ -345,7 +344,15 @@ function SessionGapRow({
         <span className={css.gapIcon}>
           <DayReviewIcon name={lead} />
         </span>
-        <span className={css.gapLabel}>{label}</span>
+        {/* Each kind stays whole, so a narrow row wraps between kinds rather than inside one. */}
+        <span className={css.gapLabel}>
+          {parts.map((part, index) => (
+            <span key={part}>
+              {index > 0 && " · "}
+              {part}
+            </span>
+          ))}
+        </span>
         <span className={css.gapRule} aria-hidden="true" />
         <DayReviewIcon name={open ? "up" : "down"} />
       </button>

@@ -40,8 +40,8 @@ An hour keeps short pauses between meetings quiet while still marking the breaks
 ### Keyboard, screen readers and touch
 
 Each separator is a native button with `aria-expanded`, following the one disclosure control.
-Its accessible name is the visible label followed by visually hidden clock times, such as "Idle 13m, 04:21 to 04:35", so voice control can use the visible words.
-The time column is hidden from assistive technology to avoid reading the times twice.
+Its accessible name is the visible label followed by the clock times, such as "Idle 13m, 04:21 to 04:35", or "at 22:20" when the gap starts and ends in the same minute.
+The name is set on the button so it reads the same in every browser, and it starts with the visible words so voice control can use them.
 The target is at least 24 px tall with a pointer and 44 px on touch.
 Opening a separator shows its intervals 16 at a time with **Inspect**, the same details as a session.
 
