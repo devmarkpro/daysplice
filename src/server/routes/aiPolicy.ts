@@ -9,6 +9,7 @@ import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse
 import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import { registerBriefRoutes } from "./aiBrief.ts";
 import { registerTitleRoutes } from "./aiTitles.ts";
+import { registerAssignmentRoutes } from "./aiAssignments.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { AiService } from "../ai/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
@@ -87,6 +88,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     });
     registerBriefRoutes(api, options, previews, rebuild);
     registerTitleRoutes(api, options, previews, rebuild);
+    registerAssignmentRoutes(api, options, previews, rebuild);
     api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));
     api.put(AI_POLICY_ENDPOINT_PATH, async (request, reply) => {
       const parsed = putAiDisclosurePolicyRequestV1Schema.safeParse(request.body);

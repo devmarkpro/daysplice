@@ -13,7 +13,7 @@ import { clipEditedSpanToDay } from "./weeklyTimeline.ts";
 import type { CapturedWorkBlock } from "./workBlocks.ts";
 
 type Active = Extract<EditedTimelineSpan, { kind: "active" | "manual-entry" }>;
-type Catalog = readonly { id: string; name: string }[];
+type Catalog = readonly { id: string; name: string; archivedAt?: string | null }[];
 export interface AiPacketInput {
   policy: AiDisclosurePolicyV1;
   feature: AiFeatureIdV1;
@@ -146,6 +146,8 @@ function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
 }
 
 interface Chapter {
+  unassigned: ("project" | "category")[];
+  manualExample: boolean;
   distractions: number;
   start: string;
   end: string;
@@ -171,6 +173,7 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
     return id && spans.every((span) => span[key] === id) ? filter.safe(names.get(id) ?? "", 120) || null : null;
   };
   const chapter: Chapter = {
+    unassigned: [], manualExample: false,
     distractions: 0,
     kind: block ? "work-block" : first.kind === "manual-entry" ? "manual-entry" : "session",
     start: first.start, end: spans.at(-1)?.end ?? first.end, ms: 0,
@@ -183,6 +186,9 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
   for (const span of spans) {
     chapter.ms += span.durationMs;
     if (span.kind !== "active") continue;
+    if (fields.projects && !span.projectId && span.projectSource !== "manual" && !chapter.unassigned.includes("project")) chapter.unassigned.push("project");
+    if (fields.categories && !span.categoryId && span.categorySource !== "manual" && !chapter.unassigned.includes("category")) chapter.unassigned.push("category");
+    if ((span.projectSource === "manual" && chapter.project) || (span.categorySource === "manual" && chapter.category)) chapter.manualExample = true;
     const site = fields.siteDomains && span.site ? domain(hostOf(span.site)) : null;
     const name = filter.safe(site ?? (fields.appNames ? span.app : ""), 200);
     if (name) {
@@ -259,15 +265,41 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
       }
     }
   }
-  return { chapters, localDates, counts };
+  const catalog: { id: string; name: string; localId: string }[] = [];
+  if (input.feature === "classify-rules") {
+    for (const [items, prefix] of [[fields.projects ? input.projects : [], "p"], [fields.categories ? input.categories : [], "c"]] as const) {
+      let i = 0;
+      for (const item of items) {
+        if (item.archivedAt || i >= 32) continue;
+        const name = filter.safe(item.name, 120);
+        if (!name || name !== item.name) continue;
+        catalog.push({ id: `${prefix}${++i}`, name, localId: item.id });
+      }
+    }
+  }
+  return { chapters, localDates, counts, catalog, visible };
 }
 
 export function buildAiPacket(input: AiPacketInput): {
   packet: AiPacketV1; manifest: AiPacketManifestV1; anchors: { handle: string; start: string }[];
+  classificationBounds: Map<string, { start: string; end: string }>;
+  classificationSpans: readonly EditedTimelineSpan[];
+  choices: Map<string, string>;
 } {
   const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
   const fields = disclosureFor(policy, feature);
-  const { chapters, localDates, counts } = collectChapters(input, fields);
+  const { chapters, localDates, counts, catalog, visible } = collectChapters(input, fields);
+  const classify = feature === "classify-rules";
+  const choices = new Map(catalog.map((c) => [c.id, c.localId]));
+  const visibleCatalog: { id: string; name: string }[] = [];
+  let catalogBytes = 0;
+  for (const { id, name } of catalog) {
+    const bytes = input.byteLength(JSON.stringify({ id, name })) + 1;
+    if (catalogBytes + bytes <= policy.maxPacketBytes / 4) {
+      visibleCatalog.push({ id, name });
+      catalogBytes += bytes;
+    }
+  }
   const totals = computeEditedTimelineTotals(input.spans);
   const steps: AiPacketManifestV1["compactionSteps"] = [];
   const max = policy.maxPacketBytes;
@@ -296,12 +328,15 @@ export function buildAiPacket(input: AiPacketInput): {
     const sessions: AiPacketSessionV1[] = [];
     // Local navigation metadata, deliberately outside the serialized projection.
     const anchors: { handle: string; start: string }[] = [];
+    const classificationBounds = new Map<string, { start: string; end: string }>();
+    for (const item of visibleCatalog) disclosed.add(item.id.startsWith("p") ? "projects" : "categories");
     const selected = new Set(ranked.slice(0, keep));
     for (const chapter of chapters) {
       if (!selected.has(chapter)) continue;
       const { kind, label, note, project, category, start, end, ms, titles, urls, patterns } = chapter;
       const handle = `${kind === "work-block" ? "b" : kind === "manual-entry" ? "m" : "s"}${sessions.length + 1}`;
       anchors.push({ handle, start });
+      if (classify) classificationBounds.set(handle, { start, end });
       if (chapter.distractions) facts.push({ id: `f${facts.length + 1}`, kind: "count",
         label: `${handle} distractions`, count: chapter.distractions });
       if (label) disclosed.add("workBlockLabels");
@@ -324,12 +359,14 @@ export function buildAiPacket(input: AiPacketInput): {
         ...(detailed && urls.size ? { minimizedUrls: [...urls] } : {}),
         ...(note ? { note } : {}),
         ...(detailed && patterns.size ? { rulePatterns: [...patterns] } : {}),
+        ...(classify ? { unassigned: chapter.unassigned, manualExample: chapter.manualExample } : {}),
       });
     }
     const packet: AiPacketV1 = { schemaVersion: 1, feature, deviceLabel: "Device A", basis, reportingTimeZone,
-      range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions };
+      range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions,
+      ...(classify ? { catalog: visibleCatalog } : {}) };
     const utf8Bytes = input.byteLength(JSON.stringify(packet));
-    return { packet, anchors, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
+    return { packet, anchors, classificationBounds, classificationSpans: classify ? visible : [], choices, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
       ...counts, includedSessionCount: sessions.length, compactedSessionCount: chapters.length - sessions.length,
       utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: max, compactionSteps: steps } };
   }

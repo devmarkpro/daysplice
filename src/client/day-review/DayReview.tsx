@@ -1404,6 +1404,7 @@ export function DayReview({
     editorOrErrorContent = (
       <RulesPanel
         key={review.mode}
+        aiData={review.aiData}
         deviceId={rulesPanelDeviceId}
         selectedDate={review.selectedDate}
         reportingTimeZone={reportingTimeZone}

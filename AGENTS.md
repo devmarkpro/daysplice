@@ -83,4 +83,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Migration 007 stores the validated artifact separately from the run ledger. See `docs/AI.md` for the UI-only brief routes.
 - Session titles use per-target fingerprints and migration 008. Accept only current, unlabeled work and commit the batch as one revision.
   Keep the approval path in the UI-only AI routes. Never copy an AI summary into a Work Block note.
+- Assignment suggestions use the disclosed active catalog and the shared only-unassigned planner. Preserve manual clears.
+  Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/AI.md`.
+  The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles and assignment suggestions.
 - Preserve the portability boundaries in docs/STACK.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.

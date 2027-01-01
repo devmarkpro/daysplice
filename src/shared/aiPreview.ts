@@ -22,7 +22,7 @@ export async function projectPacket(
   input: Omit<AiPacketInput, "registrableDomain" | "byteLength">,
   providerId: AiDisplayProviderIdV1 | null, model: string | null, nowMs: number,
 ) {
-  const { packet, manifest, anchors } = buildAiPacket({ ...input, registrableDomain, byteLength: (s) => encoder.encode(s).length });
+  const { packet, manifest, anchors, choices, classificationBounds, classificationSpans } = buildAiPacket({ ...input, registrableDomain, byteLength: (s) => encoder.encode(s).length });
   const packetHash = await digestJson(packet);
   const rememberedApprovalActive = input.policy.rememberedApprovals.some((a) =>
     a.feature === input.feature && a.providerId === providerId && a.policyRevision === input.policy.policyRevision);
@@ -31,7 +31,7 @@ export async function projectPacket(
     expiresAt: new Date(nowMs + AI_DEFAULT_PACKET_PREVIEW_TTL_MS).toISOString(),
     providerId, model, rememberedApprovalActive, packet, manifest,
   });
-  return { preview, anchors };
+  return { preview, anchors, choices, classificationBounds, classificationSpans };
 }
 
 export async function buildPacketPreview(...args: Parameters<typeof projectPacket>): Promise<AiPacketPreviewResponseV1> {

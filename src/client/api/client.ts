@@ -1,4 +1,7 @@
 import type { z } from "zod";
+import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_PATH, assignmentGenerationSchema,
+  assignmentReviewSchema, assignmentResultsSchema, type AssignmentGeneration, type AssignmentReview,
+  type AssignmentResults } from "../../contracts/aiAssignments.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH, titleGenerationSchema,
   titleReviewSchema, titleResultsSchema, type TitleGeneration, type TitleResults, type TitleReview } from "../../contracts/aiTitles.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, briefResponseV1Schema, generateBriefV1Schema,
@@ -206,6 +209,9 @@ export type RollupSummaryQuery = (
 
 export interface DayspliceClient {
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  readAssignments(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
+  generateAssignments(input: AssignmentGeneration, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
+  reviewAssignments(input: AssignmentReview, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
   readTitles(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
   generateTitles(input: TitleGeneration, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
   reviewTitles(input: TitleReview, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
@@ -494,6 +500,13 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     }
   }
 
+  function assignmentRequest<T>(path: string, schema: z.ZodType<T>, input: T, csrf: string, signal?: AbortSignal) {
+    return requestAndParse({ method: "POST", path, parse: assignmentResultsSchema.parse,
+      body: validateInput(schema, input, "Check the selected suggestions."),
+      headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+      failurePrefix: "Assignment suggestions", unexpectedMessage: "Unexpected assignment suggestion response." });
+  }
+
   function titleRequest<T>(path: string, schema: z.ZodType<T>, input: T, csrf: string, signal?: AbortSignal) {
     return requestAndParse({ method: "POST", path, parse: titleResultsSchema.parse,
       body: validateInput(schema, input, "Check the title and chosen sessions."),
@@ -696,6 +709,9 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    readAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_PATH, aiBriefScopeV1Schema, input, csrf, signal),
+    generateAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_GENERATE_PATH, assignmentGenerationSchema, input, csrf, signal),
+    reviewAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_APPLY_PATH, assignmentReviewSchema, input, csrf, signal),
     readTitles: (input, csrf, signal) => titleRequest(AI_TITLES_PATH, aiBriefScopeV1Schema, input, csrf, signal),
     generateTitles: (input, csrf, signal) => titleRequest(AI_TITLES_GENERATE_PATH, titleGenerationSchema, input, csrf, signal),
     reviewTitles: (input, csrf, signal) => titleRequest(AI_TITLES_REVIEW_PATH, titleReviewSchema, input, csrf, signal),

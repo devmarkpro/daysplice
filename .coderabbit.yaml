@@ -84,6 +84,10 @@ reviews:
         Verify that each title targets complete, current and unlabeled evidence on the selected device.
         Check stale targets, atomic batch Undo, provider provenance and preservation of notes and field overrides.
         Keep summaries private and proposals separate from authorized timeline changes.
+    - path: "{src/domain/aiSuggestions,src/shared/assignments,src/server/routes/aiAssignments,src/server/storage/assignmentStorage}.ts"
+      instructions: |
+        Require active catalog handles, disclosed patterns, actual local rule dry runs and approval of the same sample.
+        Keep explicit manual clears and verify each accepted batch or rule has one reversible revision.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

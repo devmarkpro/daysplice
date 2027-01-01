@@ -63,6 +63,11 @@ fieldset.panel { min-inline-size: 0; padding: 0; border: none; margin: 0; }
   border-top: 1px solid var(--ds-divider-quiet);
 }
 .line > * { min-width: 0; }
+.assignmentGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ds-ai-assignment-min)), 1fr));
+  column-gap: var(--ds-space-5);
+}
 .preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

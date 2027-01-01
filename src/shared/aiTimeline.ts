@@ -57,7 +57,7 @@ export async function projectTimelinePacket(input: TimelineInput) {
     spans, projects, categories, workBlocks, hiddenStrings, distractionStarts,
     ...(feature === "session-titles" ? { titleTargets } : {}) }, input.providerId, input.model, input.now);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
-  return { ...result, evidenceFingerprint, key, targets };
+  return { ...result, evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }
 
 export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>>;

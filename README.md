@@ -11,6 +11,11 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Review unassigned work
+
+Open **Rules → Suggest assignments and rules** to preview a day and request suggestions from the active catalog.
+Check the suggested rule's sample before applying it to all history. See [assignment suggestions](docs/AI.md#assignment-suggestions).
+
 ## Name the sessions in a day
 
 In **Edited → Sessions**, choose **Title my day**. Preview the unnamed sessions, then request suggestions and edit the ones you want to keep.

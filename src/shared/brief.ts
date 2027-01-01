@@ -31,7 +31,8 @@ export function briefRun(source: PacketProjection, metadata: Pick<AiRunLedgerRec
   const { providerId, model, packetHash, manifest } = source.preview;
   if (!providerId || !model) throw new AiPolicyConflict("packet-changed");
   const feature = source.preview.packet.feature;
-  return { feature, providerId, model, packetHash, promptVersion: feature === "session-titles" ? "titles.v1" : "brief.v1",
+  const promptVersion = feature === "classify-rules" ? "classify.v1" : feature === "session-titles" ? "titles.v1" : "brief.v1";
+  return { feature, providerId, model, packetHash, promptVersion,
     packetBytes: manifest.utf8Bytes, approxTokens: manifest.approxTokens, policyRevision: manifest.policyRevision,
     disclosedFields: manifest.disclosedFields, ...metadata };
 }

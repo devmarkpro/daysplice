@@ -1,4 +1,6 @@
 import { OrganizationPicker } from "./OrganizationPicker.tsx";
+import { AssignmentPanel } from "../ai/AssignmentPanel.tsx";
+import type { AiDataApi } from "../ai/AiSettingsTabs.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useToolDismiss } from "./useToolDismiss.tsx";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -35,6 +37,7 @@ import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 
 export interface RulesPanelProps {
+  readonly aiData?: AiDataApi;
   readonly deviceId: string;
   readonly selectedDate: string;
   readonly reportingTimeZone: string;
@@ -756,6 +759,7 @@ function PreviewResultsView({
 }
 
 export function RulesPanel({
+  aiData,
   deviceId,
   selectedDate: reviewDate,
   reportingTimeZone,
@@ -825,7 +829,7 @@ export function RulesPanel({
     return key;
   }
 
-  function toLocalDraft(rule: AssignmentRuleV1, index: number): LocalRuleDraft {
+  function toLocalDraft(rule: AssignmentRuleV1 | AssignmentRuleDraftInputV1, index: number): LocalRuleDraft {
     return {
       id: rule.id,
       name: rule.name,
@@ -1263,6 +1267,14 @@ export function RulesPanel({
 
       {loadState === "ready" && (
         <div className={styles.rulesBody}>
+          {aiData && <AssignmentPanel key={`${deviceId}:${selectedDate}`} api={aiData} deviceId={deviceId} date={selectedDate}
+            zone={reportingTimeZone} projects={projectMap} categories={categoryMap} blocked={isDirty || isMutating}
+            onEdit={(rule) => {
+              const existing = draftRules.findIndex((draft) => draft.id === rule.id);
+              const index = existing >= 0 ? existing : draftRules.length;
+              if (existing < 0) updateDraftRules([...draftRules, toLocalDraft(rule, index)]);
+              requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-testid="rule-card-${index}"] input[type="text"]`)?.focus());
+            }} />}
           {rulesetLevelIssues.length > 0 && (
             <ul className={styles.ruleErrorList} role="alert" data-testid="ruleset-level-errors">
               {rulesetLevelIssues.map((issue, idx) => (

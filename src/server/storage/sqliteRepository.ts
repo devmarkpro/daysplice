@@ -5,6 +5,7 @@ import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
 import { createAiStorage } from "./aiStorage.ts";
 import { createTitleStorage } from "./titleStorage.ts";
+import { createAssignmentStorage } from "./assignmentStorage.ts";
 import type { AiRunLedgerRecordV1 } from "../../contracts/aiPolicy.ts";
 import {
   MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
@@ -1545,6 +1546,18 @@ export async function createSqliteTimelineRepository(
   return {
     schemaVersion,
     lastPreMigrationBackupPath,
+    ...createAssignmentStorage(backend, runTransaction, {
+      insertRun,
+      read({ deviceId, date }) {
+        return db.prepare(`SELECT suggestion_json FROM ai_suggestions WHERE device_id=? AND local_date=? AND kind IN ('rule', 'assignment') ORDER BY rowid`)
+          .all(deviceId, date).map((row) => JSON.parse(String(row["suggestion_json"])) as unknown);
+      },
+      write(row) {
+        db.prepare(`INSERT INTO ai_suggestions VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET status=excluded.status, suggestion_json=excluded.suggestion_json`)
+          .run(row.id, row.deviceId, row.date, row.kind, row.targetFingerprint, row.status, JSON.stringify(row));
+      },
+    }, now),
     ...createTitleStorage(backend, runTransaction, {
       insertRun,
       read({ deviceId, date }) {
