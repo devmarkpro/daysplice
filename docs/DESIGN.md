@@ -68,8 +68,12 @@ The working Day reference gives both filters the same width so that selecting a 
   Tab or a click outside the field cancels the search.
 - Offer **Create** only for a new name in an editable assignment field.
   Show the suggested color before saving.
-  `suggestOrganizationColor` uses the normalized name and the existing palette.
+  `suggestOrganizationColor` starts from the normalized name's hash and skips to the least used color among active items of the same kind.
   Save the color once, respect manual choices in the catalog and never recompute it when renaming.
+- In the catalog, mark items that share a color with another active item of the same kind with a dashed text badge that names the other item, so the cue doesn't depend on color.
+  Offer a one-step fix such as **Use Mint** only when an unused color exists, and never recolor on its own.
+  Swatches that another item uses get a small notch, and their label names the item.
+  Compare the [shared color badge](images/shared-category-colors.webp), and check it in dark mode at phone width too.
 - Pass the options that describe the action, such as **Keep mixed** for a batch or **Inherit from rules** for a Work Block.
   Filters include archived history, **All** and **Unassigned**, but never write to the catalog.
 - Keep the list clear of scrolling cards, the phone keyboard and dialog edges.

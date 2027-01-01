@@ -2192,6 +2192,23 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   border-radius: var(--ds-radius-swatch);
 }
 
+/* A notch marks colors another item already uses; the accessible label names the item. */
+.colorSwatchButton[data-in-use="true"] {
+  position: relative;
+}
+
+.colorSwatchButton[data-in-use="true"]::after {
+  content: "";
+  position: absolute;
+  right: var(--ds-space-half);
+  bottom: var(--ds-space-half);
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: 50%;
+  border: 2px solid var(--ds-surface-slate);
+  background: var(--ds-text-secondary);
+}
+
 .orgList {
   list-style: none;
   margin: 0;
@@ -2229,6 +2246,21 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   display: inline-flex;
   align-items: center;
   gap: var(--ds-space-2);
+}
+
+.orgItemIdentity {
+  flex-wrap: wrap;
+}
+
+.orgSharedColor {
+  composes: cardPill;
+  border-style: dashed;
+}
+
+.orgRecolorButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
 }
 
 .orgEditInline {

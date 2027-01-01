@@ -2,7 +2,12 @@ import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useToolDismiss } from "./useToolDismiss.tsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CategoryV1, OrganizationColorV1, ProjectV1 } from "../../contracts/index.ts";
-import { ORGANIZATION_COLOR_LABELS, ORGANIZATION_COLORS, suggestOrganizationColor } from "../../domain/index.ts";
+import {
+  findSharedOrganizationColors,
+  ORGANIZATION_COLOR_LABELS,
+  ORGANIZATION_COLORS,
+  suggestOrganizationColor,
+} from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import type { MutationError } from "./useDayReview.ts";
@@ -47,36 +52,66 @@ interface CatalogItem {
   readonly archivedAt: string | null;
 }
 
+/** "Meeting", "Meeting and Planning" or "Meeting, Planning and 2 more". */
+function formatItemNames(names: readonly string[]): string {
+  if (names.length <= 2) {
+    return names.join(" and ");
+  }
+  return `${names.slice(0, 2).join(", ")} and ${String(names.length - 2)} more`;
+}
+
+function groupNamesByColor(
+  items: readonly { readonly name: string; readonly color: OrganizationColorV1 }[],
+): ReadonlyMap<OrganizationColorV1, readonly string[]> {
+  const names = new Map<OrganizationColorV1, string[]>();
+  for (const item of items) {
+    names.set(item.color, [...(names.get(item.color) ?? []), item.name]);
+  }
+  return names;
+}
+
 export function ColorSwatchPicker({
   groupLabel,
   value,
   disabled,
   onChange,
+  usedBy,
 }: {
   readonly groupLabel: string;
   readonly value: OrganizationColorV1;
   readonly disabled: boolean;
   readonly onChange: (color: OrganizationColorV1) => void;
+  /** Names of other active items of the same kind, by color, so people can avoid a color already in use. */
+  readonly usedBy?: ReadonlyMap<OrganizationColorV1, readonly string[]>;
 }) {
   return (
     <div className={styles.colorPickerRow} role="group" aria-label={groupLabel}>
-      {ORGANIZATION_COLORS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          className={styles.colorSwatchButton}
-          aria-label={ORGANIZATION_COLOR_LABELS[color]}
-          aria-pressed={value === color}
-          disabled={disabled}
-          onClick={() => onChange(color)}
-        >
-          <span
-            className={styles.colorSwatchDot}
-            aria-hidden="true"
-            style={{ background: getOrganizationToneVar(color) }}
-          />
-        </button>
-      ))}
+      {ORGANIZATION_COLORS.map((color) => {
+        const users = usedBy?.get(color) ?? [];
+        const label =
+          users.length > 0
+            ? `${ORGANIZATION_COLOR_LABELS[color]}, used by ${formatItemNames(users)}`
+            : ORGANIZATION_COLOR_LABELS[color];
+        return (
+          <button
+            key={color}
+            type="button"
+            className={styles.colorSwatchButton}
+            aria-label={label}
+            title={label}
+            aria-pressed={value === color}
+            data-in-use={users.length > 0 ? "true" : undefined}
+            disabled={disabled}
+            onClick={() => onChange(color)}
+          >
+            <span
+              className={styles.colorSwatchDot}
+              aria-hidden="true"
+              style={{ background: getOrganizationToneVar(color) }}
+            />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -120,7 +155,10 @@ function CatalogSection({
   const [newName, setNewName] = useState("");
   const [pickedColor, setPickedColor] = useState<OrganizationColorV1 | null>(null);
   const [savedColor, setSavedColor] = useState<OrganizationColorV1>(defaultColor);
-  const newColor = pickedColor ?? (newName.trim() ? suggestOrganizationColor(newName) : savedColor);
+  const activeItems = items.filter((item) => item.archivedAt === null);
+  const newColor =
+    pickedColor ??
+    (newName.trim() ? suggestOrganizationColor(newName, activeItems.map((item) => item.color)) : savedColor);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<OrganizationColorV1>(defaultColor);
@@ -134,8 +172,8 @@ function CatalogSection({
   );
   useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const activeItems = items.filter((item) => item.archivedAt === null);
   const archivedItems = items.filter((item) => item.archivedAt !== null);
+  const sharedColors = findSharedOrganizationColors(items);
 
   async function handleCreateSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -210,6 +248,7 @@ function CatalogSection({
           value={newColor}
           disabled={isMutating}
           onChange={setPickedColor}
+          usedBy={groupNamesByColor(activeItems)}
         />
       </form>
 
@@ -219,6 +258,8 @@ function CatalogSection({
         <ul className={styles.orgList} aria-label={`Active ${title.toLowerCase()}`}>
           {activeItems.map((item) => {
             const isEditing = editingId === item.id;
+            const shared = sharedColors.get(item.id);
+            const replacement = shared?.replacement ?? null;
             return (
               <li key={item.id} className={styles.orgListItem}>
                 {isEditing ? (
@@ -251,6 +292,7 @@ function CatalogSection({
                       value={editColor}
                       disabled={isMutating}
                       onChange={setEditColor}
+                      usedBy={groupNamesByColor(activeItems.filter((other) => other.id !== item.id))}
                     />
                     <div className={styles.orgItemActions}>
                       <button
@@ -282,8 +324,29 @@ function CatalogSection({
                       <span className={styles.metaText}>
                         {ORGANIZATION_COLOR_LABELS[item.color]}
                       </span>
+                      {shared !== undefined && (
+                        <span className={styles.orgSharedColor} data-testid={`${testIdPrefix}-shared-color`}>
+                          Same color as {formatItemNames(shared.sharedWith)}
+                        </span>
+                      )}
                     </span>
                     <div className={styles.orgItemActions}>
+                      {replacement !== null && (
+                        <button
+                          type="button"
+                          className={`${styles.nudgeButton} ${styles.orgRecolorButton}`}
+                          aria-label={`Use ${ORGANIZATION_COLOR_LABELS[replacement]} for ${item.name}`}
+                          disabled={isMutating || changedRow}
+                          onClick={() => void onUpdate(item.id, { color: replacement })}
+                        >
+                          <span
+                            className={styles.orgSwatch}
+                            aria-hidden="true"
+                            style={{ background: getOrganizationToneVar(replacement) }}
+                          />
+                          Use {ORGANIZATION_COLOR_LABELS[replacement]}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={styles.nudgeButton}

@@ -409,3 +409,81 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     });
   });
 });
+
+describe("shared colors in the catalog (#136)", () => {
+  it("points out categories that share a color, fixes one in a click and undoes it", async () => {
+    const { client, repo } = await setupOrganizationApp();
+    render(
+      <App
+        client={client}
+        initialMode="live"
+        initialDate="2026-03-09"
+        initialDeviceId="workstation-alpha"
+        initialRangeView="day"
+      />,
+    );
+    await screen.findByRole("button", { name: /Code Studio.*09:00/ });
+    fireEvent.click(screen.getByRole("button", { name: "Projects & categories" }));
+    const categories = within(await screen.findByTestId("organization-panel")).getByTestId("org-section-categories");
+    const meetingColor = repo.listOrganization().categories.find((category) => category.id === "cat-meeting")?.color;
+    expect(meetingColor).toBe("rose");
+
+    // The swatch already used by Meeting says so, so a person can avoid it when picking by hand.
+    const newColors = within(categories).getByRole("group", { name: "Color for new category" });
+    const roseSwatch = within(newColors).getByRole("button", { name: /^Rose, used by / });
+    expect(roseSwatch).toHaveAccessibleName(expect.stringContaining("Meeting"));
+    expect(roseSwatch).toHaveAttribute("data-in-use", "true");
+
+    fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Planning" } });
+    fireEvent.click(roseSwatch);
+    fireEvent.click(screen.getByRole("button", { name: "Add category" }));
+    await waitFor(() => {
+      expect(within(categories).getAllByTestId("categories-shared-color")).toHaveLength(2);
+    });
+    expect(within(categories).getByText("Same color as Meeting")).toBeInTheDocument();
+    expect(within(categories).getByText("Same color as Planning")).toBeInTheDocument();
+
+    const fix = within(categories).getByRole("button", { name: /^Use \w+ for Planning$/ });
+    fireEvent.click(fix);
+    await waitFor(() => {
+      expect(within(categories).queryAllByTestId("categories-shared-color")).toHaveLength(0);
+    });
+    const recolored = repo.listOrganization().categories.find((category) => category.name === "Planning")?.color;
+    expect(recolored).not.toBe("rose");
+    expect(repo.listOrganization().categories.find((category) => category.id === "cat-meeting")?.color).toBe("rose");
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo last edit" }));
+    await waitFor(() => {
+      expect(repo.listOrganization().categories.find((category) => category.name === "Planning")?.color).toBe("rose");
+    });
+  });
+
+  it("suggests an unused color for a new category", async () => {
+    const { client, repo } = await setupOrganizationApp();
+    render(
+      <App
+        client={client}
+        initialMode="live"
+        initialDate="2026-03-09"
+        initialDeviceId="workstation-alpha"
+        initialRangeView="day"
+      />,
+    );
+    await screen.findByRole("button", { name: /Code Studio.*09:00/ });
+    fireEvent.click(screen.getByRole("button", { name: "Projects & categories" }));
+    const categories = within(await screen.findByTestId("organization-panel")).getByTestId("org-section-categories");
+
+    const inUse = new Set(repo.listOrganization().categories.filter((c) => c.archivedAt === null).map((c) => c.color));
+    fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Leadership" } });
+    const suggested = within(within(categories).getByRole("group", { name: "Color for new category" }))
+      .getAllByRole("button")
+      .find((swatch) => swatch.getAttribute("aria-pressed") === "true");
+    expect(suggested).toBeDefined();
+    expect(suggested).not.toHaveAttribute("data-in-use");
+    expect(inUse.size).toBeLessThan(9);
+  });
+});

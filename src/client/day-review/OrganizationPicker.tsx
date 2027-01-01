@@ -59,7 +59,8 @@ function choicesFor({ items, options = unassigned, filter, value, kind }: Picker
   const exactIndex = choices.findIndex((choice) => choice.value === exact?.id);
   const reserved = options.some((option) => normalize(option.label) === query);
   if (canCreate && query && !exact && !reserved && text.length <= 120) {
-    choices.push({ label: `Create ${kind} “${text}”`, value: text, color: suggestOrganizationColor(text), create: true });
+    const usedColors = items.filter((item) => item.archivedAt === null).map((item) => item.color);
+    choices.push({ label: `Create ${kind} “${text}”`, value: text, color: suggestOrganizationColor(text, usedColors), create: true });
   }
   const archived = !filter && exact?.archivedAt != null && exact.id !== value;
   return { choices, exactIndex, archived };
