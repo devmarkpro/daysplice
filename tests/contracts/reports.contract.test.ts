@@ -9,6 +9,17 @@ function loadFixture(): Record<string, unknown> {
 }
 
 describe("report-summary.v1 contract fixture and conservation invariants (#17)", () => {
+  it("accepts legacy responses but requires private-free hidden bounds to reconcile by date", () => {
+    const example = loadFixture();
+    const parsed = parseReportSummaryResponseV1(example);
+    const slice = parsed.hiddenCoverage?.[0];
+    expect(slice?.durationMs).toBe(300_000);
+    expect(() => parseReportSummaryResponseV1({ ...example, hiddenCoverage: [] })).toThrow(/Hidden slices/);
+    expect(() => parseReportSummaryResponseV1({ ...example, hiddenCoverage: [{ ...slice, note: "Private" }] })).toThrow();
+    delete example["hiddenCoverage"];
+    expect(parseReportSummaryResponseV1(example).hiddenCoverage).toBeUndefined();
+  });
+
   it("parses fixtures/contracts/report-summary.v1.json and accepts long app names and 260-char site hosts", () => {
     const parsed = parseReportSummaryResponseV1(loadFixture());
     expect(parsed.basis).toBe("edited");

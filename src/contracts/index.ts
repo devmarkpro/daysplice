@@ -265,6 +265,7 @@ export {
   reportFilterV1Schema,
   reportProjectRowV1Schema,
   REPORTS_SUMMARY_ENDPOINT_PATH,
+  HIDDEN_COVERAGE_HEADER,
   reportSourceIntervalV1Schema,
   reportSummaryResponseV1Schema,
   reportTotalsV1Schema,

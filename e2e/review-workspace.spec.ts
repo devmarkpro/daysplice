@@ -767,7 +767,10 @@ test("phone basis, filters and keyboard selection carry across Daybreak views", 
       await expect(button(page, "More")).toBeFocused();
       await button(page, "More").click();
       await page.setViewportSize({ width: 1024, height: 844 });
-      await expect(button(page, "Month")).toBeVisible();
+      // Month is also visible inside More until the desktop controls mount.
+      await expect(page.getByRole("dialog", { name: "More views and tools" })).toHaveCount(0);
+      await expect(page.getByRole("group", { name: "Calendar range" })
+        .getByRole("button", { name: "Month", exact: true })).toBeVisible();
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(button(page, "More")).toHaveAttribute("aria-expanded", "false");
       await button(page, "More").click();

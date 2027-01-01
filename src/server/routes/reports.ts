@@ -8,6 +8,7 @@ import {
   reportBasisV1Schema,
   REPORTS_ROLLUP_ENDPOINT_PATH,
   REPORTS_SUMMARY_ENDPOINT_PATH,
+  HIDDEN_COVERAGE_HEADER,
   rollupSummaryHttpQueryV1Schema,
   timelineHttpQueryV1Schema,
   type ReportSummaryResponseV1,
@@ -244,6 +245,8 @@ export function registerReportRoutes(
         byDay: read.report.byDay,
         intervals: read.report.intervals,
         coverageSpans: read.report.coverageSpans,
+        ...(request.headers[HIDDEN_COVERAGE_HEADER] === "1" && read.report.hiddenCoverage.length > 0
+          ? { hiddenCoverage: read.report.hiddenCoverage } : {}),
       });
     },
   );

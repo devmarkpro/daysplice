@@ -66,6 +66,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Treat `/design` as the fixed reference, not the working app's palette.
 - When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/STACK.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, open `--preview` HTML offline/network-blocked or only with explicit approval since it can request Google Fonts, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
 - Keep workspace paths in `src/client/day-review/workspaceRoute.ts` separate from API queries. Test legacy links, Back and Forward, and the `/demo` prefix without contacting ActivityWatch.
+- The dashboard requests hidden coverage with `x-daysplice-hidden-coverage: 1` on report summaries.
+  Keep this optional projection to dates, bounds and durations, separate from focus data, CSV and MCP.
 
 - Preserve the same Observed and Edited calculations across day, week, reports and MCP. A manual entry replaces the covered time in Edited.
 - Keep project and category independent. Respect explicit assignments and support read-only previews.

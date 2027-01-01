@@ -149,6 +149,7 @@ export interface ActivityReport {
   readonly byDay: readonly ReportDailyRow[];
   readonly intervals: readonly ReportSourceInterval[];
   readonly coverageSpans: readonly ReportCoverageSpan[];
+  readonly hiddenCoverage: readonly Omit<ReportCoverageSpan, "kind">[];
 }
 
 export interface ReportIntervalDrilldownFilter {
@@ -496,57 +497,33 @@ export function computeActivityReport(input: {
 
   const intervals: ReportSourceInterval[] = [];
   const coverageSpans: ReportCoverageSpan[] = [];
+  const hiddenCoverage: Omit<ReportCoverageSpan, "kind">[] = [];
 
   for (const span of sourceSpans) {
     const spanStartMs = parseIsoInstantMs(span.start);
     const spanEndMs = parseIsoInstantMs(span.end);
 
-    if (span.kind === "idle") {
-      idleMs += span.durationMs;
+    if (span.kind === "idle" || span.kind === "unknown" || span.kind === "hidden") {
+      if (span.kind === "idle") idleMs += span.durationMs;
+      if (span.kind === "unknown") unknownMs += span.durationMs;
+      if (span.kind === "hidden") hiddenMs += span.durationMs;
       for (const bucket of dayBuckets) {
-        const segStartMs = Math.max(spanStartMs, bucket.startMs);
-        const segEndMs = Math.min(spanEndMs, bucket.endMs);
-        const overlap = segEndMs - segStartMs;
-        if (overlap > 0) {
-          bucket.idleMs += overlap;
-          coverageSpans.push({
-            kind: "idle",
-            localDate: bucket.localDate,
-            start: new Date(segStartMs).toISOString(),
-            end: new Date(segEndMs).toISOString(),
-            durationMs: overlap,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (span.kind === "unknown") {
-      unknownMs += span.durationMs;
-      for (const bucket of dayBuckets) {
-        const segStartMs = Math.max(spanStartMs, bucket.startMs);
-        const segEndMs = Math.min(spanEndMs, bucket.endMs);
-        const overlap = segEndMs - segStartMs;
-        if (overlap > 0) {
-          bucket.unknownMs += overlap;
-          coverageSpans.push({
-            kind: "unknown",
-            localDate: bucket.localDate,
-            start: new Date(segStartMs).toISOString(),
-            end: new Date(segEndMs).toISOString(),
-            durationMs: overlap,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (span.kind === "hidden") {
-      hiddenMs += span.durationMs;
-      for (const bucket of dayBuckets) {
-        const overlap = Math.min(spanEndMs, bucket.endMs) - Math.max(spanStartMs, bucket.startMs);
-        if (overlap > 0) {
-          bucket.hiddenMs += overlap;
+        const start = Math.max(spanStartMs, bucket.startMs);
+        const end = Math.min(spanEndMs, bucket.endMs);
+        if (end <= start) continue;
+        const slice = {
+          localDate: bucket.localDate,
+          start: new Date(start).toISOString(),
+          end: new Date(end).toISOString(),
+          durationMs: end - start,
+        };
+        if (span.kind === "hidden") {
+          bucket.hiddenMs += slice.durationMs;
+          hiddenCoverage.push(slice);
+        } else {
+          if (span.kind === "idle") bucket.idleMs += slice.durationMs;
+          else bucket.unknownMs += slice.durationMs;
+          coverageSpans.push({ ...slice, kind: span.kind });
         }
       }
       continue;
@@ -765,6 +742,7 @@ export function computeActivityReport(input: {
     byDay,
     intervals,
     coverageSpans,
+    hiddenCoverage,
   };
 }
 

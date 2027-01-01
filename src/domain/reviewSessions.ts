@@ -8,7 +8,7 @@ import {
 } from "./organization.ts";
 import type { ObservedTimelineSpan } from "./reconstruct.ts";
 import { partitionReportRangeIntoTimeBins } from "./reportPatterns.ts";
-import { getTimelineSpanSelectionKey, type WeeklyTimelineSliceResult } from "./weeklyTimeline.ts";
+import { getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey, type WeeklyTimelineSliceResult } from "./weeklyTimeline.ts";
 import {
   computeWorkBlockDriftStatus,
   sortWorkBlocks,
@@ -163,7 +163,7 @@ function buildHeuristicGroups(
       localDate,
       durationMs: span.durationMs,
       selectionKey,
-      continuationGroupId: selectionKey,
+      continuationGroupId: getTimelineSpanContinuationGroupId(span),
     });
   }
   return groups;
@@ -320,7 +320,7 @@ export function reviewSessions(
             localDate,
             durationMs: gapEndMs - pieceStartMs,
             selectionKey,
-            continuationGroupId: selectionKey,
+            continuationGroupId: getTimelineSpanContinuationGroupId(span),
           },
         });
         pieceStartMs = gapEndMs;
@@ -335,7 +335,7 @@ export function reviewSessions(
           localDate,
           durationMs: overlapEndMs - pieceStartMs,
           selectionKey,
-          continuationGroupId: selectionKey,
+          continuationGroupId: getTimelineSpanContinuationGroupId(span),
         });
         if (idx < (blockFirstIndices[bIdx] ?? spans.length)) {
           blockFirstIndices[bIdx] = idx;
@@ -362,7 +362,7 @@ export function reviewSessions(
           localDate,
           durationMs: sEndMs - pieceStartMs,
           selectionKey,
-          continuationGroupId: selectionKey,
+          continuationGroupId: getTimelineSpanContinuationGroupId(span),
         },
       });
     }

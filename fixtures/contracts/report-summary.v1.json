@@ -75,7 +75,7 @@
     "unattributedMs": 900000,
     "idleMs": 1800000,
     "unknownMs": 1200000,
-    "hiddenMs": 0
+    "hiddenMs": 300000
   },
   "byCategory": [
     {
@@ -177,7 +177,7 @@
       "totalActiveMs": 5400000,
       "idleMs": 1800000,
       "unknownMs": 1200000,
-      "hiddenMs": 0
+      "hiddenMs": 300000
     }
   ],
   "intervals": [
@@ -229,6 +229,14 @@
       "viaApp": "Google Chrome",
       "projectId": null,
       "categoryId": null
+    }
+  ],
+  "hiddenCoverage": [
+    {
+      "localDate": "2026-03-09",
+      "start": "2026-03-09T11:20:00.000Z",
+      "end": "2026-03-09T11:25:00.000Z",
+      "durationMs": 300000
     }
   ],
   "coverageSpans": [

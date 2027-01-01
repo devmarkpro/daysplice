@@ -5,6 +5,7 @@ import {
   reviewSessions,
   formatLocalDateInTimeZone,
   getSpanOrganization,
+  getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey,
   matchesOrganizationFilter,
   type EditedTimelineSpan,
   type TimelineOrganizationFilter,
@@ -12,6 +13,7 @@ import {
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import styles from "./DayReview.module.css";
+import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
 
 export const DayMap = memo(function DayMap({
   grouped,
@@ -21,7 +23,11 @@ export const DayMap = memo(function DayMap({
   panel,
   colorBy,
   categories,
+  selectedKey,
+  onJump,
 }: {
+  readonly selectedKey?: string | undefined;
+  readonly onJump?: (selection: SelectedIntervalRef) => void;
   readonly grouped?: boolean;
   readonly spans: readonly EditedTimelineSpanV1[];
   readonly zone: string;
@@ -66,6 +72,7 @@ export const DayMap = memo(function DayMap({
 
   if (!overview) return null;
   const { ticks, indexAt, instantAt } = overview;
+  const selection = selectedKey && overview.segments.find(({ span }) => getTimelineSpanSelectionKey(span) === selectedKey);
 
   function jump(fraction: number) {
     const rows = panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
@@ -81,6 +88,11 @@ export const DayMap = memo(function DayMap({
       }) ?? chapters.at(-1);
     const row = rows?.[index] ?? chapter;
     if (!row) return;
+    const span = spans[index];
+    if (span && Date.parse(span.start) <= targetMs && targetMs < Date.parse(span.end)) {
+      const selectionKey = getTimelineSpanSelectionKey(span);
+      onJump?.({ selectionKey, continuationGroupId: getTimelineSpanContinuationGroupId(span), localDate: formatLocalDateInTimeZone(targetMs, zone) });
+    }
     clearMarker.current?.();
     row.dataset["landed"] = "true";
     const timer = window.setTimeout(() => delete row.dataset["landed"], 1800);
@@ -113,6 +125,9 @@ export const DayMap = memo(function DayMap({
             />
           );
         })}
+        {selection && <rect x={selection.from * 1000} width={Math.max(2, (selection.to - selection.from) * 1000)}
+          data-testid="selected-time-mark" y={1} height={22} fill="none" stroke="var(--ds-text-primary)"
+          strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       </svg>
       {ticks.map((time, i) => {
         return (

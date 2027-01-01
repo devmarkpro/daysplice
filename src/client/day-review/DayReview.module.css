@@ -2851,6 +2851,15 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   border-bottom: var(--ds-indicator-size) solid var(--ds-status-error);
 }
 .dialog::backdrop { background: var(--ds-scrim); backdrop-filter: blur(var(--ds-backdrop-blur)); }
+.dialog[data-sheet="true"] { width: min(var(--ds-inspection-width), calc(100% - var(--ds-space-6))); }
+@media (max-width: 760px) {
+  .dialog[data-sheet="true"] {
+    margin: auto 0 0;
+    width: 100%;
+    border-radius: var(--ds-radius-panel) var(--ds-radius-panel) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
 .dialog[data-compact="true"] { width: min(var(--ds-theme-width), calc(100% - var(--ds-space-6))); }
 .dialog[data-wide="true"] {
   width: min(var(--ds-workspace-width), calc(100% - var(--ds-space-6)));
@@ -2902,6 +2911,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .swatches button[aria-pressed="true"] { outline: var(--ds-focus-ring); outline-offset: var(--ds-indicator-size); }
 
 @media (max-width: 1520px) {
+  .workspace:is([data-range-view="day"], [data-range-view="week"]) .panelZone { display: none; }
   .toolbarRight .toolButton > span { display: none; }
   .brand { margin-right: var(--ds-space-1); }
 }

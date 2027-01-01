@@ -105,6 +105,15 @@ test("day view CRUD: create from gap and captured interval, split, merge, persis
       await page.getByRole("button", { name: "Hide interval" }).click();
       await expect(page.getByTestId("edited-hidden-total")).toHaveText("15m");
       await expect(page.getByTestId("edited-active-total")).toHaveText("6h 20m");
+      const reportUrl = `${server.baseUrl}/api/v1/reports/summary?deviceId=workstation-alpha&date=2026-03-09`;
+      const legacy = await page.request.get(reportUrl);
+      expect(legacy.ok()).toBe(true);
+      expect(await legacy.json()).not.toHaveProperty("hiddenCoverage");
+      const detailed = await page.request.get(reportUrl, { headers: { "x-daysplice-hidden-coverage": "1" } });
+      expect(detailed.ok()).toBe(true);
+      expect(await detailed.json()).toHaveProperty("hiddenCoverage", [{
+        localDate: "2026-03-09", start: "2026-03-09T12:30:00.000Z", end: "2026-03-09T12:45:00.000Z", durationMs: 900_000,
+      }]);
       await expect(page.getByTestId("observed-active-total")).toHaveText("6h 20m");
 
       // 4. Reload the page -> SQLite persistence keeps both the merged manual entry and the hidden gap

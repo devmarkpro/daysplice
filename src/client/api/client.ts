@@ -61,6 +61,7 @@ import {
   replaceRulesRequestV1Schema,
   REPORTS_ROLLUP_ENDPOINT_PATH,
   REPORTS_SUMMARY_ENDPOINT_PATH,
+  HIDDEN_COVERAGE_HEADER,
   rollupSummaryHttpQueryV1Schema,
   restoreCorrectionRequestV1Schema,
   SESSION_ENDPOINT_PATH,
@@ -562,6 +563,7 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       return requestAndParse({
         method: "GET",
         path: `${REPORTS_SUMMARY_ENDPOINT_PATH}?${params.toString()}`,
+        headers: { [HIDDEN_COVERAGE_HEADER]: "1" },
         ...(signal !== undefined ? { signal } : {}),
         parse: parseReportSummaryResponseV1,
         failurePrefix: "Report summary read failed",

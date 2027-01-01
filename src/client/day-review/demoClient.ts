@@ -932,6 +932,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         byDay: report.byDay,
         intervals: report.intervals,
         coverageSpans: report.coverageSpans,
+        ...(report.hiddenCoverage.length > 0 ? { hiddenCoverage: report.hiddenCoverage } : {}),
       });
     },
 
