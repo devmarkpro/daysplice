@@ -30,12 +30,12 @@ The catalog SHALL mark each active project or category that shares its color wit
 When an unused color exists, it SHALL offer a one-step change to that color through the normal update and undo path, and it SHALL never recolor an item on its own.
 
 #### Scenario: Two categories share a color
-- **GIVEN** active categories Meeting and Planning are both Rose and Teal is unused
+- **GIVEN** active categories Meeting and Planning are both Rose and at least one color is unused
 - **WHEN** a person opens Projects & categories
-- **THEN** both rows say they share a color with the other, each offers **Use Teal**, choosing it recolors only that category, and Undo restores Rose
+- **THEN** both rows say they share a color with the other, each offers a one-step change to an unused color, choosing it recolors only that category, and Undo restores Rose
 
 #### Scenario: Every color is in use
-- **GIVEN** ten active categories, so every color is used at least once
+- **GIVEN** ten active categories that together use all nine colors
 - **WHEN** a person opens Projects & categories
 - **THEN** rows that share a color still say so, and no one-step change is offered
 

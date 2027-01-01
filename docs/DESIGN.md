@@ -73,7 +73,7 @@ The working Day reference gives both filters the same width so that selecting a 
 - In the catalog, mark items that share a color with another active item of the same kind with a dashed text badge that names the other item, so the cue doesn't depend on color.
   Offer a one-step fix such as **Use Mint** only when an unused color exists, and never recolor on its own.
   Swatches that another item uses get a small notch, and their label names the item.
-  Compare the [shared color badge](images/shared-category-colors.webp), and check it in dark mode at phone width too.
+  Compare the [shared color badge](images/shared-category-colors.webp) with the [dark phone layout and a custom accent](images/shared-category-colors-mobile.webp).
 - Pass the options that describe the action, such as **Keep mixed** for a batch or **Inherit from rules** for a Work Block.
   Filters include archived history, **All** and **Unassigned**, but never write to the catalog.
 - Keep the list clear of scrolling cards, the phone keyboard and dialog edges.

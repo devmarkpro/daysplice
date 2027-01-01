@@ -443,10 +443,15 @@ describe("shared colors in the catalog (#136)", () => {
     expect(within(categories).getByText("Same color as Meeting")).toBeInTheDocument();
     expect(within(categories).getByText("Same color as Planning")).toBeInTheDocument();
 
+    expect(within(categories).getByRole("button", { name: /^Use \w+ for Meeting$/ })).toBeInTheDocument();
     const fix = within(categories).getByRole("button", { name: /^Use \w+ for Planning$/ });
     fireEvent.click(fix);
     await waitFor(() => {
       expect(within(categories).queryAllByTestId("categories-shared-color")).toHaveLength(0);
+    });
+    // The fix button is gone, so focus moves to the same row instead of the page.
+    await waitFor(() => {
+      expect(within(categories).getByRole("button", { name: "Edit Planning" })).toHaveFocus();
     });
     const recolored = repo.listOrganization().categories.find((category) => category.name === "Planning")?.color;
     expect(recolored).not.toBe("rose");
@@ -460,6 +465,46 @@ describe("shared colors in the catalog (#136)", () => {
     await waitFor(() => {
       expect(repo.listOrganization().categories.find((category) => category.name === "Planning")?.color).toBe("rose");
     });
+  });
+
+  it("ignores projects when marking categories and does not flag an item's own color while editing it", async () => {
+    const { client } = await setupOrganizationApp();
+    render(
+      <App
+        client={client}
+        initialMode="live"
+        initialDate="2026-03-09"
+        initialDeviceId="workstation-alpha"
+        initialRangeView="day"
+      />,
+    );
+    await screen.findByRole("button", { name: /Code Studio.*09:00/ });
+    fireEvent.click(screen.getByRole("button", { name: "Projects & categories" }));
+    const panel = await screen.findByTestId("organization-panel");
+    const projects = within(panel).getByTestId("org-section-projects");
+    const categories = within(panel).getByTestId("org-section-categories");
+
+    // A Rose project next to the Rose Meeting category is not a shared color.
+    fireEvent.change(screen.getByLabelText("New project name"), { target: { value: "Atlas" } });
+    fireEvent.click(within(within(projects).getByRole("group", { name: "Color for new project" })).getByRole("button", { name: "Rose" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add project" }));
+    await waitFor(() => {
+      expect(within(projects).getByText("Atlas")).toBeInTheDocument();
+    });
+    expect(within(panel).queryAllByTestId("categories-shared-color")).toHaveLength(0);
+    expect(within(panel).queryAllByTestId("projects-shared-color")).toHaveLength(0);
+    const categorySwatches = within(categories).getByRole("group", { name: "Color for new category" });
+    expect(within(categorySwatches).getByRole("button", { name: /^Rose, used by Meeting$/ })).toBeInTheDocument();
+
+    // While editing Meeting, its own Rose swatch is not "used by" anyone else.
+    await waitFor(() => {
+      expect(within(categories).getByRole("button", { name: "Edit Meeting" })).toBeEnabled();
+    });
+    fireEvent.click(within(categories).getByRole("button", { name: "Edit Meeting" }));
+    const editSwatches = within(categories).getByRole("group", { name: "Color for Meeting" });
+    const ownSwatch = within(editSwatches).getByRole("button", { name: "Rose" });
+    expect(ownSwatch).toHaveAttribute("aria-pressed", "true");
+    expect(ownSwatch).not.toHaveAttribute("data-in-use");
   });
 
   it("suggests an unused color for a new category", async () => {

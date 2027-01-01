@@ -52,12 +52,14 @@ interface CatalogItem {
   readonly archivedAt: string | null;
 }
 
-/** "Meeting", "Meeting and Planning" or "Meeting, Planning and 2 more". */
-function formatItemNames(names: readonly string[]): string {
-  if (names.length <= 2) {
-    return names.join(" and ");
-  }
-  return `${names.slice(0, 2).join(", ")} and ${String(names.length - 2)} more`;
+/** "Meeting", "Meeting and Planning" or "Meeting, Planning and Study". */
+function listItemNames(names: readonly string[]): string {
+  return names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
+/** Keeps the badge short; the swatch label names everyone. */
+function summarizeItemNames(names: readonly string[]): string {
+  return names.length <= 2 ? listItemNames(names) : `${names.slice(0, 2).join(", ")} and ${String(names.length - 2)} more`;
 }
 
 function groupNamesByColor(
@@ -90,7 +92,7 @@ export function ColorSwatchPicker({
         const users = usedBy?.get(color) ?? [];
         const label =
           users.length > 0
-            ? `${ORGANIZATION_COLOR_LABELS[color]}, used by ${formatItemNames(users)}`
+            ? `${ORGANIZATION_COLOR_LABELS[color]}, used by ${listItemNames(users)}`
             : ORGANIZATION_COLOR_LABELS[color];
         return (
           <button
@@ -174,6 +176,26 @@ function CatalogSection({
 
   const archivedItems = items.filter((item) => item.archivedAt !== null);
   const sharedColors = findSharedOrganizationColors(items);
+  const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingFocusIdRef = useRef<string | null>(null);
+
+  // The recolor button disappears once the color is unique, so keep keyboard focus in the same row.
+  // Its Edit button stays disabled until the update settles, so focus it once the catalog is idle.
+  useEffect(() => {
+    const id = pendingFocusIdRef.current;
+    const button = id === null ? undefined : editButtonRefs.current.get(id);
+    if (!isMutating && button !== undefined && !button.disabled) {
+      pendingFocusIdRef.current = null;
+      button.focus();
+    }
+  });
+
+  async function handleRecolor(item: CatalogItem, color: OrganizationColorV1): Promise<void> {
+    pendingFocusIdRef.current = item.id;
+    if (!(await onUpdate(item.id, { color }))) {
+      pendingFocusIdRef.current = null;
+    }
+  }
 
   async function handleCreateSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -326,7 +348,7 @@ function CatalogSection({
                       </span>
                       {shared !== undefined && (
                         <span className={styles.orgSharedColor} data-testid={`${testIdPrefix}-shared-color`}>
-                          Same color as {formatItemNames(shared.sharedWith)}
+                          Same color as {summarizeItemNames(shared.sharedWith)}
                         </span>
                       )}
                     </span>
@@ -337,7 +359,7 @@ function CatalogSection({
                           className={`${styles.nudgeButton} ${styles.orgRecolorButton}`}
                           aria-label={`Use ${ORGANIZATION_COLOR_LABELS[replacement]} for ${item.name}`}
                           disabled={isMutating || changedRow}
-                          onClick={() => void onUpdate(item.id, { color: replacement })}
+                          onClick={() => void handleRecolor(item, replacement)}
                         >
                           <span
                             className={styles.orgSwatch}
@@ -348,6 +370,13 @@ function CatalogSection({
                         </button>
                       )}
                       <button
+                        ref={(button) => {
+                          if (button === null) {
+                            editButtonRefs.current.delete(item.id);
+                          } else {
+                            editButtonRefs.current.set(item.id, button);
+                          }
+                        }}
                         type="button"
                         className={styles.nudgeButton}
                         aria-label={`Edit ${item.name}`}

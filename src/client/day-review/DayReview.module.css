@@ -2237,6 +2237,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 .orgItemIdentity {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-2);
   min-width: 0;
@@ -2246,10 +2247,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   display: inline-flex;
   align-items: center;
   gap: var(--ds-space-2);
-}
-
-.orgItemIdentity {
-  flex-wrap: wrap;
 }
 
 .orgSharedColor {
