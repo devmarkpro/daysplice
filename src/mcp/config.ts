@@ -253,6 +253,31 @@ function parseTimeoutMs(
   return candidate;
 }
 
+function readPackageVersionFromDir(startDir: string): string | null {
+  let current = startDir;
+  for (let depth = 0; depth < 6; depth += 1) {
+    const pkgPath = path.join(current, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const parsed: unknown = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "version" in parsed &&
+        typeof (parsed as { version: unknown }).version === "string" &&
+        (parsed as { version: string }).version.length > 0
+      ) {
+        return (parsed as { version: string }).version;
+      }
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  return null;
+}
+
 function readPackageVersion(): string {
   try {
     if (typeof sea.isSea === "function" && sea.isSea()) {
@@ -273,29 +298,24 @@ function readPackageVersion(): string {
   }
 
   try {
-    let current = path.dirname(fileURLToPath(import.meta.url));
-    for (let depth = 0; depth < 6; depth += 1) {
-      const pkgPath = path.join(current, "package.json");
-      if (fs.existsSync(pkgPath)) {
-        const parsed: unknown = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-        if (
-          typeof parsed === "object" &&
-          parsed !== null &&
-          "version" in parsed &&
-          typeof (parsed as { version: unknown }).version === "string" &&
-          (parsed as { version: string }).version.length > 0
-        ) {
-          return (parsed as { version: string }).version;
-        }
-      }
-      const parent = path.dirname(current);
-      if (parent === current) {
-        break;
-      }
-      current = parent;
+    const found = readPackageVersionFromDir(path.dirname(fileURLToPath(import.meta.url)));
+    if (found !== null) {
+      return found;
     }
   } catch {
-    // Fall back to default version
+    // Bundled CJS (e.g. Docker image) has no import.meta.url; fall through to argv[1]
+  }
+
+  const entryScript = process.argv[1];
+  if (typeof entryScript === "string" && entryScript.length > 0) {
+    try {
+      const found = readPackageVersionFromDir(path.dirname(fs.realpathSync(entryScript)));
+      if (found !== null) {
+        return found;
+      }
+    } catch {
+      // Fall back to default version
+    }
   }
   return "0.1.0";
 }

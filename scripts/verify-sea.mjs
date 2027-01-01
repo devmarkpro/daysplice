@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { httpRequest, startSyntheticActivityWatch } from "./lib/verifyHelpers.mjs";
 
 const execFileAsync = promisify(execFile);
 const BINARY_NAME = process.platform === "win32" ? "daysplice.exe" : "daysplice";
@@ -77,112 +77,13 @@ async function runSea(args, options) {
   }
 }
 
-function httpRequest(urlString, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 10_000;
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const req = http.request(
-      urlString,
-      {
-        method: options.method ?? "GET",
-        headers: options.headers ?? {},
-      },
-      (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            resolve({
-              status: res.statusCode ?? 0,
-              headers: res.headers,
-              text: Buffer.concat(chunks).toString("utf8"),
-            });
-          }
-        });
-      },
-    );
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        const timeoutErr = new Error(`HTTP probe timed out after ${String(timeoutMs)}ms: ${urlString}`);
-        req.destroy(timeoutErr);
-        reject(timeoutErr);
-      }
-    }, timeoutMs);
-    req.on("error", (err) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        reject(err);
-      }
-    });
-    if (options.body !== undefined) {
-      req.write(options.body);
-    }
-    req.end();
+function startSyntheticAw(privateTitle) {
+  return startSyntheticActivityWatch({
+    hostname: "work-laptop",
+    privateTitle,
+    listenHost: "127.0.0.1",
+    requireLoopbackHostHeader: false,
   });
-}
-
-async function startSyntheticAw(privateTitle) {
-  const buckets = {
-    "aw-watcher-window_work-laptop": {
-      id: "aw-watcher-window_work-laptop",
-      type: "currentwindow",
-      client: "aw-watcher-window",
-      hostname: "work-laptop",
-    },
-    "aw-watcher-afk_work-laptop": {
-      id: "aw-watcher-afk_work-laptop",
-      type: "afkstatus",
-      client: "aw-watcher-afk",
-      hostname: "work-laptop",
-    },
-  };
-  const eventsByBucket = {
-    "aw-watcher-window_work-laptop": [
-      {
-        id: 1,
-        timestamp: "2026-03-09T09:00:00.000Z",
-        duration: 1800,
-        data: { app: "VS Code", title: privateTitle },
-      },
-    ],
-    "aw-watcher-afk_work-laptop": [
-      {
-        id: 1,
-        timestamp: "2026-03-09T09:00:00.000Z",
-        duration: 1800,
-        data: { status: "not-afk" },
-      },
-    ],
-  };
-
-  const server = http.createServer((req, res) => {
-    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    res.setHeader("Content-Type", "application/json");
-    if (reqUrl.pathname === "/api/0/buckets/" || reqUrl.pathname === "/api/0/buckets") {
-      res.end(JSON.stringify(buckets));
-      return;
-    }
-    const match = /^\/api\/0\/buckets\/([^/]+)\/events$/.exec(reqUrl.pathname);
-    if (match?.[1] !== undefined) {
-      const bucketId = decodeURIComponent(match[1]);
-      res.end(JSON.stringify(eventsByBucket[bucketId] ?? []));
-      return;
-    }
-    res.statusCode = 404;
-    res.end(JSON.stringify({ error: "not found" }));
-  });
-
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const addr = server.address();
-  assert(addr !== null && typeof addr === "object");
-  return {
-    url: `http://127.0.0.1:${String(addr.port)}`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
-  };
 }
 
 async function main() {

@@ -1,4 +1,6 @@
 import { Buffer } from "node:buffer";
+import http from "node:http";
+import https from "node:https";
 import type { z } from "zod";
 import {
   detectBrowserFamilyFromApp,
@@ -28,6 +30,8 @@ import {
 import {
   assertLoopbackActivityWatchUrl,
   assertSafeActivityWatchPath,
+  isContainerGatewayHost,
+  isLoopbackHost,
   stripTrailingSlashes,
   type ActivityWatchAdapterConfig,
 } from "../config.ts";
@@ -56,6 +60,7 @@ const MAX_ISO_INSTANT_MS = Date.parse("9999-12-31T23:59:59.999Z");
 export interface ActivityWatchAdapterOptions {
   readonly activityWatchUrl: string;
   readonly activityWatchApiKey?: string;
+  readonly allowContainerGateway?: boolean;
   readonly reportingTimeZone: string;
   readonly adapterConfig: ActivityWatchAdapterConfig;
 }
@@ -617,11 +622,248 @@ interface BucketReadSession<TRaw> {
   nextChunkIndex: number;
 }
 
+export function formatLoopbackHostHeaderForPort(url: URL): string {
+  return url.port !== "" ? `127.0.0.1:${url.port}` : "127.0.0.1";
+}
+
+function validateGatewayStatusError(status: number): ActivityWatchAdapterError | null {
+  if (status >= 300 && status < 400) {
+    return new ActivityWatchAdapterError(
+      "activitywatch-invalid-response",
+      502,
+      "ActivityWatch returned an unexpected redirect response.",
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new ActivityWatchAdapterError(
+      "activitywatch-auth-required",
+      502,
+      "ActivityWatch rejected the request because authentication is required.",
+    );
+  }
+  if (status === 408 || status === 429 || status >= 500) {
+    return new ActivityWatchAdapterError(
+      "activitywatch-unavailable",
+      503,
+      "The local ActivityWatch server is temporarily unavailable.",
+    );
+  }
+  if (status < 200 || status >= 300) {
+    return new ActivityWatchAdapterError(
+      "activitywatch-invalid-response",
+      502,
+      "ActivityWatch returned an unexpected status code.",
+    );
+  }
+  return null;
+}
+
+function parseDeclaredContentLength(headers: http.IncomingHttpHeaders): number | null {
+  const raw = headers["content-length"];
+  const headerValue = Array.isArray(raw) ? raw[0] : raw;
+  if (headerValue === undefined) {
+    return null;
+  }
+  const parsed = Number(headerValue);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function attachGatewayResponseHandlers(
+  req: http.ClientRequest,
+  res: http.IncomingMessage,
+  isSettled: () => boolean,
+  settleResolve: (value: { readonly status: number; readonly rawText: string }) => void,
+  settleReject: (error: ActivityWatchAdapterError) => void,
+): void {
+  const abortResponseAndRequest = (error: ActivityWatchAdapterError): void => {
+    res.destroy();
+    req.destroy();
+    settleReject(error);
+  };
+
+  const status = res.statusCode ?? 0;
+  const statusError = validateGatewayStatusError(status);
+  if (statusError !== null) {
+    abortResponseAndRequest(statusError);
+    return;
+  }
+
+  const declaredLength = parseDeclaredContentLength(res.headers);
+  if (declaredLength !== null && declaredLength > MAX_RESPONSE_BYTES) {
+    abortResponseAndRequest(
+      new ActivityWatchAdapterError(
+        "activitywatch-invalid-response",
+        502,
+        "ActivityWatch returned a response larger than the allowed limit.",
+      ),
+    );
+    return;
+  }
+
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  res.on("data", (chunk: Buffer | string) => {
+    if (isSettled()) {
+      return;
+    }
+    const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_RESPONSE_BYTES) {
+      abortResponseAndRequest(
+        new ActivityWatchAdapterError(
+          "activitywatch-invalid-response",
+          502,
+          "ActivityWatch returned a response larger than the allowed limit.",
+        ),
+      );
+      return;
+    }
+    chunks.push(buf);
+  });
+
+  const onInterrupted = (): void => {
+    req.destroy();
+    settleReject(
+      new ActivityWatchAdapterError(
+        "activitywatch-unavailable",
+        503,
+        "ActivityWatch connection was interrupted while reading the response.",
+      ),
+    );
+  };
+
+  res.on("aborted", onInterrupted);
+  res.on("error", onInterrupted);
+  res.on("close", () => {
+    if (!isSettled() && !res.complete) {
+      onInterrupted();
+    }
+  });
+  res.on("end", () => {
+    if (!res.complete) {
+      onInterrupted();
+      return;
+    }
+    settleResolve({
+      status,
+      rawText: Buffer.concat(chunks, totalBytes).toString("utf8"),
+    });
+  });
+}
+
+export function fetchContainerGatewayJsonText(
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<{ readonly status: number; readonly rawText: string }> {
+  return new Promise((resolve, reject) => {
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      (!isLoopbackHost(url.hostname) && !isContainerGatewayHost(url.hostname))
+    ) {
+      reject(
+        new ActivityWatchAdapterError(
+          "activitywatch-invalid-response",
+          502,
+          "ActivityWatch container gateway request target is not an allowed host.",
+        ),
+      );
+      return;
+    }
+
+    if (signal.aborted) {
+      reject(
+        new ActivityWatchAdapterError(
+          "activitywatch-unavailable",
+          503,
+          "Unable to reach the local ActivityWatch server.",
+        ),
+      );
+      return;
+    }
+
+    const isHttps = url.protocol === "https:";
+    const defaultPort = isHttps ? 443 : 80;
+    const port = url.port !== "" ? Number(url.port) : defaultPort;
+    const requestHeaders: Record<string, string> = {
+      ...headers,
+      Host: formatLoopbackHostHeaderForPort(url),
+      "Cache-Control": "no-store",
+    };
+
+    let settled = false;
+    const settleResolve = (value: { readonly status: number; readonly rawText: string }): void => {
+      if (!settled) {
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      }
+    };
+    const settleReject = (error: ActivityWatchAdapterError): void => {
+      if (!settled) {
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    };
+
+    const req = isHttps
+      ? https.request({
+          hostname: url.hostname,
+          port,
+          path: `${url.pathname}${url.search}`,
+          method: "GET",
+          headers: requestHeaders,
+          servername: url.hostname,
+          rejectUnauthorized: true,
+        })
+      : http.request({
+          hostname: url.hostname,
+          port,
+          path: `${url.pathname}${url.search}`,
+          method: "GET",
+          headers: requestHeaders,
+        });
+
+    const onAbort = (): void => {
+      req.destroy();
+      settleReject(
+        new ActivityWatchAdapterError(
+          "activitywatch-unavailable",
+          503,
+          "Unable to reach the local ActivityWatch server.",
+        ),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    req.on("error", () => {
+      settleReject(
+        new ActivityWatchAdapterError(
+          "activitywatch-unavailable",
+          503,
+          "Unable to reach the local ActivityWatch server.",
+        ),
+      );
+    });
+
+    req.on("response", (res) => {
+      attachGatewayResponseHandlers(req, res, () => settled, settleResolve, settleReject);
+    });
+
+    req.end();
+  });
+}
+
 export function createActivityWatchAdapter(
   options: ActivityWatchAdapterOptions,
 ): ActivityWatchAdapter {
-  const normalizedBaseUrl = assertLoopbackActivityWatchUrl(options.activityWatchUrl);
+  const normalizedBaseUrl = assertLoopbackActivityWatchUrl(options.activityWatchUrl, {
+    allowContainerGateway: options.allowContainerGateway === true,
+  });
   const baseUrl = new URL(normalizedBaseUrl);
+  const useContainerGatewayHostRewrite = isContainerGatewayHost(baseUrl.hostname);
   const basePathname = stripTrailingSlashes(baseUrl.pathname);
 
   const bucketsPath = assertSafeActivityWatchPath(
@@ -697,6 +939,19 @@ export function createActivityWatchAdapter(
     };
     if (apiKey !== undefined) {
       headers["Authorization"] = `Bearer ${apiKey}`;
+    }
+
+    if (useContainerGatewayHostRewrite) {
+      const { rawText } = await fetchContainerGatewayJsonText(url, headers, combinedSignal);
+      try {
+        return JSON.parse(rawText) as unknown;
+      } catch {
+        throw new ActivityWatchAdapterError(
+          "activitywatch-invalid-response",
+          502,
+          "ActivityWatch returned malformed JSON.",
+        );
+      }
     }
 
     let response: Response;

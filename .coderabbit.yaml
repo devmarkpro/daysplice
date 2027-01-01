@@ -45,10 +45,10 @@ reviews:
       instructions: |
         This is a loopback service in front of private activity history. Treat other websites and local clients as untrusted.
         Flag:
-        - A route, static path or error handler that skips the Host, Origin or `Cache-Control: no-store` policy, including encoded and absolute-form request targets.
-        - A listener that can bind to a non-loopback address.
+        - A route, static path, `/mcp` Streamable HTTP endpoint, or error handler that skips the Host, Origin or `Cache-Control: no-store` policy, including encoded and absolute-form request targets.
+        - A listener that can bind to a non-loopback address without explicit `DAYSPLICE_CONTAINER_MODE=true` (and even then only `0.0.0.0` / `::`, with HTTP `Host` and `Origin` checks remaining strictly loopback).
         - Window titles, URLs, notes, rule patterns, tokens or raw ActivityWatch payloads in logs, error responses or caches that outlive the process.
-        - An ActivityWatch request outside the single adapter, any request that writes to ActivityWatch, an upstream path or method taken from client input, or a read without a bounded time range.
+        - An ActivityWatch request outside the single adapter, any request that writes to ActivityWatch, an upstream path or method taken from client input, a container host-gateway alias allowed outside explicit `DAYSPLICE_CONTAINER_MODE=true`, or a read without a bounded time range.
         - Upstream or client data used before it passes a Zod schema.
         - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
         - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
@@ -132,6 +132,13 @@ reviews:
       instructions: |
         Cross-platform standalone binary release workflow.
         Flag code that uses unpinned mutable action tags instead of full commit SHAs, grants `contents: write` to non-tag jobs, skips tag-vs-package.json version matching or `npm run verify:sea`, interpolates untrusted `${{ ... }}` expressions into shell scripts, or publishes without verifying all 4 platform archives and `SHA256SUMS.txt`.
+    - path: "{Dockerfile,.dockerignore,compose.yaml,scripts/lib/packaging.mjs,scripts/build-bundle.mjs,scripts/verify-docker.mjs,.github/workflows/publish-docker.yml}"
+      instructions: |
+        Multi-arch minimal Docker packaging and publishing workflow.
+        Flag code that:
+        - Uses unpinned base image tags without SHA-256 digests, installs `npm`/`yarn`/`corepack`/`node_modules` into the final runtime stage, runs as root instead of UID/GID 10001, or includes personal `data/`/`exports/`, `.map` files, symlinks, or secrets in the build context or bundled assets.
+        - Publishes host ports on `0.0.0.0` instead of `127.0.0.1` in `compose.yaml` or docs.
+        - Uses unpinned GitHub Action tags instead of 40-char commit SHAs, pushes on `pull_request`, moves `latest` on `main` or prerelease tags, skips tag-vs-`package.json` verification or `scripts/verify-docker.mjs`, or interpolates untrusted `${{ ... }}` expressions inline in shell scripts.
     - path: "src/client/**"
       instructions: |
         Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.

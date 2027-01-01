@@ -11,6 +11,7 @@ import {
   assertLoopbackActivityWatchUrl,
   assertValidTimeZone,
   getPackageVersion,
+  isContainerModeEnabled,
   resolveServerConfig,
   toPublicServerConfig,
   type LocalConfigFileData,
@@ -140,6 +141,7 @@ function parseSettingKey(rawKey: string | undefined): ConfigSettingKeyV1 {
 function validateAndParseSettingValue(
   key: ConfigSettingKeyV1,
   rawValue: string | undefined,
+  allowContainerGateway: boolean,
 ): ConfigScalarValue {
   if (rawValue === undefined || rawValue.trim().length === 0) {
     throw new CliUsageError(`Missing value for setting "${key}".`);
@@ -155,7 +157,7 @@ function validateAndParseSettingValue(
       }
     case "activityWatchUrl":
       try {
-        return assertLoopbackActivityWatchUrl(trimmed);
+        return assertLoopbackActivityWatchUrl(trimmed, { allowContainerGateway });
       } catch (error: unknown) {
         throw new CliUsageError(error instanceof Error ? error.message : String(error));
       }
@@ -313,6 +315,7 @@ export function runConfigShowCommand(
         : {
             host: publicConfig.host,
             port: publicConfig.port,
+            containerMode: publicConfig.containerMode,
             serveClient: publicConfig.serveClient,
             embeddedClientAssets,
             clientDistDir: embeddedClientAssets ? "embedded://node-sea" : publicConfig.clientDistDir,
@@ -321,6 +324,7 @@ export function runConfigShowCommand(
             hasActivityWatchApiKey: publicConfig.hasActivityWatchApiKey,
             mcpTokenCount: publicConfig.mcpTokenCount,
             mcpProposalTtlMs: publicConfig.mcpProposalTtlMs,
+            mcpAllowWriteProposals: publicConfig.mcpAllowWriteProposals,
             icons: publicConfig.icons,
             ai: publicConfig.ai,
             logger: publicConfig.logger,
@@ -350,12 +354,13 @@ export function runConfigShowCommand(
     lines.push(
       "",
       "Effective settings (secrets omitted):",
-      `  Bind address:      http://${formatHostForUrl(payload.service.host)}:${String(payload.service.port)}`,
+      `  Bind address:      http://${formatHostForUrl(payload.service.host)}:${String(payload.service.port)}${payload.service.containerMode ? " (container mode)" : ""}`,
       `  Serve web UI:      ${payload.service.serveClient ? "yes" : "no (API-only)"}`,
       `  Reporting zone:    ${payload.service.reportingTimeZone}`,
       `  ActivityWatch URL: ${payload.service.activityWatchUrl}`,
       `  AW API key set:    ${payload.service.hasActivityWatchApiKey ? "yes" : "no"}`,
       `  MCP tokens:        ${String(payload.service.mcpTokenCount)}`,
+      `  MCP HTTP mode:     ${payload.service.mcpAllowWriteProposals ? "read + UI-approved write proposals" : "read-only"}`,
       `  Proposal TTL:      ${String(payload.service.mcpProposalTtlMs)} ms`,
       `  Icons:             ${payload.service.icons.enabled ? "enabled" : "disabled"} (online fetch: ${payload.service.icons.fetchOnline ? "on" : "off"}, source: ${payload.service.icons.source})`,
       `  Local AI CLI:      ${payload.service.ai.enabled ? "enabled" : "disabled"} (active: ${payload.service.ai.activeProvider ?? "none"}, timeout: ${String(payload.service.ai.timeoutMs)} ms)`,
@@ -428,8 +433,9 @@ export function runConfigSetCommand(
   positionals: readonly string[],
   io: CliIo,
 ): number {
+  const containerMode = isContainerModeEnabled(io.env);
   const key = parseSettingKey(positionals[0]);
-  const parsedValue = validateAndParseSettingValue(key, positionals[1]);
+  const parsedValue = validateAndParseSettingValue(key, positionals[1], containerMode);
   const jsonOutput = getBooleanOption(options, "json");
   const { dataDir, explicitConfigPath, inspected } = resolveCommandDataPaths(options, io);
 
@@ -443,7 +449,7 @@ export function runConfigSetCommand(
   const saved = updateLocalConfigFile(
     inspected.configPath,
     (existing) => applyKeyUpdate(existing, key, parsedValue),
-    { platform: io.platform },
+    { platform: io.platform, allowContainerGateway: containerMode },
   );
 
   const serverConfig = resolveServerConfig(
@@ -525,7 +531,7 @@ export function runConfigUnsetCommand(
         removed = result.removed;
         return result.next;
       },
-      { platform: io.platform },
+      { platform: io.platform, allowContainerGateway: isContainerModeEnabled(io.env) },
     );
   }
 

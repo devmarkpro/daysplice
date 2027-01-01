@@ -326,7 +326,7 @@ export function createAiService(
           ai: nextAi,
         };
       },
-      { platform: options.platform },
+      { platform: options.platform, allowContainerGateway: config.containerMode },
     );
 
     currentAiConfig = resolveAiServerConfig(saved.ai, config.aiOverrides);

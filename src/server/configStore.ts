@@ -469,7 +469,10 @@ export function readLocalConfigFileIfPresent(
   return parseLocalConfigFileJson(rawText, configPath);
 }
 
-function normalizeLocalConfigForWrite(candidate: LocalConfigFileData): LocalConfigFileData {
+function normalizeLocalConfigForWrite(
+  candidate: LocalConfigFileData,
+  options: { readonly allowContainerGateway?: boolean | undefined } = {},
+): LocalConfigFileData {
   const next: {
     reportingTimeZone?: string;
     activityWatchUrl?: string;
@@ -483,7 +486,9 @@ function normalizeLocalConfigForWrite(candidate: LocalConfigFileData): LocalConf
     next.reportingTimeZone = assertValidTimeZone(candidate.reportingTimeZone);
   }
   if (candidate.activityWatchUrl !== undefined) {
-    next.activityWatchUrl = assertLoopbackActivityWatchUrl(candidate.activityWatchUrl);
+    next.activityWatchUrl = assertLoopbackActivityWatchUrl(candidate.activityWatchUrl, {
+      allowContainerGateway: options.allowContainerGateway === true,
+    });
   }
   if (candidate.activityWatchApiKey !== undefined) {
     next.activityWatchApiKey = candidate.activityWatchApiKey;
@@ -525,7 +530,10 @@ function normalizeLocalConfigForWrite(candidate: LocalConfigFileData): LocalConf
 export function updateLocalConfigFile(
   configPath: string,
   mutator: (current: LocalConfigFileData) => LocalConfigFileData,
-  options: { readonly platform?: NodeJS.Platform | undefined } = {},
+  options: {
+    readonly platform?: NodeJS.Platform | undefined;
+    readonly allowContainerGateway?: boolean | undefined;
+  } = {},
 ): LocalConfigFileData {
   const platform = options.platform ?? process.platform;
   return withConfigFileLock(
@@ -533,7 +541,9 @@ export function updateLocalConfigFile(
     () => {
       const existing = readLocalConfigFileIfPresent(configPath, { platform }) ?? {};
       const mutated = mutator(existing);
-      const validated = normalizeLocalConfigForWrite(mutated);
+      const validated = normalizeLocalConfigForWrite(mutated, {
+        allowContainerGateway: options.allowContainerGateway,
+      });
       commitOwnerOnlyConfigFile(configPath, `${JSON.stringify(validated, null, 2)}\n`, {
         platform,
       });
@@ -549,7 +559,10 @@ export function updateLocalConfigFile(
 export function updateLocalConfigFileAsync(
   configPath: string,
   mutator: (current: LocalConfigFileData) => LocalConfigFileData,
-  options: { readonly platform?: NodeJS.Platform | undefined } = {},
+  options: {
+    readonly platform?: NodeJS.Platform | undefined;
+    readonly allowContainerGateway?: boolean | undefined;
+  } = {},
 ): Promise<LocalConfigFileData> {
   const platform = options.platform ?? process.platform;
   return withConfigFileLockAsync(
@@ -557,7 +570,9 @@ export function updateLocalConfigFileAsync(
     () => {
       const existing = readLocalConfigFileIfPresent(configPath, { platform }) ?? {};
       const mutated = mutator(existing);
-      const validated = normalizeLocalConfigForWrite(mutated);
+      const validated = normalizeLocalConfigForWrite(mutated, {
+        allowContainerGateway: options.allowContainerGateway,
+      });
       commitOwnerOnlyConfigFile(configPath, `${JSON.stringify(validated, null, 2)}\n`, {
         platform,
       });
