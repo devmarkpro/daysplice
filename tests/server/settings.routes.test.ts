@@ -16,6 +16,7 @@ import {
   UI_CSRF_HEADER_NAME,
   UI_SESSION_COOKIE_NAME,
 } from "../../src/server/auth/index.ts";
+import { resolveServerConfig } from "../../src/server/config.ts";
 import { updateLocalConfigFile } from "../../src/server/configStore.ts";
 import { createDayspliceService } from "../../src/server/service.ts";
 import {
@@ -92,13 +93,16 @@ describe("Settings API routes (/api/v1/settings) (#115)", () => {
     const logs = createLogCollector();
     const service = harness.trackService(
       createDayspliceService(
-        {
-          port: 0,
-          dataDir,
-          serveClient: false,
-          uiBootstrapSecret: bootstrapSecret,
-          logger: true,
-        },
+        resolveServerConfig(
+          {
+            port: 0,
+            dataDir,
+            serveClient: false,
+            uiBootstrapSecret: bootstrapSecret,
+            logger: true,
+          },
+          {},
+        ),
         { logStream: logs.stream },
       ),
     );
@@ -212,12 +216,17 @@ describe("Settings API routes (/api/v1/settings) (#115)", () => {
     // 5. Restart new server instance on same dataDir and verify persisted settings survive restart
     await service.stop();
     const restarted = harness.trackService(
-      createDayspliceService({
-        port: 0,
-        dataDir,
-        serveClient: false,
-        uiBootstrapSecret: bootstrapSecret,
-      }),
+      createDayspliceService(
+        resolveServerConfig(
+          {
+            port: 0,
+            dataDir,
+            serveClient: false,
+            uiBootstrapSecret: bootstrapSecret,
+          },
+          {},
+        ),
+      ),
     );
     const restartedInfo = await restarted.start();
     const restartedSession = await openUiSessionViaBootstrap(
@@ -466,7 +475,7 @@ describe("Settings API routes (/api/v1/settings) (#115)", () => {
     const dataDir = harness.createTempDir();
     const configPath = path.join(dataDir, "config.json");
     const bootstrapSecret = "settings-env-precedence-13";
-    const resolvedConfig = (await import("../../src/server/config.ts")).resolveServerConfig(
+    const resolvedConfig = resolveServerConfig(
       {
         port: 0,
         dataDir,

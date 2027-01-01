@@ -145,23 +145,26 @@ export function createFileSettingsStore(
   };
 }
 
+const DEFAULT_MEMORY_SETTINGS_PATHS: SettingsPathsSummaryV1 = {
+  dataDir: "/memory/daysplice",
+  configPath: "/memory/daysplice/config.json",
+  databasePath: "/memory/daysplice/daysplice.sqlite",
+  backupsDir: "/memory/daysplice/backups",
+  configExists: false,
+  configPermissionsOk: true,
+  configPermissionWarning: null,
+  databaseExists: false,
+};
+
 export function createInMemorySettingsStore(
-  initial: AppSettingsV1 = { icons: { ...DEFAULT_ICON_SETTINGS_V1 } },
-  paths: SettingsPathsSummaryV1 = {
-    dataDir: "/memory/daysplice",
-    configPath: "/memory/daysplice/config.json",
-    databasePath: "/memory/daysplice/daysplice.sqlite",
-    backupsDir: "/memory/daysplice/backups",
-    configExists: false,
-    configPermissionsOk: true,
-    configPermissionWarning: null,
-    databaseExists: false,
-  },
+  initial?: AppSettingsV1,
+  paths?: SettingsPathsSummaryV1,
 ): RuntimeSettingsStore {
+  const resolvedPaths = paths ?? DEFAULT_MEMORY_SETTINGS_PATHS;
   let current: AppSettingsV1 = {
-    icons: { ...initial.icons },
+    icons: { ...(initial?.icons ?? DEFAULT_ICON_SETTINGS_V1) },
   };
-  let configExists = paths.configExists;
+  let configExists = resolvedPaths.configExists;
 
   return {
     getSettings(): AppSettingsV1 {
@@ -180,7 +183,7 @@ export function createInMemorySettingsStore(
     },
     inspectPaths(): SettingsPathsSummaryV1 {
       return {
-        ...paths,
+        ...resolvedPaths,
         configExists,
       };
     },
