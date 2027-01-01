@@ -317,10 +317,16 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
 
       // Negative cache prevents repeated calls for dead/missing domains
       upstream.resetRequests();
-      expect((await fetch(`${addr1.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/missing-site.org`)).status).toBe(404);
+      // A miss answers 204 so the browser logs no failed resource, with the same headers as a hit (#143).
+      const firstMiss = await fetch(`${addr1.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/missing-site.org`);
+      expect(firstMiss.status).toBe(204);
+      expect(firstMiss.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(firstMiss.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+      expect(firstMiss.headers.get("cache-control")).toBe("no-store");
+      expect(await firstMiss.text()).toBe("");
       const missesCount = upstream.requests.length;
       expect(missesCount).toBeGreaterThan(0);
-      expect((await fetch(`${addr1.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/missing-site.org`)).status).toBe(404);
+      expect((await fetch(`${addr1.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/missing-site.org`)).status).toBe(204);
       expect(upstream.requests).toHaveLength(missesCount);
 
       // Local OS app icon extraction works with zero network requests
@@ -334,7 +340,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
       const unknownAppRes = await fetch(
         `${addr1.baseUrl}${ICON_APP_ENDPOINT_PREFIX}/internal-proprietary-tool`,
       );
-      expect(unknownAppRes.status).toBe(404);
+      expect(unknownAppRes.status).toBe(204);
       expect(upstream.requests).toHaveLength(0);
 
       // Cross-site request is rejected with 403
@@ -427,7 +433,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
 
       upstream.resetRequests();
       const offlineNewSite = await fetch(`${addr1.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/linear.app`);
-      expect(offlineNewSite.status).toBe(404);
+      expect(offlineNewSite.status).toBe(204);
       expect(upstream.requests).toHaveLength(0);
 
       // Restart server -> cached github.com icon still serves from disk with zero upstream calls!
@@ -714,7 +720,7 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
 
       liveUpstream.resetRequests();
       const uncachedRes = await fetch(`${addr4.baseUrl}${ICON_SITE_ENDPOINT_PREFIX}/figma.com`);
-      expect(uncachedRes.status).toBe(404);
+      expect(uncachedRes.status).toBe(204);
       expect(liveUpstream.requests).toHaveLength(0);
     } finally {
       await liveUpstream.close();

@@ -123,9 +123,19 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
       }
     });
 
+    // A known miss must not print a failed-resource error in the console (#143).
+    const iconConsoleErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" && message.location().url.includes("/api/v1/icons/")) {
+        iconConsoleErrors.push(message.location().url);
+      }
+    });
+    const unknownAppResponse = page.waitForResponse((response) => /\/api\/v1\/icons\/app\/internal/.test(response.url()));
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${server.baseUrl}/day/2026-03-09?device=dev-mac`);
     await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    expect((await unknownAppResponse).status()).toBe(204);
 
     // Wait for loopback raster icon images (github.com and Slack) to load cleanly
     const githubImg = page.locator('img[src^="/api/v1/icons/site/github.com?v=0"]').first();
@@ -173,6 +183,9 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
       expect(info.src).toMatch(/^\/api\/v1\/icons\/(?:site|app)\/[^?]+\?v=0$/);
       expect(info.alt).toBe("");
     }
+    // The miss falls back to its glyph without a console error.
+    await expect(page.locator('img[src^="/api/v1/icons/app/internal"]')).toHaveCount(0);
+    expect(iconConsoleErrors).toEqual([]);
 
     // Privacy firewall: internal host, incognito linear.app, and unknown app NEVER contacted fake upstream
     const upstreamDomains = fakeIcons.requests.map((r) => r.domain);
@@ -314,7 +327,7 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
 
     fakeIcons.resetRequests();
     const offlineSiteProbe = await page.request.get(`${server.baseUrl}/api/v1/icons/site/figma.com`);
-    expect(offlineSiteProbe.status()).toBe(404);
+    expect(offlineSiteProbe.status()).toBe(204);
     await page.getByRole("button", { name: "Refresh icon cache", exact: true }).click();
     await expect(page.getByTestId("settings-cache-status")).toContainText("Refreshed 0");
     expect(fakeIcons.requests).toHaveLength(0);
