@@ -59,6 +59,26 @@ describe("<ToolIcon> accessibility, isolation, cache-busting, and fallbacks (#11
     );
     const refreshedImg = root.querySelector("img");
     expect(refreshedImg?.getAttribute("src")).toBe("/api/v1/icons/site/github.com?v=3");
+
+    // Tile size fills container box (40px intrinsic hint, data-size="tile") for both app and site icons
+    rerender(
+      <IconsProvider
+        value={{
+          mode: "live",
+          settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+          cacheVersion: 3,
+          loaded: true,
+        }}
+      >
+        <ToolIcon label="Obsidian" kind="app" size="tile" />
+      </IconsProvider>,
+    );
+    const tileRoot = screen.getByTestId("tool-icon");
+    expect(tileRoot.getAttribute("data-size")).toBe("tile");
+    expect(tileRoot.getAttribute("data-icon-kind")).toBe("app");
+    const tileImg = tileRoot.querySelector("img");
+    expect(tileImg?.getAttribute("width")).toBe("40");
+    expect(tileImg?.getAttribute("height")).toBe("40");
   });
 
   it("never renders <img> for private/internal/test domains, Demo mode, or when icons.enabled is false", () => {

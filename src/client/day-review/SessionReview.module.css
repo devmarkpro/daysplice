@@ -91,6 +91,10 @@
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 12%, var(--ds-surface-slate));
   border-radius: var(--ds-radius-icon);
+  overflow: hidden;
+}
+.icon:has([data-raster="loaded"]) {
+  background: transparent;
 }
 .main,
 .memberLabel {

@@ -548,7 +548,7 @@ function Chapter({
         </span>
         <span className={css.icon}>
           {primary !== undefined && primary.kind === "active" ? (
-            <ToolIcon label={title} kind={primary.site !== undefined ? "site" : "app"} />
+            <ToolIcon label={title} kind={primary.site !== undefined ? "site" : "app"} size="tile" />
           ) : (
             <DayReviewIcon name={icon} />
           )}

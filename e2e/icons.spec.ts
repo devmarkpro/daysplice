@@ -215,7 +215,9 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
     await expect(
       page.locator('img[src^="/api/v1/icons/site/github.com?v=1"]').first(),
     ).toBeVisible();
-    const loadedPlate = page.locator('[data-testid="tool-icon"][data-raster="loaded"]').first();
+    const loadedPlate = page
+      .locator('[data-testid="tool-icon"][data-icon-kind="site"][data-raster="loaded"]')
+      .first();
     await expect(loadedPlate).toBeVisible();
     const plateBg = await loadedPlate.evaluate((el) => getComputedStyle(el).backgroundColor);
     const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -228,6 +230,48 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
     await expect(
       page.locator('img[src^="/api/v1/icons/site/github.com?v=1"]').first(),
     ).toBeVisible();
+
+    // Verify tile icons actually fill their container box in BOTH Day Intervals (34px) and Day Sessions (40px)
+    // and that the outer tile drops its redundant tinted background once raster image loads
+    for (const dayTab of ["Intervals", "Sessions"] as const) {
+      await page.getByRole("button", { name: dayTab, exact: true }).click();
+      for (const [label, selector, expectPlate] of [
+        [`${dayTab} app tile`, '[data-testid="tool-icon"][data-size="tile"][data-icon-kind="app"][data-raster="loaded"]', false],
+        [`${dayTab} site tile`, '[data-testid="tool-icon"][data-size="tile"][data-icon-kind="site"][data-raster="loaded"]', true],
+      ] as const) {
+        const tile = page.locator(selector).first();
+        await expect(tile, `Expected loaded ${label}`).toBeVisible();
+        const metrics = await tile.evaluate((el) => {
+          const parent = el.parentElement;
+          const img = el.querySelector("img");
+          const parentRect = parent?.getBoundingClientRect();
+          const tileRect = el.getBoundingClientRect();
+          const imgRect = img?.getBoundingClientRect();
+          return {
+            parentW: parentRect?.width ?? 0,
+            parentH: parentRect?.height ?? 0,
+            parentBg: parent ? getComputedStyle(parent).backgroundColor : "",
+            tileW: tileRect.width,
+            tileH: tileRect.height,
+            tileBg: getComputedStyle(el).backgroundColor,
+            imgW: imgRect?.width ?? 0,
+            imgH: imgRect?.height ?? 0,
+          };
+        });
+        expect(metrics.parentW, `${label} parent width`).toBeGreaterThanOrEqual(dayTab === "Sessions" ? 38 : 32);
+        expect(Math.abs(metrics.tileW - metrics.parentW), `${label} tile fills parent width`).toBeLessThanOrEqual(1);
+        expect(Math.abs(metrics.tileH - metrics.parentH), `${label} tile fills parent height`).toBeLessThanOrEqual(1);
+        expect(metrics.parentBg, `${label} outer container drops redundant background`).toBe("rgba(0, 0, 0, 0)");
+        if (expectPlate) {
+          expect(metrics.tileBg, `${label} has dark-mode backing plate`).not.toBe("rgba(0, 0, 0, 0)");
+          expect(metrics.imgW, `${label} site icon fills tile minus padding`).toBeGreaterThanOrEqual(metrics.parentW - 16);
+        } else {
+          expect(metrics.tileBg, `${label} app icon has no white sticker plate`).toBe("rgba(0, 0, 0, 0)");
+          expect(Math.abs(metrics.imgW - metrics.parentW), `${label} app img fills tile edge-to-edge`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+
     await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -261,7 +305,7 @@ test("Live cached app/site icons enforce loopback-only imgs, privacy firewall, c
     await expect(page.getByTestId("settings-save-status")).toContainText("Saved icon preferences");
 
     await page.getByRole("button", { name: "← Back to review", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await expect(page.getByRole("region", { name: /Day (?:timeline|sessions)/ })).toBeVisible();
     await expect(page.locator('[data-testid="tool-icon"] img')).toHaveCount(0);
 
     // Browser NEVER sent a single request outside loopback origin

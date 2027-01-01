@@ -2789,6 +2789,10 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   place-items: center;
   background: color-mix(in srgb, currentColor 12%, var(--ds-surface-slate));
   border-radius: var(--ds-radius-icon);
+  overflow: hidden;
+}
+.cardIcon:has([data-raster="loaded"]) {
+  background: transparent;
 }
 .cardIcon[data-tone="active"] .icon { stroke-width: 2; }
 .cardTimeRange { min-width: var(--ds-range-min); text-align: right; }
@@ -2962,7 +2966,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 @media (max-width: 620px) {
   .sourceTools .toolButton { font-size: var(--ds-text-meta-size); }
   .navigation .icon { display: none; }
-  .cardIcon { width: var(--ds-space-6); height: var(--ds-space-6); border-radius: var(--ds-radius-small); }
+  .cardIcon { width: var(--ds-space-6); height: var(--ds-space-6); border-radius: var(--ds-radius-small); --ds-icon-tile-pad: var(--ds-space-1); }
   .quickEdit { padding: var(--ds-space-1); }
   .cardChevron { margin: 0; }
   .timelineViewport { padding-inline: var(--ds-space-2); }
