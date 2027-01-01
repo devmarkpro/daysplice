@@ -5,4 +5,4 @@
 - [x] Migrate storage and implement composite apply, ownership, selective rollback and Undo with parity tests.
 - [x] Implement bounded runner, scheduling, authenticated controls and scoped CLI tokens.
 - [x] Add consent, run review, status controls and browser-only Demo.
-- [ ] Verify synthetic journeys, standalone CLI and repository checks, document and review.
+- [x] Verify synthetic journeys, standalone CLI and repository checks, document and review. Check refusal, scheduled runs and selective rollback in `ai.brief.test.ts` and `autopilot.storage.test.ts`, plus the offline browser workflow in `autopilot.spec.ts`.
