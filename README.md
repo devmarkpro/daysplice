@@ -74,9 +74,14 @@ In **Intervals**, choose a point on the Day strip and select **Edit** beside an 
 In the detailed Week grid, use **Jump** to skip to an hour and select a block to see its details.
 Choose **Full width timeline** to hide the summary on desktop.
 
-You can create a project or category while editing an entry.
-Daysplice selects it for you and keeps it in the catalog even if you cancel the entry.
+Type part of a name in **Project** or **Category** to find an assignment.
+Choose a match or select **Create** to add the name with the suggested color.
+You can change the color later in **Projects & categories**.
+An interval updates right away.
+Entries, batches, Work Blocks and rules still wait for you to save or apply the change.
+Cancelling a draft leaves any new names in the catalog.
 Undo reverses one change at a time.
+Filters search existing names, including archived items, without creating anything.
 
 Open **Appearance** in the header to follow the system or choose light or dark mode.
 The [Daybreak design](docs/DESIGN.md#daybreak) uses the Glow accent by default.

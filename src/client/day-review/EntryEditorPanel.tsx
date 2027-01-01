@@ -14,7 +14,6 @@ import {
   formatExactLocalTimeInTimeZone,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
-  formatOrganizationLabel,
   getLocalDateTimeInputParts,
   isAmbiguousLocalWallTime,
   pickDefaultMergeTarget,
@@ -25,7 +24,7 @@ import {
   type DstDisambiguation,
 } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
-import { InlineAssignment, type AssignmentKind, type CreateAssignment } from "./InlineAssignment.tsx";
+import { OrganizationPicker } from "./OrganizationPicker.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import type { MutationError } from "./useDayReview.ts";
 
@@ -101,9 +100,6 @@ export interface EntryEditorPanelProps extends Omit<DraftGuard, "stale"> {
   readonly mutationError: MutationError | null;
   readonly onSaved: () => void;
   readonly onReload: () => void;
-  readonly createProject: CreateAssignment;
-  readonly createCategory: CreateAssignment;
-  readonly clearError: () => void;
   readonly onCreate: (payload: {
     readonly deviceId: string;
     readonly label: string;
@@ -255,9 +251,6 @@ function CreateOrEditForm({
   savedEntries,
   projects,
   categories,
-  createProject,
-  createCategory,
-  clearError,
   isMutating,
   mutationError,
   onSaved,
@@ -279,9 +272,6 @@ function CreateOrEditForm({
   readonly mutationError: MutationError | null;
   readonly onSaved: () => void;
   readonly onReload: () => void;
-  readonly createProject: CreateAssignment;
-  readonly createCategory: CreateAssignment;
-  readonly clearError: () => void;
   readonly onCreate: EntryEditorPanelProps["onCreate"];
   readonly onUpdate: EntryEditorPanelProps["onUpdate"];
   readonly onCorrect: EntryEditorPanelProps["onCorrect"];
@@ -296,24 +286,7 @@ function CreateOrEditForm({
   const endDateId = useId();
   const endTimeId = useId();
   const endDstId = useId();
-  const [creating, setCreating] = useState<AssignmentKind | null>(null);
-  const projectSelect = useRef<HTMLSelectElement>(null);
-  const categorySelect = useRef<HTMLSelectElement>(null);
-  const restoreSelect = useRef<AssignmentKind | null>(null);
-  useEffect(() => {
-    if (creating === null && !isMutating && restoreSelect.current) {
-      const target = restoreSelect.current === "project" ? projectSelect : categorySelect;
-      target.current?.focus();
-      restoreSelect.current = null;
-    }
-  }, [creating, isMutating]);
-
-  function closeCreation() {
-    clearError();
-    restoreSelect.current = creating;
-    setCreating(null);
-  }
-
+  const [creationError, setCreationError] = useState(false);
   const projectIdField = useId();
   const categoryIdField = useId();
   const noteId = useId();
@@ -465,15 +438,15 @@ function CreateOrEditForm({
     endDate !== initialFields.endDate || endTime !== initialFields.endTime ||
     startDst !== initialFields.startDst || endDst !== initialFields.endDst;
   useImperativeHandle(dirtyDraft, () => label !== initialFields.label || note !== initialFields.note ||
-    timingChanged || projectChanged || categoryChanged || creating !== null);
+    timingChanged || projectChanged || categoryChanged || creationError);
 
   const trimmedLabel = label.trim();
   const hasBlockingConflict = conflictPlan !== null && !conflictPlan.ok;
   const canSubmit =
-    !stale && creating === null && !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
+    !stale && !creationError && !isMutating && trimmedLabel.length > 0 && rangeCheck.ok && !hasBlockingConflict;
 
   async function submitWithStrategy(strategyOverride?: ConflictResolutionStrategyV1): Promise<void> {
-    if (stale || creating !== null || isMutating) return;
+    if (stale || creationError || isMutating) return;
     setSubmittedOnce(true);
     const chosenStrategy = strategyOverride ?? conflictResolution;
     if (strategyOverride !== undefined) {
@@ -585,8 +558,7 @@ function CreateOrEditForm({
         if (event.key === "Escape") {
           event.preventDefault();
           if (isMutating) return;
-          if (creating !== null) closeCreation();
-          else onDismiss();
+          onDismiss();
         }
       }}
     >
@@ -613,7 +585,7 @@ function CreateOrEditForm({
             {rangeCheck.durationMs < 1000 && ` (${rangeCheck.durationMs} ms)`}. Editing a time sets it to whole seconds.
           </p>
         )}
-      {creating === null && mutationError !== null && (
+      {!creationError && mutationError !== null && (
         <FailedSaveBanner
           error={mutationError}
           reportingTimeZone={reportingTimeZone}
@@ -844,75 +816,18 @@ function CreateOrEditForm({
 
         <div className={styles.orgEditorGrid}>
           <div className={styles.fieldGroup}>
-            <div className={styles.assignmentHeading}>
-              <label htmlFor={projectIdField} className={styles.fieldLabel}>Project</label>
-              <button type="button" className={styles.addAssignment}
-                disabled={creating !== null} onClick={() => { clearError(); setCreating("project"); }}>
-                <DayReviewIcon name="plus" />New project
-              </button>
-            </div>
-            <select
-              ref={projectSelect}
-              id={projectIdField}
-              className={styles.selectInput}
-              value={projectId ?? ""}
-              onChange={(event) =>
-                setProjectId(event.target.value === "" ? null : event.target.value)
-              }
-            >
-              <option value="">Unassigned</option>
-              {projects
-                .filter((item) => item.archivedAt === null || item.id === projectId)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {formatOrganizationLabel(item)}
-                  </option>
-                ))}
-            </select>
+            <label htmlFor={projectIdField} className={styles.fieldLabel}>Project</label>
+            <OrganizationPicker id={projectIdField} label="Project" kind="project" items={projects}
+              value={projectId ?? ""} disabled={isMutating || stale} onCreationError={setCreationError}
+              onChange={(id) => setProjectId(id || null)} />
           </div>
           <div className={styles.fieldGroup}>
-            <div className={styles.assignmentHeading}>
-              <label htmlFor={categoryIdField} className={styles.fieldLabel}>Category</label>
-              <button type="button" className={styles.addAssignment}
-                disabled={creating !== null} onClick={() => { clearError(); setCreating("category"); }}>
-                <DayReviewIcon name="plus" />New category
-              </button>
-            </div>
-            <select
-              ref={categorySelect}
-              id={categoryIdField}
-              className={styles.selectInput}
-              value={categoryId ?? ""}
-              onChange={(event) =>
-                setCategoryId(event.target.value === "" ? null : event.target.value)
-              }
-            >
-              <option value="">Unassigned</option>
-              {categories
-                .filter((item) => item.archivedAt === null || item.id === categoryId)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {formatOrganizationLabel(item)}
-                  </option>
-                ))}
-            </select>
+            <label htmlFor={categoryIdField} className={styles.fieldLabel}>Category</label>
+            <OrganizationPicker id={categoryIdField} label="Category" kind="category" items={categories}
+              value={categoryId ?? ""} disabled={isMutating || stale} onCreationError={setCreationError}
+              onChange={(id) => setCategoryId(id || null)} />
           </div>
         </div>
-
-        {creating !== null && (
-          <InlineAssignment
-            kind={creating}
-            busy={isMutating}
-            error={mutationError?.message}
-            create={creating === "project" ? createProject : createCategory}
-            onSelect={(id) => {
-              if (creating === "project") setProjectId(id);
-              else setCategoryId(id);
-              closeCreation();
-            }}
-            onCancel={closeCreation}
-          />
-        )}
 
         <div className={styles.fieldGroup}>
           {noteRevealed ? (
@@ -1499,9 +1414,6 @@ export function EntryEditorPanel(props: EntryEditorPanelProps) {
       {...guard}
       onSaved={props.onSaved}
       onReload={props.onReload}
-      createProject={props.createProject}
-      createCategory={props.createCategory}
-      clearError={props.clearError}
       onCreate={props.onCreate}
       onUpdate={props.onUpdate}
       onCorrect={props.onCorrect}

@@ -16,6 +16,16 @@ export const ORGANIZATION_COLORS = [
 
 export type OrganizationColor = (typeof ORGANIZATION_COLORS)[number];
 
+// Suggest once at creation. Renames and changes to the palette must not recolor saved work.
+export function suggestOrganizationColor(name: string): OrganizationColor {
+  const key = name.trim().normalize("NFC").toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (Math.imul(hash, 31) + key.charCodeAt(i)) >>> 0;
+  }
+  return ORGANIZATION_COLORS[hash % ORGANIZATION_COLORS.length] ?? ORGANIZATION_COLORS[0];
+}
+
 export const ORGANIZATION_COLOR_LABELS: Readonly<Record<OrganizationColor, string>> = {
   teal: "Teal",
   violet: "Violet",

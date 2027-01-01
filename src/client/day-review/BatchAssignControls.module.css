@@ -66,24 +66,6 @@
   color: var(--ds-text-secondary);
 }
 
-.select {
-  width: 100%;
-  min-width: 0;
-  min-height: 34px;
-  padding: var(--ds-space-1) var(--ds-space-2);
-  border-radius: var(--ds-radius-block);
-  border: 1px solid var(--ds-edge-strong);
-  background: var(--ds-surface-slate);
-  color: var(--ds-text-primary);
-  font-size: var(--ds-text-meta-size);
-  font-family: inherit;
-}
-
-.select:focus-visible {
-  outline: 2px solid var(--ds-accent-apricot);
-  outline-offset: 2px;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;

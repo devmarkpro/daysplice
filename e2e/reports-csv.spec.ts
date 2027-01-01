@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import fs from "node:fs";
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
@@ -87,7 +88,7 @@ test("filtered report CSV export end-to-end: real browser download, basis/zone/r
 
       // Navigate to Reports and filter strictly to the Unicode project (45m = 30m site + 15m manual; 1h Code Studio excluded!)
       await page.getByRole("button", { name: "Reports", exact: true }).click();
-      await page.getByLabel("Filter by project").selectOption(projId);
+      await chooseOrganization(page.getByLabel("Filter by project"), projJson.project.name);
       await expect(page.getByTestId("report-filtered-active-total")).toHaveText("45m");
 
       // 1) Download filtered CSV and inspect real bytes on disk!
@@ -124,7 +125,7 @@ test("filtered report CSV export end-to-end: real browser download, basis/zone/r
       await expect(page.getByTestId("report-csv-notice")).toContainText("Exported 2 filtered rows (45m)");
 
       // 2) Filter to Study category (0 matching rows) -> stale notice clears, download empty CSV preserving metadata + 0 duration!
-      await page.getByLabel("Filter by category").selectOption("cat-study");
+      await chooseOrganization(page.getByLabel("Filter by category"), "Study");
       await expect(page.getByTestId("report-filtered-active-total")).toHaveText("0m");
       await expect(page.getByTestId("report-csv-notice")).toHaveCount(0);
 

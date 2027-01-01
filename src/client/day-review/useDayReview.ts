@@ -7,7 +7,6 @@ import type {
   CategoryV1,
   ConvertWorkBlockToEntryRequestV1,
   CorrectCapturedSpanRequestV1,
-  CreateCategoryRequestV1,
   CreateManualEntryRequestV1,
   CreateProjectRequestV1,
   CreateWorkBlockRequestV1,
@@ -113,7 +112,13 @@ export interface StatusAnnouncement {
   readonly text: string;
 }
 
+interface CatalogCallbacks {
+  readonly onCreated?: (result: EditMutationResponseV1) => void;
+  readonly onFailure?: (error: MutationError) => void;
+}
+
 interface MutationCallbacks {
+  readonly onFailure?: (error: MutationError) => void;
   readonly onEntryConflict?: () => void;
   readonly onEntrySaved?: (id: string) => void;
 }
@@ -198,17 +203,14 @@ export interface DayReviewController {
   readonly restoreSpan: (
     request: Omit<RestoreCorrectionRequestV1, "expectedRevision">,
   ) => Promise<boolean>;
-  readonly createProject: (
-    request: Omit<CreateProjectRequestV1, "expectedRevision">,
-    onCreated?: (project: ProjectV1) => void,
+  readonly createOrganization: (
+    kind: "project" | "category",
+    request: CreateProjectRequestV1,
+    callbacks?: CatalogCallbacks,
   ) => Promise<boolean>;
   readonly updateProject: (
     projectId: string,
     request: Omit<UpdateProjectRequestV1, "expectedRevision">,
-  ) => Promise<boolean>;
-  readonly createCategory: (
-    request: Omit<CreateCategoryRequestV1, "expectedRevision">,
-    onCreated?: (category: CategoryV1) => void,
   ) => Promise<boolean>;
   readonly updateCategory: (
     categoryId: string,
@@ -1160,7 +1162,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
         return true;
       } catch (error: unknown) {
         const mapped = toMutationError(error, failureFallback);
-        setMutationError(mapped);
+        if (options?.onFailure) options.onFailure(mapped);
+        else setMutationError(mapped);
         // Automatically refresh latest revision in the background on 409 revision-conflict
         // or 409 entry-conflict so the editor reflects current colliding entries.
         if (mapped.code === "revision-conflict" || mapped.code === "entry-conflict") {
@@ -1322,23 +1325,21 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, runMutation],
   );
 
-  const createProject = useCallback(
-    (request: Omit<CreateProjectRequestV1, "expectedRevision">, onCreated?: (project: ProjectV1) => void) =>
-      runMutation(
-        async (csrf, expectedRevision) => {
-          const result = await activeClient.createProject(
-            {
-              ...request,
-              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-            },
-            csrf,
-          );
-          if (result.project) onCreated?.(result.project);
-          return result;
-        },
-        `Created project "${request.name.trim()}".`,
-        "Could not create this project. Please retry.",
-      ),
+  const createOrganization = useCallback<DayReviewController["createOrganization"]>(
+    (kind, request, callbacks) => runMutation(
+      async (csrf, fallbackRevision) => {
+        const expectedRevision = request.expectedRevision ?? fallbackRevision;
+        const payload = { ...request, ...(expectedRevision !== undefined ? { expectedRevision } : {}) };
+        const result = kind === "project"
+          ? await activeClient.createProject(payload, csrf)
+          : await activeClient.createCategory(payload, csrf);
+        callbacks?.onCreated?.(result);
+        return result;
+      },
+      `Created ${kind === "project" ? "project" : "global category"} "${request.name.trim()}".`,
+      `Could not create this ${kind}. Please retry.`,
+      callbacks,
+    ),
     [activeClient, runMutation],
   );
 
@@ -1360,26 +1361,6 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
             ? "Restored archived project."
             : "Updated project.",
         "Could not update this project. Please retry.",
-      ),
-    [activeClient, runMutation],
-  );
-
-  const createCategory = useCallback(
-    (request: Omit<CreateCategoryRequestV1, "expectedRevision">, onCreated?: (category: CategoryV1) => void) =>
-      runMutation(
-        async (csrf, expectedRevision) => {
-          const result = await activeClient.createCategory(
-            {
-              ...request,
-              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-            },
-            csrf,
-          );
-          if (result.category) onCreated?.(result.category);
-          return result;
-        },
-        `Created global category "${request.name.trim()}".`,
-        "Could not create this category. Please retry.",
       ),
     [activeClient, runMutation],
   );
@@ -2069,9 +2050,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     hideSpan,
     correctCapturedSpan,
     restoreSpan,
-    createProject,
+    createOrganization,
     updateProject,
-    createCategory,
     updateCategory,
     setSpanFieldOverride,
     deleteSpanFieldOverride,

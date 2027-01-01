@@ -2,7 +2,7 @@ import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useToolDismiss } from "./useToolDismiss.tsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CategoryV1, OrganizationColorV1, ProjectV1 } from "../../contracts/index.ts";
-import { ORGANIZATION_COLOR_LABELS, ORGANIZATION_COLORS } from "../../domain/index.ts";
+import { ORGANIZATION_COLOR_LABELS, ORGANIZATION_COLORS, suggestOrganizationColor } from "../../domain/index.ts";
 import styles from "./DayReview.module.css";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import type { MutationError } from "./useDayReview.ts";
@@ -118,8 +118,9 @@ function CatalogSection({
 }) {
   const inputId = useId();
   const [newName, setNewName] = useState("");
-  const [newColor, setNewColor] = useState<OrganizationColorV1>(defaultColor);
+  const [pickedColor, setPickedColor] = useState<OrganizationColorV1 | null>(null);
   const [savedColor, setSavedColor] = useState<OrganizationColorV1>(defaultColor);
+  const newColor = pickedColor ?? (newName.trim() ? suggestOrganizationColor(newName) : savedColor);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<OrganizationColorV1>(defaultColor);
@@ -146,6 +147,7 @@ function CatalogSection({
     if (ok) {
       setNewName("");
       setSavedColor(newColor);
+      setPickedColor(null);
     }
   }
 
@@ -207,7 +209,7 @@ function CatalogSection({
           groupLabel={`Color for new ${singularLabel}`}
           value={newColor}
           disabled={isMutating}
-          onChange={setNewColor}
+          onChange={setPickedColor}
         />
       </form>
 

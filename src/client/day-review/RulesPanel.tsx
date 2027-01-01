@@ -1,3 +1,4 @@
+import { OrganizationPicker } from "./OrganizationPicker.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useToolDismiss } from "./useToolDismiss.tsx";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -42,6 +43,7 @@ export interface RulesPanelProps {
   readonly isMutating: boolean;
   readonly isSaving: boolean;
   readonly rulesRefreshVersion: number;
+  readonly onRetryCatalog?: (() => void) | undefined;
   readonly onClose: () => void;
   readonly onLoadRules: (signal?: AbortSignal) => Promise<RulesResponseV1>;
   readonly onPreviewRules: (
@@ -140,6 +142,7 @@ function RuleCardEditor({
   onChange,
   onMove,
   onDelete,
+  onCreationError,
 }: {
   readonly rule: LocalRuleDraft;
   readonly index: number;
@@ -152,6 +155,7 @@ function RuleCardEditor({
   readonly onChange: (next: LocalRuleDraft) => void;
   readonly onMove: (direction: -1 | 1) => void;
   readonly onDelete: () => void;
+  readonly onCreationError: (failed: boolean) => void;
 }) {
   const nameId = useId();
   const modeId = useId();
@@ -161,13 +165,6 @@ function RuleCardEditor({
   const ruleLevelIssues = issues.filter((issue) => issue.conditionIndex === null);
   const displayName =
     rule.name.trim().length > 0 ? rule.name.trim() : `Rule #${String(index + 1)}`;
-
-  const selectableProjects = projects.filter(
-    (p) => p.archivedAt === null || p.id === rule.projectId,
-  );
-  const selectableCategories = categories.filter(
-    (c) => c.archivedAt === null || c.id === rule.categoryId,
-  );
 
   return (
     <article
@@ -424,50 +421,22 @@ function RuleCardEditor({
           <label htmlFor={projectSelectId} className={styles.fieldLabel}>
             Assign project
           </label>
-          <select
-            id={projectSelectId}
-            className={styles.selectInput}
-            value={rule.projectId ?? ""}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange({
-                ...rule,
-                projectId: event.target.value === "" ? null : event.target.value,
-              })
-            }
-          >
-            <option value="">Leave unchanged</option>
-            {selectableProjects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {formatOrganizationLabel(project)}
-              </option>
-            ))}
-          </select>
+          <OrganizationPicker id={projectSelectId} kind="project" items={projects}
+            label="Assign project" value={rule.projectId ?? ""} disabled={disabled}
+            onCreationError={onCreationError}
+            options={[{ value: "", label: "Leave unchanged" }]}
+            onChange={(id) => onChange({ ...rule, projectId: id || null })} />
         </div>
 
         <div className={styles.fieldGroup}>
           <label htmlFor={categorySelectId} className={styles.fieldLabel}>
             Assign category
           </label>
-          <select
-            id={categorySelectId}
-            className={styles.selectInput}
-            value={rule.categoryId ?? ""}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange({
-                ...rule,
-                categoryId: event.target.value === "" ? null : event.target.value,
-              })
-            }
-          >
-            <option value="">Leave unchanged</option>
-            {selectableCategories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {formatOrganizationLabel(category)}
-              </option>
-            ))}
-          </select>
+          <OrganizationPicker id={categorySelectId} kind="category" items={categories}
+            label="Assign category" value={rule.categoryId ?? ""} disabled={disabled}
+            onCreationError={onCreationError}
+            options={[{ value: "", label: "Leave unchanged" }]}
+            onChange={(id) => onChange({ ...rule, categoryId: id || null })} />
         </div>
       </div>
 
@@ -795,6 +764,7 @@ export function RulesPanel({
   isMutating,
   isSaving,
   rulesRefreshVersion,
+  onRetryCatalog,
   onClose,
   onLoadRules,
   onPreviewRules,
@@ -908,7 +878,8 @@ export function RulesPanel({
     ],
   );
 
-  const isDirty = draftKey !== savedKey;
+  const [creationError, setCreationError] = useState(false);
+  const isDirty = creationError || draftKey !== savedKey;
   const { requestClose, confirmation } = useToolDismiss(isDirty, isSaving, onClose);
   const isPreviewing = previewingQueryKey === previewQueryKey;
   const previewError =
@@ -929,6 +900,7 @@ export function RulesPanel({
     () => validateAssignmentRuleset(contractDraftRules, { projects, categories }),
     [contractDraftRules, projects, categories],
   );
+  const previewBlocked = isMutating || creationError || !liveValidation.valid;
 
   const rulesetLevelIssues = useMemo(
     () =>
@@ -1097,7 +1069,7 @@ export function RulesPanel({
   }
 
   async function handleRunPreview(): Promise<void> {
-    if (!liveValidation.valid || isMutating) {
+    if (previewBlocked) {
       return;
     }
     const built = buildRulesPreviewRangeQuery({
@@ -1157,7 +1129,7 @@ export function RulesPanel({
   }
 
   async function handleApplyRules(): Promise<void> {
-    if (!hasFreshPreview || previewResult === null || !liveValidation.valid || isMutating) {
+    if (!hasFreshPreview || previewResult === null || previewBlocked) {
       return;
     }
     previewAbortRef.current?.abort();
@@ -1265,7 +1237,14 @@ export function RulesPanel({
         </div>
       )}
 
-      {refreshError !== null && loadState === "ready" && (
+      {onRetryCatalog && (
+        <div className={styles.failedSaveBanner} role="alert">
+          <p className={styles.failedSaveCopy}>Couldn't refresh projects and categories. Your rule draft is still here.</p>
+          <button type="button" className={styles.secondaryButton} onClick={onRetryCatalog}>Retry refresh</button>
+        </div>
+      )}
+
+      {!onRetryCatalog && refreshError !== null && loadState === "ready" && (
         <div className={styles.failedSaveBanner} role="alert" data-testid="rules-refresh-error">
           <p className={styles.failedSaveCopy}>
             Could not refresh the latest saved rules ({refreshError}). Your unsaved draft is intact.
@@ -1315,6 +1294,7 @@ export function RulesPanel({
                   projects={projects}
                   categories={categories}
                   disabled={isMutating}
+                  onCreationError={setCreationError}
                   nextConditionKey={nextConditionKey}
                   onChange={(nextRule) =>
                     updateDraftRules(
@@ -1433,7 +1413,7 @@ export function RulesPanel({
               <button
                 type="button"
                 className={styles.secondaryButton}
-                disabled={!liveValidation.valid || isPreviewing || isMutating}
+                disabled={previewBlocked || isPreviewing}
                 onClick={() => void handleRunPreview()}
               >
                 {isPreviewing ? "Running preview…" : "Run dry-run preview"}
@@ -1490,13 +1470,7 @@ export function RulesPanel({
               <button
                 type="button"
                 className={styles.primaryButton}
-                disabled={
-                  !liveValidation.valid ||
-                  !isDirty ||
-                  !hasFreshPreview ||
-                  isPreviewing ||
-                  isMutating
-                }
+                disabled={previewBlocked || !isDirty || !hasFreshPreview || isPreviewing}
                 onClick={() => void handleApplyRules()}
               >
                 Apply ruleset to all history

@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "vite";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -91,8 +92,17 @@ gallery("samples ignore workspace filters and open the intended catalog and assi
   await page.goto(`${origin}/design/controls?sample=catalog&basis=observed&project=proj-atlas`);
   await expect(page.getByRole("button", { name: "Edited", exact: true })).toHaveAttribute("aria-pressed", "true");
   const project = page.getByLabel("Filter by project");
-  await expect(project).toHaveValue("");
-  await expect(project.locator("option")).toHaveCount(204);
+  await expect(project).toHaveValue("All projects");
+  await project.click();
+  await expect(page.getByRole("listbox").getByRole("option")).toHaveCount(204);
+  await project.fill("planning · 19");
+  const results = page.getByRole("listbox").getByRole("option");
+  await expect(results).toHaveCount(10);
+  await project.press("ArrowUp");
+  await expect(results.last()).toBeInViewport();
+  await project.press("Enter");
+  await expect(project).toHaveValue("Studio planning · 199");
+  await expect(project).toHaveAttribute("data-value", "lab-198");
   await page.goto(`${origin}/design/controls?sample=unassigned`);
   await expect(page.getByTestId("sidebar-categories-card")).toContainText("Unassigned");
   await expect(page.getByTestId("edited-active-total")).toHaveText("4h");
@@ -150,7 +160,7 @@ gallery("quick switches stay bounded and preserve the original Day and Week evid
   await expect(switches.last()).toContainText("Meeting");
   await edit.press("Enter");
   const editor = page.getByTestId("entry-editor-panel");
-  await editor.getByLabel("Category", { exact: true }).selectOption({ label: "Research" });
+  await chooseOrganization(editor.getByLabel("Category", { exact: true }), "Research");
   await action("Save entry").click();
   await expect(switches.last()).toContainText("Research");
   await expect(jump).toHaveValue("60");
@@ -186,7 +196,7 @@ gallery("review queue separates tiny seams and finds repeated assignments withou
   await page.goto(`${origin}/design/controls?sample=session`);
   await page.getByRole("button", { name: /480 captures/ }).click();
   const plan = page.getByTestId("session-batch-assign");
-  await plan.getByLabel(/Batch category/).selectOption({ label: "Research" });
+  await chooseOrganization(plan.getByLabel(/Batch category/), "Research");
   await plan.getByRole("button", { name: "Apply" }).click();
   await expect(action("Undo last edit")).toBeEnabled();
   await action("Find time").click();

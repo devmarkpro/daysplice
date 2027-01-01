@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDayspliceClient, type ClientTransport } from "../../src/client/api/index.ts";
@@ -373,9 +374,7 @@ describe("RulesPanel visual rule editor with live validation, sample matches, ac
     fireEvent.change(within(card0).getByLabelText(/Condition 1 pattern/), {
       target: { value: "Atlas -" },
     });
-    fireEvent.change(within(card0).getByLabelText("Assign project"), {
-      target: { value: "proj-atlas" },
-    });
+    chooseOrganization(within(card0).getByLabelText("Assign project"), "proj-atlas");
     expect(within(panel).getByTestId("rules-sample-result").textContent).toContain("Atlas");
     expect(within(panel).getByTestId("rules-sample-result").textContent).toContain(
       'Matched rule "Atlas title"',
@@ -396,12 +395,8 @@ describe("RulesPanel visual rule editor with live validation, sample matches, ac
     fireEvent.change(within(card1).getByLabelText(/Condition 1 pattern/), {
       target: { value: "Code Studio" },
     });
-    fireEvent.change(within(card1).getByLabelText("Assign project"), {
-      target: { value: "proj-orbit" },
-    });
-    fireEvent.change(within(card1).getByLabelText("Assign category"), {
-      target: { value: "cat-review" },
-    });
+    chooseOrganization(within(card1).getByLabelText("Assign project"), "proj-orbit");
+    chooseOrganization(within(card1).getByLabelText("Assign category"), "cat-review");
 
     const moveUpButton = within(card1).getByRole("button", { name: /Move Code override up/ });
     moveUpButton.focus();
@@ -550,11 +545,9 @@ describe("RulesPanel visual rule editor with live validation, sample matches, ac
     });
 
     // Missing assignment target validation
-    fireEvent.change(within(card0).getByLabelText("Assign category"), { target: { value: "" } });
+    chooseOrganization(within(card0).getByLabelText("Assign category"), "");
     expect(card0.textContent).toContain("Rule must assign at least a project or a category.");
-    fireEvent.change(within(card0).getByLabelText("Assign project"), {
-      target: { value: "proj-atlas" },
-    });
+    chooseOrganization(within(card0).getByLabelText("Assign project"), "proj-atlas");
 
     // Invalid operator for field (`domain-matches` on `app`)
     fireEvent.change(within(card0).getByLabelText(/Condition 1 field/), {

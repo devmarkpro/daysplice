@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDayspliceClient } from "../../src/client/api/index.ts";
@@ -238,9 +239,7 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     expect(screen.getByTestId("report-breakdown-table")).toBeTruthy();
 
     // 5) Shared project filter updates filteredActiveMs (10m) + drill-down into docs.example.test -> Open in Day view -> change filter -> Back to report restores everything!
-    fireEvent.change(screen.getByLabelText("Filter by project"), {
-      target: { value: "proj-atlas" },
-    });
+    chooseOrganization(screen.getByLabelText("Filter by project"), "proj-atlas");
     await waitFor(() => {
       expect(screen.getByTestId("report-filtered-active-total").textContent).toBe("10m");
     });
@@ -265,7 +264,7 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     fireEvent.click(within(backBanner).getByRole("button", { name: "← Back to report" }));
     await waitFor(() => {
       expect(screen.getByTestId("reports-workspace")).toBeTruthy();
-      expect((screen.getByLabelText("Filter by project") as HTMLSelectElement).value).toBe(
+      expect(screen.getByLabelText("Filter by project").getAttribute("data-value")).toBe(
         "proj-atlas",
       );
       expect(screen.getByTestId("report-drilldown-panel").textContent).toContain(

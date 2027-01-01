@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../src/client/App.tsx";
@@ -106,7 +107,7 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
     expect(screen.getByTestId("month-day-cell-2026-03-09")).toHaveAttribute("data-unknown", "true");
 
     // Apply project filter (Observed already active), drill down to Day, verify Back to March 2026 banner restores Month & filters
-    fireEvent.change(screen.getByLabelText("Filter by project"), { target: { value: "proj-atlas" } });
+    chooseOrganization(screen.getByLabelText("Filter by project"), "proj-atlas");
     await waitFor(() => {
       expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
     });
@@ -122,7 +123,7 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
     });
     const backBanner = screen.getByTestId("back-to-horizon-banner");
     expect(backBanner).toHaveTextContent("March 2026");
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByRole("button", { name: "Observed" })).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(within(backBanner).getByRole("button", { name: "← Back to March 2026" }));
@@ -130,7 +131,7 @@ describe("Monthly view calendar, daily stacked trend, keyboard navigation, and d
       expect(window.location.pathname).toBe("/demo/month/2026-03");
     });
     expect(screen.getByTestId("month-calendar-section")).toBeInTheDocument();
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
     // Jump directly to leap-year February 2024 via Month picker + Go -> 29 day cells

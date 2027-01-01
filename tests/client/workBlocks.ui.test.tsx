@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { chooseOrganization } from "./chooseOrganization.ts";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   CapturedWorkBlockV1,
@@ -264,9 +265,7 @@ describe("Captured Work Blocks UI surfaces (#89)", () => {
     );
 
     // Changing Category automatically checks replace-category-exceptions and sends clearIntervalOverrides!
-    fireEvent.change(screen.getByLabelText("Category"), {
-      target: { value: "cat-research" },
-    });
+    chooseOrganization(screen.getByLabelText("Category"), "cat-research");
     expect(catExceptionInput.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
@@ -535,9 +534,7 @@ describe("Captured Work Blocks UI surfaces (#89)", () => {
 
     // Inline batch assign on expanded suggested session (10:00 Notes) pins it as a Work Block!
     const batchPanel = screen.getByTestId("session-batch-assign");
-    fireEvent.change(batchPanel.querySelector("select[id*='category'], select:nth-of-type(2)") ?? screen.getByLabelText(/Batch category/), {
-      target: { value: "cat-development" },
-    });
+    chooseOrganization(within(batchPanel).getByLabelText(/Batch category/), "cat-development");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onBatchAssign).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -949,9 +946,7 @@ describe("Captured Work Blocks UI surfaces (#89)", () => {
         onScrollPosition={vi.fn()}
       />,
     );
-    fireEvent.change(screen.getByLabelText(/Batch category/), {
-      target: { value: "cat-development" },
-    });
+    chooseOrganization(screen.getByLabelText(/Batch category/), "cat-development");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onBatchIncomplete).toHaveBeenCalledTimes(1);
     expect(onBatchIncomplete.mock.calls[0]?.[0]?.pinWorkBlock).not.toHaveProperty(

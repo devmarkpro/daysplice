@@ -1,3 +1,4 @@
+import { OrganizationCreation, type CreateOrganization } from "./OrganizationPicker.tsx";
 import { DiscardDialog } from "./useToolDismiss.tsx";
 import { CalendarNavigation, RangePicker, usePhoneNavigation } from "./CalendarNavigation.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
@@ -1318,7 +1319,6 @@ export function DayReview({
 
   let editorOrErrorContent = null;
   if (
-    activeError === null &&
     rulesPanelOpen &&
     activeEditorSession === null &&
     !organizationPanelOpen &&
@@ -1335,7 +1335,8 @@ export function DayReview({
         projects={catalogProjects}
         categories={catalogCategories}
         isSaving={review.isMutating}
-        isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext}
+        isMutating={isEditBusy || isLoading || !hasLoadedCatalogContext || activeError !== null}
+        onRetryCatalog={activeError ? review.refreshTimeline : undefined}
         rulesRefreshVersion={review.rulesRefreshVersion}
         onClose={() => {
           review.clearMutationError();
@@ -1387,9 +1388,9 @@ export function DayReview({
           setOrganizationPanelOpen(false);
           pendingFocusTargetRef.current = organizeButtonRef.current ?? moreRef.current;
         }}
-        onCreateProject={(request) => review.createProject(request)}
+        onCreateProject={(request) => review.createOrganization("project", request)}
         onUpdateProject={(projectId, request) => review.updateProject(projectId, request)}
-        onCreateCategory={(request) => review.createCategory(request)}
+        onCreateCategory={(request) => review.createOrganization("category", request)}
         onUpdateCategory={(categoryId, request) => review.updateCategory(categoryId, request)}
       />
     );
@@ -1454,15 +1455,6 @@ export function DayReview({
             mutationError={review.mutationError}
             onSaved={() => closeEditor()}
             onReload={() => review.refreshTimeline()}
-            createProject={(request, select) => review.createProject(request, (project) => {
-              setEditorState({ ...editorState, projects: [...catalogProjects, project], categories: catalogCategories });
-              select(project.id);
-            })}
-            createCategory={(request, select) => review.createCategory(request, (category) => {
-              setEditorState({ ...editorState, projects: catalogProjects, categories: [...catalogCategories, category] });
-              select(category.id);
-            })}
-            clearError={review.clearMutationError}
             onCreate={(payload) => review.createEntry(payload)}
             onUpdate={(entryId, payload) => review.updateEntry(entryId, payload, {
               onEntrySaved: () => {
@@ -2011,7 +2003,30 @@ export function DayReview({
   const shortDate = phoneDay && review.selectedDate && reportingTimeZone
     ? formatShortLocalDateLabel(review.selectedDate, reportingTimeZone) : headingLabel;
 
+  const createForPicker: CreateOrganization = async (kind, request) => {
+    let created: Awaited<ReturnType<CreateOrganization>> | undefined;
+    await review.createOrganization(kind, request, {
+      onFailure: (error) => {
+        created = { error: error.message, saved: false, conflict: error.code === "revision-conflict" };
+      },
+      onCreated: ({ project, category, revision }) => {
+        const item = kind === "project" ? project : category;
+        if (!item) return;
+        created = { item, revision };
+        // Keep the editor's fallback catalog usable even if the next read fails.
+        if (activeEditorSession && editorState) {
+          setEditorState({ ...editorState,
+            projects: project ? [...catalogProjects, project] : catalogProjects,
+            categories: category ? [...catalogCategories, category] : catalogCategories,
+          });
+        }
+      },
+    });
+    return created ?? { error: `Saved. Select the ${kind} from the refreshed list.`, saved: true };
+  };
+
   return (
+    <OrganizationCreation.Provider value={createForPicker}>
     <div className={styles.page} data-approvals={approvalsPanelOpen}>
       <header className={styles.masthead}>
         <div className={styles.container}>
@@ -2580,5 +2595,6 @@ export function DayReview({
           );
         })()}
     </div>
+    </OrganizationCreation.Provider>
   );
 }

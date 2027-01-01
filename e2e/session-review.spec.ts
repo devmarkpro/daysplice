@@ -1,3 +1,4 @@
+import { chooseOrganization, createOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -37,7 +38,7 @@ test("category changes keep the edited capture open when its session splits", as
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const assign = async (label: string) => {
         const panel = page.getByTestId("entry-editor-panel");
-        await panel.getByLabel("Category", { exact: true }).selectOption({ label });
+        await chooseOrganization(panel.getByLabel("Category", { exact: true }), label);
         await button("Save entry").click();
         await expect(panel).toHaveCount(0);
       };
@@ -223,10 +224,7 @@ test("a category-only report edit keeps the captured tool", async ({ page }) => 
       .filter({ hasText: "Design Canvas" })
       .first();
     await row.getByRole("button", { name: "Edit", exact: true }).click();
-    await page
-      .getByTestId("entry-editor-panel")
-      .getByLabel("Category", { exact: true })
-      .selectOption({ label: "Meeting" });
+    await chooseOrganization(page.getByTestId("entry-editor-panel").getByLabel("Category", { exact: true }), "Meeting");
     await page.getByRole("button", { name: "Save entry", exact: true }).click();
     await expect(row).toContainText("Meeting");
     await expect(row).not.toContainText("Unattributed");
@@ -269,8 +267,8 @@ test("reverting a draft does not replace a capture or create undo history", asyn
     await edit.click();
     const category = page.getByTestId("entry-editor-panel").getByLabel("Category", { exact: true });
     const original = await category.inputValue();
-    await category.selectOption({ label: "Research" });
-    await category.selectOption(original);
+    await chooseOrganization(category, "Research");
+    await chooseOrganization(category, original);
     await page.getByRole("button", { name: "Save entry", exact: true }).click();
     await expect(page.getByTestId("entry-editor-panel")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
@@ -324,20 +322,18 @@ test("site credit survives assignment in Day, Week and Reports, including undo",
       await members.getByRole("button", { name: "Edit", exact: true }).click();
       await expect(page.locator("body")).not.toContainText("Private browser tab");
       const original = await state();
-      await category.selectOption({ label: "Research" });
-      await btn("New project").click();
-      await panel.getByLabel("New project name").fill("Harbor");
-      await btn("Create project").click();
-      await expect(project.locator("option:checked")).toHaveText("Harbor");
+      await chooseOrganization(category, "Research");
+      await createOrganization(panel.getByLabel("Project", { exact: true }), "Harbor");
+      await expect(project).toHaveValue("Harbor");
       await btn("Save entry").click();
       await expect(panel).toHaveCount(0);
       await btn("Week").click();
       await btn("Overview").click();
       await page.getByRole("button", { name: /Mon, Mar 9.*09:00.*docs.example.test/ }).click();
       await members.getByRole("button", { name: "Edit", exact: true }).click();
-      await expect(project.locator("option:checked")).toHaveText("Harbor");
-      await expect(category.locator("option:checked")).toHaveText("Research");
-      await category.selectOption({ label: "Meeting" });
+      await expect(project).toHaveValue("Harbor");
+      await expect(category).toHaveValue("Research");
+      await chooseOrganization(category, "Meeting");
       await btn("Save entry").click();
       await expect(panel).toHaveCount(0);
       await expect(members.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
@@ -350,7 +346,7 @@ test("site credit survives assignment in Day, Week and Reports, including undo",
       await expect(row).toContainText("Meeting");
       await expect(row).toContainText("Harbor");
       await row.getByRole("button", { name: "Edit", exact: true }).click();
-      await project.selectOption("");
+      await chooseOrganization(project, "Unassigned");
       await btn("Save entry").click();
       await expect(row).toContainText("Unassigned");
       await expect(row).toContainText("20m");
@@ -397,7 +393,7 @@ test("the current scale and report grouping survive edits that cross the default
         .getByRole("button", { name: "Edit", exact: true })
         .last()
         .click();
-      await panel.getByLabel("Category", { exact: true }).selectOption({ label: "Research" });
+      await chooseOrganization(panel.getByLabel("Category", { exact: true }), "Research");
       await btn("Save entry").click();
       await expect(panel).toHaveCount(0);
       await expect(page.getByRole("table", { name: "Day ribbon intervals" })).toContainText("Research");

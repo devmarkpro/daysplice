@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -30,7 +31,7 @@ test("Quarterly view renders 3-month comparison, 13-week momentum, allocation sh
     // Switch Color by Project + filter + Observed, drill into Week, return via Back banner
     await page.getByRole("group", { name: "Quarter color key" }).getByRole("button", { name: "Project" }).click();
     await expect(page.getByTestId("quarter-allocation-shift")).toContainText("Project allocation across months");
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await page.getByRole("button", { name: "Observed", exact: true }).click();
     await expect(page.getByTestId("rollup-basis-pill")).toHaveText("Observed");
     await page.getByTestId("quarter-week-bar-2026-W11").click();
@@ -44,7 +45,7 @@ test("Quarterly view renders 3-month comparison, 13-week momentum, allocation sh
 
     await page.getByRole("button", { name: /← Back to Q1 2026/ }).click();
     await expect(page).toHaveURL(/\/demo\/quarter\/2026-Q1\?basis=observed&project=proj-atlas$/);
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
 
     // Drill into Month from 3-month comparison card -> preserves filters, browser Back restores Quarter
     await page
@@ -64,7 +65,7 @@ test("Quarterly view renders 3-month comparison, 13-week momentum, allocation sh
 
     await page.getByLabel("Jump to quarter year").fill("2026");
     await page.getByRole("button", { name: "Go", exact: true }).click();
-    await page.getByLabel("Filter by project").selectOption("");
+    await chooseOrganization(page.getByLabel("Filter by project"), "All projects");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("quarter-months-section")).toBeVisible();
     await assertHorizonOverflowFreeAcrossThemes(page, "quarter-months-section", "Quarter");

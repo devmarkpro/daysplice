@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -90,7 +91,7 @@ test("rule editor end-to-end: live validation, sample match, accessible order, r
 
       // 2) Add a manual Edited category override ("Code review") on the 40m Code Studio card (09:00-09:40)
       await page.getByRole("button", { name: /Code Studio.*40m/ }).click();
-      await page.getByLabel(/Category for Code Studio/).selectOption({ label: "Code review" });
+      await chooseOrganization(page.getByLabel(/Category for Code Studio/), "Code review");
       await expect(page.getByTestId("org-override-badge").first()).toBeVisible();
 
       // 3) Open Rules editor, test inline validation, sample match, accessible Move up/down, and read-only preview + privacy
@@ -112,15 +113,15 @@ test("rule editor end-to-end: live validation, sample match, accessible order, r
       await card0.getByLabel(/Condition 1 field/).selectOption("app");
       await card0.getByLabel(/Condition 1 operator/).selectOption("equals");
       await card0.getByLabel(/Condition 1 pattern/).fill("Code Studio");
-      await card0.getByLabel("Assign category").selectOption({ label: "Development" });
+      await chooseOrganization(card0.getByLabel("Assign category"), "Development");
 
       // Add Rule #2 -> Atlas project (title contains "Atlas -" -> Project Atlas), then move UP to priority #1!
       await panel.getByRole("button", { name: "+ Add rule" }).click();
       const card1 = panel.getByTestId("rule-card-1");
       await card1.getByLabel("Rule name").fill("Atlas project");
       await card1.getByLabel(/Condition 1 pattern/).fill("Atlas -");
-      await card1.getByLabel("Assign project").selectOption({ label: "Atlas" });
-      await card1.getByLabel("Assign category").selectOption("");
+      await chooseOrganization(card1.getByLabel("Assign project"), "Atlas");
+      await chooseOrganization(card1.getByLabel("Assign category"), "Leave unchanged");
       await card1.getByRole("button", { name: /Move Atlas project up/ }).click();
       await expect(panel.getByTestId("rule-card-0").getByLabel("Rule name")).toHaveValue(
         "Atlas project",
@@ -151,8 +152,8 @@ test("rule editor end-to-end: live validation, sample match, accessible order, r
       const r0 = panel2.getByTestId("rule-card-0");
       await r0.getByLabel("Rule name").fill("Atlas project");
       await r0.getByLabel(/Condition 1 pattern/).fill("Atlas -");
-      await r0.getByLabel("Assign project").selectOption({ label: "Atlas" });
-      await r0.getByLabel("Assign category").selectOption("");
+      await chooseOrganization(r0.getByLabel("Assign project"), "Atlas");
+      await chooseOrganization(r0.getByLabel("Assign category"), "Leave unchanged");
 
       await panel2.getByRole("button", { name: "+ Add rule" }).click();
       const r1 = panel2.getByTestId("rule-card-1");
@@ -160,7 +161,7 @@ test("rule editor end-to-end: live validation, sample match, accessible order, r
       await r1.getByLabel(/Condition 1 field/).selectOption("app");
       await r1.getByLabel(/Condition 1 operator/).selectOption("equals");
       await r1.getByLabel(/Condition 1 pattern/).fill("Code Studio");
-      await r1.getByLabel("Assign category").selectOption({ label: "Development" });
+      await chooseOrganization(r1.getByLabel("Assign category"), "Development");
 
       await panel2.getByRole("button", { name: "Run dry-run preview" }).click();
       await expect(panel2.getByTestId("rules-preview-results")).toBeVisible();

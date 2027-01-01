@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
@@ -79,7 +80,7 @@ test("Custom range view adapts granularity across Short/Medium/Long spans, valid
     await expect(page).toHaveURL(/\/demo\/custom\/2026-03-09\/2026-03-15$/);
 
     // Filter + Observed drill-down to Day -> Back banner restores exact custom range & filters
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await page.getByRole("button", { name: "Observed", exact: true }).click();
     await expect(page.getByTestId("rollup-basis-pill")).toHaveText("Observed");
     await page.getByRole("button", { name: /^Monday, March 9, 2026:/ }).click();
@@ -104,7 +105,7 @@ test("Custom range view adapts granularity across Short/Medium/Long spans, valid
     );
 
     // Verify Medium 90-day view overflow-free across Light/Dark/Custom Accent & 1440/1024/390/195px
-    await page.getByLabel("Filter by project").selectOption("");
+    await chooseOrganization(page.getByLabel("Filter by project"), "All projects");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await page
       .getByRole("group", { name: "Custom range presets" })

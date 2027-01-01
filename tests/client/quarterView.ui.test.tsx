@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../src/client/App.tsx";
@@ -81,7 +82,7 @@ describe("Quarterly view 3-month comparison, weekly momentum, allocation shift, 
     expect(screen.getByTestId("quarter-months-section")).toBeInTheDocument();
 
     // Apply project filter, wait for filtered rollup, drill down from Selected Week Inspector -> Week view, return via Back banner
-    fireEvent.change(screen.getByLabelText("Filter by project"), { target: { value: "proj-atlas" } });
+    chooseOrganization(screen.getByLabelText("Filter by project"), "proj-atlas");
     fireEvent.click(await screen.findByTestId("quarter-week-bar-2026-W11"));
     fireEvent.click(
       within(screen.getByTestId("quarter-week-inspector")).getByRole("button", {
@@ -98,7 +99,7 @@ describe("Quarterly view 3-month comparison, weekly momentum, allocation shift, 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/quarter/2026-Q1");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
     // Jump to leap-year 2024-Q1 via Year + Quarter draft form (non-4-digit & out-of-range inputs rejected cleanly)
@@ -159,7 +160,7 @@ describe("Quarterly view 3-month comparison, weekly momentum, allocation shift, 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/month/2024-02");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
   });
 

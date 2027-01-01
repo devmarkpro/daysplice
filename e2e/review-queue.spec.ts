@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch, type FakeAwRawEvent } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -66,7 +67,7 @@ test("a manual entry inside one capture does not create repeated assignments in 
     const sessions = page.getByRole("region", { name: "Day sessions" });
     await sessions.getByRole("button", { name: /1 capture/ }).click();
     const plan = sessions.getByTestId("session-batch-assign");
-    await plan.getByLabel(/Batch category/).selectOption({ label: "Development" });
+    await chooseOrganization(plan.getByLabel(/Batch category/), "Development");
     await plan.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(plan.getByRole("button", { name: "Reset to auto" })).toBeVisible();
 
@@ -142,6 +143,6 @@ test("a filtered Observed week keeps its device and range through queue inspecti
   await queue.getByRole("button", { name: /Unknown coverage/ }).click();
   await queue.getByRole("button", { name: "Inspect" }).first().click();
   await expect(page.getByTestId("week-selection-inspector")).toContainText("Unknown");
-  await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+  await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
   await expect(page.getByRole("button", { name: "Observed", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
