@@ -147,6 +147,8 @@ interface MutationCallbacks {
 
 export interface DayReviewController {
   readonly aiData: {
+    readNarrative: (scope: Parameters<DayspliceClient["readNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readNarrative"]>;
+    generateNarrative: (input: Parameters<DayspliceClient["generateNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateNarrative"]>;
     readAssignments: (scope: Parameters<DayspliceClient["readAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readAssignments"]>;
     generateAssignments: (input: Parameters<DayspliceClient["generateAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateAssignments"]>;
     reviewAssignments: (input: Parameters<DayspliceClient["reviewAssignments"]>[0]) => ReturnType<DayspliceClient["reviewAssignments"]>;
@@ -1758,6 +1760,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
   const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+    readNarrative: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readNarrative(scope, csrf, signal), signal),
+    generateNarrative: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateNarrative(input, csrf, signal), signal),
     readAssignments: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readAssignments(scope, csrf, signal), signal),
     generateAssignments: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateAssignments(input, csrf, signal), signal),
     async reviewAssignments(input) {

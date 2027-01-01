@@ -10,21 +10,17 @@ import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import { registerBriefRoutes } from "./aiBrief.ts";
 import { registerTitleRoutes } from "./aiTitles.ts";
 import { registerAssignmentRoutes } from "./aiAssignments.ts";
-import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
+import type { ReportRouteOptions } from "./reports.ts";
+import { rebuildNarrative, registerNarrativeRoutes } from "./aiNarrative.ts";
 import type { AiService } from "../ai/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
 import type { TimelineStorageRepository } from "../storage/index.ts";
 import { readEditedTimelineForQuery, sendInvalidRequest } from "./routeHelpers.ts";
 
-export interface AiPolicyRouteOptions {
+export interface AiPolicyRouteOptions extends ReportRouteOptions {
   readonly aiService: AiService;
   readonly uiSessions: UiSessionManager;
-  readonly activityWatchAdapter: ActivityWatchAdapter;
-  readonly reportingTimeZone: string;
-  readonly maxRangeMs: number;
-  readonly getRepositoryForRead: () => TimelineStorageRepository | null;
   readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
-  readonly now: () => Date;
   readonly aiHiddenStrings: readonly string[];
 }
 
@@ -34,6 +30,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
   const now = () => options.now().getTime();
 
   async function rebuild(query: AiPacketPreviewRequestV1, reply: FastifyReply) {
+    if (query.period && query.basis) return rebuildNarrative({ period: query.period, deviceId: query.deviceId, basis: query.basis }, query.expectedRevision, reply, options);
     if (current().policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
     const read = await readEditedTimelineForQuery(timelineQuery(query), reply, {
       ...options, maxRangeMs: Math.min(options.maxRangeMs, MAX_REPORT_RANGE_MS),
@@ -87,6 +84,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       return reply.code(409).send({ contractVersion: CONTRACT_VERSION, code: error.code, message: error.message });
     });
     registerBriefRoutes(api, options, previews, rebuild);
+    registerNarrativeRoutes(api, options, previews, rebuild);
     registerTitleRoutes(api, options, previews, rebuild);
     registerAssignmentRoutes(api, options, previews, rebuild);
     api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));

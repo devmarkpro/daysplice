@@ -1576,6 +1576,15 @@ export async function createSqliteTimelineRepository(
       },
     }, now),
     ...createAiStorage({
+      getNarrative({ deviceId, rangeStart, rangeEnd, basis }) {
+        const row = db.prepare(`SELECT artifact_json FROM ai_artifacts WHERE device_id=? AND range_start=?
+          AND range_end=? AND basis=? AND kind='range-review'`).get(deviceId, rangeStart, rangeEnd, basis);
+        return row ? String(row["artifact_json"]) : undefined;
+      },
+      saveNarrative({ deviceId, rangeStart, rangeEnd, basis }, json) {
+        db.prepare(`INSERT INTO ai_artifacts VALUES (?, ?, ?, ?, 'range-review', ?)
+          ON CONFLICT DO UPDATE SET artifact_json=excluded.artifact_json`).run(deviceId, rangeStart, rangeEnd, basis, json);
+      },
       getBrief({ deviceId, rangeStart, rangeEnd }) {
         const row = db.prepare(`SELECT artifact_json FROM ai_artifacts WHERE device_id=? AND range_start=?
           AND range_end=? AND basis='edited' AND kind='daily-brief'`).get(deviceId, rangeStart, rangeEnd);

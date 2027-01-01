@@ -56,6 +56,7 @@ import {
 import reportStyles from "../reports/ReportsWorkspace.module.css";
 import { AgentApprovalsPanel } from "./AgentApprovalsPanel.tsx";
 import { BriefPanel } from "../ai/BriefPanel.tsx";
+import { NarrativePanel } from "../ai/NarrativePanel.tsx";
 import { TitlePanel, useTitleReview } from "../ai/TitlePanel.tsx";
 import approvalsStyles from "./AgentApprovalsPanel.module.css";
 import styles from "./DayReview.module.css";
@@ -1625,6 +1626,29 @@ export function DayReview({
     );
   }
 
+  function narrative() {
+    const dates = review.rangeView === "week" && review.selectedDate ? getLocalWeekDates(review.selectedDate) : null;
+    const startDate = readyRollup?.range.startDate ?? readyReport?.byDay[0]?.localDate ?? dates?.[0];
+    const endDate = readyRollup?.range.endDate ?? readyReport?.byDay.at(-1)?.localDate ?? dates?.[6];
+    const deviceId = review.selectedDeviceId;
+    const source = readyRollup ?? readyReport ?? readyTimeline;
+    if (!source || !deviceId || !startDate || !endDate) return null;
+    const { categoryId, projectId } = review.organizationFilter;
+    const scope = { deviceId, basis: review.viewBasis, period: { startDate, endDate, projectId, categoryId } };
+    return <NarrativePanel key={JSON.stringify([scope, source.revision, review.mode])} api={review.aiData} scope={scope} evidence={source}
+      demo={review.mode === "demo"} onOpen={(target) => {
+        if (target.target === "category") {
+          review.setCategoryFilter(target.categoryId);
+          // Keep long rollups on their current calendar bounds, including DST days.
+          if (readyRollup) return;
+          review.setReportCustomDates(startDate, endDate);
+          review.setRangeView("reports");
+          window.location.hash = "breakdown";
+        } else if (isLongRangeHorizonView(review.rangeView)) handleDrillDownFromHorizon(target.target, target.date);
+        else { review.setDate(target.date); review.setRangeView(target.target); }
+      }} />;
+  }
+
   function renderMainContent() {
     if (isSettingsView) {
       return (
@@ -1686,6 +1710,7 @@ export function DayReview({
     if (isLongRangeHorizonView(review.rangeView)) {
       return (
         <HorizonRollupFoundation
+          narrative={narrative()}
           horizon={review.rangeView}
           rollupResource={review.rollupSummary}
           customStartDate={review.customStartDate}
@@ -1748,6 +1773,7 @@ export function DayReview({
           },
         } : null}>
         <ReportsWorkspace
+          narrative={narrative()}
           key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
           reportResource={review.reportSummary}
           loadReportSummary={review.loadReportSummary}
@@ -2645,6 +2671,7 @@ export function DayReview({
           {!isFullWidthView && (
             <div ref={railRef} className={styles.rail}>
               <div ref={setInspectorHost} className={styles.inspectorHost} />
+              {review.rangeView === "week" && narrative()}
               {showTitles && readyTimeline && <TitlePanel review={titleReview} zone={readyTimeline.reportingTimeZone}
                 settings={() => switchRangeView("settings")} close={() => {
                   setTitlesOpen(false);

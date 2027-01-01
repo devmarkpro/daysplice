@@ -32,6 +32,7 @@ import {
 } from "./YearHorizonView.tsx";
 
 export interface HorizonRollupFoundationProps {
+  readonly narrative?: React.ReactNode;
   readonly horizon: LongRangeHorizon;
   readonly rollupResource: AsyncResource<RollupSummaryResponseV1> | null;
   readonly customStartDate: string;
@@ -51,6 +52,7 @@ export interface HorizonRollupFoundationProps {
 export function HorizonRollupFoundation({
   horizon,
   rollupResource,
+  narrative,
   customStartDate,
   customEndDate,
   customRangeError,
@@ -171,6 +173,7 @@ export function HorizonRollupFoundation({
         </div>
       )}
 
+      {rollup !== null && !(phone && horizon === "custom") && narrative}
       {rollup !== null && horizon === "month" && (
         <MonthHorizonView
           rollup={rollup}
@@ -241,6 +244,7 @@ export function HorizonRollupFoundation({
           onOpenQuarter={onOpenQuarter}
         />
       )}
+      {phone && rollup && horizon === "custom" && narrative}
       {phone && rollup && (
         <section className={styles.summaryGrid} aria-label="Range coverage details">
           <HorizonCoverageMetrics rollup={rollup} />

@@ -88,6 +88,10 @@ reviews:
       instructions: |
         Require active catalog handles, disclosed patterns, actual local rule dry runs and approval of the same sample.
         Keep explicit manual clears and verify each accepted batch or rule has one reversible revision.
+    - path: "{src/domain/aiNarrative,src/shared/narrative,src/server/routes/aiNarrative}.ts"
+      instructions: |
+        Check narrative packets against the canonical rollups and evidence coverage. Keep long periods aggregate-only.
+        Bind measurements to cited groups and export only validated prose with the same facts as the UI.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

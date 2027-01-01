@@ -72,7 +72,7 @@ export async function runApproved<T, R>(request: FastifyRequest, reply: FastifyR
       if (!providerId || providerId === "demo" || !model || !settings().enabled) {
         return sendInvalidRequest(reply, "Enable a provider in Settings → AI & MCP.");
       }
-      if (!packet.sessions.length) return sendInvalidRequest(reply, "There are no included sessions for this day.");
+      if (!packet.sessions.length && !packet.evidence?.length) return sendInvalidRequest(reply, "There are no included sessions for this day.");
       const repo = await options.getRepositoryForWrite();
       const beforeSend = () => {
         source.assertCurrent();

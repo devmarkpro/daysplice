@@ -91,6 +91,7 @@ export interface ReportUiSnapshot {
 }
 
 export interface ReportsWorkspaceProps {
+  readonly narrative?: React.ReactNode;
   readonly loadReportSummary: DayspliceClient["getReportSummary"];
   readonly reportResource: AsyncResource<ReportSummaryResponseV1> | null;
   readonly rangeError: string | null;
@@ -229,6 +230,7 @@ function buildOrgDimensionRows(
 }
 
 export function ReportsWorkspace({
+  narrative,
   loadReportSummary,
   reportResource,
   rangeError,
@@ -836,6 +838,7 @@ export function ReportsWorkspace({
           </section>
 
           <ReportNavigation section={section} onChange={choose} />
+          {showing("narrative") && narrative}
 
           {showing("insights") && focus && <ReportInsights
             report={report} focus={focus} selection={insight}

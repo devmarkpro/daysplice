@@ -452,7 +452,8 @@ test("report section jumps keep a single history entry for changing filters", as
     await page.goto(`${server.baseUrl}/design`);
     await page.goto(`${server.baseUrl}/demo?view=reports`);
     const links = page.getByRole("navigation", { name: "Report sections" }).getByRole("link");
-    await expect(links).toHaveCount(7);
+    await expect(links).toHaveCount(8);
+    await expect(links.filter({ hasText: "Narrative" })).toHaveAttribute("href", "#narrative");
     const initialLength = await page.evaluate(() => window.history.length);
     for (const link of await links.all()) {
       const fragment = await link.getAttribute("href");

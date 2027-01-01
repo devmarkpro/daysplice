@@ -393,7 +393,9 @@ These capture the first viewport so moving the first activity below the fold is 
 ## Reports
 
 Start with day ribbons and mount only the selected question unless the person chooses **All sections**.
-Keep the seven existing section fragments and use `#all` for the combined report.
+Keep existing section fragments and use `#all` for the combined report.
+Use `#narrative` for the written review, with the same expandable panel as Week and longer ranges.
+Show aggregate coverage, citations next to the text and a shared pair of Markdown actions. Keep the preview separate from generation.
 Choosing a question replaces the current fragment without adding a history entry.
 Preserve the section with the table and interval selections when returning from Day.
 When all the time is unassigned, offer the apps and sites breakdown from Distribution.

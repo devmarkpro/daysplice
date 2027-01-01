@@ -1,5 +1,8 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
+import { makeNarrative, projectNarrative, savedNarrative, verifyNarrativeScope } from "../../shared/narrative.ts";
+import type { NarrativeScope, NarrativeArtifact } from "../../contracts/aiNarrative.ts";
+import { computeFocusAnalysis } from "../../domain/focusMetrics.ts";
 import { assignmentReviewSchema, type AssignmentProposal, type AssignmentOutput } from "../../contracts/aiAssignments.ts";
 import { planAssignments } from "../../domain/aiSuggestions.ts";
 import { assignmentResults, assignmentRows, sampleQuery } from "../../shared/assignments.ts";
@@ -888,9 +891,26 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     ...run, providerId: "demo" as const, providerVersion: "synthetic-1.0", model: "demo-fast",
   }));
 
+  const narratives = new Map<string, NarrativeArtifact>();
+  async function narrativeSource(scope: NarrativeScope) {
+    const source = await projectNarrative(scope, policy, { id: "demo", model: demoPreference.model, now: Date.now(), hidden: [] },
+      (query) => client.getRollupSummary(query), async (rollup) => {
+        const { deviceId, basis, period: { projectId, categoryId } } = scope;
+        const report = await client.getReportSummary({ timelineQuery: { kind: "half-open-range", deviceId,
+          start: rollup.range.start, end: rollup.range.end }, basis, projectId, categoryId });
+        return computeFocusAnalysis({ reportingTimeZone: report.reportingTimeZone, rangeStart: report.range.start,
+          rangeEnd: report.range.end, byDay: report.byDay, intervals: report.intervals, coverageSpans: report.coverageSpans ?? [],
+          incompleteRanges: report.incompleteRanges, categories: report.categories, projects: report.projects, binMinutes: 30 });
+      });
+    if (!source || source.narrative.revision !== revision || source.preview.model !== demoPreference.model ||
+      source.preview.manifest.policyRevision !== policy.policyRevision) throw new AiPolicyConflict("packet-changed");
+    return source;
+  }
+
   async function rebuildPreview(query: AiPacketPreviewRequestV1) {
     const { projectTimelinePacket } = await import("../../shared/aiTimeline.ts");
     if (policy.policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
+    if (query.period && query.basis) return narrativeSource({ deviceId: query.deviceId, basis: query.basis, period: query.period });
     const domainQuery = toDomainQuery(timelineQuery(query));
     if (resolveObservedTimelineRange(domainQuery).rangeDurationMs > MAX_REPORT_RANGE_MS) {
       throw new DayspliceApiError("Choose a range of up to 336 hours.", 400, "invalid-request");
@@ -931,6 +951,38 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return { result, source };
   }
   const client: DayspliceClient = {
+    async readNarrative(scope) {
+      const source = await narrativeSource(scope);
+      return savedNarrative(narratives.get(JSON.stringify(source.key)) ?? null, source, true);
+    },
+    async generateNarrative(input, _csrf, signal) {
+      const binding = previews.consume("demo", input.approval, Date.now());
+      verifyNarrativeScope(binding.query, input);
+      const source = await narrativeSource({ deviceId: input.deviceId, basis: input.basis, period: input.period });
+      const { packet } = source.preview;
+      const first = packet.evidence?.[0];
+      if (!first) throw new Error("No coverage in the selected period.");
+      const highlights = [{ text: `Active time totaled {${first.metricIds[0]}}.`, citation: first.handle }];
+      const delta = packet.facts.find((fact) => !!fact.direction && first.metricIds.includes(fact.id));
+      if (delta) highlights.push({ text: `Change from the preceding period: {${delta.id}}.`, citation: first.handle });
+      const groups = packet.evidence?.filter((p) => p.handle !== "period") ?? [];
+      const category = groups.find((item) => item.handle.startsWith("cat"));
+      if (category) highlights.push({ text: `The leading category accounted for {${category.metricIds[0]}}.`, citation: category.handle });
+      const peak = groups.find((item) => /^(w|d):/.test(item.handle));
+      const suggestions = peak ? [{ text: `Check how the {${peak.metricIds[0]}} of activity was assigned.`, citation: peak.handle }] : [];
+      const output = { highlights, suggestions };
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
+        status: "ok", errorCode: null, outputHash: await digestJson(output), latencyMs: 0, createdAt: new Date().toISOString() });
+      signal?.throwIfAborted();
+      binding.verify(source.preview, Date.now());
+      if (revision !== source.narrative.revision || demoPreference.model !== source.preview.model) throw new AiPolicyConflict("packet-changed");
+      const artifact = makeNarrative(source, output, run);
+      policy = setInspectorPreference(policy, source.preview, input.approval.remember, run.createdAt).policy;
+      narratives.set(JSON.stringify(source.key), artifact);
+      runs.unshift(run);
+      return savedNarrative(artifact, source, true);
+    },
     async readAssignments(scope) { return (await inspectAssignments(scope)).result; },
     async generateAssignments(input, _csrf, signal) {
       const binding = previews.consume("demo", input.approval, Date.now());

@@ -52,6 +52,7 @@ export const AI_COMPACTION_STEPS = [
   "dropped-titles",
   "merged-small-sessions",
   "capped-top-tools",
+  "limited-aggregates",
 ] as const;
 export const aiCompactionStepV1Schema = z.enum(AI_COMPACTION_STEPS);
 export type AiCompactionStepV1 = z.infer<typeof aiCompactionStepV1Schema>;
@@ -234,6 +235,7 @@ export const aiPacketFactV1Schema = z.strictObject({
   count: z.number().int().min(0).optional(),
   percent: z.number().min(0).max(100).optional(),
   localTime: z.string().min(1).max(40).optional(),
+  direction: z.enum(["up", "down", "same"]).optional(),
 });
 export type AiPacketFactV1 = z.infer<typeof aiPacketFactV1Schema>;
 
@@ -277,6 +279,7 @@ export const aiPacketV1Schema = z.strictObject({
   facts: z.array(aiPacketFactV1Schema),
   sessions: z.array(aiPacketSessionV1Schema),
   catalog: z.array(z.strictObject({ id: z.string().regex(/^[pc]\d+$/), name: z.string().min(1).max(120) })).max(64).optional(),
+  evidence: z.array(z.strictObject({ handle: z.string().max(32), label: z.string().max(160), metricIds: z.array(z.string().regex(/^f[1-9]\d*$/)) })).optional(),
 });
 export type AiPacketV1 = z.infer<typeof aiPacketV1Schema>;
 
@@ -298,10 +301,15 @@ export const aiPacketManifestV1Schema = z.strictObject({
 });
 export type AiPacketManifestV1 = z.infer<typeof aiPacketManifestV1Schema>;
 
+export const periodV1Schema = z.strictObject({
+  startDate: isoCalendarDateV1Schema, endDate: isoCalendarDateV1Schema,
+  projectId: z.string().min(1).max(128).nullable(), categoryId: z.string().min(1).max(128).nullable(),
+}).refine((v) => v.startDate <= v.endDate && Date.parse(v.endDate) - Date.parse(v.startDate) <= 365 * 86400000);
 export const aiPacketPreviewRequestV1Schema = z
   .strictObject({
     feature: aiFeatureIdV1Schema,
     deviceId: z.string().min(1).max(256),
+    period: periodV1Schema.optional(),
     date: isoCalendarDateV1Schema.optional(),
     start: z.iso.datetime().optional(),
     end: z.iso.datetime().optional(),
@@ -311,6 +319,12 @@ export const aiPacketPreviewRequestV1Schema = z
   .superRefine((req, ctx) => {
     const hasDate = req.date !== undefined;
     const hasRange = req.start !== undefined || req.end !== undefined;
+    if (req.period) {
+      if (req.feature !== "range-review" || hasDate || hasRange || !req.basis) {
+        ctx.addIssue({ code: "custom", message: "Choose a single review period and basis." });
+      }
+      return;
+    }
     if (hasDate && hasRange) {
       ctx.addIssue({
         code: "custom",

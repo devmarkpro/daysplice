@@ -3,8 +3,12 @@ import { CONTRACT_VERSION, aiDisclosurePolicyV1Schema, aiRunLedgerRecordV1Schema
 import { defaultAiPolicy, revisePolicy, setInspectorPreference } from "../../shared/aiPolicy.ts";
 import type { AiStorage } from "./repository.ts";
 import { briefArtifactV1Schema, type BriefKey } from "../../contracts/aiBrief.ts";
+import { narrativeArtifactSchema } from "../../contracts/aiNarrative.ts";
+import type { NarrativeKey } from "../../shared/narrative.ts";
 
 interface AiBackend {
+  getNarrative(key: NarrativeKey): string | undefined;
+  saveNarrative(key: NarrativeKey, artifact: string): void;
   getBrief(key: BriefKey): string | undefined;
   saveBrief(key: BriefKey, artifact: string): void;
   read(): string | undefined;
@@ -21,6 +25,17 @@ export function createAiStorage(backend: AiBackend, transaction: <T>(fn: () => T
   }
   return {
     getAiPolicy,
+    getNarrative(key) {
+      const json = backend.getNarrative(key);
+      return json === undefined ? null : narrativeArtifactSchema.parse(JSON.parse(json));
+    },
+    saveNarrative: (key, artifact, run) => transaction(() => {
+      const json = JSON.stringify(narrativeArtifactSchema.parse(artifact));
+      if (artifact.runId !== run.id || run.feature !== "range-review" || run.status !== "ok" ||
+          artifact.policyRevision !== run.policyRevision || artifact.providerId !== run.providerId) throw new RangeError("Invalid review run.");
+      backend.insert(aiRunLedgerRecordV1Schema.parse(run));
+      backend.saveNarrative(key, json);
+    }),
     getBrief(key) {
       const json = backend.getBrief(key);
       return json === undefined ? null : briefArtifactV1Schema.parse(JSON.parse(json));

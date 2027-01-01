@@ -1,0 +1,7 @@
+{
+  "scope": { "deviceId": "workstation-alpha", "basis": "edited", "period": { "startDate": "2024-01-01", "endDate": "2024-12-31", "projectId": null, "categoryId": null } },
+  "output": {
+    "highlights": [{ "text": "Active time totaled {f1}.", "citation": "period" }],
+    "suggestions": [{ "text": "Check the assignments across {f1} of work.", "citation": "period" }]
+  }
+}

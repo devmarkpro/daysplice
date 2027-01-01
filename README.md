@@ -11,6 +11,11 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Review a period
+
+Open **Reports → Narrative** or **Narrative review** on a weekly or longer view. Preview the aggregates, generate the review and follow its citations.
+Use [Markdown export](docs/AI.md#narrative-reviews) to share it.
+
 ## Review unassigned work
 
 Open **Rules → Suggest assignments and rules** to preview a day and request suggestions from the active catalog.

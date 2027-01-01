@@ -10,6 +10,7 @@ export type FakeAiCliScenario =
   | "brief-invalid"
   | "session-titles"
   | "classify-rules"
+  | "narrative"
   | "hang"
   | "crash"
   | "garbage"
@@ -277,6 +278,11 @@ function emitProviderToolUse() {
       const message = "The selected model is not supported when using this account. " + CFG.secretSentinel;
       process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message } }) + "\\n");
       process.exitCode = 1;
+      break;
+    }
+    case "narrative": {
+      const invalid = fs.existsSync(__filename + ".invalid");
+      emitProviderSuccess({ highlights: [{ text: invalid ? "Invented 12h." : "Active time totaled {f1}.", citation: "period" }], suggestions: [] });
       break;
     }
     case "classify-rules": {
