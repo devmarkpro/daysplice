@@ -12,10 +12,13 @@ The strip now starts at the first capture rounded down to a clean local step and
 The step is the smallest of 1, 2, 5, 10, 15 or 30 minutes, or 1, 2, 3, 4, 6 or 12 hours, that needs at most eight labels.
 Each step divides a day evenly, so a label always reads like 09:00 or 09:30.
 Rounding happens in local wall-clock time, so zones with half-hour offsets still label whole hours.
+Each label is resolved at its own local step rather than by adding the step to the previous one.
+Across a daylight-saving change one step holds more or less real time, so `DayMap` sizes each jump button to its real length.
+A repeated fall-back hour keeps both of its labels.
 Jumps into the padding before the first capture or after the last one land on the nearest capture.
 
 Keeping the old span and labelling only the whole hours inside it was the alternative.
-It needs buttons of different widths, and the first and last buttons would cover partial hours without a label.
+The first and last buttons would then cover partial hours without a label on every day, not only on a daylight-saving change.
 
 ### One global disclosure style
 

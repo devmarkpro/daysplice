@@ -105,7 +105,13 @@ export const DayMap = memo(function DayMap({
   }
 
   return (
-    <div className={styles.dayMap} role="group" aria-label="Jump to time">
+    <div
+      className={styles.dayMap}
+      role="group"
+      aria-label="Jump to time"
+      // Ticks are wider or narrower across a daylight-saving change, so each column follows its real length.
+      style={{ gridTemplateColumns: ticks.map(({ from, to }) => `minmax(0, ${(to - from) * ticks.length}fr)`).join(" ") }}
+    >
       <svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
         {bands.map((band, index) => {
           const { span, from, to } = band;
@@ -129,22 +135,22 @@ export const DayMap = memo(function DayMap({
           data-testid="selected-time-mark" y={1} height={22} fill="none" stroke="var(--ds-text-primary)"
           strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       </svg>
-      {ticks.map((time, i) => {
+      {ticks.map(({ label, from, to }) => {
         return (
           <button
-            key={i}
+            key={from}
             type="button"
-            aria-label={`Jump to ${time}`}
-            title={`Jump to ${time}`}
+            aria-label={`Jump to ${label}`}
+            title={`Jump to ${label}`}
             onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect();
               const offset = event.detail === 0 ? 0 : (event.clientX - box.left) / box.width;
-              jump((i + Math.max(0, Math.min(0.999, offset))) / ticks.length);
+              jump(from + (to - from) * Math.max(0, Math.min(0.999, offset)));
             }}
           >
             <span>
-              {time.slice(0, 5)}
-              {time.includes("(") && <small>{time.slice(time.indexOf("("))}</small>}
+              {label.slice(0, 5)}
+              {label.includes("(") && <small>{label.slice(label.indexOf("("))}</small>}
             </span>
           </button>
         );

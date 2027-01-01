@@ -10,8 +10,8 @@ Its jump targets SHALL still cover the whole strip.
 - **THEN** the strip reads 00:00, 03:00, 06:00, 09:00, 12:00 and 15:00, and a capture at 02:32 sits 152 minutes into the strip
 
 #### Scenario: Offsets and daylight saving
-- **WHEN** a day starts at 09:47 in a zone with a half-hour offset, or crosses a spring-forward or fall-back change
-- **THEN** the labels still read whole clock times, and a repeated hour shows which occurrence it is
+- **WHEN** a day starts at 09:47 in a zone with a half-hour offset, or crosses a spring-forward, fall-back or 30-minute change
+- **THEN** the labels still read whole clock times at their true positions, and a repeated hour shows which occurrence it is
 
 ### Requirement: One disclosure control
 Every expandable section SHALL use one disclosure control with a chevron that turns when open, a visible focus ring and a touch-size target, and the control SHALL appear in the development controls gallery.
