@@ -610,6 +610,9 @@ export function DayReview({
     } else if (isLongRangeHorizonView(nextView)) {
       setHorizonReturnContext(null);
     }
+    // The fixed phone navigation can be activated far below the date controls.
+    // Day restores its saved offset when its list mounts.
+    if (phone) window.scrollTo(0, 0);
     review.setRangeView(nextView);
   }
 
@@ -1708,6 +1711,12 @@ export function DayReview({
       </>
     );
   }
+
+  useLayoutEffect(() => {
+    if (!phone || !(rulesPanelOpen || approvalsPanelOpen || organizationPanelOpen)) return;
+    window.scrollTo(0, 0);
+    headingRef.current?.focus({ preventScroll: true });
+  }, [phone, rulesPanelOpen, approvalsPanelOpen, organizationPanelOpen]);
 
   const devicePicker = (
     <div className={styles.deviceControl}>

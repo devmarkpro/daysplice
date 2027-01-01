@@ -764,3 +764,29 @@ test("phone basis, filters and keyboard selection carry across Daybreak views", 
     await server.stop();
   }
 });
+
+test("phone navigation opens reports and tools at the top from deep in Day", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+    await page.getByRole("button", { name: /Edited active time/ }).click();
+    const offset = await page.evaluate(() => window.scrollY);
+    expect(offset).toBeGreaterThan(800);
+    await button(page, "Reports").click();
+    await expect(page.getByRole("heading", { level: 1, name: /Reports/ })).toBeInViewport();
+    await page.getByLabel("Report sections").getByRole("link", { name: "Breakdown" }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+    await button(page, "More").click();
+    await button(page, "Rules").click();
+    const panel = page.getByTestId("rules-editor-panel");
+    await expect(panel.getByRole("heading", { name: "Assignment rules" })).toBeInViewport();
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(button(page, "More")).toBeFocused();
+    await button(page, "Day").click();
+    await expect(page.getByRole("region", { name: "Day timeline" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+  } finally {
+    await server.stop();
+  }
+});
