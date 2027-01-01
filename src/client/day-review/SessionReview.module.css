@@ -1,6 +1,5 @@
 .heading,
 .summary,
-.member,
 .pagination {
   display: flex;
   align-items: center;
@@ -129,6 +128,7 @@
   color: var(--ds-text-secondary);
 }
 .details {
+  container-type: inline-size;
   padding: var(--ds-space-2) var(--ds-space-3);
 }
 .details p,
@@ -144,7 +144,7 @@
 .memberLabel {
   flex-basis: 140px;
 }
-.pagination span {
+.pagination > span {
   margin-right: auto;
 }
 .details button,
@@ -276,12 +276,6 @@
 .rail > p {
   margin: 0;
 }
-.rail .member {
-  gap: var(--ds-space-2);
-}
-.rail .memberLabel {
-  flex-basis: 100%;
-}
 .drawer {
   max-height: 42%;
   overflow: auto;
@@ -312,7 +306,6 @@
     display: none;
   }
   .summary,
-  .member,
   .heading {
     gap: var(--ds-space-2);
     padding-inline: var(--ds-space-1);
@@ -351,19 +344,96 @@
   margin-block: var(--ds-space-2);
 }
 .flickerGroup {
-  border-top: 1px solid var(--ds-divider-quiet);
-  padding-block: var(--ds-space-2);
+  margin-block: var(--ds-space-2);
+  scroll-margin-block-start: var(--ds-masthead-height);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  padding-inline: var(--ds-space-2);
+}
+.flickerRow, .member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2);
+  font-variant-numeric: tabular-nums;
+  scroll-margin-block: var(--ds-masthead-height);
 }
 .flickerRow {
+  background: var(--ds-soft-accent);
+  margin-inline: calc(-1 * var(--ds-space-2));
+  border-radius: inherit;
+}
+.switchSummary {
+  display: grid;
+  gap: var(--ds-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.switchSummary span, .pagination {
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.captureName, .pageActions, .memberActions, .pageActions label {
   display: flex;
   align-items: center;
-  gap: var(--ds-space-3);
-  flex-wrap: wrap;
+  gap: var(--ds-space-2);
 }
-.flickerChildren {
-  margin-top: var(--ds-space-2);
-  padding-left: var(--ds-space-3);
-  border-left: 2px solid var(--ds-divider-quiet);
+.captureName i {
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-pill);
+  flex: none;
+}
+.captureDuration {
+  font-weight: 600;
+  text-align: end;
+  font-size: var(--ds-text-meta-size);
+}
+.memberActions, .pageActions { flex-wrap: wrap; }
+.details .memberActions button, .details .pageActions button {
+  min-width: var(--ds-touch-target);
+  padding-inline: var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  display: grid;
+  place-items: center;
+}
+.details .memberActions button:last-child {
+  color: var(--ds-accent-apricot);
+  border-color: var(--ds-accent-edge);
+}
+.pageActions input {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  width: 7ch;
+  text-align: center;
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-block);
+  min-height: var(--ds-control-height);
+}
+.pageActions button, .pageActions input, .flickerRow button { scroll-margin-block: var(--ds-masthead-height); }
+@container (max-width: 460px) {
+  .member, .flickerRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--ds-space-1);
+  }
+  .member .memberLabel, .switchSummary { grid-row: span 2; }
+  .memberActions, .flickerRow button { justify-self: end; }
+}
+@container (max-width: 320px) {
+  .member, .flickerRow { grid-template-columns: minmax(0, 1fr); }
+  .memberActions, .flickerRow button, .captureDuration { justify-self: start; }
+  .pageActions { max-width: 100%; }
+}
+@container (max-width: 230px) {
+  .pageActions { display: grid; width: 100%; grid-template-columns: 1fr 1fr; }
+  .pageActions label { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .details button, .pageActions input { min-height: var(--ds-touch-target); }
 }
 .repairBanner {
   display: flex;
@@ -415,8 +485,5 @@
 @media (max-width: 620px) {
   .sessionBatch {
     padding-inline: var(--ds-space-1);
-  }
-  .flickerChildren {
-    padding-left: var(--ds-space-2);
   }
 }

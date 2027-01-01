@@ -16,8 +16,10 @@ import {
   findRepairableLegacyCorrections,
   findUnclaimedActiveRunsInRange,
   formatDurationMs,
+  formatExactDurationMs,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
+  formatOrganizationLabel,
   formatShortLocalDateLabel,
   getSpanOrganization,
   getTimelineSpanSelectionKey,
@@ -28,6 +30,7 @@ import {
   reviewLabel,
   reviewSessions,
   reviewWeek,
+  type CollapsedMemberItem,
   type EditedTimelineSpan,
   type ReviewMember,
   type TimelineOrganizationFilter,
@@ -35,6 +38,7 @@ import {
 } from "../../domain/index.ts";
 import { BatchAssignControls, type BatchAssignSubmission } from "./BatchAssignControls.tsx";
 import batchCss from "./BatchAssignControls.module.css";
+import { EvidencePager, useEvidencePage } from "./EvidencePager.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
@@ -80,7 +84,9 @@ function memberTime({ span, localDate }: ReviewMember, zone: string) {
   return `${time(span.start, zone, localDate, span.durationMs < 1000)} – ${time(span.end, zone, localDate, span.durationMs < 1000)}`;
 }
 
-const pageSize = 16;
+function captureDuration(ms: number) {
+  return ms < 1000 ? `${ms} ms` : formatExactDurationMs(ms);
+}
 
 function MemberRow({
   item,
@@ -99,62 +105,103 @@ function MemberRow({
       ? handlers?.savedEntries.find((e) => e.id === span.entryId)
       : undefined;
   const label = reviewLabel(span);
+  const classifiable = span.kind === "active" || span.kind === "manual-entry";
+  const categoryLabel = classifiable && props.colorBy === "category"
+    ? formatOrganizationLabel(props.categories.find((category) => category.id === span.categoryId)) ?? "Unassigned"
+    : null;
   const range = memberTime(item, zone);
   return (
     <div
       className={css.member}
       role="group"
-      aria-label={`${label} ${range}`}
+      aria-label={[label, categoryLabel, range].filter(Boolean).join(" ")}
       data-muted={!matchesOrganizationFilter(span, props.filter)}
     >
       <span className={css.memberLabel}>
-        <strong>{label}</strong>
-        <small>
-          {range} · {formatDurationMs(span.durationMs)}
-        </small>
+        <strong className={css.captureName}>
+          {classifiable && <i aria-hidden="true" style={{ backgroundColor: tone(span, props) }} />}
+          {label}
+        </strong>
+        {categoryLabel && <small>{categoryLabel}</small>}
+        <small>{range}</small>
       </span>
-      {handlers && (entry || original?.kind === "active") && (
+      <span className={css.captureDuration}>{captureDuration(span.durationMs)}</span>
+      <div className={css.memberActions}>
+        {handlers && (entry || original?.kind === "active") && (
+          <button
+            type="button"
+            data-edit-start={span.start}
+            data-edit-entry={entry?.id}
+            data-edit-date={localDate}
+            data-edit-scope="sessions"
+            disabled={handlers.isMutating}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (entry)
+                handlers.onEditEntry(event.currentTarget, entry, { hideNoteUntilRevealed: true });
+              else if (original?.kind === "active")
+                handlers.onCorrectCaptured(event.currentTarget, {
+                  originLabel: `Captured ${label}`,
+                  suggestedLabel: label,
+                  anchorStart: original.start,
+                  anchorEnd: original.end,
+                  sourceAnchors: toMinimalSourceAnchors(original.sources),
+                  projectId: original.projectId ?? null,
+                  categoryId: original.categoryId ?? null,
+                });
+            }}
+          >
+            Edit
+          </button>
+        )}
         <button
           type="button"
-          data-edit-start={span.start}
-          data-edit-entry={entry?.id}
-          data-edit-date={localDate}
-          data-edit-scope="sessions"
-          disabled={handlers.isMutating}
-          aria-haspopup="dialog"
-          onClick={(event) => {
-            if (entry)
-              handlers.onEditEntry(event.currentTarget, entry, { hideNoteUntilRevealed: true });
-            else if (original?.kind === "active")
-              handlers.onCorrectCaptured(event.currentTarget, {
-                originLabel: `Captured ${label}`,
-                suggestedLabel: label,
-                anchorStart: original.start,
-                anchorEnd: original.end,
-                sourceAnchors: toMinimalSourceAnchors(original.sources),
-                projectId: original.projectId ?? null,
-                categoryId: original.categoryId ?? null,
-              });
-          }}
+          onClick={() =>
+            onInspect({ localDate, selectionKey, continuationGroupId: item.continuationGroupId })
+          }
         >
-          Edit
+          Inspect
         </button>
-      )}
-      <button
-        type="button"
-        onClick={() =>
-          onInspect({ localDate, selectionKey, continuationGroupId: item.continuationGroupId })
-        }
-      >
-        Inspect
-      </button>
+      </div>
+    </div>
+  );
+}
+
+function QuickSwitches({ entry, originals, props }: {
+  readonly entry: Extract<CollapsedMemberItem, { kind: "flicker-group" }>;
+  readonly originals: ReadonlyMap<string, EditedTimelineSpanV1>;
+  readonly props: SharedProps;
+}) {
+  const [open, setOpen] = useState(false);
+  const page = useEvidencePage(entry.members.length, 8);
+  const labels = entry.distinctLabels.slice(0, 3);
+  const extra = entry.distinctLabels.length - labels.length;
+  const date = entry.members[0]?.localDate;
+  if (!date) return null;
+  return (
+    <div className={css.flickerGroup} data-testid="session-flicker-group">
+      <div className={css.flickerRow}>
+        <div className={css.switchSummary}>
+          <strong>{entry.members.length} quick switches (&lt;1s each)</strong>
+          <span>{labels.join(", ")}{extra > 0 && ` +${extra} more`}</span>
+          <span>{time(entry.start, props.zone, date, true)} – {time(entry.end, props.zone, date, true)}</span>
+        </div>
+        <span className={css.captureDuration}>{captureDuration(entry.totalDurationMs)}</span>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide switches" : `Show ${entry.members.length}`}
+        </button>
+      </div>
+      {open && <>
+        <EvidencePager label="Switch" state={page} />
+        {entry.members.slice(page.first, page.end).map((item) => (
+          <MemberRow key={`${item.selectionKey}:${item.span.start}`} item={item} originals={originals} props={props} />
+        ))}
+      </>}
     </div>
   );
 }
 
 function Members({ members, props }: { members: readonly ReviewMember[]; props: SharedProps }) {
-  const [offset, setOffset] = useState(0);
-  const [expandedFlickers, setExpandedFlickers] = useState<ReadonlySet<string>>(() => new Set());
   const { spans } = props;
   const originals = useMemo(
     () => new Map(spans.map((span) => [getTimelineSpanSelectionKey(span), span])),
@@ -163,16 +210,7 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
   const visible = useMemo(() => members.filter((item) => !isWatcherSeam(item.span)), [members]);
   const items = useMemo(() => collapseSubSecondFlickers(visible), [visible]);
   const seams = members.length - visible.length;
-  const first = Math.min(offset, Math.floor(Math.max(0, items.length - 1) / pageSize) * pageSize);
-
-  const toggleFlicker = (key: string) => {
-    setExpandedFlickers((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  const page = useEvidencePage(items.length, 16);
 
   return (
     <div className={css.details} role="region" aria-label="Interval details">
@@ -182,80 +220,13 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
           for raw evidence.
         </p>
       )}
-      {items.length > pageSize && (
-        <div className={css.pagination}>
-          <span aria-live="polite">
-            {first + 1}–{Math.min(items.length, first + pageSize)} of {items.length}
-          </span>
-          <button
-            type="button"
-            aria-disabled={!first}
-            onClick={() => {
-              if (first) setOffset(first - pageSize);
-            }}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            aria-disabled={first + pageSize >= items.length}
-            onClick={() => {
-              if (first + pageSize < items.length) setOffset(first + pageSize);
-            }}
-          >
-            Next
-          </button>
-        </div>
-      )}
-      {items.slice(first, first + pageSize).map((entry) => {
-        if (entry.kind === "single") {
-          const item = entry.member;
-          return (
-            <MemberRow
-              key={`${item.selectionKey}:${item.span.start}`}
-              item={item}
-              originals={originals}
-              props={props}
-            />
-          );
-        }
-        const isFlickerOpen = expandedFlickers.has(entry.key);
-        const topLabels = entry.distinctLabels.slice(0, 3);
-        const extraLabels = entry.distinctLabels.length - topLabels.length;
-        return (
-          <div className={css.flickerGroup} key={entry.key} data-testid="session-flicker-group">
-            <div className={css.flickerRow}>
-              <span className={css.memberLabel}>
-                <strong>{String(entry.members.length)} quick switches (&lt;1s each)</strong>
-                <small>
-                  {topLabels.join(", ")}
-                  {extraLabels > 0 ? ` +${String(extraLabels)} more` : ""} ·{" "}
-                  {formatDurationMs(entry.totalDurationMs)}
-                </small>
-              </span>
-              <button
-                type="button"
-                aria-expanded={isFlickerOpen}
-                onClick={() => toggleFlicker(entry.key)}
-              >
-                {isFlickerOpen ? "Hide switches" : `Show ${String(entry.members.length)}`}
-              </button>
-            </div>
-            {isFlickerOpen && (
-              <div className={css.flickerChildren}>
-                {entry.members.map((child) => (
-                  <MemberRow
-                    key={`${child.selectionKey}:${child.span.start}`}
-                    item={child}
-                    originals={originals}
-                    props={props}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <EvidencePager label="Interval" state={page} />
+      {items.slice(page.first, page.end).map((entry) => entry.kind === "single" ? (
+        <MemberRow key={`${entry.member.selectionKey}:${entry.member.span.start}`}
+          item={entry.member} originals={originals} props={props} />
+      ) : (
+        <QuickSwitches key={entry.key} entry={entry} originals={originals} props={props} />
+      ))}
     </div>
   );
 }

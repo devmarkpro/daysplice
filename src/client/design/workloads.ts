@@ -8,6 +8,7 @@ export const workloads = [
   { id: "fragmented", name: "Fragmented day", detail: "3,000 captures with one-millisecond gaps." },
   { id: "dense", name: "Dense day", detail: "10,000 short captures across a single day." },
   { id: "session", name: "Long session", detail: "480 captures within 32 minutes." },
+  { id: "switches", name: "Quick switches", detail: "480 quarter-second captures in two minutes." },
   { id: "unassigned", name: "No assignments", detail: "Compare tools without sample rules." },
   { id: "week", name: "Irregular week", detail: "Early starts, evening work, idle and missing coverage." },
   { id: "catalog", name: "Large catalog", detail: "200 additional projects with similar names." },
@@ -78,6 +79,7 @@ function workloadShape(id: Workload) {
   switch (id) {
     case "dense": return { count: 10_000, step: 3000, gap: 0 };
     case "fragmented": return { count: 3000, step: 8000, gap: 1 };
+    case "switches": return { count: 480, step: 250, gap: 0 };
     case "session": return { count: 480, step: 4000, gap: 0 };
     case "unassigned": return { count: 48, step: 5 * minute, gap: 0 };
     default: return { count: 3, step: 30 * minute, gap: 0 };

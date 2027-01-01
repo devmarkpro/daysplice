@@ -43,6 +43,7 @@ Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173
 In development, `/design/controls` previews the shared Daybreak controls with your saved appearance.
 The gallery works with the client alone (`npm run dev:client`) and makes no service requests.
 Try [a fragmented day](http://127.0.0.1:5173/design/controls?sample=fragmented) to inspect 3,000 invented captures, then open Week or Reports with the same data.
+Open [Quick switches](http://127.0.0.1:5173/design/controls?sample=switches) to inspect 480 quarter-second captures, eight at a time.
 Reload to reset the edits, or choose the example name to return to the gallery.
 
 ## Review your time

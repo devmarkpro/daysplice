@@ -266,6 +266,7 @@
   --ds-small-icon: 15px;
   --ds-masthead-height: 68px;
   --ds-phone-nav-target: 48px;
+  --ds-touch-target: 44px;
   --ds-inspection-width: 620px;
   --ds-phone-nav-space: calc(var(--ds-phone-nav-target) + var(--ds-space-5) + env(safe-area-inset-bottom));
   --ds-coverage-size: 68px;
