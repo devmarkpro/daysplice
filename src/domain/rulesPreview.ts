@@ -27,6 +27,7 @@ import {
   getLocalDayStartMs,
   isValidIsoDate,
 } from "./timeZone.ts";
+import { compareLexicographically } from "./isoInstant.ts";
 import { getLocalWeekRange } from "./weeklyTimeline.ts";
 
 export const MAX_RULES_PREVIEW_RANGE_DAYS = 14;
@@ -235,5 +236,5 @@ export function listLocalDatesWithActivity(
       date = addCalendarDays(date, 1);
     }
   }
-  return [...dates].sort();
+  return [...dates].sort(compareLexicographically);
 }
