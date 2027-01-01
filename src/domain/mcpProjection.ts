@@ -26,6 +26,8 @@ import type {
   ReportProjectRow,
   ReportSourceInterval,
 } from "./reports.ts";
+import { parseIsoInstantMs } from "./isoInstant.ts";
+import type { CapturedWorkBlock, WorkBlockFieldMode } from "./workBlocks.ts";
 
 export interface McpRedactionPolicy {
   readonly allowTitles: boolean;
@@ -119,6 +121,7 @@ export interface ProjectedMcpActiveSpan {
   readonly categoryRuleId?: string | null;
   readonly assignmentExplanation?: RedactedSpanAssignmentExplanation;
   readonly fieldOverrideIds?: readonly string[];
+  readonly workBlockId?: string;
 }
 
 export interface ProjectedMcpIdleSpan {
@@ -218,16 +221,37 @@ export interface ProjectedMcpRule {
   readonly updatedAt: string;
 }
 
+export interface ProjectedMcpWorkBlock {
+  readonly id: string;
+  readonly deviceId: string;
+  readonly basis: "captured-evidence";
+  readonly label: string;
+  readonly note: string | null;
+  readonly noteRedacted: boolean;
+  readonly start: string;
+  readonly end: string;
+  readonly activeMs: number;
+  readonly projectMode: WorkBlockFieldMode;
+  readonly projectId: string | null;
+  readonly categoryMode: WorkBlockFieldMode;
+  readonly categoryId: string | null;
+  readonly hidden: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface ProjectedMcpEditedTimeline {
   readonly spans: readonly ProjectedMcpEditedSpan[];
   readonly entries: readonly ProjectedMcpSavedEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
   readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly blocks: readonly ProjectedMcpWorkBlock[];
   readonly resultBounds: {
     readonly spans: McpResultBounds;
     readonly entries: McpResultBounds;
     readonly hiddenSpans: McpResultBounds;
     readonly fieldOverrides: McpResultBounds;
+    readonly blocks: McpResultBounds;
   };
 }
 
@@ -396,6 +420,7 @@ function projectObservedSpan(
           }
         : {}),
       ...(span.fieldOverrideIds !== undefined ? { fieldOverrideIds: span.fieldOverrideIds } : {}),
+      ...(span.workBlockId !== undefined ? { workBlockId: span.workBlockId } : {}),
     };
   }
 
@@ -501,12 +526,52 @@ function projectSavedEntry(
   };
 }
 
+function projectWorkBlock(
+  block: CapturedWorkBlock,
+  spans: readonly EditedTimelineSpan[],
+  policy: McpRedactionPolicy,
+): ProjectedMcpWorkBlock {
+  const startMs = parseIsoInstantMs(block.start);
+  const endMs = parseIsoInstantMs(block.end);
+  let activeMs = 0;
+  for (const span of spans) {
+    if (span.kind !== "active") {
+      continue;
+    }
+    const overlap =
+      Math.min(parseIsoInstantMs(span.end), endMs) -
+      Math.max(parseIsoInstantMs(span.start), startMs);
+    if (overlap > 0) {
+      activeMs += overlap;
+    }
+  }
+  return {
+    id: block.id,
+    deviceId: block.deviceId,
+    basis: "captured-evidence",
+    label: block.label,
+    note: policy.allowNotes ? block.note : null,
+    noteRedacted: !policy.allowNotes,
+    start: block.start,
+    end: block.end,
+    activeMs,
+    projectMode: block.projectMode,
+    projectId: block.projectId,
+    categoryMode: block.categoryMode,
+    categoryId: block.categoryId,
+    hidden: block.hidden,
+    createdAt: block.createdAt,
+    updatedAt: block.updatedAt,
+  };
+}
+
 export function projectMcpEditedTimeline(
   input: {
     readonly spans: readonly EditedTimelineSpan[];
     readonly entries: readonly SavedTimelineEntry[];
     readonly hiddenSpans: readonly HiddenTimelineSpan[];
     readonly fieldOverrides: readonly SpanFieldOverride[];
+    readonly workBlocks?: readonly CapturedWorkBlock[];
   },
   options: {
     readonly policy: McpRedactionPolicy;
@@ -519,6 +584,7 @@ export function projectMcpEditedTimeline(
   const slicedEntries = sliceWithMcpBounds(input.entries, options.offset, options.limit);
   const slicedHidden = sliceWithMcpBounds(input.hiddenSpans, options.offset, options.limit);
   const slicedOverrides = sliceWithMcpBounds(input.fieldOverrides, options.offset, options.limit);
+  const slicedBlocks = sliceWithMcpBounds(input.workBlocks ?? [], options.offset, options.limit);
 
   const spans: ProjectedMcpEditedSpan[] = slicedSpans.items.map((span) => {
     if (span.kind === "manual-entry") {
@@ -535,11 +601,13 @@ export function projectMcpEditedTimeline(
     entries: slicedEntries.items.map((entry) => projectSavedEntry(entry, options.policy)),
     hiddenSpans: slicedHidden.items,
     fieldOverrides: slicedOverrides.items,
+    blocks: slicedBlocks.items.map((block) => projectWorkBlock(block, input.spans, options.policy)),
     resultBounds: {
       spans: slicedSpans.bounds,
       entries: slicedEntries.bounds,
       hiddenSpans: slicedHidden.bounds,
       fieldOverrides: slicedOverrides.bounds,
+      blocks: slicedBlocks.bounds,
     },
   };
 }

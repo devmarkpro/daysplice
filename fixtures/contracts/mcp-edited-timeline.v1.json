@@ -116,6 +116,26 @@
         "updatedAt": "2026-03-09T14:05:00.000Z"
       }
     ],
+    "blocks": [
+      {
+        "id": "blk-code-1",
+        "deviceId": "work-laptop",
+        "basis": "captured-evidence",
+        "label": "Morning build",
+        "note": null,
+        "noteRedacted": true,
+        "start": "2026-03-09T13:00:00.000Z",
+        "end": "2026-03-09T13:45:00.000Z",
+        "activeMs": 2700000,
+        "projectMode": "manual",
+        "projectId": "proj-atlas",
+        "categoryMode": "manual",
+        "categoryId": "cat-dev",
+        "hidden": false,
+        "createdAt": "2026-03-09T14:05:00.000Z",
+        "updatedAt": "2026-03-09T14:05:00.000Z"
+      }
+    ],
     "hiddenSpans": [],
     "fieldOverrides": []
   },
@@ -128,6 +148,13 @@
       "truncated": false
     },
     "entries": {
+      "totalCount": 1,
+      "returnedCount": 1,
+      "offset": 0,
+      "limit": 100,
+      "truncated": false
+    },
+    "blocks": {
       "totalCount": 1,
       "returnedCount": 1,
       "offset": 0,
@@ -172,7 +199,9 @@
       "edited.spans[].sources[].url",
       "edited.spans[].assignmentExplanation",
       "edited.entries[].label",
-      "edited.entries[].note"
+      "edited.entries[].note",
+      "edited.blocks[].label",
+      "edited.blocks[].note"
     ]
   }
 }

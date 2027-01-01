@@ -189,6 +189,9 @@ If the item saves but the next read fails, **Retry refresh** reloads the timelin
 Rename, recolor, archive and restore items in **Projects & categories**.
 Archived items stay on existing entries but aren't offered for new assignments.
 Assigning a field directly on a captured span changes only Edited and doesn't create a fixed entry.
+**Captured Work Blocks** group a stretch of captured activity into a stable edited session (with optional custom label, collapsed private note, Project/Category inheritance or override, resize/snap, split, merge across idle breaks, and active-only hiding) without replacing underlying app and website attribution or turning idle breaks or 1ms watcher seams into active time.
+Inline batch assignment on a suggested Day Session pins it as an unlabeled Work Block; **Edit session** / **Edit block** opens the unified modal (`WorkBlockEditor`) with private notes hidden behind **Show private note** / **Add private note**, explicit exception-replacement and deletion previews, and a **Convert to claimed entry** warning showing the exact active-time delta and tools that would become Unattributed.
+In Week Overview, a half-hour drawer lists touching Work Blocks with their full bounds (**Edit whole block**) and offers **Create Work Block** for unclaimed active runs; in Day Intervals, contiguous multi-select exposes **Group as Work Block** while scattered selections explain batch-classification only.
 View, date and report range belong in the path, with `/demo` identifying the synthetic workspace.
 Changing the view, date or device creates a history entry.
 Project, category and basis stay in the query and update the current visit, as do jumps to sections within Reports.

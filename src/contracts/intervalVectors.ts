@@ -185,6 +185,7 @@ export const activeTimelineSpanV1Schema = z
     categoryRuleId: z.string().min(1).max(128).nullable().optional(),
     assignmentExplanation: spanAssignmentExplanationV1Schema.optional(),
     fieldOverrideIds: z.array(z.string().min(1).max(128)).optional(),
+    workBlockId: z.string().min(1).max(128).optional(),
   })
   .superRefine((span, ctx) => {
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);

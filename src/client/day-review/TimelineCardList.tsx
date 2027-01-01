@@ -15,7 +15,10 @@ import type {
   ActiveTimelineSpanV1,
   AnchorSourceStatusV1,
   BatchAssignEntryUpdateRequestV1,
+  BatchAssignPinWorkBlockV1,
   BatchAssignRangeRequestV1,
+  BatchAssignUpdateWorkBlockV1,
+  CapturedWorkBlockV1,
   CategoryV1,
   EditedTimelineSpanV1,
   FieldOverrideActionV1,
@@ -25,10 +28,12 @@ import type {
   SavedTimelineEntryV1,
   SourceAnchorV1,
   UnknownTimelineSpanV1,
+  UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
 import {
   canMergeSavedEntry,
   canSplitSavedEntry,
+  checkSelectionContiguityForWorkBlock,
   computeGestureDestinationSlotIndex,
   DEFAULT_GESTURE_SNAP_MS,
   EMPTY_ORGANIZATION_FILTER,
@@ -50,6 +55,8 @@ import {
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
 import { BatchAssignControls } from "./BatchAssignControls.tsx";
+import batchCss from "./BatchAssignControls.module.css";
+import type { WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationColorStyle } from "./organizationColors.ts";
@@ -125,8 +132,20 @@ export interface TimelineCardEditHandlers {
   readonly onBatchAssign: (params: {
     readonly ranges: readonly BatchAssignRangeRequestV1[];
     readonly entryUpdates?: readonly BatchAssignEntryUpdateRequestV1[];
+    readonly pinWorkBlock?: BatchAssignPinWorkBlockV1;
+    readonly updateWorkBlock?: BatchAssignUpdateWorkBlockV1;
     readonly successMessage?: string;
   }) => void;
+  readonly onOpenWorkBlockEditor?: (
+    trigger: HTMLButtonElement,
+    target: WorkBlockEditorTarget,
+  ) => void;
+  readonly onUpdateWorkBlock?: (
+    blockId: string,
+    request: Omit<UpdateWorkBlockRequestV1, "expectedRevision">,
+    successMessage?: string,
+  ) => void;
+  readonly onRepairCorrections?: (correctionIds: readonly string[]) => void;
   readonly onCommitGesture: (
     target: TimelineGestureTarget,
     preview: TimelineGesturePreview,
@@ -136,6 +155,7 @@ export interface TimelineCardEditHandlers {
 export interface TimelineCardListProps {
   readonly deviceId: string;
   readonly spans: readonly EditedTimelineSpanV1[];
+  readonly workBlocks?: readonly CapturedWorkBlockV1[];
   readonly reportingTimeZone: string;
   readonly rangeStartIso: string;
   readonly rangeEndIso: string;
@@ -1757,6 +1777,9 @@ function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
   useLayoutEffect(() => { latest.current = handlers; }, [handlers]);
   const savedEntries = handlers?.savedEntries;
   const isMutating = handlers?.isMutating;
+  const hasOpenWorkBlockEditor = handlers?.onOpenWorkBlockEditor !== undefined;
+  const hasUpdateWorkBlock = handlers?.onUpdateWorkBlock !== undefined;
+  const hasRepairCorrections = handlers?.onRepairCorrections !== undefined;
   return useMemo<TimelineCardEditHandlers | undefined>(() => {
     if (savedEntries === undefined || isMutating === undefined) return undefined;
     return {
@@ -1773,19 +1796,38 @@ function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
       onUpdateEntryOrganization: (...args) => latest.current?.onUpdateEntryOrganization(...args),
       onSetSpanFieldOverride: (...args) => latest.current?.onSetSpanFieldOverride(...args),
       onBatchAssign: (...args) => latest.current?.onBatchAssign(...args),
+      ...(hasOpenWorkBlockEditor
+        ? {
+            onOpenWorkBlockEditor: (trigger, target) =>
+              latest.current?.onOpenWorkBlockEditor?.(trigger, target),
+          }
+        : {}),
+      ...(hasUpdateWorkBlock
+        ? {
+            onUpdateWorkBlock: (blockId, request, msg) =>
+              latest.current?.onUpdateWorkBlock?.(blockId, request, msg),
+          }
+        : {}),
+      ...(hasRepairCorrections
+        ? {
+            onRepairCorrections: (ids) => latest.current?.onRepairCorrections?.(ids),
+          }
+        : {}),
       onCommitGesture: (...args) => latest.current?.onCommitGesture(...args),
     };
-  }, [isMutating, savedEntries]);
+  }, [isMutating, savedEntries, hasOpenWorkBlockEditor, hasUpdateWorkBlock, hasRepairCorrections]);
 }
 
 const noEntries: readonly SavedTimelineEntryV1[] = [];
 const noProjects: readonly ProjectV1[] = [];
 const noCategories: readonly CategoryV1[] = [];
+const noWorkBlocks: readonly CapturedWorkBlockV1[] = [];
 const ignoreGesture = () => undefined;
 
 export function TimelineCardList({
   deviceId,
   spans,
+  workBlocks = noWorkBlocks,
   reportingTimeZone,
   rangeStartIso,
   rangeEndIso,
@@ -1972,6 +2014,28 @@ export function TimelineCardList({
       ? `1 selected interval (${reviewLabel(firstSelectedSpan)})`
       : `${String(selectedBatchSpans.length)} selected intervals`;
 
+  const groupContiguity = useMemo(
+    () =>
+      selectedBatchSpans.length > 0 && editHandlers?.onOpenWorkBlockEditor !== undefined
+        ? checkSelectionContiguityForWorkBlock({
+            selectedSpans: selectedBatchSpans,
+            allDaySpans: spans,
+            existingWorkBlocks: workBlocks,
+            deviceId,
+          })
+        : null,
+    [selectedBatchSpans, editHandlers, spans, workBlocks, deviceId],
+  );
+
+  const groupAsBlockNote =
+    groupContiguity !== null && !groupContiguity.canGroup
+      ? groupContiguity.reason === "scattered"
+        ? `Scattered selection (${String(groupContiguity.unselectedActiveCount)} unselected active ${groupContiguity.unselectedActiveCount === 1 ? "capture" : "captures"} in between): batch-assign works as-is; select contiguous captures to group as a Work Block.`
+        : groupContiguity.reason === "overlaps-existing-block"
+          ? "Selection overlaps an existing Work Block; use batch assign here or edit the block from Sessions."
+          : undefined
+      : undefined;
+
   return (
     <div
       ref={viewportRef}
@@ -1996,6 +2060,29 @@ export function TimelineCardList({
           includedEntryIds={includedBatchEntryIds}
           selectedRowCount={selectedBatchSpans.length}
           testId="intervals-batch-assign-bar"
+          {...(groupAsBlockNote !== undefined ? { extraNote: groupAsBlockNote } : {})}
+          {...(groupContiguity?.canGroup === true &&
+          editHandlers.onOpenWorkBlockEditor !== undefined
+            ? {
+                extraActions: (
+                  <button
+                    type="button"
+                    className={batchCss.secondaryButton}
+                    disabled={editHandlers.isMutating}
+                    onClick={(event) =>
+                      editHandlers.onOpenWorkBlockEditor?.(event.currentTarget, {
+                        mode: "create",
+                        originLabel: `From ${batchScopeLabel}`,
+                        startIso: groupContiguity.start,
+                        endIso: groupContiguity.end,
+                      })
+                    }
+                  >
+                    Group as Work Block
+                  </button>
+                ),
+              }
+            : {})}
           onApply={(submission) => editHandlers.onBatchAssign(submission)}
           onClearSelection={() => {
             setSelectedBatchKeys(new Set());

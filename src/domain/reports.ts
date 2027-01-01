@@ -9,6 +9,7 @@ import {
   type TimelineOrganizationFilter,
 } from "./organization.ts";
 import type { ReconstructedObservedTimeline } from "./reconstruct.ts";
+import type { CapturedWorkBlock } from "./workBlocks.ts";
 import {
   addCalendarDays,
   formatLocalDateInTimeZone,
@@ -121,6 +122,7 @@ export interface ReportSourceInterval {
   readonly viaApp: string | null;
   readonly projectId: string | null;
   readonly categoryId: string | null;
+  readonly workBlockLabel?: string | undefined;
 }
 
 export interface ReportCoverageSpan {
@@ -444,6 +446,7 @@ export function computeActivityReport(input: {
   readonly projects: readonly Project[];
   readonly categories: readonly Category[];
   readonly filter: TimelineOrganizationFilter;
+  readonly workBlocks?: readonly CapturedWorkBlock[];
 }): ActivityReport {
   const rangeStartMs = parseIsoInstantMs(input.rangeStart);
   const rangeEndMs = parseIsoInstantMs(input.rangeEnd);
@@ -453,6 +456,15 @@ export function computeActivityReport(input: {
 
   const projectById = new Map<string, Project>(input.projects.map((item) => [item.id, item]));
   const categoryById = new Map<string, Category>(input.categories.map((item) => [item.id, item]));
+  const workBlockLabelById = new Map<string, string>();
+  if (input.basis === "edited" && input.workBlocks !== undefined) {
+    for (const block of input.workBlocks) {
+      const trimmed = block.label.trim();
+      if (trimmed.length > 0) {
+        workBlockLabelById.set(block.id, trimmed);
+      }
+    }
+  }
 
   const dayBuckets = buildLocalDayBuckets(rangeStartMs, rangeEndMs, input.reportingTimeZone);
 
@@ -638,6 +650,11 @@ export function computeActivityReport(input: {
             ? "Unattributed"
             : attribution.label;
 
+      const workBlockLabel =
+        span.kind === "active" && span.workBlockId !== undefined
+          ? workBlockLabelById.get(span.workBlockId)
+          : undefined;
+
       intervals.push({
         id: `${bucket.localDate}:${selectionKey}`,
         selectionKey,
@@ -653,6 +670,7 @@ export function computeActivityReport(input: {
         viaApp: attribution.viaApp,
         projectId,
         categoryId,
+        ...(workBlockLabel !== undefined ? { workBlockLabel } : {}),
       });
     }
   }

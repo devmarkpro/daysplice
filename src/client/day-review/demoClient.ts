@@ -1,6 +1,11 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import {
+  batchAssignRequestV1Schema,
   CONTRACT_VERSION,
+  convertWorkBlockToEntryRequestV1Schema,
+  createWorkBlockRequestV1Schema,
+  deleteWorkBlockRequestV1Schema,
+  mergeWorkBlocksRequestV1Schema,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
@@ -8,7 +13,10 @@ import {
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
   parseRollupSummaryResponseV1,
+  repairCorrectionsToWorkBlocksRequestV1Schema,
   rollupSummaryHttpQueryV1Schema,
+  splitWorkBlockRequestV1Schema,
+  updateWorkBlockRequestV1Schema,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
   parseRulesResponseV1,
@@ -18,10 +26,13 @@ import {
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
   type BatchAssignRequestV1,
+  type ConvertWorkBlockToEntryRequestV1,
   type CorrectCapturedSpanRequestV1,
   type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
   type CreateProjectRequestV1,
+  type CreateWorkBlockRequestV1,
+  type DeleteWorkBlockRequestV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
   type DiscoveredDeviceV1,
@@ -31,8 +42,10 @@ import {
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
+  type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
   type PreviewRulesRequestV1,
+  type RepairCorrectionsToWorkBlocksRequestV1,
   type ReplaceRulesRequestV1,
   type ReportSummaryResponseV1,
   type RollupResponseQueryV1,
@@ -44,20 +57,26 @@ import {
   type RulesResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
+  type SplitWorkBlockRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiSessionResponseV1,
   type UpdateCategoryRequestV1,
   type UpdateManualEntryRequestV1,
   type UpdateProjectRequestV1,
+  type UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
 import {
   assembleLongRangeRollup,
   checkMergeCompatibility,
+  checkWorkBlockMergeEligibility,
   compareLexicographically,
   computeActivityReport,
+  computeEvidenceFingerprintForRange,
   createDefaultGlobalCategories,
   extractDailyRollupFactsFromChunk,
+  findConflictingWorkBlocks,
+  findRepairableLegacyCorrections,
   formatLocalDateInTimeZone,
   getLocalCustomRange,
   getLocalMonthRange,
@@ -78,7 +97,9 @@ import {
   sortCatalogItems,
   validateAssignmentRuleset,
   validateSplitEntry,
+  validateSplitWorkBlock,
   type AssignmentRule,
+  type CapturedWorkBlock,
   type Category,
   type DailyRollupFacts,
   type HiddenTimelineSpan,
@@ -205,6 +226,7 @@ interface DemoSnapshot {
   readonly projects: readonly Project[];
   readonly categories: readonly Category[];
   readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly workBlocks: readonly CapturedWorkBlock[];
   readonly rules: readonly AssignmentRule[];
 }
 
@@ -243,6 +265,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
   ];
   let categories: Category[] = createDefaultGlobalCategories(DEMO_NOW_ISO);
   let fieldOverrides: SpanFieldOverride[] = [];
+  let workBlocks: CapturedWorkBlock[] = [];
   const sampleAssignments = [
     ["Code Studio", "cat-development", "proj-atlas"],
     ["Terminal", "cat-development", "proj-atlas"],
@@ -307,12 +330,14 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     const deviceEntries = entries.filter((item) => item.deviceId === device.deviceId);
     const deviceHidden = hiddenSpans.filter((item) => item.deviceId === device.deviceId);
     const deviceOverrides = fieldOverrides.filter((item) => item.deviceId === device.deviceId);
+    const deviceWorkBlocks = workBlocks.filter((item) => item.deviceId === device.deviceId);
     const edited = reconstructEditedTimeline({
       deviceId: device.deviceId,
       observed,
       entries: deviceEntries,
       hiddenSpans: deviceHidden,
       fieldOverrides: deviceOverrides,
+      workBlocks: deviceWorkBlocks,
     });
     const watcherState: ActivityReadStateV1 =
       device.watchers.window === "missing"
@@ -339,7 +364,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
   }
 
   const nextId = (
-    prefix: "demo-entry" | "demo-hidden" | "demo-proj" | "demo-cat" | "demo-ovr",
+    prefix: "demo-entry" | "demo-hidden" | "demo-proj" | "demo-cat" | "demo-ovr" | "demo-blk",
   ): string => {
     const id = `${prefix}-${String(nextIdCounter)}`;
     nextIdCounter += 1;
@@ -386,14 +411,17 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     readonly nextProjects?: Project[];
     readonly nextCategories?: Category[];
     readonly nextFieldOverrides?: SpanFieldOverride[];
+    readonly nextWorkBlocks?: CapturedWorkBlock[];
     readonly nextRules?: AssignmentRule[];
     readonly entry: SavedTimelineEntry | null;
     readonly hiddenSpan: HiddenTimelineSpan | null;
     readonly project?: Project | null;
     readonly category?: Category | null;
     readonly fieldOverride?: SpanFieldOverride | null;
+    readonly workBlock?: CapturedWorkBlock | null;
     readonly affectedEntryIds: readonly string[];
     readonly affectedHiddenSpanIds: readonly string[];
+    readonly affectedWorkBlockIds?: readonly string[];
     readonly pushUndo: boolean;
   }): EditMutationResponseV1 {
     if (params.pushUndo) {
@@ -403,6 +431,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         projects: [...projects],
         categories: [...categories],
         fieldOverrides: [...fieldOverrides],
+        workBlocks: [...workBlocks],
         rules: [...rules],
       });
     }
@@ -416,6 +445,9 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
     }
     if (params.nextFieldOverrides !== undefined) {
       fieldOverrides = params.nextFieldOverrides;
+    }
+    if (params.nextWorkBlocks !== undefined) {
+      workBlocks = params.nextWorkBlocks;
     }
     if (params.nextRules !== undefined) {
       rules = params.nextRules;
@@ -438,8 +470,12 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       ...(params.project !== undefined ? { project: params.project } : {}),
       ...(params.category !== undefined ? { category: params.category } : {}),
       ...(params.fieldOverride !== undefined ? { fieldOverride: params.fieldOverride } : {}),
+      ...(params.workBlock !== undefined ? { workBlock: params.workBlock } : {}),
       affectedEntryIds: [...params.affectedEntryIds],
       affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
+      ...(params.affectedWorkBlockIds !== undefined
+        ? { affectedWorkBlockIds: [...params.affectedWorkBlockIds] }
+        : {}),
       canUndo: undoStack.length > 0,
     });
   }
@@ -540,6 +576,77 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         expiresAt: "2026-03-10T18:00:00.000Z",
       }),
     );
+  }
+
+  function parseDemoRequest<T>(
+    schema: {
+      safeParse: (input: unknown) =>
+        | { readonly success: true; readonly data: T }
+        | { readonly success: false; readonly error: { readonly issues: readonly { readonly message?: string }[] } };
+    },
+    payload: unknown,
+    fallbackMessage: string,
+  ): T {
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) {
+      throw new DayspliceApiError(
+        parsed.error.issues[0]?.message ?? fallbackMessage,
+        400,
+        "invalid-request",
+      );
+    }
+    return parsed.data;
+  }
+
+  function clearDemoIntervalOverrides(
+    deviceId: string,
+    startIso: string,
+    endIso: string,
+    clear: { readonly project?: boolean | undefined; readonly category?: boolean | undefined } | undefined,
+    nowIso: string,
+    deviceOverrides: readonly SpanFieldOverride[],
+  ): SpanFieldOverride[] {
+    if (clear === undefined || (clear.project !== true && clear.category !== true)) {
+      return [...deviceOverrides];
+    }
+    const clearPlan = planSpanFieldOverrideMutation({
+      deviceId,
+      startIso,
+      endIso,
+      ...(clear.project === true ? { project: { mode: "automatic" as const } } : {}),
+      ...(clear.category === true ? { category: { mode: "automatic" as const } } : {}),
+      sourceAnchors: [],
+      existingDeviceOverrides: deviceOverrides,
+      nowIso,
+      createId: () => nextId("demo-ovr"),
+    });
+    const removedIds = new Set(clearPlan.removed.map((item) => item.id));
+    return [
+      ...deviceOverrides.filter((item) => !removedIds.has(item.id)),
+      ...clearPlan.upserted,
+    ];
+  }
+
+  function assertValidDemoWorkBlockModeIds(
+    projectMode: "inherit" | "manual",
+    projectId: string | null | undefined,
+    categoryMode: "inherit" | "manual",
+    categoryId: string | null | undefined,
+  ): void {
+    if (projectMode === "inherit" && projectId !== undefined && projectId !== null) {
+      throw new DayspliceApiError(
+        "projectId must be null when projectMode is inherit.",
+        400,
+        "invalid-request",
+      );
+    }
+    if (categoryMode === "inherit" && categoryId !== undefined && categoryId !== null) {
+      throw new DayspliceApiError(
+        "categoryId must be null when categoryMode is inherit.",
+        400,
+        "invalid-request",
+      );
+    }
   }
 
   function computeDemoTimeline(query: TimelineQueryV1) {
@@ -676,12 +783,22 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         )
         .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
+      const deviceWorkBlocks = workBlocks
+        .filter(
+          (block) =>
+            block.deviceId === device.deviceId &&
+            Date.parse(block.start) < rangeEndMs &&
+            Date.parse(block.end) > rangeStartMs,
+        )
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+
       const edited = reconstructEditedTimeline({
         deviceId: device.deviceId,
         observed: reconstructed,
         entries: deviceEntries,
         hiddenSpans: deviceHidden,
         fieldOverrides: deviceOverrides,
+        workBlocks: deviceWorkBlocks,
       });
 
       return parseEditedTimelineResponseV1({
@@ -713,6 +830,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           entries: deviceEntries,
           hiddenSpans: deviceHidden,
           fieldOverrides: deviceOverrides,
+          workBlocks: deviceWorkBlocks,
         },
       });
     },
@@ -742,12 +860,14 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       const deviceEntries = entries.filter((item) => item.deviceId === device.deviceId);
       const deviceHidden = hiddenSpans.filter((item) => item.deviceId === device.deviceId);
       const deviceOverrides = fieldOverrides.filter((item) => item.deviceId === device.deviceId);
+      const deviceWorkBlocks = workBlocks.filter((item) => item.deviceId === device.deviceId);
       const edited = reconstructEditedTimeline({
         deviceId: device.deviceId,
         observed: reconstructed,
         entries: deviceEntries,
         hiddenSpans: deviceHidden,
         fieldOverrides: deviceOverrides,
+        workBlocks: deviceWorkBlocks,
       });
 
       const sortedProjects = sortCatalogItems(projects);
@@ -767,6 +887,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           projectId: query.projectId ?? null,
           categoryId: query.categoryId ?? null,
         },
+        workBlocks: deviceWorkBlocks,
       });
 
       return parseReportSummaryResponseV1({
@@ -1242,6 +1363,38 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           (item) => item.id === request.hiddenSpanId && item.deviceId === request.deviceId,
         );
         if (hidden === undefined) {
+          if (request.entryId === undefined) {
+            const hiddenBlock = workBlocks.find(
+              (item) =>
+                item.id === request.hiddenSpanId &&
+                item.deviceId === request.deviceId &&
+                item.hidden,
+            );
+            if (hiddenBlock !== undefined) {
+              const nowIso = nextDemoNowIso();
+              const updatedBlock: CapturedWorkBlock = {
+                ...hiddenBlock,
+                hidden: false,
+                updatedAt: nowIso,
+              };
+              return recordDemoCommit({
+                operation: "restore-span",
+                deviceId: request.deviceId,
+                nextEntries: entries,
+                nextHidden: hiddenSpans,
+                nextWorkBlocks: workBlocks.map((item) =>
+                  item.id === updatedBlock.id ? updatedBlock : item,
+                ),
+                entry: null,
+                hiddenSpan: null,
+                workBlock: updatedBlock,
+                affectedEntryIds: [],
+                affectedHiddenSpanIds: [],
+                affectedWorkBlockIds: [updatedBlock.id],
+                pushUndo: true,
+              });
+            }
+          }
           throw new DayspliceApiError("Hidden span was not found for this device.", 404, "not-found");
         }
       }
@@ -1511,12 +1664,24 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       });
     },
 
-    async batchAssign(request: BatchAssignRequestV1): Promise<EditMutationResponseV1> {
+    async batchAssign(rawRequest: BatchAssignRequestV1): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        batchAssignRequestV1Schema,
+        rawRequest,
+        "Invalid batch assignment payload.",
+      );
       assertExpectedRevision(request.expectedRevision);
       const entryUpdates = request.entryUpdates ?? [];
-      if (request.ranges.length === 0 && entryUpdates.length === 0) {
+      const pinSpec = request.pinWorkBlock;
+      const updateBlockSpec = request.updateWorkBlock;
+      if (
+        request.ranges.length === 0 &&
+        entryUpdates.length === 0 &&
+        pinSpec === undefined &&
+        updateBlockSpec === undefined
+      ) {
         throw new DayspliceApiError(
-          "Batch assignment requires at least one range or entry update.",
+          "Batch assignment requires at least one range, entry update, or pinned Work Block.",
           400,
           "invalid-request",
         );
@@ -1606,10 +1771,114 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
       }
 
       const nowIso = nextDemoNowIso();
+
+      let pinnedBlock: CapturedWorkBlock | null = null;
+      if (pinSpec !== undefined) {
+        const pinStart = toUtcIso(pinSpec.start);
+        const pinEnd = toUtcIso(pinSpec.end);
+        if (Date.parse(pinEnd) <= Date.parse(pinStart)) {
+          throw new DayspliceApiError("Work Block end must be after start.", 400, "invalid-request");
+        }
+        const conflicts = findConflictingWorkBlocks(workBlocks, request.deviceId, pinStart, pinEnd);
+        if (conflicts.length > 0) {
+          throw new DayspliceApiError(
+            "Pinned Work Block overlaps an existing Work Block.",
+            409,
+            "entry-conflict",
+            conflicts.map((b) => ({
+              entryId: b.id,
+              label: b.label.trim().length > 0 ? b.label.trim() : "Work Block",
+              start: b.start,
+              end: b.end,
+            })),
+          );
+        }
+        const projectMode = pinSpec.projectMode ?? "inherit";
+        const categoryMode = pinSpec.categoryMode ?? "inherit";
+        if (projectMode === "manual") assertValidDemoProjectId(pinSpec.projectId ?? null);
+        if (categoryMode === "manual") assertValidDemoCategoryId(pinSpec.categoryId ?? null);
+        pinnedBlock = {
+          id: nextId("demo-blk"),
+          deviceId: request.deviceId,
+          label: (pinSpec.label ?? "").trim(),
+          note: "",
+          start: pinStart,
+          end: pinEnd,
+          projectMode,
+          projectId: projectMode === "manual" ? (pinSpec.projectId ?? null) : null,
+          categoryMode,
+          categoryId: categoryMode === "manual" ? (pinSpec.categoryId ?? null) : null,
+          hidden: false,
+          evidenceFingerprint: pinSpec.evidenceFingerprint ?? null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+      }
+
+      let updatedBlock: CapturedWorkBlock | null = null;
+      if (updateBlockSpec !== undefined) {
+        const existingBlock = workBlocks.find(
+          (item) => item.id === updateBlockSpec.blockId && item.deviceId === request.deviceId,
+        );
+        if (existingBlock === undefined) {
+          throw new DayspliceApiError("Work Block was not found on this device.", 404, "not-found");
+        }
+        const nextProjectMode = updateBlockSpec.projectMode ?? existingBlock.projectMode;
+        const nextCategoryMode = updateBlockSpec.categoryMode ?? existingBlock.categoryMode;
+        assertValidDemoWorkBlockModeIds(
+          nextProjectMode,
+          updateBlockSpec.projectId,
+          nextCategoryMode,
+          updateBlockSpec.categoryId,
+        );
+        const rawProjectId =
+          updateBlockSpec.projectId !== undefined
+            ? updateBlockSpec.projectId
+            : existingBlock.projectId;
+        const rawCategoryId =
+          updateBlockSpec.categoryId !== undefined
+            ? updateBlockSpec.categoryId
+            : existingBlock.categoryId;
+        if (nextProjectMode === "manual") assertValidDemoProjectId(rawProjectId);
+        if (nextCategoryMode === "manual") assertValidDemoCategoryId(rawCategoryId);
+        updatedBlock = {
+          ...existingBlock,
+          projectMode: nextProjectMode,
+          projectId: nextProjectMode === "manual" ? rawProjectId : null,
+          categoryMode: nextCategoryMode,
+          categoryId: nextCategoryMode === "manual" ? rawCategoryId : null,
+          evidenceFingerprint:
+            updateBlockSpec.evidenceFingerprint !== undefined
+              ? updateBlockSpec.evidenceFingerprint
+              : existingBlock.evidenceFingerprint,
+          updatedAt: nowIso,
+        };
+      }
+
       let workingDeviceOverrides = fieldOverrides.filter(
         (item) => item.deviceId === request.deviceId,
       );
       let lastResultOverride: (typeof fieldOverrides)[number] | null = null;
+
+      if (pinnedBlock !== null) {
+        workingDeviceOverrides = clearDemoIntervalOverrides(
+          request.deviceId,
+          pinnedBlock.start,
+          pinnedBlock.end,
+          pinSpec?.clearIntervalOverrides,
+          nowIso,
+          workingDeviceOverrides,
+        );
+      } else if (updatedBlock !== null) {
+        workingDeviceOverrides = clearDemoIntervalOverrides(
+          request.deviceId,
+          updatedBlock.start,
+          updatedBlock.end,
+          updateBlockSpec?.clearIntervalOverrides,
+          nowIso,
+          workingDeviceOverrides,
+        );
+      }
 
       for (const range of normalizedRanges) {
         const plan = planSpanFieldOverrideMutation({
@@ -1668,17 +1937,565 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         return updated;
       });
 
+      const resultBlock = pinnedBlock ?? updatedBlock;
+      const nextWorkBlocksForBatch =
+        pinnedBlock !== null
+          ? [...workBlocks, pinnedBlock]
+          : updatedBlock !== null
+            ? workBlocks.map((item) => (item.id === updatedBlock.id ? updatedBlock : item))
+            : undefined;
+
       return recordDemoCommit({
         operation: "batch-assign",
         deviceId: request.deviceId,
         nextEntries,
         nextHidden: hiddenSpans,
         nextFieldOverrides: nextOverrides,
+        ...(nextWorkBlocksForBatch !== undefined ? { nextWorkBlocks: nextWorkBlocksForBatch } : {}),
         entry: firstUpdatedEntry,
         hiddenSpan: null,
         fieldOverride: lastResultOverride,
+        ...(resultBlock !== null ? { workBlock: resultBlock, affectedWorkBlockIds: [resultBlock.id] } : {}),
         affectedEntryIds,
         affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async createWorkBlock(rawRequest: CreateWorkBlockRequestV1): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        createWorkBlockRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block creation payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const startIso = toUtcIso(request.start);
+      const endIso = toUtcIso(request.end);
+      const conflicts = findConflictingWorkBlocks(workBlocks, request.deviceId, startIso, endIso);
+      if (conflicts.length > 0) {
+        throw new DayspliceApiError(
+          "Work Block overlaps an existing Work Block.",
+          409,
+          "entry-conflict",
+          conflicts.map((b) => ({
+            entryId: b.id,
+            label: b.label.trim().length > 0 ? b.label.trim() : "Work Block",
+            start: b.start,
+            end: b.end,
+          })),
+        );
+      }
+      const projectMode = request.projectMode;
+      const categoryMode = request.categoryMode;
+      if (projectMode === "manual") assertValidDemoProjectId(request.projectId);
+      if (categoryMode === "manual") assertValidDemoCategoryId(request.categoryId);
+
+      const nowIso = nextDemoNowIso();
+      const clearedDeviceOverrides = clearDemoIntervalOverrides(
+        request.deviceId,
+        startIso,
+        endIso,
+        request.clearIntervalOverrides,
+        nowIso,
+        fieldOverrides.filter((item) => item.deviceId === request.deviceId),
+      );
+      const nextOverrides = [
+        ...fieldOverrides.filter((item) => item.deviceId !== request.deviceId),
+        ...clearedDeviceOverrides,
+      ];
+
+      const block: CapturedWorkBlock = {
+        id: nextId("demo-blk"),
+        deviceId: request.deviceId,
+        label: request.label.trim(),
+        note: request.note,
+        start: startIso,
+        end: endIso,
+        projectMode,
+        projectId: projectMode === "manual" ? request.projectId : null,
+        categoryMode,
+        categoryId: categoryMode === "manual" ? request.categoryId : null,
+        hidden: request.hidden,
+        evidenceFingerprint: request.evidenceFingerprint ?? null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return recordDemoCommit({
+        operation: "create-work-block",
+        deviceId: request.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextFieldOverrides: nextOverrides,
+        nextWorkBlocks: [...workBlocks, block],
+        entry: null,
+        hiddenSpan: null,
+        workBlock: block,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        affectedWorkBlockIds: [block.id],
+        pushUndo: true,
+      });
+    },
+
+    async updateWorkBlock(
+      blockId: string,
+      rawRequest: UpdateWorkBlockRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        updateWorkBlockRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block update payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const existing = workBlocks.find((item) => item.id === blockId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Work Block was not found.", 404, "not-found");
+      }
+      const nextStart = request.start !== undefined ? toUtcIso(request.start) : existing.start;
+      const nextEnd = request.end !== undefined ? toUtcIso(request.end) : existing.end;
+      const conflicts = findConflictingWorkBlocks(
+        workBlocks,
+        existing.deviceId,
+        nextStart,
+        nextEnd,
+        existing.id,
+      );
+      if (conflicts.length > 0) {
+        throw new DayspliceApiError(
+          "Work Block overlaps an existing Work Block.",
+          409,
+          "entry-conflict",
+          conflicts.map((b) => ({
+            entryId: b.id,
+            label: b.label.trim().length > 0 ? b.label.trim() : "Work Block",
+            start: b.start,
+            end: b.end,
+          })),
+        );
+      }
+      const nextProjectMode = request.projectMode ?? existing.projectMode;
+      const nextCategoryMode = request.categoryMode ?? existing.categoryMode;
+      assertValidDemoWorkBlockModeIds(
+        nextProjectMode,
+        request.projectId,
+        nextCategoryMode,
+        request.categoryId,
+      );
+      const rawProjectId =
+        request.projectId !== undefined ? request.projectId : existing.projectId;
+      const rawCategoryId =
+        request.categoryId !== undefined ? request.categoryId : existing.categoryId;
+      if (nextProjectMode === "manual") assertValidDemoProjectId(rawProjectId);
+      if (nextCategoryMode === "manual") assertValidDemoCategoryId(rawCategoryId);
+
+      const nowIso = nextDemoNowIso();
+      const clearedDeviceOverrides = clearDemoIntervalOverrides(
+        existing.deviceId,
+        nextStart,
+        nextEnd,
+        request.clearIntervalOverrides,
+        nowIso,
+        fieldOverrides.filter((item) => item.deviceId === existing.deviceId),
+      );
+      const nextOverrides = [
+        ...fieldOverrides.filter((item) => item.deviceId !== existing.deviceId),
+        ...clearedDeviceOverrides,
+      ];
+
+      const boundsChanged = nextStart !== existing.start || nextEnd !== existing.end;
+      const updated: CapturedWorkBlock = {
+        ...existing,
+        label: request.label !== undefined ? request.label.trim() : existing.label,
+        note: request.note !== undefined ? request.note : existing.note,
+        start: nextStart,
+        end: nextEnd,
+        projectMode: nextProjectMode,
+        projectId: nextProjectMode === "manual" ? rawProjectId : null,
+        categoryMode: nextCategoryMode,
+        categoryId: nextCategoryMode === "manual" ? rawCategoryId : null,
+        hidden: request.hidden !== undefined ? request.hidden : existing.hidden,
+        evidenceFingerprint:
+          request.evidenceFingerprint !== undefined
+            ? request.evidenceFingerprint
+            : boundsChanged
+              ? null
+              : existing.evidenceFingerprint,
+        updatedAt: nowIso,
+      };
+      return recordDemoCommit({
+        operation: "update-work-block",
+        deviceId: existing.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextFieldOverrides: nextOverrides,
+        nextWorkBlocks: workBlocks.map((item) => (item.id === updated.id ? updated : item)),
+        entry: null,
+        hiddenSpan: null,
+        workBlock: updated,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        affectedWorkBlockIds: [updated.id],
+        pushUndo: true,
+      });
+    },
+
+    async deleteWorkBlock(
+      blockId: string,
+      rawRequest: DeleteWorkBlockRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        deleteWorkBlockRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block delete payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const existing = workBlocks.find((item) => item.id === blockId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Work Block was not found.", 404, "not-found");
+      }
+      return recordDemoCommit({
+        operation: "delete-work-block",
+        deviceId: existing.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextWorkBlocks: workBlocks.filter((item) => item.id !== existing.id),
+        entry: null,
+        hiddenSpan: null,
+        workBlock: null,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        affectedWorkBlockIds: [existing.id],
+        pushUndo: true,
+      });
+    },
+
+    async splitWorkBlock(
+      blockId: string,
+      rawRequest: SplitWorkBlockRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        splitWorkBlockRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block split payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const existing = workBlocks.find((item) => item.id === blockId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Work Block was not found.", 404, "not-found");
+      }
+      const check = validateSplitWorkBlock(existing, request.splitAt);
+      if (!check.ok) {
+        throw new DayspliceApiError(check.message, 400, "invalid-request");
+      }
+      const nowIso = nextDemoNowIso();
+      const first: CapturedWorkBlock = {
+        ...existing,
+        end: check.splitAtIso,
+        evidenceFingerprint:
+          request.firstFingerprint !== undefined ? request.firstFingerprint : null,
+        updatedAt: nowIso,
+      };
+      const second: CapturedWorkBlock = {
+        id: nextId("demo-blk"),
+        deviceId: existing.deviceId,
+        label: request.secondLabel !== undefined ? request.secondLabel.trim() : existing.label,
+        note: request.secondNote !== undefined ? request.secondNote : existing.note,
+        start: check.splitAtIso,
+        end: existing.end,
+        projectMode: existing.projectMode,
+        projectId: existing.projectId,
+        categoryMode: existing.categoryMode,
+        categoryId: existing.categoryId,
+        hidden: existing.hidden,
+        evidenceFingerprint:
+          request.secondFingerprint !== undefined ? request.secondFingerprint : null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return recordDemoCommit({
+        operation: "split-work-block",
+        deviceId: existing.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextWorkBlocks: [
+          ...workBlocks.filter((item) => item.id !== existing.id),
+          first,
+          second,
+        ],
+        entry: null,
+        hiddenSpan: null,
+        workBlock: first,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        affectedWorkBlockIds: [first.id, second.id],
+        pushUndo: true,
+      });
+    },
+
+    async mergeWorkBlocks(rawRequest: MergeWorkBlocksRequestV1): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        mergeWorkBlocksRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block merge payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const first = workBlocks.find(
+        (item) => item.id === request.firstBlockId && item.deviceId === request.deviceId,
+      );
+      const second = workBlocks.find(
+        (item) => item.id === request.secondBlockId && item.deviceId === request.deviceId,
+      );
+      if (first === undefined || second === undefined) {
+        throw new DayspliceApiError("Work Block was not found on this device.", 404, "not-found");
+      }
+      const check = checkWorkBlockMergeEligibility(
+        first,
+        second,
+        workBlocks.filter((item) => item.deviceId === request.deviceId),
+      );
+      if (!check.ok) {
+        throw new DayspliceApiError(
+          check.reasons[0] ?? "Work Blocks cannot be merged.",
+          400,
+          "invalid-request",
+        );
+      }
+      if (request.note === undefined && check.combinedNoteExceedsLimit) {
+        throw new DayspliceApiError(
+          `Combined private notes (${String(check.combinedNoteLength)} characters) exceed the 4000-character limit. Provide an explicit merged note.`,
+          400,
+          "invalid-request",
+        );
+      }
+      if (request.hidden === undefined && check.hiddenDiffers) {
+        throw new DayspliceApiError(
+          "Work Blocks have different visibility states (one hidden, one visible). Provide an explicit hidden value when merging.",
+          400,
+          "invalid-request",
+        );
+      }
+      const projectMode = request.projectMode ?? check.earlier.projectMode;
+      const categoryMode = request.categoryMode ?? check.earlier.categoryMode;
+      assertValidDemoWorkBlockModeIds(
+        projectMode,
+        request.projectId,
+        categoryMode,
+        request.categoryId,
+      );
+      const projectId =
+        projectMode === "manual"
+          ? request.projectId !== undefined
+            ? request.projectId
+            : check.earlier.projectId
+          : null;
+      const categoryId =
+        categoryMode === "manual"
+          ? request.categoryId !== undefined
+            ? request.categoryId
+            : check.earlier.categoryId
+          : null;
+      if (projectMode === "manual") assertValidDemoProjectId(projectId);
+      if (categoryMode === "manual") assertValidDemoCategoryId(categoryId);
+
+      const nowIso = nextDemoNowIso();
+      const merged: CapturedWorkBlock = {
+        ...check.earlier,
+        label: request.label !== undefined ? request.label.trim() : check.suggestedLabel,
+        note: request.note !== undefined ? request.note : check.suggestedNote,
+        start: check.mergedStart,
+        end: check.mergedEnd,
+        projectMode,
+        projectId,
+        categoryMode,
+        categoryId,
+        hidden: request.hidden !== undefined ? request.hidden : check.earlier.hidden,
+        evidenceFingerprint:
+          request.evidenceFingerprint !== undefined ? request.evidenceFingerprint : null,
+        updatedAt: nowIso,
+      };
+      return recordDemoCommit({
+        operation: "merge-work-blocks",
+        deviceId: request.deviceId,
+        nextEntries: entries,
+        nextHidden: hiddenSpans,
+        nextWorkBlocks: [
+          ...workBlocks.filter((item) => item.id !== check.earlier.id && item.id !== check.later.id),
+          merged,
+        ],
+        entry: null,
+        hiddenSpan: null,
+        workBlock: merged,
+        affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        affectedWorkBlockIds: [check.earlier.id, check.later.id],
+        pushUndo: true,
+      });
+    },
+
+    async convertWorkBlockToEntry(
+      blockId: string,
+      rawRequest: ConvertWorkBlockToEntryRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        convertWorkBlockToEntryRequestV1Schema,
+        rawRequest,
+        "Invalid Work Block conversion payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const existing = workBlocks.find((item) => item.id === blockId);
+      if (existing === undefined) {
+        throw new DayspliceApiError("Work Block was not found.", 404, "not-found");
+      }
+      const trimmedLabel = request.label.trim();
+      if (trimmedLabel.length === 0) {
+        throw new DayspliceApiError("Entry label is required.", 400, "invalid-request");
+      }
+      const projectId =
+        request.projectId !== undefined
+          ? request.projectId
+          : existing.projectMode === "manual"
+            ? existing.projectId
+            : null;
+      const categoryId =
+        request.categoryId !== undefined
+          ? request.categoryId
+          : existing.categoryMode === "manual"
+            ? existing.categoryId
+            : null;
+      assertValidDemoProjectId(projectId);
+      assertValidDemoCategoryId(categoryId);
+
+      const resolved = resolveDemoConflicts(
+        existing.deviceId,
+        existing.start,
+        existing.end,
+        request.conflictResolution ?? "reject",
+      );
+      const nowIso = nextDemoNowIso();
+      const entry: SavedTimelineEntry = {
+        id: nextId("demo-entry"),
+        deviceId: existing.deviceId,
+        kind: "manual",
+        label: trimmedLabel,
+        note: request.note !== undefined ? request.note : existing.note,
+        start: existing.start,
+        end: existing.end,
+        projectId,
+        categoryId,
+        hiddenSpanId: null,
+        sourceAnchors: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return recordDemoCommit({
+        operation: "convert-work-block-to-entry",
+        deviceId: existing.deviceId,
+        nextEntries: [...resolved.nextEntries, entry],
+        nextHidden: resolved.nextHidden,
+        nextWorkBlocks: workBlocks.filter((item) => item.id !== existing.id),
+        entry,
+        hiddenSpan: null,
+        workBlock: null,
+        affectedEntryIds: [...resolved.affectedEntryIds, entry.id],
+        affectedHiddenSpanIds: resolved.unlinkedHiddenIds,
+        affectedWorkBlockIds: [existing.id],
+        pushUndo: true,
+      });
+    },
+
+    async repairCorrectionsToWorkBlocks(
+      rawRequest: RepairCorrectionsToWorkBlocksRequestV1,
+    ): Promise<EditMutationResponseV1> {
+      const request = parseDemoRequest(
+        repairCorrectionsToWorkBlocksRequestV1Schema,
+        rawRequest,
+        "Invalid legacy correction repair payload.",
+      );
+      assertExpectedRevision(request.expectedRevision);
+      const nowIso = nextDemoNowIso();
+      const removeEntryIds = new Set<string>();
+      const removeHiddenIds = new Set<string>();
+      const createdBlocks: CapturedWorkBlock[] = [];
+      for (const id of request.correctionIds) {
+        const entry = entries.find((item) => item.id === id && item.deviceId === request.deviceId);
+        if (entry === undefined || entry.kind !== "correction" || entry.hiddenSpanId === null) {
+          throw new DayspliceApiError("Correction entry cannot be repaired.", 400, "invalid-request");
+        }
+        const hidden = hiddenSpans.find(
+          (item) => item.id === entry.hiddenSpanId && item.deviceId === request.deviceId,
+        );
+        if (
+          hidden === undefined ||
+          Date.parse(hidden.start) !== Date.parse(entry.start) ||
+          Date.parse(hidden.end) !== Date.parse(entry.end)
+        ) {
+          throw new DayspliceApiError("Correction bounds do not match hidden span.", 400, "invalid-request");
+        }
+        if (entry.sourceAnchors.length === 0) {
+          throw new DayspliceApiError(
+            "Correction has no captured source anchors and cannot be repaired safely.",
+            400,
+            "invalid-request",
+          );
+        }
+        const observed = computeDemoTimeline({
+          kind: "half-open-range",
+          deviceId: request.deviceId,
+          start: entry.start,
+          end: entry.end,
+        }).reconstructed;
+        const verified = findRepairableLegacyCorrections({
+          deviceId: request.deviceId,
+          entries: [entry],
+          hiddenSpans,
+          observed,
+          existingWorkBlocks: [...workBlocks, ...createdBlocks],
+        });
+        if (verified.length !== 1) {
+          throw new DayspliceApiError(
+            "Correction no longer matches Observed evidence or overlaps a Work Block.",
+            400,
+            "invalid-request",
+          );
+        }
+        const fingerprint = computeEvidenceFingerprintForRange(
+          observed.spans,
+          parseIsoInstantMs(entry.start),
+          parseIsoInstantMs(entry.end),
+        );
+        const hasProject = entry.projectId !== undefined && entry.projectId !== null;
+        const hasCategory = entry.categoryId !== undefined && entry.categoryId !== null;
+        createdBlocks.push({
+          id: nextId("demo-blk"),
+          deviceId: request.deviceId,
+          label: entry.label.trim(),
+          note: entry.note,
+          start: entry.start,
+          end: entry.end,
+          projectMode: hasProject ? "manual" : "inherit",
+          projectId: hasProject ? (entry.projectId ?? null) : null,
+          categoryMode: hasCategory ? "manual" : "inherit",
+          categoryId: hasCategory ? (entry.categoryId ?? null) : null,
+          hidden: false,
+          evidenceFingerprint: fingerprint,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        removeEntryIds.add(entry.id);
+        removeHiddenIds.add(hidden.id);
+      }
+      return recordDemoCommit({
+        operation: "repair-corrections-to-work-blocks",
+        deviceId: request.deviceId,
+        nextEntries: entries.filter((item) => !removeEntryIds.has(item.id)),
+        nextHidden: hiddenSpans.filter((item) => !removeHiddenIds.has(item.id)),
+        nextWorkBlocks: [...workBlocks, ...createdBlocks],
+        entry: null,
+        hiddenSpan: null,
+        workBlock: createdBlocks[0] ?? null,
+        affectedEntryIds: [...removeEntryIds],
+        affectedHiddenSpanIds: [...removeHiddenIds],
+        affectedWorkBlockIds: createdBlocks.map((item) => item.id),
         pushUndo: true,
       });
     },
@@ -1811,6 +2628,7 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         nextProjects: [...previous.projects],
         nextCategories: [...previous.categories],
         nextFieldOverrides: [...previous.fieldOverrides],
+        nextWorkBlocks: [...previous.workBlocks],
         nextRules: [...previous.rules],
         entry: null,
         hiddenSpan: null,

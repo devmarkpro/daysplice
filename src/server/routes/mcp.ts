@@ -572,6 +572,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             entries: read.deviceState.entries,
             hiddenSpans: read.deviceState.hiddenSpans,
             fieldOverrides: read.deviceState.fieldOverrides,
+            workBlocks: read.deviceState.workBlocks,
           },
           {
             policy: auth.principal.redactionPolicy,
@@ -608,6 +609,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             entries: [...projected.entries],
             hiddenSpans: [...projected.hiddenSpans],
             fieldOverrides: [...projected.fieldOverrides],
+            blocks: [...projected.blocks],
           },
           resultBounds: projected.resultBounds,
           privacyNotice: buildPrivacyNotice(auth.principal, [
@@ -625,6 +627,10 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
             "edited.spans[].assignmentExplanation",
             "edited.entries[].label",
             "edited.entries[].note",
+            "edited.blocks[].label",
+            "edited.blocks[].note",
+            "edited.blocks[].label",
+            "edited.blocks[].note",
           ]),
         });
       },

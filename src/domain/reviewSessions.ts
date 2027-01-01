@@ -6,8 +6,15 @@ import {
   matchesOrganizationFilter,
   type TimelineOrganizationFilter,
 } from "./organization.ts";
+import type { ObservedTimelineSpan } from "./reconstruct.ts";
 import { partitionReportRangeIntoTimeBins } from "./reportPatterns.ts";
 import { getTimelineSpanSelectionKey, type WeeklyTimelineSliceResult } from "./weeklyTimeline.ts";
+import {
+  computeWorkBlockDriftStatus,
+  sortWorkBlocks,
+  type CapturedWorkBlock,
+  type WorkBlockDriftStatus,
+} from "./workBlocks.ts";
 
 // Presentation only: a watcher boundary is never counted as work or removed from the evidence.
 export function isWatcherSeam(span: EditedTimelineSpan) {
@@ -105,13 +112,18 @@ function sustainedStarts(spans: readonly EditedTimelineSpan[]) {
   return starts;
 }
 
-// Always called for a single local date. Start a new chapter at an established
-// change of work, a real break or an edit, without splitting long captures.
-export function reviewSessions(
+export interface ReviewSessionsOptions {
+  readonly workBlocks?: readonly CapturedWorkBlock[];
+  readonly observedSpans?: readonly ObservedTimelineSpan[];
+  readonly rangeStartMs?: number;
+  readonly rangeEndMs?: number;
+}
+
+function buildHeuristicGroups(
   spans: readonly EditedTimelineSpan[],
   localDate: string,
-  filter: TimelineOrganizationFilter,
-) {
+  indexOffset: number,
+): { readonly first: number; readonly members: ReviewMember[] }[] {
   const groups: { first: number; members: ReviewMember[] }[] = [];
   const sustained = sustainedStarts(spans);
   let current: ReviewMember[] = [];
@@ -126,13 +138,17 @@ export function reviewSessions(
       before?.end === span.start &&
       (before.kind === "active" || isWatcherSeam(before)) &&
       current[0]?.span.kind === "active";
-    const sustainedChange = sustained.has(index) && activeMs >= SUSTAINED_MS && context(span) !== anchor;
+    const sustainedChange =
+      sustained.has(index) && activeMs >= SUSTAINED_MS && context(span) !== anchor;
     if (
       !seam &&
-      (!canContinue || span.kind !== "active" || sustainedChange || startMs - started >= 45 * 60_000)
+      (!canContinue ||
+        span.kind !== "active" ||
+        sustainedChange ||
+        startMs - started >= 45 * 60_000)
     ) {
       current = [];
-      groups.push({ first: index, members: current });
+      groups.push({ first: indexOffset + index, members: current });
       activeMs = 0;
       started = startMs;
       anchor = context(span);
@@ -150,7 +166,249 @@ export function reviewSessions(
       continuationGroupId: selectionKey,
     });
   }
-  return groups.map(({ first, members }) => ({ first, ...summarizeMembers(members, filter) }));
+  return groups;
+}
+
+// Always called for a single local date. Renders saved Captured Work Blocks first
+// as stable pinned chapters, and groups unclaimed spans by sustained work change,
+// breaks, or saved entries without splitting long captures.
+export function reviewSessions(
+  spans: readonly EditedTimelineSpan[],
+  localDate: string,
+  filter: TimelineOrganizationFilter,
+  options?: ReviewSessionsOptions,
+) {
+  const workBlocks = options?.workBlocks ?? [];
+  if (workBlocks.length === 0) {
+    return buildHeuristicGroups(spans, localDate, 0).map(({ first, members }) => ({
+      first,
+      chapterKey: members[0]?.span.start ?? `group:${localDate}:${String(first)}`,
+      block: undefined as CapturedWorkBlock | undefined,
+      continuesBefore: false,
+      continuesAfter: false,
+      driftStatus: "none" as WorkBlockDriftStatus,
+      ...summarizeMembers(members, filter),
+    }));
+  }
+
+  const firstSpan = spans[0];
+  const lastSpan = spans[spans.length - 1];
+  const dayStartMs =
+    options?.rangeStartMs ?? (firstSpan !== undefined ? parseIsoInstantMs(firstSpan.start) : 0);
+  const dayEndMs =
+    options?.rangeEndMs ??
+    (lastSpan !== undefined ? parseIsoInstantMs(lastSpan.end) : dayStartMs);
+
+  const dayBlocks = sortWorkBlocks(workBlocks).filter((block) => {
+    const bStart = parseIsoInstantMs(block.start);
+    const bEnd = parseIsoInstantMs(block.end);
+    return dayEndMs > dayStartMs ? bEnd > dayStartMs && bStart < dayEndMs : true;
+  });
+
+  if (dayBlocks.length === 0) {
+    return buildHeuristicGroups(spans, localDate, 0).map(({ first, members }) => ({
+      first,
+      chapterKey: members[0]?.span.start ?? `group:${localDate}:${String(first)}`,
+      block: undefined as CapturedWorkBlock | undefined,
+      continuesBefore: false,
+      continuesAfter: false,
+      driftStatus: "none" as WorkBlockDriftStatus,
+      ...summarizeMembers(members, filter),
+    }));
+  }
+
+  const observedForDrift: readonly ObservedTimelineSpan[] =
+    options?.observedSpans ??
+    spans.filter(
+      (span): span is ObservedTimelineSpan =>
+        span.kind === "active" || span.kind === "idle" || span.kind === "unknown",
+    );
+
+  interface RawChapter {
+    readonly first: number;
+    readonly members: ReviewMember[];
+    readonly chapterKey: string;
+    readonly block: CapturedWorkBlock | undefined;
+    readonly continuesBefore: boolean;
+    readonly continuesAfter: boolean;
+    readonly driftStatus: WorkBlockDriftStatus;
+  }
+
+  interface IndexedMember {
+    readonly index: number;
+    readonly member: ReviewMember;
+  }
+
+  function sliceSpanForRange(
+    span: EditedTimelineSpan,
+    sliceStartMs: number,
+    sliceEndMs: number,
+  ): EditedTimelineSpan {
+    const spanStartMs = parseIsoInstantMs(span.start);
+    const spanEndMs = parseIsoInstantMs(span.end);
+    if (sliceStartMs === spanStartMs && sliceEndMs === spanEndMs) {
+      return span;
+    }
+    return {
+      ...span,
+      start: new Date(sliceStartMs).toISOString(),
+      end: new Date(sliceEndMs).toISOString(),
+      durationMs: sliceEndMs - sliceStartMs,
+    };
+  }
+
+  function buildHeuristicFromIndexed(items: readonly IndexedMember[]): RawChapter[] {
+    if (items.length === 0) return [];
+    const syntheticSpans = items.map((item) => item.member.span);
+    const rawGroups = buildHeuristicGroups(syntheticSpans, localDate, 0);
+    return rawGroups.map((grp) => {
+      const mappedMembers = grp.members.map((_, idx) => items[grp.first + idx]?.member).filter(
+        (m): m is ReviewMember => m !== undefined,
+      );
+      const firstOrigIdx = items[grp.first]?.index ?? 0;
+      return {
+        first: firstOrigIdx,
+        members: mappedMembers,
+        chapterKey: mappedMembers[0]?.span.start ?? `group:${localDate}:${String(firstOrigIdx)}`,
+        block: undefined,
+        continuesBefore: false,
+        continuesAfter: false,
+        driftStatus: "none" as WorkBlockDriftStatus,
+      };
+    });
+  }
+
+  // Partition every span cleanly against non-overlapping sorted dayBlocks so spans that
+  // cross a Work Block boundary (manual entries, coalesced idle/unknown/hidden spans) are
+  // clipped to exact overlaps without double-counting or leaking outside-block time.
+  const gapBuckets: IndexedMember[][] = Array.from({ length: dayBlocks.length + 1 }, () => []);
+  const blockMembers: ReviewMember[][] = Array.from({ length: dayBlocks.length }, () => []);
+  const blockFirstIndices: number[] = Array.from({ length: dayBlocks.length }, () => spans.length);
+
+  const parsedBlocks = dayBlocks.map((block) => ({
+    block,
+    startMs: parseIsoInstantMs(block.start),
+    endMs: parseIsoInstantMs(block.end),
+  }));
+
+  for (let idx = 0; idx < spans.length; idx += 1) {
+    const span = spans[idx];
+    if (span === undefined) continue;
+    const sStartMs = parseIsoInstantMs(span.start);
+    const sEndMs = parseIsoInstantMs(span.end);
+    const selectionKey = getTimelineSpanSelectionKey(span);
+    let pieceStartMs = sStartMs;
+
+    for (let bIdx = 0; bIdx < parsedBlocks.length; bIdx += 1) {
+      const parsed = parsedBlocks[bIdx];
+      if (parsed === undefined) continue;
+      if (parsed.endMs <= pieceStartMs) {
+        continue;
+      }
+      if (parsed.startMs >= sEndMs) {
+        break;
+      }
+
+      // Unclaimed piece strictly before this block
+      if (pieceStartMs < parsed.startMs) {
+        const gapEndMs = Math.min(sEndMs, parsed.startMs);
+        const sliced = sliceSpanForRange(span, pieceStartMs, gapEndMs);
+        gapBuckets[bIdx]?.push({
+          index: idx,
+          member: {
+            span: sliced,
+            localDate,
+            durationMs: gapEndMs - pieceStartMs,
+            selectionKey,
+            continuationGroupId: selectionKey,
+          },
+        });
+        pieceStartMs = gapEndMs;
+      }
+
+      // Overlap piece inside this block
+      const overlapEndMs = Math.min(sEndMs, parsed.endMs);
+      if (overlapEndMs > pieceStartMs) {
+        const sliced = sliceSpanForRange(span, pieceStartMs, overlapEndMs);
+        blockMembers[bIdx]?.push({
+          span: sliced,
+          localDate,
+          durationMs: overlapEndMs - pieceStartMs,
+          selectionKey,
+          continuationGroupId: selectionKey,
+        });
+        if (idx < (blockFirstIndices[bIdx] ?? spans.length)) {
+          blockFirstIndices[bIdx] = idx;
+        }
+        pieceStartMs = overlapEndMs;
+      }
+    }
+
+    // Trailing unclaimed piece after the last overlapping block
+    if (pieceStartMs < sEndMs) {
+      let targetGap = parsedBlocks.length;
+      for (let bIdx = 0; bIdx < parsedBlocks.length; bIdx += 1) {
+        const parsed = parsedBlocks[bIdx];
+        if (parsed !== undefined && parsed.startMs >= sEndMs) {
+          targetGap = bIdx;
+          break;
+        }
+      }
+      const sliced = sliceSpanForRange(span, pieceStartMs, sEndMs);
+      gapBuckets[targetGap]?.push({
+        index: idx,
+        member: {
+          span: sliced,
+          localDate,
+          durationMs: sEndMs - pieceStartMs,
+          selectionKey,
+          continuationGroupId: selectionKey,
+        },
+      });
+    }
+  }
+
+  const chapters: RawChapter[] = [];
+  for (let bIdx = 0; bIdx < parsedBlocks.length; bIdx += 1) {
+    const gap = gapBuckets[bIdx];
+    if (gap !== undefined && gap.length > 0) {
+      chapters.push(...buildHeuristicFromIndexed(gap));
+    }
+    const parsed = parsedBlocks[bIdx];
+    const members = blockMembers[bIdx] ?? [];
+    if (parsed !== undefined) {
+      const firstIdx = blockFirstIndices[bIdx] ?? spans.length;
+      chapters.push({
+        first: firstIdx < spans.length ? firstIdx : 0,
+        members,
+        chapterKey: `${parsed.block.id}:${localDate}`,
+        block: parsed.block,
+        continuesBefore: dayEndMs > dayStartMs && parsed.startMs < dayStartMs,
+        continuesAfter: dayEndMs > dayStartMs && parsed.endMs > dayEndMs,
+        driftStatus: computeWorkBlockDriftStatus(
+          parsed.block,
+          observedForDrift,
+          dayStartMs,
+          dayEndMs,
+        ),
+      });
+    }
+  }
+
+  const trailingGap = gapBuckets[parsedBlocks.length];
+  if (trailingGap !== undefined && trailingGap.length > 0) {
+    chapters.push(...buildHeuristicFromIndexed(trailingGap));
+  }
+
+  return chapters.map((chapter) => ({
+    first: chapter.first,
+    chapterKey: chapter.chapterKey,
+    block: chapter.block,
+    continuesBefore: chapter.continuesBefore,
+    continuesAfter: chapter.continuesAfter,
+    driftStatus: chapter.driftStatus,
+    ...summarizeMembers(chapter.members, filter),
+  }));
 }
 
 export function reviewWeek(

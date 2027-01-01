@@ -3,12 +3,15 @@ import {
   apiErrorResponseV1Schema,
   approveAgentProposalRequestV1Schema,
   batchAssignRequestV1Schema,
+  convertWorkBlockToEntryRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
   createProjectRequestV1Schema,
+  createWorkBlockRequestV1Schema,
   deleteManualEntryRequestV1Schema,
   deleteSpanFieldOverrideRequestV1Schema,
+  deleteWorkBlockRequestV1Schema,
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
@@ -27,11 +30,15 @@ import {
   EDIT_RULES_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   entryConflictResponseV1Schema,
   HEALTH_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
   mergeEntriesRequestV1Schema,
+  mergeWorkBlocksRequestV1Schema,
   parseApproveAgentProposalResponseV1,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
@@ -50,6 +57,7 @@ import {
   parseUiSessionResponseV1,
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
+  repairCorrectionsToWorkBlocksRequestV1Schema,
   replaceRulesRequestV1Schema,
   REPORTS_ROLLUP_ENDPOINT_PATH,
   REPORTS_SUMMARY_ENDPOINT_PATH,
@@ -58,22 +66,27 @@ import {
   SESSION_ENDPOINT_PATH,
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
+  splitWorkBlockRequestV1Schema,
   TIMELINE_ENDPOINT_PATH,
   timelineQueryV1Schema,
   undoRevisionRequestV1Schema,
   updateCategoryRequestV1Schema,
   updateManualEntryRequestV1Schema,
   updateProjectRequestV1Schema,
+  updateWorkBlockRequestV1Schema,
   type ApiErrorCodeV1,
   type ApproveAgentProposalRequestV1,
   type ApproveAgentProposalResponseV1,
   type BatchAssignRequestV1,
+  type ConvertWorkBlockToEntryRequestV1,
   type CorrectCapturedSpanRequestV1,
   type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
   type CreateProjectRequestV1,
+  type CreateWorkBlockRequestV1,
   type DeleteManualEntryRequestV1,
   type DeleteSpanFieldOverrideRequestV1,
+  type DeleteWorkBlockRequestV1,
   type DeviceActivityQueryV1,
   type DeviceActivityResponseV1,
   type DevicesResponseV1,
@@ -83,10 +96,12 @@ import {
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
   type MergeEntriesRequestV1,
+  type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
   type PreviewRulesRequestV1,
   type RejectAgentProposalRequestV1,
   type RejectAgentProposalResponseV1,
+  type RepairCorrectionsToWorkBlocksRequestV1,
   type ReplaceRulesRequestV1,
   type ReportBasisV1,
   type ReportSummaryResponseV1,
@@ -97,6 +112,7 @@ import {
   type RulesResponseV1,
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
+  type SplitWorkBlockRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiAgentProposalsResponseV1,
@@ -105,6 +121,7 @@ import {
   type UpdateCategoryRequestV1,
   type UpdateManualEntryRequestV1,
   type UpdateProjectRequestV1,
+  type UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
 import type { ClientTransport, TransportMethod } from "./transport.ts";
 
@@ -252,6 +269,45 @@ export interface DayspliceClient {
   ): Promise<EditMutationResponseV1>;
   batchAssign(
     request: BatchAssignRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  createWorkBlock(
+    request: CreateWorkBlockRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  updateWorkBlock(
+    blockId: string,
+    request: UpdateWorkBlockRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  deleteWorkBlock(
+    blockId: string,
+    request: DeleteWorkBlockRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  splitWorkBlock(
+    blockId: string,
+    request: SplitWorkBlockRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  mergeWorkBlocks(
+    request: MergeWorkBlocksRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  convertWorkBlockToEntry(
+    blockId: string,
+    request: ConvertWorkBlockToEntryRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  repairCorrectionsToWorkBlocks(
+    request: RepairCorrectionsToWorkBlocksRequestV1,
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
@@ -857,6 +913,146 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         schema: batchAssignRequestV1Schema,
         input: request,
         invalidMessage: "Invalid batch assignment payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    createWorkBlock(
+      request: CreateWorkBlockRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_WORK_BLOCKS_ENDPOINT_PATH,
+        schema: createWorkBlockRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    updateWorkBlock(
+      blockId: string,
+      request: UpdateWorkBlockRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = blockId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Work Block identifier is required.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "PATCH",
+        path: `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: updateWorkBlockRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block update payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    deleteWorkBlock(
+      blockId: string,
+      request: DeleteWorkBlockRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = blockId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Work Block identifier is required.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "DELETE",
+        path: `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}`,
+        schema: deleteWorkBlockRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block delete payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    splitWorkBlock(
+      blockId: string,
+      request: SplitWorkBlockRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = blockId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Work Block identifier is required.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "POST",
+        path: `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}/split`,
+        schema: splitWorkBlockRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block split payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    mergeWorkBlocks(
+      request: MergeWorkBlocksRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
+        schema: mergeWorkBlocksRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block merge payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    convertWorkBlockToEntry(
+      blockId: string,
+      request: ConvertWorkBlockToEntryRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      const trimmedId = blockId.trim();
+      if (trimmedId.length === 0) {
+        return Promise.reject(
+          new DayspliceApiError("Work Block identifier is required.", 400, "invalid-request"),
+        );
+      }
+      return runEditMutation({
+        method: "POST",
+        path: `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/${encodeURIComponent(trimmedId)}/convert-to-entry`,
+        schema: convertWorkBlockToEntryRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid Work Block conversion payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    repairCorrectionsToWorkBlocks(
+      request: RepairCorrectionsToWorkBlocksRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
+        schema: repairCorrectionsToWorkBlocksRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid legacy correction repair payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
       });

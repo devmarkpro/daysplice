@@ -370,6 +370,7 @@ export function registerReportRoutes(
               entries: deviceState.entries,
               hiddenSpans: deviceState.hiddenSpans,
               fieldOverrides: deviceState.fieldOverrides,
+              workBlocks: deviceState.workBlocks,
             });
             const futureFacts = extractDailyRollupFactsFromChunk({
               dates: futureDates,
@@ -436,6 +437,7 @@ export function registerReportRoutes(
               entries: deviceState.entries,
               hiddenSpans: deviceState.hiddenSpans,
               fieldOverrides: deviceState.fieldOverrides,
+              workBlocks: deviceState.workBlocks,
             });
             const budgetFacts = extractDailyRollupFactsFromChunk({
               dates: chunkDates,
@@ -474,6 +476,7 @@ export function registerReportRoutes(
               entries: deviceState.entries,
               hiddenSpans: deviceState.hiddenSpans,
               fieldOverrides: deviceState.fieldOverrides,
+              workBlocks: deviceState.workBlocks,
             });
             const emptyFacts = extractDailyRollupFactsFromChunk({
               dates: chunkDates,
@@ -623,6 +626,7 @@ export function registerReportRoutes(
             entries: deviceState.entries,
             hiddenSpans: deviceState.hiddenSpans,
             fieldOverrides: deviceState.fieldOverrides,
+            workBlocks: deviceState.workBlocks,
           });
 
           const chunkFacts = extractDailyRollupFactsFromChunk({

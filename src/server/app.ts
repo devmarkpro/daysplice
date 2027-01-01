@@ -22,6 +22,9 @@ import {
   EDIT_RULES_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
   MCP_ENDPOINT_PREFIX,
   MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
@@ -74,6 +77,9 @@ const POST_ONLY_EDIT_PATHS = new Set<string>([
   EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_OVERRIDES_ENDPOINT_PATH,
   EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
 ]);
@@ -262,6 +268,20 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
     const remainder = pathname.slice(EDIT_OVERRIDES_ENDPOINT_PATH.length + 1);
     if (remainder.length > 0 && !remainder.includes("/")) {
       return ["DELETE"];
+    }
+  }
+  if (pathname.startsWith(`${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(EDIT_WORK_BLOCKS_ENDPOINT_PATH.length + 1);
+    const segments = remainder.split("/");
+    if (segments.length === 1 && (segments[0]?.length ?? 0) > 0) {
+      return ["PATCH", "DELETE"];
+    }
+    if (
+      segments.length === 2 &&
+      (segments[0]?.length ?? 0) > 0 &&
+      (segments[1] === "split" || segments[1] === "convert-to-entry")
+    ) {
+      return ["POST"];
     }
   }
   if (pathname === EDIT_PROPOSALS_ENDPOINT_PATH) {
@@ -503,6 +523,13 @@ export async function createApp(
             "*.sources",
             "*.entries",
             "*.hiddenSpans",
+            "*.workBlock",
+            "*.workBlocks",
+            "*.blocks",
+            "*.pinWorkBlock",
+            "*.updateWorkBlock",
+            "*.firstFingerprint",
+            "*.secondFingerprint",
           ],
           censor: "[redacted]",
         },

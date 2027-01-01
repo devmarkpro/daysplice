@@ -35,6 +35,10 @@ export const EDIT_HIDE_ENDPOINT_PATH = "/api/v1/edits/hide" as const;
 export const EDIT_CORRECT_ENDPOINT_PATH = "/api/v1/edits/correct" as const;
 export const EDIT_RESTORE_ENDPOINT_PATH = "/api/v1/edits/restore" as const;
 export const EDIT_BATCH_ASSIGN_ENDPOINT_PATH = "/api/v1/edits/batch-assign" as const;
+export const EDIT_WORK_BLOCKS_ENDPOINT_PATH = "/api/v1/edits/work-blocks" as const;
+export const EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH = "/api/v1/edits/work-blocks/merge" as const;
+export const EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH =
+  "/api/v1/edits/work-blocks/repair-corrections" as const;
 export const EDIT_UNDO_ENDPOINT_PATH = "/api/v1/edits/undo" as const;
 export const EDIT_REVISIONS_ENDPOINT_PATH = "/api/v1/edits/revisions" as const;
 
@@ -378,18 +382,285 @@ export const batchAssignEntryUpdateRequestV1Schema = z
     }
   });
 
+export const workBlockFieldModeV1Schema = z.enum(["inherit", "manual"]);
+
+export const evidenceFingerprintV1Schema = z.strictObject({
+  captureCount: z.number().int().nonnegative(),
+  activeMs: z.number().int().nonnegative(),
+  firstStart: z.iso.datetime({ offset: true }).nullable(),
+  lastEnd: z.iso.datetime({ offset: true }).nullable(),
+  digest: z.string().regex(/^[0-9a-f]{16}$/),
+});
+
+function refineWorkBlockFieldModes(
+  value: {
+    readonly projectMode?: "inherit" | "manual" | undefined;
+    readonly projectId?: string | null | undefined;
+    readonly categoryMode?: "inherit" | "manual" | undefined;
+    readonly categoryId?: string | null | undefined;
+  },
+  ctx: z.RefinementCtx,
+  options?: { readonly defaultModeWhenOmitted?: "inherit" | undefined },
+): void {
+  const effectiveProjectMode = value.projectMode ?? options?.defaultModeWhenOmitted;
+  if (
+    effectiveProjectMode === "inherit" &&
+    value.projectId !== undefined &&
+    value.projectId !== null
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "projectId must be null when projectMode is inherit.",
+      path: ["projectId"],
+    });
+  }
+  const effectiveCategoryMode = value.categoryMode ?? options?.defaultModeWhenOmitted;
+  if (
+    effectiveCategoryMode === "inherit" &&
+    value.categoryId !== undefined &&
+    value.categoryId !== null
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "categoryId must be null when categoryMode is inherit.",
+      path: ["categoryId"],
+    });
+  }
+}
+
+export const capturedWorkBlockV1Schema = z
+  .strictObject({
+    id: z.string().min(1).max(128),
+    deviceId: z.string().min(1).max(256),
+    label: z.string().max(200),
+    note: z.string().max(4000),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    projectMode: workBlockFieldModeV1Schema,
+    projectId: z.string().min(1).max(128).nullable(),
+    categoryMode: workBlockFieldModeV1Schema,
+    categoryId: z.string().min(1).max(128).nullable(),
+    hidden: z.boolean(),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .superRefine((block, ctx) => {
+    validateHalfOpenPair(block.start, block.end, ctx);
+    refineWorkBlockFieldModes(block, ctx);
+  });
+
+export const clearIntervalOverridesV1Schema = z.strictObject({
+  project: z.boolean().optional(),
+  category: z.boolean().optional(),
+});
+
+export const batchAssignPinWorkBlockV1Schema = z
+  .strictObject({
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    label: z.string().max(200).optional(),
+    projectMode: workBlockFieldModeV1Schema.optional(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryMode: workBlockFieldModeV1Schema.optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+    clearIntervalOverrides: clearIntervalOverridesV1Schema.optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.start, req.end, ctx);
+    refineWorkBlockFieldModes(req, ctx, { defaultModeWhenOmitted: "inherit" });
+  });
+
+export const batchAssignUpdateWorkBlockV1Schema = z
+  .strictObject({
+    blockId: z.string().min(1).max(128),
+    projectMode: workBlockFieldModeV1Schema.optional(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryMode: workBlockFieldModeV1Schema.optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+    clearIntervalOverrides: clearIntervalOverridesV1Schema.optional(),
+  })
+  .superRefine((req, ctx) => {
+    refineWorkBlockFieldModes(req, ctx);
+    if (
+      req.projectMode === undefined &&
+      req.projectId === undefined &&
+      req.categoryMode === undefined &&
+      req.categoryId === undefined &&
+      req.evidenceFingerprint === undefined &&
+      req.clearIntervalOverrides === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one Work Block assignment field must be provided to update.",
+        path: ["blockId"],
+      });
+    }
+  });
+
+export const createWorkBlockRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    label: z.string().max(200).default(""),
+    note: z.string().max(4000).default(""),
+    projectMode: workBlockFieldModeV1Schema.default("inherit"),
+    projectId: z.string().min(1).max(128).nullable().default(null),
+    categoryMode: workBlockFieldModeV1Schema.default("inherit"),
+    categoryId: z.string().min(1).max(128).nullable().default(null),
+    hidden: z.boolean().default(false),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+    clearIntervalOverrides: clearIntervalOverridesV1Schema.optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.start, req.end, ctx);
+    refineWorkBlockFieldModes(req, ctx);
+  });
+
+export const updateWorkBlockRequestV1Schema = z
+  .strictObject({
+    label: z.string().max(200).optional(),
+    note: z.string().max(4000).optional(),
+    start: z.iso.datetime({ offset: true }).optional(),
+    end: z.iso.datetime({ offset: true }).optional(),
+    projectMode: workBlockFieldModeV1Schema.optional(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryMode: workBlockFieldModeV1Schema.optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+    hidden: z.boolean().optional(),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+    clearIntervalOverrides: clearIntervalOverridesV1Schema.optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if ((req.start !== undefined) !== (req.end !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Both start and end must be provided when resizing a Work Block.",
+        path: [req.start === undefined ? "start" : "end"],
+      });
+    } else if (req.start !== undefined && req.end !== undefined) {
+      validateHalfOpenPair(req.start, req.end, ctx);
+    }
+    refineWorkBlockFieldModes(req, ctx);
+    if (
+      req.label === undefined &&
+      req.note === undefined &&
+      req.start === undefined &&
+      req.projectMode === undefined &&
+      req.projectId === undefined &&
+      req.categoryMode === undefined &&
+      req.categoryId === undefined &&
+      req.hidden === undefined &&
+      req.evidenceFingerprint === undefined &&
+      req.clearIntervalOverrides === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one Work Block field must be provided to update.",
+        path: ["label"],
+      });
+    }
+  });
+
+export const deleteWorkBlockRequestV1Schema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const splitWorkBlockRequestV1Schema = z.strictObject({
+  splitAt: z.iso.datetime({ offset: true }),
+  secondLabel: z.string().max(200).optional(),
+  secondNote: z.string().max(4000).optional(),
+  firstFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+  secondFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const mergeWorkBlocksRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    firstBlockId: z.string().min(1).max(128),
+    secondBlockId: z.string().min(1).max(128),
+    label: z.string().max(200).optional(),
+    note: z.string().max(4000).optional(),
+    projectMode: workBlockFieldModeV1Schema.optional(),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryMode: workBlockFieldModeV1Schema.optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+    hidden: z.boolean().optional(),
+    evidenceFingerprint: evidenceFingerprintV1Schema.nullable().optional(),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if (req.firstBlockId === req.secondBlockId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose two different Work Blocks to merge.",
+        path: ["secondBlockId"],
+      });
+    }
+    refineWorkBlockFieldModes(req, ctx);
+  });
+
+export const convertWorkBlockToEntryRequestV1Schema = z.strictObject({
+  label: z.string().trim().min(1).max(200),
+  note: z.string().max(4000).optional(),
+  projectId: z.string().min(1).max(128).nullable().optional(),
+  categoryId: z.string().min(1).max(128).nullable().optional(),
+  conflictResolution: conflictResolutionStrategyV1Schema.optional(),
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const repairCorrectionsToWorkBlocksRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    correctionIds: z.array(z.string().min(1).max(128)).min(1).max(200),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    const seen = new Set<string>();
+    for (const [idx, id] of req.correctionIds.entries()) {
+      if (seen.has(id)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Duplicate correctionId "${id}".`,
+          path: ["correctionIds", idx],
+        });
+      }
+      seen.add(id);
+    }
+  });
+
 export const batchAssignRequestV1Schema = z
   .strictObject({
     deviceId: z.string().min(1).max(256),
     ranges: z.array(batchAssignRangeRequestV1Schema).max(200).default([]),
     entryUpdates: z.array(batchAssignEntryUpdateRequestV1Schema).max(200).default([]),
+    pinWorkBlock: batchAssignPinWorkBlockV1Schema.optional(),
+    updateWorkBlock: batchAssignUpdateWorkBlockV1Schema.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .superRefine((req, ctx) => {
-    if (req.ranges.length === 0 && req.entryUpdates.length === 0) {
+    if (req.pinWorkBlock !== undefined && req.updateWorkBlock !== undefined) {
       ctx.addIssue({
         code: "custom",
-        message: "Batch assignment requires at least one range or entry update.",
+        message: "Cannot specify both pinWorkBlock and updateWorkBlock in one batch assignment.",
+        path: ["updateWorkBlock"],
+      });
+    }
+    if (
+      req.ranges.length === 0 &&
+      req.entryUpdates.length === 0 &&
+      req.pinWorkBlock === undefined &&
+      req.updateWorkBlock === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Batch assignment requires at least one range, entry update, or pinned Work Block.",
         path: ["ranges"],
       });
     }
@@ -437,6 +708,13 @@ export const editOperationV1Schema = z.enum([
   "set-field-override",
   "delete-field-override",
   "batch-assign",
+  "create-work-block",
+  "update-work-block",
+  "delete-work-block",
+  "split-work-block",
+  "merge-work-blocks",
+  "convert-work-block-to-entry",
+  "repair-corrections-to-work-blocks",
   "replace-rules",
   "undo",
 ]);
@@ -450,8 +728,10 @@ export const editMutationResponseV1Schema = z.object({
   project: projectV1Schema.nullable().optional(),
   category: categoryV1Schema.nullable().optional(),
   fieldOverride: spanFieldOverrideV1Schema.nullable().optional(),
+  workBlock: capturedWorkBlockV1Schema.nullable().optional(),
   affectedEntryIds: z.array(z.string().min(1)),
   affectedHiddenSpanIds: z.array(z.string().min(1)),
+  affectedWorkBlockIds: z.array(z.string().min(1)).optional(),
   canUndo: z.boolean(),
 });
 
@@ -597,6 +877,7 @@ export const editedTimelineResponseV1Schema = z
       entries: z.array(savedTimelineEntryV1Schema),
       hiddenSpans: z.array(hiddenTimelineSpanV1Schema),
       fieldOverrides: z.array(spanFieldOverrideV1Schema).optional(),
+      workBlocks: z.array(capturedWorkBlockV1Schema).optional(),
     }),
   })
   .superRefine((response, ctx) => {
@@ -606,6 +887,15 @@ export const editedTimelineResponseV1Schema = z
           code: "custom",
           message: "edited.fieldOverrides must belong to the response device.",
           path: ["edited", "fieldOverrides", index, "deviceId"],
+        });
+      }
+    }
+    for (const [index, block] of (response.edited.workBlocks ?? []).entries()) {
+      if (block.deviceId !== response.device.deviceId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "edited.workBlocks must belong to the response device.",
+          path: ["edited", "workBlocks", index, "deviceId"],
         });
       }
     }
@@ -691,7 +981,24 @@ export type SplitEntryRequestV1 = z.infer<typeof splitEntryRequestV1Schema>;
 export type MergeEntriesRequestV1 = z.infer<typeof mergeEntriesRequestV1Schema>;
 export type BatchAssignRangeRequestV1 = z.infer<typeof batchAssignRangeRequestV1Schema>;
 export type BatchAssignEntryUpdateRequestV1 = z.infer<typeof batchAssignEntryUpdateRequestV1Schema>;
+export type BatchAssignPinWorkBlockV1 = z.infer<typeof batchAssignPinWorkBlockV1Schema>;
+export type BatchAssignUpdateWorkBlockV1 = z.infer<typeof batchAssignUpdateWorkBlockV1Schema>;
 export type BatchAssignRequestV1 = z.infer<typeof batchAssignRequestV1Schema>;
+export type WorkBlockFieldModeV1 = z.infer<typeof workBlockFieldModeV1Schema>;
+export type EvidenceFingerprintV1 = z.infer<typeof evidenceFingerprintV1Schema>;
+export type CapturedWorkBlockV1 = z.infer<typeof capturedWorkBlockV1Schema>;
+export type ClearIntervalOverridesV1 = z.infer<typeof clearIntervalOverridesV1Schema>;
+export type CreateWorkBlockRequestV1 = z.infer<typeof createWorkBlockRequestV1Schema>;
+export type UpdateWorkBlockRequestV1 = z.infer<typeof updateWorkBlockRequestV1Schema>;
+export type DeleteWorkBlockRequestV1 = z.infer<typeof deleteWorkBlockRequestV1Schema>;
+export type SplitWorkBlockRequestV1 = z.infer<typeof splitWorkBlockRequestV1Schema>;
+export type MergeWorkBlocksRequestV1 = z.infer<typeof mergeWorkBlocksRequestV1Schema>;
+export type ConvertWorkBlockToEntryRequestV1 = z.infer<
+  typeof convertWorkBlockToEntryRequestV1Schema
+>;
+export type RepairCorrectionsToWorkBlocksRequestV1 = z.infer<
+  typeof repairCorrectionsToWorkBlocksRequestV1Schema
+>;
 export type UndoRevisionRequestV1 = z.infer<typeof undoRevisionRequestV1Schema>;
 export type EditOperationV1 = z.infer<typeof editOperationV1Schema>;
 export type EditActorKindV1 = z.infer<typeof editActorKindV1Schema>;

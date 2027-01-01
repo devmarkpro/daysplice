@@ -35,6 +35,7 @@ export const REPORT_CSV_COLUMNS = [
   "project",
   "category",
   "interval_kind",
+  "work_block",
 ] as const;
 
 export interface SerializeReportCsvInput {
@@ -188,6 +189,7 @@ export function serializeReportCsv(input: SerializeReportCsvInput): SerializedRe
         escapeCsvTextCell(""),
         escapeCsvTextCell(""),
         escapeCsvTextCell(""),
+        escapeCsvTextCell(""),
       ].join(","),
     );
   } else {
@@ -215,6 +217,7 @@ export function serializeReportCsv(input: SerializeReportCsvInput): SerializedRe
           escapeCsvTextCell(resolveOrgCell(interval.projectId, projectMap)),
           escapeCsvTextCell(resolveOrgCell(interval.categoryId, categoryMap)),
           escapeCsvTextCell(interval.kind),
+          escapeCsvTextCell(interval.workBlockLabel ?? ""),
         ].join(","),
       );
     }

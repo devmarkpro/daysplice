@@ -1,0 +1,33 @@
+{
+  "contractVersion": "1.0",
+  "revision": 5,
+  "operation": "create-work-block",
+  "entry": null,
+  "hiddenSpan": null,
+  "workBlock": {
+    "id": "blk-sprint-001",
+    "deviceId": "workstation-alpha",
+    "label": "Release prep",
+    "note": "Synthetic private note",
+    "start": "2026-03-09T13:00:00.000Z",
+    "end": "2026-03-09T14:30:00.000Z",
+    "projectMode": "manual",
+    "projectId": "proj-atlas",
+    "categoryMode": "manual",
+    "categoryId": "cat-development",
+    "hidden": false,
+    "evidenceFingerprint": {
+      "captureCount": 14,
+      "activeMs": 4500000,
+      "firstStart": "2026-03-09T13:00:00.000Z",
+      "lastEnd": "2026-03-09T14:30:00.000Z",
+      "digest": "0123456789abcdef"
+    },
+    "createdAt": "2026-03-09T15:00:00.000Z",
+    "updatedAt": "2026-03-09T15:00:00.000Z"
+  },
+  "affectedEntryIds": [],
+  "affectedHiddenSpanIds": [],
+  "affectedWorkBlockIds": ["blk-sprint-001"],
+  "canUndo": true
+}

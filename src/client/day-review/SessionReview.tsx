@@ -1,8 +1,20 @@
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import type { CategoryV1, EditedTimelineSpanV1, ProjectV1 } from "../../contracts/index.ts";
+import type {
+  BatchAssignUpdateWorkBlockV1,
+  CapturedWorkBlockV1,
+  CategoryV1,
+  EditedTimelineSpanV1,
+  HiddenTimelineSpanV1,
+  ProjectV1,
+  SpanFieldOverrideV1,
+  TimelineSpanV1,
+} from "../../contracts/index.ts";
 import {
   collapseSubSecondFlickers,
+  computeEvidenceFingerprintForRange,
+  findRepairableLegacyCorrections,
+  findUnclaimedActiveRunsInRange,
   formatDurationMs,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
@@ -21,7 +33,8 @@ import {
   type TimelineOrganizationFilter,
   type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
-import { BatchAssignControls } from "./BatchAssignControls.tsx";
+import { BatchAssignControls, type BatchAssignSubmission } from "./BatchAssignControls.tsx";
+import batchCss from "./BatchAssignControls.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
@@ -41,6 +54,14 @@ interface SharedProps {
   handlers: TimelineCardEditHandlers | undefined;
   onInspect: (target: SelectedIntervalRef) => void;
   onSwitchToEdited?: (() => void) | undefined;
+  deviceId?: string;
+  workBlocks?: readonly CapturedWorkBlockV1[];
+  observedSpans?: readonly TimelineSpanV1[];
+  fieldOverrides?: readonly SpanFieldOverrideV1[];
+  hiddenSpans?: readonly HiddenTimelineSpanV1[];
+  rangeStartIso?: string;
+  rangeEndIso?: string;
+  rangeIncomplete?: boolean;
 }
 type Group = ReturnType<typeof reviewSessions>[number];
 function tone(span: EditedTimelineSpan, props: SharedProps) {
@@ -263,26 +284,52 @@ function formatSummaryAssignment(
 
 function Chapter({
   group,
+  date,
   props,
   open,
   toggle,
 }: {
   group: Group;
+  date: string;
   props: SharedProps;
   open: boolean;
   toggle: () => void;
 }) {
+  const block = group.block;
   const active = group.totals.active > 0;
+  const hasBlock = block !== undefined;
   const [entryOverrides, setEntryOverrides] = useState<Readonly<Record<string, boolean>>>({});
+  const blockClipRanges = useMemo(() => {
+    if (block === undefined) return undefined;
+    const bStart = Date.parse(block.start);
+    const bEnd = Date.parse(block.end);
+    const rStart =
+      props.rangeStartIso !== undefined ? Math.max(bStart, Date.parse(props.rangeStartIso)) : bStart;
+    const rEnd =
+      props.rangeEndIso !== undefined ? Math.min(bEnd, Date.parse(props.rangeEndIso)) : bEnd;
+    return rEnd > rStart ? [{ startMs: rStart, endMs: rEnd }] : undefined;
+  }, [block, props.rangeStartIso, props.rangeEndIso]);
+
+  const unclippedMemberSpans = useMemo(() => {
+    if (block === undefined) {
+      return group.members.map((item) => item.span);
+    }
+    const originals = new Map(
+      props.spans.map((span) => [getTimelineSpanSelectionKey(span), span]),
+    );
+    return group.members.map((item) => originals.get(item.selectionKey) ?? item.span);
+  }, [block, group.members, props.spans]);
+
   const baseSessionPlan = useMemo(
     () =>
-      active
+      active || hasBlock
         ? planRangeSelection({
-            spans: group.members.map((item) => item.span),
+            spans: unclippedMemberSpans,
             contextSpans: props.spans,
+            ...(blockClipRanges !== undefined ? { clipRanges: blockClipRanges } : {}),
           })
         : null,
-    [active, group.members, props.spans],
+    [active, hasBlock, unclippedMemberSpans, props.spans, blockClipRanges],
   );
   const includedEntryIds = useMemo(() => {
     if (baseSessionPlan === null) return new Set<string>();
@@ -295,41 +342,230 @@ function Chapter({
   }, [baseSessionPlan, entryOverrides]);
   const sessionPlan = useMemo(
     () =>
-      active
+      active || hasBlock
         ? planRangeSelection({
-            spans: group.members.map((item) => item.span),
+            spans: unclippedMemberSpans,
             contextSpans: props.spans,
+            ...(blockClipRanges !== undefined ? { clipRanges: blockClipRanges } : {}),
             includedEntryIds,
           })
         : null,
-    [active, group.members, props.spans, includedEntryIds],
+    [active, hasBlock, unclippedMemberSpans, props.spans, blockClipRanges, includedEntryIds],
   );
   const first = group.members.find((item) => !isWatcherSeam(item.span)) ?? group.members[0];
   const last = group.members.at(-1);
-  if (!first || !last) return null;
+  const chapterStartIso = block?.start ?? first?.span.start;
+  const chapterEndIso = block?.end ?? last?.span.end;
+  if (chapterStartIso === undefined || chapterEndIso === undefined) return null;
+
   const ranked = props.colorBy === "category" ? group.categories : group.tools;
-  const primary = ranked[0]?.span ?? first.span;
-  const title = reviewLabel(primary);
-  const category = props.categories.find((item) => item.id === getSpanOrganization(primary).categoryId);
+  const primary = ranked[0]?.span ?? first?.span;
+  const title = primary !== undefined ? reviewLabel(primary) : "Work Block";
+  const category =
+    primary !== undefined
+      ? props.categories.find((item) => item.id === getSpanOrganization(primary).categoryId)
+      : undefined;
   const icon =
-    primary.kind === "active" ? toolIdentity(title, !!primary.site).icon : active ? "manual" : "clock";
+    primary === undefined
+      ? "clock"
+      : primary.kind === "active"
+        ? toolIdentity(title, !!primary.site).icon
+        : active
+          ? "manual"
+          : "clock";
   const filtered = hasActiveOrganizationFilter(props.filter);
-  const label = props.colorBy === "category" && active ? (category?.name ?? "Unassigned") : title;
+  const fallbackLabel =
+    props.colorBy === "category" && active ? (category?.name ?? "Unassigned") : title;
+  const label =
+    block !== undefined && block.label.trim().length > 0 ? block.label.trim() : fallbackLabel;
   const tools = group.tools.slice(0, 3).map((item) => reviewLabel(item.span));
   const rest = group.tools.length - tools.length;
-  const startLabel = formatLocalTimeInTimeZone(first.span.start, props.zone);
-  const endLabel = formatLocalTimeInTimeZone(last.span.end, props.zone, {
+  const displayStartIso = first?.span.start ?? chapterStartIso;
+  const displayEndIso = last?.span.end ?? chapterEndIso;
+  const startLabel = formatLocalTimeInTimeZone(displayStartIso, props.zone);
+  const endLabel = formatLocalTimeInTimeZone(displayEndIso, props.zone, {
     isRangeEnd: true,
-    rangeEndIso: props.spans.at(-1)?.end ?? last.span.end,
+    rangeEndIso: props.spans.at(-1)?.end ?? displayEndIso,
   });
   const assignmentSummary = formatSummaryAssignment(sessionPlan, props.projects, props.categories);
+  const driftLabel =
+    group.driftStatus === "changed"
+      ? "Activity changed since labeled"
+      : group.driftStatus === "missing"
+        ? "No captured activity remains"
+        : null;
+  const continuationLabel =
+    group.continuesBefore && group.continuesAfter
+      ? "Spans previous & next day"
+      : group.continuesBefore
+        ? "Continues from previous day"
+        : group.continuesAfter
+          ? "Continues into next day"
+          : null;
+
+  function computeObservedBlockFingerprint(startIso: string, endIso: string) {
+    if (props.observedSpans === undefined || props.rangeIncomplete === true) return undefined;
+    const sMs = Date.parse(startIso);
+    const eMs = Date.parse(endIso);
+    if (eMs <= sMs) return undefined;
+    if (
+      props.rangeStartIso !== undefined &&
+      props.rangeEndIso !== undefined &&
+      (sMs < Date.parse(props.rangeStartIso) || eMs > Date.parse(props.rangeEndIso))
+    ) {
+      // Never compute a partial fingerprint for a cross-midnight block viewed on one day!
+      return undefined;
+    }
+    return computeEvidenceFingerprintForRange(props.observedSpans, sMs, eMs);
+  }
+
+  function handleSessionApply(submission: BatchAssignSubmission) {
+    const handlers = props.handlers;
+    if (handlers === undefined || sessionPlan === null) return;
+
+    const { projectIntent, categoryIntent } = submission;
+    const isWholeBlockAction =
+      projectIntent.mode !== "only-unassigned" && categoryIntent.mode !== "only-unassigned";
+
+    if (block !== undefined && isWholeBlockAction && handlers.onUpdateWorkBlock !== undefined) {
+      const resetBoth =
+        projectIntent.mode === "reset-automatic" && categoryIntent.mode === "reset-automatic";
+      if (resetBoth) {
+        handlers.onUpdateWorkBlock(
+          block.id,
+          {
+            projectMode: "inherit",
+            projectId: null,
+            categoryMode: "inherit",
+            categoryId: null,
+            clearIntervalOverrides: { project: true, category: true },
+          },
+          `Reset assignments for ${label} to automatic.`,
+        );
+        return;
+      }
+      const observedFp = computeObservedBlockFingerprint(block.start, block.end);
+      const clear: { project?: boolean; category?: boolean } = {};
+      const blockPatch: {
+        projectMode?: "inherit" | "manual";
+        projectId?: string | null;
+        categoryMode?: "inherit" | "manual";
+        categoryId?: string | null;
+        evidenceFingerprint?: ReturnType<typeof computeEvidenceFingerprintForRange>;
+        clearIntervalOverrides?: { project?: boolean; category?: boolean };
+      } = {
+        ...(observedFp !== undefined ? { evidenceFingerprint: observedFp } : {}),
+      };
+      if (projectIntent.mode === "set-all") {
+        blockPatch.projectMode = "manual";
+        blockPatch.projectId = projectIntent.value;
+        clear.project = true;
+      } else if (projectIntent.mode === "reset-automatic") {
+        blockPatch.projectMode = "inherit";
+        blockPatch.projectId = null;
+        clear.project = true;
+      }
+      if (categoryIntent.mode === "set-all") {
+        blockPatch.categoryMode = "manual";
+        blockPatch.categoryId = categoryIntent.value;
+        clear.category = true;
+      } else if (categoryIntent.mode === "reset-automatic") {
+        blockPatch.categoryMode = "inherit";
+        blockPatch.categoryId = null;
+        clear.category = true;
+      }
+      if (clear.project || clear.category) {
+        blockPatch.clearIntervalOverrides = clear;
+      }
+
+      // If opted-in claimed entries inside the block also need updating, commit BOTH atomically in one revision!
+      if (submission.entryUpdates.length > 0) {
+        const updatePayload: BatchAssignUpdateWorkBlockV1 = {
+          blockId: block.id,
+          ...blockPatch,
+        };
+        handlers.onBatchAssign({
+          ranges: [],
+          entryUpdates: submission.entryUpdates,
+          updateWorkBlock: updatePayload,
+          successMessage: submission.successMessage,
+        });
+        return;
+      }
+
+      handlers.onUpdateWorkBlock(block.id, blockPatch, submission.successMessage);
+      return;
+    }
+
+    // Inline assignment on a suggested captured session pins it as an unlabeled Work Block!
+    if (
+      block === undefined &&
+      sessionPlan.activeRuns.length > 0 &&
+      submission.entryUpdates.length === 0
+    ) {
+      const pinStart = sessionPlan.activeRuns[0]?.start ?? displayStartIso;
+      const pinEnd = sessionPlan.activeRuns[sessionPlan.activeRuns.length - 1]?.end ?? displayEndIso;
+      const isPureReset =
+        projectIntent.mode === "reset-automatic" && categoryIntent.mode === "reset-automatic";
+      const observedFp = computeObservedBlockFingerprint(pinStart, pinEnd);
+
+      if (!isPureReset && isWholeBlockAction) {
+        handlers.onBatchAssign({
+          ranges: [],
+          entryUpdates: [],
+          pinWorkBlock: {
+            start: pinStart,
+            end: pinEnd,
+            ...(projectIntent.mode === "set-all"
+              ? { projectMode: "manual", projectId: projectIntent.value }
+              : { projectMode: "inherit", projectId: null }),
+            ...(categoryIntent.mode === "set-all"
+              ? { categoryMode: "manual", categoryId: categoryIntent.value }
+              : { categoryMode: "inherit", categoryId: null }),
+            ...(observedFp !== undefined ? { evidenceFingerprint: observedFp } : {}),
+            clearIntervalOverrides: {
+              ...(projectIntent.mode !== "keep" ? { project: true } : {}),
+              ...(categoryIntent.mode !== "keep" ? { category: true } : {}),
+            },
+          },
+          successMessage: submission.successMessage,
+        });
+        return;
+      }
+
+      if (!isPureReset) {
+        handlers.onBatchAssign({
+          ranges: submission.ranges,
+          entryUpdates: submission.entryUpdates,
+          pinWorkBlock: {
+            start: pinStart,
+            end: pinEnd,
+            projectMode: "inherit",
+            projectId: null,
+            categoryMode: "inherit",
+            categoryId: null,
+            ...(observedFp !== undefined ? { evidenceFingerprint: observedFp } : {}),
+          },
+          successMessage: submission.successMessage,
+        });
+        return;
+      }
+    }
+
+    handlers.onBatchAssign(submission);
+  }
+
   return (
     <li
       data-story-end={group.first + group.members.length}
       className={css.chapter}
-      data-active={active}
-      data-muted={filtered && !group.totals.matching}
-      style={{ "--tone": active ? tone(primary, props) : "var(--ds-text-secondary)" } as CSSProperties}
+      data-active={active || hasBlock}
+      data-pinned={hasBlock}
+      data-muted={filtered && !group.totals.matching && !hasBlock}
+      style={{
+        "--tone":
+          active && primary !== undefined ? tone(primary, props) : "var(--ds-text-secondary)",
+      } as CSSProperties}
     >
       <button type="button" className={css.summary} aria-expanded={open} onClick={toggle}>
         <span className={css.time}>
@@ -341,18 +577,27 @@ function Chapter({
         </span>
         <span className={css.main}>
           <strong>{label}</strong>
-          {active && (
+          {(active || hasBlock) && (
             <small>
-              {(props.colorBy === "category" ? tools : tools.slice(1)).map((name) => `${name} · `)}
+              {hasBlock ? (block.hidden ? "Hidden block · " : "Pinned · ") : ""}
+              {hasBlock && block.note.trim().length > 0 ? "Has note · " : ""}
+              {(props.colorBy === "category" ? tools : tools.slice(block?.label.trim() ? 0 : 1)).map(
+                (name) => `${name} · `,
+              )}
               {rest > 0 ? `+${rest} more · ` : ""}
               {group.captures
                 ? `${group.captures} ${group.captures === 1 ? "capture" : "captures"}`
-                : "Saved entry"}
+                : hasBlock
+                  ? "Work Block"
+                  : "Saved entry"}
               {assignmentSummary !== null ? ` · ${assignmentSummary}` : ""}
+              {group.totals.idle > 0 && hasBlock ? ` · ${formatDurationMs(group.totals.idle)} idle` : ""}
               {group.totals.unknown > 0 ? ` · ${formatDurationMs(group.totals.unknown)} unknown` : ""}
+              {continuationLabel !== null ? ` · ${continuationLabel}` : ""}
+              {driftLabel !== null ? ` · ${driftLabel}` : ""}
             </small>
           )}
-          {ranked.length > 1 && (
+          {ranked.length > 1 && group.totals.active > 0 && (
             <span className={css.mix} aria-hidden="true">
               {ranked.slice(0, 5).map(({ span, ms }) => (
                 <i
@@ -368,17 +613,23 @@ function Chapter({
           )}
         </span>
         <span className={css.duration}>
-          {formatDurationMs(group.totals.active || first.span.durationMs)}
+          {formatDurationMs(
+            group.totals.active ||
+              (first !== undefined ? first.span.durationMs : Date.parse(chapterEndIso) - Date.parse(chapterStartIso)),
+          )}
           {active && (
             <small>{filtered ? `${formatDurationMs(group.totals.matching)} matched` : "active"}</small>
+          )}
+          {!active && hasBlock && (
+            <small>{block.hidden ? "hidden" : "0m active"}</small>
           )}
         </span>
         <DayReviewIcon name={open ? "up" : "down"} />
       </button>
-      {open && active && sessionPlan !== null && (
+      {open && (active || hasBlock) && sessionPlan !== null && (
         <div className={css.sessionBatch}>
           <BatchAssignControls
-            heading="Assign session"
+            heading={hasBlock ? "Work Block assignment" : "Assign session"}
             scopeLabel={`${label} session (${startLabel}–${endLabel})`}
             variant="inline"
             plan={sessionPlan}
@@ -390,10 +641,45 @@ function Chapter({
             showEntryOptIn={sessionPlan.entries.some((entry) => entry.extendsBeyondBounds)}
             boundsLabel="day"
             reportingTimeZone={props.zone}
-            localDate={first.localDate}
+            localDate={first?.localDate ?? date}
             readOnly={props.basis === "observed" || props.handlers === undefined}
             onSwitchToEdited={props.onSwitchToEdited}
             testId="session-batch-assign"
+            {...(props.handlers?.onOpenWorkBlockEditor !== undefined &&
+            (hasBlock || sessionPlan.activeRuns.length > 0)
+              ? {
+                  extraActions: (
+                    <button
+                      type="button"
+                      className={batchCss.secondaryButton}
+                      disabled={props.handlers.isMutating}
+                      aria-haspopup="dialog"
+                      onClick={(event) => {
+                        if (block !== undefined) {
+                          props.handlers?.onOpenWorkBlockEditor?.(event.currentTarget, {
+                            mode: "edit",
+                            block,
+                            fallbackLabel,
+                          });
+                        } else {
+                          const sIso = sessionPlan.activeRuns[0]?.start ?? displayStartIso;
+                          const eIso =
+                            sessionPlan.activeRuns[sessionPlan.activeRuns.length - 1]?.end ??
+                            displayEndIso;
+                          props.handlers?.onOpenWorkBlockEditor?.(event.currentTarget, {
+                            mode: "create",
+                            originLabel: `From ${label} session (${startLabel}–${endLabel})`,
+                            startIso: sIso,
+                            endIso: eIso,
+                          });
+                        }
+                      }}
+                    >
+                      {hasBlock ? "Edit block" : "Edit session"}
+                    </button>
+                  ),
+                }
+              : {})}
             onToggleEntryId={(entryId) => {
               const targetEntry = baseSessionPlan?.entries.find((item) => item.entryId === entryId);
               if (targetEntry === undefined) return;
@@ -402,11 +688,11 @@ function Chapter({
                 return { ...current, [entryId]: !prev };
               });
             }}
-            onApply={(submission) => props.handlers?.onBatchAssign(submission)}
+            onApply={handleSessionApply}
           />
         </div>
       )}
-      {open && <Members members={group.members} props={props} />}
+      {open && group.members.length > 0 && <Members members={group.members} props={props} />}
     </li>
   );
 }
@@ -420,8 +706,52 @@ export function DaySessions(
     onScrollPosition: (top: number) => void;
   },
 ) {
-  const { spans, date, filter, scrollRef } = props;
-  const groups = useMemo(() => reviewSessions(spans, date, filter), [spans, date, filter]);
+  const { spans, date, filter, scrollRef, workBlocks, observedSpans, rangeStartIso, rangeEndIso } =
+    props;
+  const groups = useMemo(
+    () =>
+      reviewSessions(spans, date, filter, {
+        ...(props.basis === "edited" && workBlocks !== undefined ? { workBlocks } : {}),
+        ...(observedSpans !== undefined ? { observedSpans } : {}),
+        ...(rangeStartIso !== undefined ? { rangeStartMs: Date.parse(rangeStartIso) } : {}),
+        ...(rangeEndIso !== undefined ? { rangeEndMs: Date.parse(rangeEndIso) } : {}),
+      }),
+    [spans, date, filter, props.basis, workBlocks, observedSpans, rangeStartIso, rangeEndIso],
+  );
+  const repairableCorrections = useMemo(() => {
+    if (
+      props.basis !== "edited" ||
+      props.handlers?.onRepairCorrections === undefined ||
+      props.deviceId === undefined ||
+      observedSpans === undefined ||
+      rangeStartIso === undefined ||
+      rangeEndIso === undefined
+    ) {
+      return [];
+    }
+    return findRepairableLegacyCorrections({
+      deviceId: props.deviceId,
+      entries: props.handlers.savedEntries,
+      hiddenSpans: props.hiddenSpans ?? [],
+      observed: {
+        rangeStart: rangeStartIso,
+        rangeEnd: rangeEndIso,
+        rangeDurationMs: Math.max(0, Date.parse(rangeEndIso) - Date.parse(rangeStartIso)),
+        spans: observedSpans,
+        totals: { activeMs: 0, idleMs: 0, unknownMs: 0 },
+      },
+      existingWorkBlocks: workBlocks ?? [],
+    });
+  }, [
+    props.basis,
+    props.handlers,
+    props.deviceId,
+    props.hiddenSpans,
+    observedSpans,
+    rangeStartIso,
+    rangeEndIso,
+    workBlocks,
+  ]);
   const { anchor, onAnchor } = props;
   const viewport = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -443,25 +773,53 @@ export function DaySessions(
       }}
     >
       <div className={css.heading}>
-        <strong>{groups.filter((group) => group.totals.active > 0).length} work sessions</strong>
+        <strong>{groups.filter((group) => group.totals.active > 0 || group.block !== undefined).length} work sessions</strong>
         <span>{spans.length} intervals</span>
       </div>
+      {repairableCorrections.length > 0 && props.handlers?.onRepairCorrections !== undefined && (
+        <div className={css.repairBanner} role="status" data-testid="repair-corrections-banner">
+          <span>
+            {String(repairableCorrections.length)} legacy label{" "}
+            {repairableCorrections.length === 1 ? "correction" : "corrections"} can be upgraded to
+            Captured Work Blocks to restore app &amp; site attribution.
+          </span>
+          <button
+            type="button"
+            disabled={props.handlers.isMutating}
+            onClick={() =>
+              props.handlers?.onRepairCorrections?.(
+                repairableCorrections.map((item) => item.entry.id),
+              )
+            }
+          >
+            Repair {String(repairableCorrections.length)}
+          </button>
+        </div>
+      )}
       <ol className={css.feed}>
-        {groups.map((group) => {
-          const start = spans[group.first]?.start;
-          const last = group.members.at(-1)?.span.end;
-          if (!start || !last) return null;
-          const open = anchor !== null && anchor >= start && anchor < last;
-          return (
-            <Chapter
-              key={start}
-              group={group}
-              props={props}
-              open={open}
-              toggle={() => onAnchor(open ? null : start)}
-            />
-          );
-        })}
+        {(() => {
+          const hasExactAnchorMatch =
+            anchor !== null && groups.some((candidate) => candidate.chapterKey === anchor);
+          return groups.map((group) => {
+            const start = group.block?.start ?? group.members[0]?.span.start;
+            const last = group.block?.end ?? group.members.at(-1)?.span.end;
+            if (!start || !last) return null;
+            const open =
+              anchor !== null &&
+              (anchor === group.chapterKey ||
+                (!hasExactAnchorMatch && anchor >= start && anchor < last));
+            return (
+              <Chapter
+                key={group.chapterKey}
+                group={group}
+                date={date}
+                props={props}
+                open={open}
+                toggle={() => onAnchor(open ? null : group.chapterKey)}
+              />
+            );
+          });
+        })()}
       </ol>
     </div>
   );
@@ -576,6 +934,46 @@ export function WeekOverview(props: WeekProps) {
         {formatDurationMs(active.totals.unknown)} unknown. Individual edits below apply to the full
         interval.
       </p>
+      {basis === "edited" &&
+        props.handlers?.onOpenWorkBlockEditor !== undefined &&
+        (props.workBlocks ?? []).some((blk) =>
+          active.ranges.some(
+            (r) => Date.parse(blk.start) < r.endMs && Date.parse(blk.end) > r.startMs,
+          ),
+        ) && (
+          <div className={css.touchingBlocks} data-testid="week-slot-work-blocks">
+            {(props.workBlocks ?? [])
+              .filter((blk) =>
+                active.ranges.some(
+                  (r) => Date.parse(blk.start) < r.endMs && Date.parse(blk.end) > r.startMs,
+                ),
+              )
+              .map((blk) => (
+                <div key={blk.id} className={css.touchingBlockRow}>
+                  <span className={css.memberLabel}>
+                    <strong>{blk.label.trim() || "Pinned Work Block"}</strong>
+                    <small>
+                      {formatLocalDateTimePreview(blk.start, zone, active.date)} –{" "}
+                      {formatLocalDateTimePreview(blk.end, zone, active.date)}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={props.handlers?.isMutating}
+                    aria-haspopup="dialog"
+                    onClick={(event) =>
+                      props.handlers?.onOpenWorkBlockEditor?.(event.currentTarget, {
+                        mode: "edit",
+                        block: blk,
+                      })
+                    }
+                  >
+                    Edit whole block
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
       {slotPlan !== null && (slotPlan.activeRuns.length > 0 || slotPlan.entries.length > 0) && (
         <div className={css.slotBatch}>
           <BatchAssignControls
@@ -594,6 +992,51 @@ export function WeekOverview(props: WeekProps) {
             readOnly={basis === "observed" || props.handlers === undefined}
             onSwitchToEdited={props.onSwitchToEdited}
             testId="week-slot-batch-assign"
+            {...(() => {
+              if (
+                basis !== "edited" ||
+                props.handlers?.onOpenWorkBlockEditor === undefined ||
+                props.deviceId === undefined
+              ) {
+                return {};
+              }
+              const unclaimedRuns = findUnclaimedActiveRunsInRange({
+                spans: active.members.map((item) => item.span),
+                workBlocks: props.workBlocks ?? [],
+                deviceId: props.deviceId,
+                clipRanges: active.ranges,
+              });
+              if (unclaimedRuns.length === 0) {
+                return {};
+              }
+              return {
+                extraActions: (
+                  <>
+                    {unclaimedRuns.map((run) => (
+                      <button
+                        key={`${run.start}:${run.end}`}
+                        type="button"
+                        className={batchCss.secondaryButton}
+                        disabled={props.handlers?.isMutating}
+                        aria-haspopup="dialog"
+                        onClick={(event) => {
+                          props.handlers?.onOpenWorkBlockEditor?.(event.currentTarget, {
+                            mode: "create",
+                            originLabel: `From ${formatShortLocalDateLabel(active.date, zone)} ${formatLocalTimeInTimeZone(run.start, zone)}–${formatLocalTimeInTimeZone(run.end, zone)}`,
+                            startIso: run.start,
+                            endIso: run.end,
+                          });
+                        }}
+                      >
+                        {unclaimedRuns.length === 1
+                          ? "Create Work Block"
+                          : `Create block (${formatLocalTimeInTimeZone(run.start, zone)}–${formatLocalTimeInTimeZone(run.end, zone)})`}
+                      </button>
+                    ))}
+                  </>
+                ),
+              };
+            })()}
             onToggleEntryId={(entryId) => {
               const targetEntry = baseSlotPlan?.entries.find((item) => item.entryId === entryId);
               if (targetEntry === undefined) return;

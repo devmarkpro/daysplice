@@ -6,6 +6,7 @@ import {
   BATCH_ASSIGN_MAX_RANGES,
   BATCH_ASSIGN_MAX_TOTAL_ANCHORS,
   checkMergeCompatibility,
+  findConflictingWorkBlocks,
   materializeAssignmentRules,
   parseIsoInstantMs,
   planEntryConflictResolution,
@@ -14,6 +15,7 @@ import {
   validateAssignmentRuleset,
   validateSplitEntry,
   type AssignmentRule,
+  type CapturedWorkBlock,
   type Category,
   type ConflictResolutionPlan,
   type HiddenTimelineSpan,
@@ -58,6 +60,8 @@ export interface RevisionSnapshot {
   readonly afterCategories?: readonly Category[];
   readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
   readonly afterFieldOverrides?: readonly SpanFieldOverride[];
+  readonly beforeWorkBlocks?: readonly CapturedWorkBlock[];
+  readonly afterWorkBlocks?: readonly CapturedWorkBlock[];
   readonly beforeRules?: readonly AssignmentRule[];
   readonly afterRules?: readonly AssignmentRule[];
 }
@@ -88,6 +92,10 @@ export interface MutationBackend {
   listFieldOverridesForDevice(deviceId: string): SpanFieldOverride[];
   upsertFieldOverride(override: SpanFieldOverride): void;
   deleteFieldOverrideById(overrideId: string): void;
+  getWorkBlockById(blockId: string): CapturedWorkBlock | undefined;
+  listWorkBlocksForDevice(deviceId: string): CapturedWorkBlock[];
+  upsertWorkBlock(block: CapturedWorkBlock): void;
+  deleteWorkBlockById(blockId: string): void;
   listRules(): AssignmentRule[];
   upsertRule(rule: AssignmentRule): void;
   deleteRuleById(ruleId: string): void;
@@ -101,7 +109,7 @@ function normalizeIsoInstant(iso: string): string {
   return new Date(parseIsoInstantMs(iso)).toISOString();
 }
 
-function normalizeHalfOpenPair(startIso: string, endIso: string): {
+export function normalizeHalfOpenPair(startIso: string, endIso: string): {
   readonly start: string;
   readonly end: string;
 } {
@@ -111,7 +119,7 @@ function normalizeHalfOpenPair(startIso: string, endIso: string): {
   return { start, end };
 }
 
-function normalizeRequiredLabel(rawLabel: string, entityName = "Entry label"): string {
+export function normalizeRequiredLabel(rawLabel: string, entityName = "Entry label"): string {
   const trimmed = rawLabel.trim();
   if (trimmed.length === 0) {
     throw new RangeError(`${entityName} must not be empty.`);
@@ -119,7 +127,7 @@ function normalizeRequiredLabel(rawLabel: string, entityName = "Entry label"): s
   return trimmed;
 }
 
-function assertValidProjectRef(backend: MutationBackend, projectId: string | null | undefined): string | null {
+export function assertValidProjectRef(backend: MutationBackend, projectId: string | null | undefined): string | null {
   if (projectId === undefined || projectId === null) {
     return null;
   }
@@ -130,7 +138,7 @@ function assertValidProjectRef(backend: MutationBackend, projectId: string | nul
   return found.id;
 }
 
-function assertValidCategoryRef(
+export function assertValidCategoryRef(
   backend: MutationBackend,
   categoryId: string | null | undefined,
 ): string | null {
@@ -171,7 +179,7 @@ function normalizeSourceAnchors(anchors: readonly SourceAnchor[] | undefined): S
   });
 }
 
-function checkExpectedRevision(
+export function checkExpectedRevision(
   backend: MutationBackend,
   expectedRevision: number | undefined,
 ): number {
@@ -182,7 +190,7 @@ function checkExpectedRevision(
   return currentRevision;
 }
 
-function applyConflictPlan(
+export function applyConflictPlan(
   backend: MutationBackend,
   plan: Extract<ConflictResolutionPlan, { readonly ok: true }>,
   nowIso: string,
@@ -256,7 +264,7 @@ function applyConflictPlan(
   }
 }
 
-function commitRevision(
+export function commitRevision(
   backend: MutationBackend,
   params: {
     readonly currentRevision: number;
@@ -268,6 +276,7 @@ function commitRevision(
     readonly project?: Project | null;
     readonly category?: Category | null;
     readonly fieldOverride?: SpanFieldOverride | null;
+    readonly workBlock?: CapturedWorkBlock | null;
     readonly rules?: readonly AssignmentRule[];
     readonly beforeEntries: readonly SavedTimelineEntry[];
     readonly afterEntries: readonly SavedTimelineEntry[];
@@ -279,10 +288,13 @@ function commitRevision(
     readonly afterCategories?: readonly Category[];
     readonly beforeFieldOverrides?: readonly SpanFieldOverride[];
     readonly afterFieldOverrides?: readonly SpanFieldOverride[];
+    readonly beforeWorkBlocks?: readonly CapturedWorkBlock[];
+    readonly afterWorkBlocks?: readonly CapturedWorkBlock[];
     readonly beforeRules?: readonly AssignmentRule[];
     readonly afterRules?: readonly AssignmentRule[];
     readonly affectedEntryIds: readonly string[];
     readonly affectedHiddenSpanIds: readonly string[];
+    readonly affectedWorkBlockIds?: readonly string[];
   },
 ): RepositoryMutationResult {
   const nextRevision = params.currentRevision + 1;
@@ -310,6 +322,10 @@ function commitRevision(
       ...(params.afterFieldOverrides !== undefined
         ? { afterFieldOverrides: params.afterFieldOverrides }
         : {}),
+      ...(params.beforeWorkBlocks !== undefined
+        ? { beforeWorkBlocks: params.beforeWorkBlocks }
+        : {}),
+      ...(params.afterWorkBlocks !== undefined ? { afterWorkBlocks: params.afterWorkBlocks } : {}),
       ...(params.beforeRules !== undefined ? { beforeRules: params.beforeRules } : {}),
       ...(params.afterRules !== undefined ? { afterRules: params.afterRules } : {}),
     },
@@ -323,9 +339,13 @@ function commitRevision(
     ...(params.project !== undefined ? { project: params.project } : {}),
     ...(params.category !== undefined ? { category: params.category } : {}),
     ...(params.fieldOverride !== undefined ? { fieldOverride: params.fieldOverride } : {}),
+    ...(params.workBlock !== undefined ? { workBlock: params.workBlock } : {}),
     ...(params.rules !== undefined ? { rules: params.rules } : {}),
     affectedEntryIds: [...params.affectedEntryIds],
     affectedHiddenSpanIds: [...params.affectedHiddenSpanIds],
+    ...(params.affectedWorkBlockIds !== undefined
+      ? { affectedWorkBlockIds: [...params.affectedWorkBlockIds] }
+      : {}),
     canUndo: backend.hasUndoableRevision(),
   };
 }
@@ -839,6 +859,41 @@ export function executeRestoreSpan(
   if (command.hiddenSpanId !== undefined) {
     const foundHidden = backend.getHiddenSpanById(command.hiddenSpanId);
     if (foundHidden === undefined || foundHidden.deviceId !== command.deviceId) {
+      // A hidden span emitted by a hidden Captured Work Block carries hiddenSpanId === block.id.
+      // Support restoring it cleanly via /edits/restore (e.g. Day Intervals / Week grid Restore button).
+      if (command.entryId === undefined) {
+        const foundBlock = backend.getWorkBlockById(command.hiddenSpanId);
+        if (
+          foundBlock !== undefined &&
+          foundBlock.deviceId === command.deviceId &&
+          foundBlock.hidden
+        ) {
+          const updatedBlock: CapturedWorkBlock = {
+            ...foundBlock,
+            hidden: false,
+            updatedAt: nowIso,
+          };
+          backend.upsertWorkBlock(updatedBlock);
+          return commitRevision(backend, {
+            currentRevision,
+            operation: "restore-span",
+            deviceId: command.deviceId,
+            createdAt: nowIso,
+            entry: null,
+            hiddenSpan: null,
+            workBlock: updatedBlock,
+            beforeEntries: [],
+            afterEntries: [],
+            beforeHiddenSpans: [],
+            afterHiddenSpans: [],
+            beforeWorkBlocks: [foundBlock],
+            afterWorkBlocks: [updatedBlock],
+            affectedEntryIds: [],
+            affectedHiddenSpanIds: [],
+            affectedWorkBlockIds: [updatedBlock.id],
+          });
+        }
+      }
       throw new StorageNotFoundError(
         `Hidden span "${command.hiddenSpanId}" was not found for device "${command.deviceId}".`,
       );
@@ -1227,8 +1282,22 @@ export function executeBatchAssign(
 ): RepositoryMutationResult {
   const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
   const entryUpdates = command.entryUpdates ?? [];
-  if (command.ranges.length === 0 && entryUpdates.length === 0) {
-    throw new RangeError("Batch assignment requires at least one range or entry update.");
+  const pinSpec = command.pinWorkBlock;
+  const updateBlockSpec = command.updateWorkBlock;
+  if (pinSpec !== undefined && updateBlockSpec !== undefined) {
+    throw new RangeError(
+      "Cannot specify both pinWorkBlock and updateWorkBlock in one batch assignment.",
+    );
+  }
+  if (
+    command.ranges.length === 0 &&
+    entryUpdates.length === 0 &&
+    pinSpec === undefined &&
+    updateBlockSpec === undefined
+  ) {
+    throw new RangeError(
+      "Batch assignment requires at least one range, entry update, or pinned Work Block.",
+    );
   }
   if (command.ranges.length > BATCH_ASSIGN_MAX_RANGES) {
     throw new RangeError(
@@ -1317,12 +1386,148 @@ export function executeBatchAssign(
     }
   }
 
+  // Validate optional pinWorkBlock before writing
+  let pinnedBlock: CapturedWorkBlock | null = null;
+  if (pinSpec !== undefined) {
+    const { start: pinStart, end: pinEnd } = normalizeHalfOpenPair(pinSpec.start, pinSpec.end);
+    const conflicting = findConflictingWorkBlocks(
+      backend.listWorkBlocksForDevice(command.deviceId),
+      command.deviceId,
+      pinStart,
+      pinEnd,
+    );
+    if (conflicting.length > 0) {
+      throw new StorageConflictError(
+        "Pinned Work Block overlaps an existing Work Block on this device.",
+        conflicting.map((b) => ({
+          entryId: b.id,
+          label: b.label.trim().length > 0 ? b.label.trim() : "Work Block",
+          start: b.start,
+          end: b.end,
+        })),
+      );
+    }
+    const projectMode = pinSpec.projectMode ?? "inherit";
+    const categoryMode = pinSpec.categoryMode ?? "inherit";
+    const projectId =
+      projectMode === "manual" ? assertValidProjectRef(backend, pinSpec.projectId) : null;
+    const categoryId =
+      categoryMode === "manual" ? assertValidCategoryRef(backend, pinSpec.categoryId) : null;
+    pinnedBlock = {
+      id: `blk-${randomUUID()}`,
+      deviceId: command.deviceId,
+      label: (pinSpec.label ?? "").trim(),
+      note: "",
+      start: pinStart,
+      end: pinEnd,
+      projectMode,
+      projectId,
+      categoryMode,
+      categoryId,
+      hidden: false,
+      evidenceFingerprint: pinSpec.evidenceFingerprint ?? null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
+  let updatedBlockPair: {
+    readonly before: CapturedWorkBlock;
+    readonly after: CapturedWorkBlock;
+  } | null = null;
+  if (updateBlockSpec !== undefined) {
+    const existingBlock = backend.getWorkBlockById(updateBlockSpec.blockId);
+    if (existingBlock === undefined || existingBlock.deviceId !== command.deviceId) {
+      throw new StorageNotFoundError(
+        `Work Block "${updateBlockSpec.blockId}" was not found on device "${command.deviceId}".`,
+      );
+    }
+    const nextProjectMode = updateBlockSpec.projectMode ?? existingBlock.projectMode;
+    const nextCategoryMode = updateBlockSpec.categoryMode ?? existingBlock.categoryMode;
+    if (
+      nextProjectMode === "inherit" &&
+      updateBlockSpec.projectId !== undefined &&
+      updateBlockSpec.projectId !== null
+    ) {
+      throw new RangeError("projectId must be null when projectMode is inherit.");
+    }
+    if (
+      nextCategoryMode === "inherit" &&
+      updateBlockSpec.categoryId !== undefined &&
+      updateBlockSpec.categoryId !== null
+    ) {
+      throw new RangeError("categoryId must be null when categoryMode is inherit.");
+    }
+    const rawProjectId =
+      updateBlockSpec.projectId !== undefined ? updateBlockSpec.projectId : existingBlock.projectId;
+    const rawCategoryId =
+      updateBlockSpec.categoryId !== undefined
+        ? updateBlockSpec.categoryId
+        : existingBlock.categoryId;
+    const nextProjectId =
+      nextProjectMode === "manual" ? assertValidProjectRef(backend, rawProjectId) : null;
+    const nextCategoryId =
+      nextCategoryMode === "manual" ? assertValidCategoryRef(backend, rawCategoryId) : null;
+    updatedBlockPair = {
+      before: existingBlock,
+      after: {
+        ...existingBlock,
+        projectMode: nextProjectMode,
+        projectId: nextProjectId,
+        categoryMode: nextCategoryMode,
+        categoryId: nextCategoryId,
+        evidenceFingerprint:
+          updateBlockSpec.evidenceFingerprint !== undefined
+            ? updateBlockSpec.evidenceFingerprint
+            : existingBlock.evidenceFingerprint,
+        updatedAt: nowIso,
+      },
+    };
+  }
+
   // Plan all range overrides sequentially in memory against a rolling map so exact before/after
   // snapshots capture every net deletion, trim, split, and upsert cleanly for single-step Undo.
   const initialOverrides = backend.listFieldOverridesForDevice(command.deviceId);
   const initialById = new Map(initialOverrides.map((item) => [item.id, item]));
   const workingById = new Map(initialById);
   let lastResultOverride: SpanFieldOverride | null = null;
+
+  const blockToClear =
+    pinnedBlock !== null
+      ? { start: pinnedBlock.start, end: pinnedBlock.end, clear: pinSpec?.clearIntervalOverrides }
+      : updatedBlockPair !== null
+        ? {
+            start: updatedBlockPair.after.start,
+            end: updatedBlockPair.after.end,
+            clear: updateBlockSpec?.clearIntervalOverrides,
+          }
+        : null;
+
+  if (
+    blockToClear !== null &&
+    blockToClear.clear !== undefined &&
+    (blockToClear.clear.project === true || blockToClear.clear.category === true)
+  ) {
+    const clearPlan = planSpanFieldOverrideMutation({
+      deviceId: command.deviceId,
+      startIso: blockToClear.start,
+      endIso: blockToClear.end,
+      ...(blockToClear.clear.project === true ? { project: { mode: "automatic" as const } } : {}),
+      ...(blockToClear.clear.category === true
+        ? { category: { mode: "automatic" as const } }
+        : {}),
+      sourceAnchors: [],
+      existingDeviceOverrides: [...workingById.values()],
+      nowIso,
+      createId: () => `ovr-${randomUUID()}`,
+    });
+    for (const removed of clearPlan.removed) {
+      workingById.delete(removed.id);
+    }
+    for (const upserted of clearPlan.upserted) {
+      workingById.set(upserted.id, upserted);
+    }
+  }
 
   for (const range of normalizedRanges) {
     const plan = planSpanFieldOverrideMutation({
@@ -1378,6 +1583,23 @@ export function executeBatchAssign(
     backend.upsertEntry(updated);
   }
 
+  const beforeWorkBlocks: CapturedWorkBlock[] = [];
+  const afterWorkBlocks: CapturedWorkBlock[] = [];
+  const affectedWorkBlockIds: string[] = [];
+  let resultWorkBlock: CapturedWorkBlock | null = null;
+  if (pinnedBlock !== null) {
+    backend.upsertWorkBlock(pinnedBlock);
+    afterWorkBlocks.push(pinnedBlock);
+    affectedWorkBlockIds.push(pinnedBlock.id);
+    resultWorkBlock = pinnedBlock;
+  } else if (updatedBlockPair !== null) {
+    backend.upsertWorkBlock(updatedBlockPair.after);
+    beforeWorkBlocks.push(updatedBlockPair.before);
+    afterWorkBlocks.push(updatedBlockPair.after);
+    affectedWorkBlockIds.push(updatedBlockPair.after.id);
+    resultWorkBlock = updatedBlockPair.after;
+  }
+
   return commitRevision(backend, {
     currentRevision,
     operation: "batch-assign",
@@ -1386,12 +1608,16 @@ export function executeBatchAssign(
     entry: afterEntries[0] ?? null,
     hiddenSpan: null,
     fieldOverride: lastResultOverride,
+    ...(resultWorkBlock !== null ? { workBlock: resultWorkBlock } : {}),
     beforeEntries,
     afterEntries,
     beforeHiddenSpans: [],
     afterHiddenSpans: [],
     beforeFieldOverrides,
     afterFieldOverrides,
+    ...(beforeWorkBlocks.length > 0 || afterWorkBlocks.length > 0
+      ? { beforeWorkBlocks, afterWorkBlocks, affectedWorkBlockIds }
+      : {}),
     affectedEntryIds,
     affectedHiddenSpanIds: [],
   });
@@ -1477,12 +1703,15 @@ export function executeUndoLatest(
 
   const affectedEntryIds = new Set<string>();
   const affectedHiddenIds = new Set<string>();
+  const affectedWorkBlockIds = new Set<string>();
   const beforeProjects = target.snapshot.beforeProjects ?? [];
   const afterProjects = target.snapshot.afterProjects ?? [];
   const beforeCategories = target.snapshot.beforeCategories ?? [];
   const afterCategories = target.snapshot.afterCategories ?? [];
   const beforeOverrides = target.snapshot.beforeFieldOverrides ?? [];
   const afterOverrides = target.snapshot.afterFieldOverrides ?? [];
+  const beforeWorkBlocks = target.snapshot.beforeWorkBlocks ?? [];
+  const afterWorkBlocks = target.snapshot.afterWorkBlocks ?? [];
   const beforeRules = target.snapshot.beforeRules ?? [];
   const afterRules = target.snapshot.afterRules ?? [];
 
@@ -1519,6 +1748,13 @@ export function executeUndoLatest(
     (id) => backend.deleteFieldOverrideById(id),
   );
   reverseCollectionSnapshot(
+    beforeWorkBlocks,
+    afterWorkBlocks,
+    (item) => backend.upsertWorkBlock(item),
+    (id) => backend.deleteWorkBlockById(id),
+    affectedWorkBlockIds,
+  );
+  reverseCollectionSnapshot(
     beforeRules,
     afterRules,
     (item) => backend.upsertRule(item),
@@ -1548,6 +1784,9 @@ export function executeUndoLatest(
       ...(beforeOverrides.length > 0 || afterOverrides.length > 0
         ? { beforeFieldOverrides: afterOverrides, afterFieldOverrides: beforeOverrides }
         : {}),
+      ...(beforeWorkBlocks.length > 0 || afterWorkBlocks.length > 0
+        ? { beforeWorkBlocks: afterWorkBlocks, afterWorkBlocks: beforeWorkBlocks }
+        : {}),
       ...(beforeRules.length > 0 || afterRules.length > 0
         ? { beforeRules: afterRules, afterRules: beforeRules }
         : {}),
@@ -1567,6 +1806,9 @@ export function executeUndoLatest(
       : {}),
     ...(beforeOverrides.length > 0 || afterOverrides.length > 0
       ? { fieldOverride: beforeOverrides[0] ?? null }
+      : {}),
+    ...(beforeWorkBlocks.length > 0 || afterWorkBlocks.length > 0
+      ? { workBlock: beforeWorkBlocks[0] ?? null, affectedWorkBlockIds: [...affectedWorkBlockIds] }
       : {}),
     ...(beforeRules.length > 0 || afterRules.length > 0 ? { rules: backend.listRules() } : {}),
     affectedEntryIds: [...affectedEntryIds],

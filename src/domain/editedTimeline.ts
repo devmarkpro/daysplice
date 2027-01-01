@@ -21,6 +21,10 @@ import {
   resolveLocalDateTimeToInstantIso,
   type DstDisambiguation,
 } from "./timeZone.ts";
+import {
+  assertNonOverlappingDeviceWorkBlocks,
+  type CapturedWorkBlock,
+} from "./workBlocks.ts";
 
 export interface SourceAnchor {
   readonly bucketId: string;
@@ -178,6 +182,14 @@ interface ClippedFieldOverride {
   readonly clippedStartMs: number;
   readonly clippedEndMs: number;
   readonly updatedAtMs: number;
+}
+
+interface ClippedWorkBlock {
+  readonly block: CapturedWorkBlock;
+  readonly originalStartMs: number;
+  readonly originalEndMs: number;
+  readonly clippedStartMs: number;
+  readonly clippedEndMs: number;
 }
 
 interface IndexedObservedSpan {
@@ -518,11 +530,42 @@ function clipFieldOverridesToRange(
   return clipped;
 }
 
+function clipWorkBlocksToRange(
+  workBlocks: readonly CapturedWorkBlock[],
+  deviceId: string,
+  rangeStartMs: number,
+  rangeEndMs: number,
+): ClippedWorkBlock[] {
+  assertNonOverlappingDeviceWorkBlocks(workBlocks, deviceId);
+  const clipped: ClippedWorkBlock[] = [];
+  for (const block of workBlocks) {
+    if (block.deviceId !== deviceId) {
+      continue;
+    }
+    const { startMs, endMs } = assertValidRangePair(block.start, block.end);
+    const clippedStartMs = Math.max(startMs, rangeStartMs);
+    const clippedEndMs = Math.min(endMs, rangeEndMs);
+    if (clippedEndMs <= clippedStartMs) {
+      continue;
+    }
+    clipped.push({
+      block,
+      originalStartMs: startMs,
+      originalEndMs: endMs,
+      clippedStartMs,
+      clippedEndMs,
+    });
+  }
+  clipped.sort((left, right) => left.clippedStartMs - right.clippedStartMs);
+  return clipped;
+}
+
 function collectBoundaries(
   observedSpans: readonly IndexedObservedSpan[],
   entries: readonly ClippedEntry[],
   hiddenSpans: readonly ClippedHiddenSpan[],
   fieldOverrides: readonly ClippedFieldOverride[],
+  workBlocks: readonly ClippedWorkBlock[],
 ): number[] {
   const points = new Set<number>();
   for (const item of observedSpans) {
@@ -538,6 +581,10 @@ function collectBoundaries(
     points.add(item.clippedEndMs);
   }
   for (const item of fieldOverrides) {
+    points.add(item.clippedStartMs);
+    points.add(item.clippedEndMs);
+  }
+  for (const item of workBlocks) {
     points.add(item.clippedStartMs);
     points.add(item.clippedEndMs);
   }
@@ -651,9 +698,26 @@ function mergeCoalescedSources(
   return merged;
 }
 
+function buildWorkBlockFieldExplanation(
+  field: "project" | "category",
+  valueId: string | null,
+  block: CapturedWorkBlock,
+  priorRuleExplanation: FieldAssignmentExplanation | undefined,
+): FieldAssignmentExplanation {
+  const base = buildManualFieldExplanation(field, valueId, priorRuleExplanation);
+  const blockTag =
+    block.label.trim().length > 0 ? `Work Block "${block.label.trim()}"` : "Work Block";
+  const reason =
+    base.overriddenRuleName !== undefined && base.overriddenRuleName !== null
+      ? `Assigned by ${blockTag} (overrides rule "${base.overriddenRuleName}")`
+      : `Assigned by ${blockTag}`;
+  return { ...base, reason };
+}
+
 function applyEditedFieldOverridesToActiveSpan(
   span: ActiveObservedSpan,
   fieldOverrides: readonly ClippedFieldOverride[],
+  coveringBlock: CapturedWorkBlock | undefined,
   sliceStartMs: number,
   sliceEndMs: number,
 ): ActiveObservedSpan {
@@ -670,20 +734,39 @@ function applyEditedFieldOverridesToActiveSpan(
     "category",
   );
 
+  const blockSetsProject =
+    projectWinner === null &&
+    coveringBlock !== undefined &&
+    coveringBlock.projectMode === "manual";
+  const blockSetsCategory =
+    categoryWinner === null &&
+    coveringBlock !== undefined &&
+    coveringBlock.categoryMode === "manual";
+
   const projectId =
-    projectWinner !== null ? projectWinner.override.projectId : (span.projectId ?? null);
-  const categoryId =
-    categoryWinner !== null ? categoryWinner.override.categoryId : (span.categoryId ?? null);
-  const projectSource: FieldAssignmentSource =
     projectWinner !== null
+      ? projectWinner.override.projectId
+      : blockSetsProject
+        ? coveringBlock.projectId
+        : (span.projectId ?? null);
+  const categoryId =
+    categoryWinner !== null
+      ? categoryWinner.override.categoryId
+      : blockSetsCategory
+        ? coveringBlock.categoryId
+        : (span.categoryId ?? null);
+  const projectSource: FieldAssignmentSource =
+    projectWinner !== null || blockSetsProject
       ? "manual"
       : (span.projectSource ?? (projectId !== null ? "rule" : "unassigned"));
   const categorySource: FieldAssignmentSource =
-    categoryWinner !== null
+    categoryWinner !== null || blockSetsCategory
       ? "manual"
       : (span.categorySource ?? (categoryId !== null ? "rule" : "unassigned"));
-  const projectRuleId = projectWinner !== null ? null : (span.projectRuleId ?? null);
-  const categoryRuleId = categoryWinner !== null ? null : (span.categoryRuleId ?? null);
+  const projectRuleId =
+    projectWinner !== null || blockSetsProject ? null : (span.projectRuleId ?? null);
+  const categoryRuleId =
+    categoryWinner !== null || blockSetsCategory ? null : (span.categoryRuleId ?? null);
 
   const overrideIds = [
     ...new Set(
@@ -707,7 +790,9 @@ function applyEditedFieldOverridesToActiveSpan(
   if (
     span.assignmentExplanation !== undefined ||
     projectWinner !== null ||
-    categoryWinner !== null
+    categoryWinner !== null ||
+    blockSetsProject ||
+    blockSetsCategory
   ) {
     const slicedProjectAuto =
       span.assignmentExplanation !== undefined
@@ -722,11 +807,20 @@ function applyEditedFieldOverridesToActiveSpan(
       project:
         projectWinner !== null
           ? buildManualFieldExplanation("project", projectId, slicedProjectAuto)
-          : (slicedProjectAuto ?? buildDefaultUnassigned("project")),
+          : blockSetsProject
+            ? buildWorkBlockFieldExplanation("project", projectId, coveringBlock, slicedProjectAuto)
+            : (slicedProjectAuto ?? buildDefaultUnassigned("project")),
       category:
         categoryWinner !== null
           ? buildManualFieldExplanation("category", categoryId, slicedCategoryAuto)
-          : (slicedCategoryAuto ?? buildDefaultUnassigned("category")),
+          : blockSetsCategory
+            ? buildWorkBlockFieldExplanation(
+                "category",
+                categoryId,
+                coveringBlock,
+                slicedCategoryAuto,
+              )
+            : (slicedCategoryAuto ?? buildDefaultUnassigned("category")),
     };
   }
 
@@ -739,6 +833,7 @@ function applyEditedFieldOverridesToActiveSpan(
     categoryRuleId: _cr,
     assignmentExplanation: _ae,
     fieldOverrideIds: _fo,
+    workBlockId: _wb,
     ...spanBase
   } = span;
 
@@ -754,6 +849,7 @@ function applyEditedFieldOverridesToActiveSpan(
     ...(categoryRuleId !== null ? { categoryRuleId } : {}),
     ...(assignmentExplanation !== undefined ? { assignmentExplanation } : {}),
     ...(overrideIds.length > 0 ? { fieldOverrideIds: overrideIds } : {}),
+    ...(coveringBlock !== undefined ? { workBlockId: coveringBlock.id } : {}),
   };
 }
 
@@ -764,6 +860,7 @@ function sliceObservedSpan(
   rangeStartMs: number,
   rangeEndMs: number,
   fieldOverrides: readonly ClippedFieldOverride[],
+  coveringBlock: CapturedWorkBlock | undefined,
 ): ObservedTimelineSpan {
   const start = new Date(sliceStartMs).toISOString();
   const end = new Date(sliceEndMs).toISOString();
@@ -798,6 +895,7 @@ function sliceObservedSpan(
     return applyEditedFieldOverridesToActiveSpan(
       slicedActive,
       fieldOverrides,
+      coveringBlock,
       sliceStartMs,
       sliceEndMs,
     );
@@ -883,6 +981,7 @@ function tryMergeWithPrevious(
     (prev.categorySource ?? "unassigned") === (next.categorySource ?? "unassigned") &&
     (prev.projectRuleId ?? null) === (next.projectRuleId ?? null) &&
     (prev.categoryRuleId ?? null) === (next.categoryRuleId ?? null) &&
+    (prev.workBlockId ?? null) === (next.workBlockId ?? null) &&
     (prev.assignmentExplanation?.project.overriddenRuleId ?? null) ===
       (next.assignmentExplanation?.project.overriddenRuleId ?? null) &&
     (prev.assignmentExplanation?.category.overriddenRuleId ?? null) ===
@@ -1347,6 +1446,7 @@ export function reconstructEditedTimeline(input: {
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
   readonly fieldOverrides?: readonly SpanFieldOverride[];
+  readonly workBlocks?: readonly CapturedWorkBlock[];
 }): ReconstructedEditedTimeline {
   const rangeStartMs = parseIsoInstantMs(input.observed.rangeStart);
   const rangeEndMs = parseIsoInstantMs(input.observed.rangeEnd);
@@ -1378,16 +1478,24 @@ export function reconstructEditedTimeline(input: {
     rangeStartMs,
     rangeEndMs,
   );
+  const clippedWorkBlocks = clipWorkBlocksToRange(
+    input.workBlocks ?? [],
+    input.deviceId,
+    rangeStartMs,
+    rangeEndMs,
+  );
 
   const boundaries = collectBoundaries(
     indexedObserved,
     clippedEntries,
     clippedHidden,
     clippedOverrides,
+    clippedWorkBlocks,
   );
   const spans: EditedTimelineSpan[] = [];
   let entryCursor = 0;
   let observedCursor = 0;
+  let blockCursor = 0;
 
   for (let index = 0; index + 1 < boundaries.length; index += 1) {
     const sliceStartMs = boundaries[index];
@@ -1407,6 +1515,12 @@ export function reconstructEditedTimeline(input: {
       (indexedObserved[observedCursor]?.endMs ?? 0) <= sliceStartMs
     ) {
       observedCursor += 1;
+    }
+    while (
+      blockCursor < clippedWorkBlocks.length &&
+      (clippedWorkBlocks[blockCursor]?.clippedEndMs ?? 0) <= sliceStartMs
+    ) {
+      blockCursor += 1;
     }
 
     const candidateEntry = clippedEntries[entryCursor];
@@ -1470,7 +1584,36 @@ export function reconstructEditedTimeline(input: {
       candidateObserved.endMs >= sliceEndMs
         ? candidateObserved
         : undefined;
+    const candidateBlock = clippedWorkBlocks[blockCursor];
+    const coveringBlock =
+      candidateBlock !== undefined &&
+      candidateBlock.clippedStartMs <= sliceStartMs &&
+      candidateBlock.clippedEndMs >= sliceEndMs
+        ? candidateBlock
+        : undefined;
+
     if (coveringObserved !== undefined) {
+      if (coveringBlock !== undefined && coveringBlock.block.hidden && coveringObserved.span.kind === "active") {
+        appendEditedSpan(spans, {
+          kind: "hidden",
+          hiddenSpanId: coveringBlock.block.id,
+          reason: "deleted",
+          linkedEntryId: null,
+          start: new Date(sliceStartMs).toISOString(),
+          end: new Date(sliceEndMs).toISOString(),
+          durationMs: sliceEndMs - sliceStartMs,
+          originalStart: coveringBlock.block.start,
+          originalEnd: coveringBlock.block.end,
+          continuesBefore:
+            sliceStartMs === rangeStartMs && coveringBlock.originalStartMs < rangeStartMs,
+          continuesAfter:
+            sliceEndMs === rangeEndMs && coveringBlock.originalEndMs > rangeEndMs,
+          sourceAnchors: [],
+          sourceStatus: "none",
+        });
+        continue;
+      }
+
       appendEditedSpan(
         spans,
         sliceObservedSpan(
@@ -1480,6 +1623,7 @@ export function reconstructEditedTimeline(input: {
           rangeStartMs,
           rangeEndMs,
           clippedOverrides,
+          coveringBlock?.block,
         ),
       );
     }

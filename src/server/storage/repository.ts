@@ -11,9 +11,11 @@ import type {
 import type {
   AssignmentRule,
   AssignmentRuleDraftInput,
+  CapturedWorkBlock,
   Category,
   ConflictResolutionStrategy,
   EntryConflictSummary,
+  EvidenceFingerprint,
   HiddenSpanReason,
   HiddenTimelineSpan,
   OrganizationColor,
@@ -23,6 +25,7 @@ import type {
   SavedTimelineEntry,
   SourceAnchor,
   SpanFieldOverride,
+  WorkBlockFieldMode,
 } from "../../domain/index.ts";
 
 export class StorageConflictError extends Error {
@@ -231,10 +234,121 @@ export interface BatchAssignEntryUpdateCommandItem {
   readonly categoryId?: string | null;
 }
 
+export interface BatchAssignPinWorkBlockCommandItem {
+  readonly start: string;
+  readonly end: string;
+  readonly label?: string;
+  readonly projectMode?: WorkBlockFieldMode;
+  readonly projectId?: string | null;
+  readonly categoryMode?: WorkBlockFieldMode;
+  readonly categoryId?: string | null;
+  readonly evidenceFingerprint?: EvidenceFingerprint | null;
+  readonly clearIntervalOverrides?: {
+    readonly project?: boolean;
+    readonly category?: boolean;
+  };
+}
+
+export interface BatchAssignUpdateWorkBlockCommandItem {
+  readonly blockId: string;
+  readonly projectMode?: WorkBlockFieldMode;
+  readonly projectId?: string | null;
+  readonly categoryMode?: WorkBlockFieldMode;
+  readonly categoryId?: string | null;
+  readonly evidenceFingerprint?: EvidenceFingerprint | null;
+  readonly clearIntervalOverrides?: {
+    readonly project?: boolean;
+    readonly category?: boolean;
+  };
+}
+
 export interface BatchAssignCommand {
   readonly deviceId: string;
   readonly ranges: readonly BatchAssignRangeCommandItem[];
   readonly entryUpdates?: readonly BatchAssignEntryUpdateCommandItem[];
+  readonly pinWorkBlock?: BatchAssignPinWorkBlockCommandItem;
+  readonly updateWorkBlock?: BatchAssignUpdateWorkBlockCommandItem;
+  readonly expectedRevision?: number;
+}
+
+export interface CreateWorkBlockCommand {
+  readonly deviceId: string;
+  readonly start: string;
+  readonly end: string;
+  readonly label?: string;
+  readonly note?: string;
+  readonly projectMode?: WorkBlockFieldMode;
+  readonly projectId?: string | null;
+  readonly categoryMode?: WorkBlockFieldMode;
+  readonly categoryId?: string | null;
+  readonly hidden?: boolean;
+  readonly evidenceFingerprint?: EvidenceFingerprint | null;
+  readonly clearIntervalOverrides?: {
+    readonly project?: boolean;
+    readonly category?: boolean;
+  };
+  readonly expectedRevision?: number;
+}
+
+export interface UpdateWorkBlockCommand {
+  readonly label?: string;
+  readonly note?: string;
+  readonly start?: string;
+  readonly end?: string;
+  readonly projectMode?: WorkBlockFieldMode;
+  readonly projectId?: string | null;
+  readonly categoryMode?: WorkBlockFieldMode;
+  readonly categoryId?: string | null;
+  readonly hidden?: boolean;
+  readonly evidenceFingerprint?: EvidenceFingerprint | null;
+  readonly clearIntervalOverrides?: {
+    readonly project?: boolean;
+    readonly category?: boolean;
+  };
+  readonly expectedRevision?: number;
+}
+
+export interface DeleteWorkBlockCommand {
+  readonly expectedRevision?: number;
+}
+
+export interface SplitWorkBlockCommand {
+  readonly splitAt: string;
+  readonly secondLabel?: string;
+  readonly secondNote?: string;
+  readonly firstFingerprint?: EvidenceFingerprint | null;
+  readonly secondFingerprint?: EvidenceFingerprint | null;
+  readonly expectedRevision?: number;
+}
+
+export interface MergeWorkBlocksCommand {
+  readonly deviceId: string;
+  readonly firstBlockId: string;
+  readonly secondBlockId: string;
+  readonly label?: string;
+  readonly note?: string;
+  readonly projectMode?: WorkBlockFieldMode;
+  readonly projectId?: string | null;
+  readonly categoryMode?: WorkBlockFieldMode;
+  readonly categoryId?: string | null;
+  readonly hidden?: boolean;
+  readonly evidenceFingerprint?: EvidenceFingerprint | null;
+  readonly expectedRevision?: number;
+}
+
+export interface ConvertWorkBlockToEntryCommand {
+  readonly label: string;
+  readonly note?: string;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
+  readonly conflictResolution?: ConflictResolutionStrategy;
+  readonly expectedRevision?: number;
+}
+
+export interface RepairCorrectionsToWorkBlocksCommand {
+  readonly deviceId: string;
+  readonly correctionIds: readonly string[];
+  readonly fingerprintsByCorrectionId?: Readonly<Record<string, EvidenceFingerprint>>;
   readonly expectedRevision?: number;
 }
 
@@ -255,9 +369,11 @@ export interface RepositoryMutationResult {
   readonly project?: Project | null;
   readonly category?: Category | null;
   readonly fieldOverride?: SpanFieldOverride | null;
+  readonly workBlock?: CapturedWorkBlock | null;
   readonly rules?: readonly AssignmentRule[];
   readonly affectedEntryIds: readonly string[];
   readonly affectedHiddenSpanIds: readonly string[];
+  readonly affectedWorkBlockIds?: readonly string[];
   readonly canUndo: boolean;
 }
 
@@ -280,6 +396,7 @@ export interface DeviceEditState {
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
   readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly workBlocks: readonly CapturedWorkBlock[];
   readonly projects: readonly Project[];
   readonly categories: readonly Category[];
 }
@@ -375,6 +492,18 @@ export interface TimelineStorageRepository {
     command?: DeleteSpanFieldOverrideCommand,
   ): RepositoryMutationResult;
   batchAssign(command: BatchAssignCommand): RepositoryMutationResult;
+  createWorkBlock(command: CreateWorkBlockCommand): RepositoryMutationResult;
+  updateWorkBlock(blockId: string, command: UpdateWorkBlockCommand): RepositoryMutationResult;
+  deleteWorkBlock(blockId: string, command?: DeleteWorkBlockCommand): RepositoryMutationResult;
+  splitWorkBlock(blockId: string, command: SplitWorkBlockCommand): RepositoryMutationResult;
+  mergeWorkBlocks(command: MergeWorkBlocksCommand): RepositoryMutationResult;
+  convertWorkBlockToEntry(
+    blockId: string,
+    command: ConvertWorkBlockToEntryCommand,
+  ): RepositoryMutationResult;
+  repairCorrectionsToWorkBlocks(
+    command: RepairCorrectionsToWorkBlocksCommand,
+  ): RepositoryMutationResult;
   replaceRules(command: ReplaceRulesCommand): RepositoryMutationResult;
   undoLatest(command?: UndoRevisionCommand): RepositoryMutationResult;
   createAgentProposal(command: CreateAgentProposalCommand): AgentProposalRecordV1;

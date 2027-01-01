@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type {
   BatchAssignEntryUpdateRequestV1,
+  BatchAssignPinWorkBlockV1,
   BatchAssignRangeRequestV1,
   CategoryV1,
   ProjectV1,
@@ -23,6 +24,9 @@ const AUTO_SENTINEL = "__auto__";
 export interface BatchAssignSubmission {
   readonly ranges: readonly BatchAssignRangeRequestV1[];
   readonly entryUpdates: readonly BatchAssignEntryUpdateRequestV1[];
+  readonly pinWorkBlock?: BatchAssignPinWorkBlockV1;
+  readonly projectIntent: BatchFieldIntent;
+  readonly categoryIntent: BatchFieldIntent;
   readonly successMessage: string;
 }
 
@@ -46,6 +50,8 @@ export interface BatchAssignControlsProps {
   readonly onSwitchToEdited?: (() => void) | undefined;
   readonly onApply: (submission: BatchAssignSubmission) => void;
   readonly onClearSelection?: (() => void) | undefined;
+  readonly extraActions?: ReactNode;
+  readonly extraNote?: string;
   readonly testId?: string;
 }
 
@@ -161,6 +167,8 @@ export function BatchAssignControls({
   onSwitchToEdited,
   onApply,
   onClearSelection,
+  extraActions,
+  extraNote,
   testId,
 }: BatchAssignControlsProps) {
   const projectSelectId = useId();
@@ -304,6 +312,8 @@ export function BatchAssignControls({
         ...(item.projectId !== undefined ? { projectId: item.projectId } : {}),
         ...(item.categoryId !== undefined ? { categoryId: item.categoryId } : {}),
       })),
+      projectIntent,
+      categoryIntent,
       successMessage: `Updated assignments for ${scopeLabel} in Edited view.`,
     });
   }
@@ -331,6 +341,8 @@ export function BatchAssignControls({
         ...(range.sourceAnchors.length > 0 ? { sourceAnchors: [...range.sourceAnchors] } : {}),
       })),
       entryUpdates: [],
+      projectIntent: { mode: "reset-automatic" },
+      categoryIntent: { mode: "reset-automatic" },
       successMessage: `Reset captured assignments for ${scopeLabel} to automatic.`,
     });
   }
@@ -449,6 +461,7 @@ export function BatchAssignControls({
                   Reset to auto
                 </button>
               )}
+              {extraActions}
               {onClearSelection !== undefined && (
                 <button
                   type="button"
@@ -461,6 +474,8 @@ export function BatchAssignControls({
               )}
             </div>
           </div>
+
+          {extraNote !== undefined && <p className={css.note}>{extraNote}</p>}
 
           {(showProjectScopeToggle || showCategoryScopeToggle) && (
             <div className={css.scopeList}>
@@ -519,6 +534,7 @@ export function BatchAssignControls({
               ? "Check a saved entry below to assign Project or Category to its full interval."
               : "Selected idle, unknown, or hidden intervals stay untouched."}
           </p>
+          {extraActions}
           {onClearSelection !== undefined && (
             <button
               type="button"
