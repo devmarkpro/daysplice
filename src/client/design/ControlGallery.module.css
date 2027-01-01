@@ -27,3 +27,4 @@
 .gallery a:is(:hover, :focus-visible) { color: var(--ds-accent-apricot); border-color: currentColor; }
 .gallery a span, .gallery p { color: var(--ds-text-secondary); }
 .gallery a span { display: block; font-size: var(--ds-text-meta-size); margin-top: var(--ds-space-1); }
+.gallery section + section { margin-top: var(--ds-space-3); }

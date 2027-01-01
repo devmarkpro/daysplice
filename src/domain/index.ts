@@ -336,6 +336,7 @@ export {
   MAX_RULES_PREVIEW_RANGE_DAYS,
   MAX_RULES_PREVIEW_RANGE_MS,
   buildRulesPreviewRangeQuery,
+  chooseRulesPreviewDate,
   previewAssignmentRuleset,
   type BuildRulesPreviewRangeResult,
   type RulesPreviewRangeQuery,

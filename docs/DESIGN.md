@@ -56,6 +56,10 @@ Check the working appearance at `/design/controls` with `npm run dev:client`.
 The development gallery uses local controls without a service connection and shares the app’s saved appearance.
 Keep the fixed `/design` snapshots independent.
 
+Every `<details>` uses the shared disclosure style in `src/client/styles/global.css`: a chevron that points right when closed and down when open, the focus ring and a 44 px target.
+It has zero specificity, so a component can restyle its summary, and a toolbar summary with its own icon, such as **How to review**, opts out of the chevron.
+A secondary button with an icon centers the icon on its label with the same gap as the primary buttons.
+
 ### Project and category fields
 
 Reuse `OrganizationPicker` for both fields, including [entry editors](images/organization-picker.webp), [session assignments](images/session-picker.webp), Work Blocks and rules.
@@ -242,6 +246,7 @@ With no eligible time the score is unavailable, not zero or perfect.
 ## Reading and correcting time
 
 The strip above Day shows the elapsed time between the first and last intervals, including gaps.
+It widens to whole clock steps, such as 00:00 to 18:00 in three-hour steps, so each of its at most eight labels sits at its true time.
 Select a point to jump to that part of the list, or use the time labels with a keyboard.
 An uncovered stretch leads to the next interval.
 A short outline shows where you landed.

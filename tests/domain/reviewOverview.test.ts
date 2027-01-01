@@ -25,6 +25,36 @@ describe("day overview", () => {
     expect(overview?.indexAt(0.3)).toBe(1);
   });
 
+  it("labels a long day at whole hours placed at their true positions (#137)", () => {
+    const overview = dayOverview([
+      { start: "2026-12-31T23:00:00Z", end: "2027-01-01T01:32:00Z" },
+      { start: "2027-01-01T01:32:00Z", end: "2027-01-01T16:21:00Z" },
+    ], "Europe/Amsterdam");
+    expect(overview?.ticks.map((tick) => tick.slice(0, 5))).toEqual(["00:00", "03:00", "06:00", "09:00", "12:00", "15:00"]);
+    // 02:32 local sits 152 of 1080 minutes into the 00:00-18:00 strip.
+    expect(overview?.segments[1]?.from).toBeCloseTo(152 / 1080, 10);
+    expect(overview?.instantAt(0)).toBe(Date.parse("2026-12-31T23:00:00Z"));
+    expect(overview?.instantAt(1)).toBe(Date.parse("2027-01-01T16:21:00Z") - 1);
+  });
+
+  it("widens a day that starts mid-hour and keeps jumps inside the captured time (#137)", () => {
+    const overview = dayOverview([
+      { start: "2026-03-09T04:17:00Z", end: "2026-03-09T11:40:00Z" },
+    ], "Asia/Kolkata");
+    // 09:47 to 17:10 local needs nine hourly ticks, so the strip steps by two hours from 08:00.
+    expect(overview?.ticks.map((tick) => tick.slice(0, 5))).toEqual(["08:00", "10:00", "12:00", "14:00", "16:00"]);
+    expect(overview?.segments[0]?.from).toBeCloseTo(107 / 600, 10);
+    expect(overview?.instantAt(0)).toBe(Date.parse("2026-03-09T04:17:00Z"));
+    expect(overview?.indexAt(0)).toBe(0);
+  });
+
+  it("keeps whole-hour labels across a spring-forward day (#137)", () => {
+    const overview = dayOverview([
+      { start: "2026-03-08T05:00:00Z", end: "2026-03-08T12:00:00Z" },
+    ], "America/New_York");
+    expect(overview?.ticks.map((tick) => tick.slice(0, 5))).toEqual(["00:00", "01:00", "03:00", "04:00", "05:00", "06:00", "07:00"]);
+  });
+
   it("shows manual time instead of also counting the observed time it covers", () => {
     const totals = { activeMs: 60, idleMs: 20, unknownMs: 20 };
     expect(coverageStops(totals)).toEqual({ keptEnd: 60, manualEnd: 60, hiddenEnd: 60, idleEnd: 80 });

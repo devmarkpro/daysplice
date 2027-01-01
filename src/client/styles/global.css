@@ -25,3 +25,37 @@ button {
   outline: var(--ds-focus-ring);
   outline-offset: var(--ds-focus-offset);
 }
+
+/*
+ * One disclosure control for every <details>: a chevron that turns when open, a focus ring and a
+ * touch-size target. :where() keeps this at zero specificity so a component can still restyle it.
+ */
+:where(summary) {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: var(--ds-touch-target);
+  border-radius: var(--ds-radius-small);
+  cursor: pointer;
+  list-style: none;
+}
+
+:where(summary)::-webkit-details-marker {
+  display: none;
+}
+
+:where(summary)::before {
+  content: "";
+  flex: none;
+  width: 0.45em;
+  height: 0.45em;
+  margin-inline: 0.15em 0.05em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--ds-transition-fast);
+}
+
+:where(details[open]) > :where(summary)::before {
+  transform: rotate(45deg);
+}

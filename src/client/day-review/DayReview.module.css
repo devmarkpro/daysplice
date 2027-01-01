@@ -126,6 +126,8 @@ main.container {
 .toolButton:enabled:hover,
 .quickEdit:hover,
 .help summary:hover { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); }
+/* A toolbar button with its own info icon, so it opts out of the shared disclosure chevron. */
+.help summary::before { content: none; }
 
 .demoPill,
 .designLink {
@@ -946,6 +948,12 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   min-width: 0;
 }
 
+/* Header actions keep their own width on the right, like Done in Projects & categories. */
+.editorHeader > .editorActions {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
 .editorTitle {
   margin: 0;
   font-family: var(--ds-font-serif);
@@ -1710,6 +1718,14 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   font-weight: 600;
   cursor: pointer;
   transition: opacity var(--ds-transition-fast), background-color var(--ds-transition-fast);
+}
+
+/* An icon centers on the label with a gap, matching the primary buttons. */
+.secondaryButton:has(> .icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
 }
 
 .primaryButton {

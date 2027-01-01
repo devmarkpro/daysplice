@@ -42,7 +42,10 @@ test("inspect a range, zoom and reveal the exact Day selection without private d
   await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
   await expect(page.getByTestId("selected-time-mark")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("interval-partitioner.ts");
-  await action(page, "Jump to 09:30").press("Enter");
+  // 09:30 sits three quarters of the way into the 08:00-10:00 slice of the Day strip.
+  const firstSlice = action(page, "Jump to 08:00");
+  const slice = await firstSlice.boundingBox();
+  await firstSlice.click({ position: { x: (slice?.width ?? 0) * 0.75, y: 8 } });
   await trigger.click();
   await expect(dialog).toContainText("Atlas · Development");
 });

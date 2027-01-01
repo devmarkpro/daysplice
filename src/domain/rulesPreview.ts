@@ -195,3 +195,14 @@ export function previewAssignmentRuleset(input: {
     ...(input.maxExamples !== undefined ? { maxExamples: input.maxExamples } : {}),
   });
 }
+
+/**
+ * Chooses the day a rule preview starts on. A range view is usually anchored to its first day, which
+ * may have no activity, so prefer the reviewed day when it has some and otherwise the latest day that does.
+ */
+export function chooseRulesPreviewDate(reviewDate: string, datesWithActivity: readonly string[]): string {
+  if (datesWithActivity.length === 0 || datesWithActivity.includes(reviewDate)) {
+    return reviewDate;
+  }
+  return datesWithActivity.reduce((latest, date) => (date > latest ? date : latest));
+}
