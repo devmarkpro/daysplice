@@ -912,6 +912,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     async generateBrief(input, _csrf, signal) {
       const binding = previews.consume("demo", input.approval, Date.now());
       verifyBriefScope(binding.query, input);
+      const approvedRevision = revision;
       const source = await rebuildPreview(binding.query);
       const { preview } = source;
       binding.verify(preview, Date.now());
@@ -940,6 +941,8 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
         status: "ok", errorCode: null, outputHash: await digestJson(brief), latencyMs: 0, createdAt: new Date().toISOString() });
       signal?.throwIfAborted();
+      binding.verify(preview, Date.now());
+      if (revision !== approvedRevision || preview.model !== demoPreference.model) throw new AiPolicyConflict("packet-changed");
       const artifact = makeBrief(source, brief, run);
       policy = setInspectorPreference(policy, preview, input.approval.remember, run.createdAt).policy;
       briefs.set(JSON.stringify(source.key), artifact);

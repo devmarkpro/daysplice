@@ -80,8 +80,9 @@ test("refreshing captures marks an open brief stale and preserves handwritten bl
   const aw = await startFakeActivityWatch({ buckets: makeStandardAwBuckets(deviceId), eventsByBucket: {
     [`aw-watcher-window_${deviceId}`]: [window], [`aw-watcher-afk_${deviceId}`]: [afk],
   } });
-  const server = await startBuiltLoopbackServer({ activityWatchUrl: aw.url, dataDir, reportingTimeZone: "UTC" });
+  let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | undefined;
   try {
+    server = await startBuiltLoopbackServer({ activityWatchUrl: aw.url, dataDir, reportingTimeZone: "UTC" });
     await page.goto(`${server.baseUrl}/day/2026-03-09?device=${deviceId}`);
     await page.getByRole("button", { name: "Daily brief & standup" }).click();
     const panel = page.getByRole("region", { name: "Assistant" });
@@ -96,7 +97,7 @@ test("refreshing captures marks an open brief stale and preserves handwritten bl
     await expect(panel.getByLabel("Blockers")).toHaveValue("Feedback needed");
     await expect(panel.getByRole("button", { name: /Go to session/ })).toBeDisabled();
   } finally {
-    await server.stop();
+    await server?.stop();
     await aw.close();
     rmSync(dataDir, { recursive: true, force: true });
   }

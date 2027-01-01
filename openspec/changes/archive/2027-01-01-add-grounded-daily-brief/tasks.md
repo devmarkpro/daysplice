@@ -5,4 +5,4 @@
 - [x] Implement migration 007, repository parity, restart and staleness tests in `tests/server/ai.brief.test.ts`.
 - [x] Implement UI-only reads and generation, preview verification, provider validation, one repair attempt, metadata logging and cancellation. Exercise them with fake CLIs in `tests/server/ai.brief.test.ts`.
 - [x] Implement the Assistant and local Demo, then test citation navigation, draft editing, copy and responsive appearance in `e2e/ai-brief.spec.ts`.
-- [ ] Document, check, review and archive.
+- [x] Document, check, review and archive. Verify stale evidence and draft preservation after edits and watcher refresh in `e2e/ai-brief.spec.ts`.

@@ -55,7 +55,8 @@ describe("daily brief evidence and formatting", () => {
     expect(renderAiText("{f1}", [{ id: "f1", kind: "duration", label: "Duration", durationMs: 60_019 }])).toBe("1m 19ms");
     expect(validateBrief(brief, packet)).toEqual([]);
     for (const text of ["Lost 12h", "{f999}", "{f01}", "{f4", "<b>ok</b>", "[Click](https://example.org)", "PR 123", "Only 1%", "12:30",
-      "Spent twelve hours on the draft", "One hundred percent complete", "Finished three tasks", "Spent an hour", "twee uur", "zwei Stunden"]) {
+      "Spent twelve hours on the draft", "One hundred percent complete", "Finished three tasks", "Spent an hour", "twee uur", "zwei Stunden",
+      "Worked for a couple of hours.", "Finished {f4} percent.", "Spent {f2} hours."]) {
       expect(validateBrief({ ...brief, highlights: [{ text, citations: ["s1"] }] }, packet), text).toBeNull();
     }
     const cited = { ...brief, highlights: [{ text: "Reviewed PR 123", citations: ["s1"] }] };
@@ -73,6 +74,8 @@ describe("daily brief evidence and formatting", () => {
     expect(validateBrief(callout, packet)).toBeNull();
     expect(validateBrief(callout, { ...packet, facts: [...packet.facts,
       { id: "f8", label: "s1 distractions", kind: "count", count: 2 }] })).toEqual([]);
+    expect(validateBrief({ ...brief, highlights: [{ text: "Worked for {f8} hours.", citations: ["s1"] }] },
+      { ...packet, facts: [...packet.facts, { id: "f8", label: "s1 distractions", kind: "count", count: 2 }] })).toBeNull();
   });
 
   it("retains a portable closed schema for provider output while enforcing length in Zod", () => {

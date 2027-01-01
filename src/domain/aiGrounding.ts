@@ -33,7 +33,7 @@ function isPlain(text: string) {
 // Keep numerical prose out of the free-text portion of the answer.
 const numberWords = new Set((
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen " +
-  "twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion dozen half quarter double twice triple percent percentage " +
+  "twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion dozen half quarter double twice triple couple " +
   "een twee drie vier vijf zes zeven acht negen tien elf twaalf honderd duizend procent " +
   "eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf hundert tausend prozent " +
   "deux trois quatre cinq six sept huit neuf dix onze douze cent mille " +
@@ -42,7 +42,10 @@ const numberWords = new Set((
 
 function hasLiteralMeasurement(text: string) {
   const normalized = text.normalize("NFKC").toLowerCase();
-  return /\p{N}|[%‰]|\b(?:an?|several|multiple|a few)\s+(?:hours?|minutes?|seconds?|days?|times?|tasks?)\b/u.test(normalized) ||
+  // Duration and percentage tokens already carry their units. A unit supplied by
+  // the model would turn even a valid count into an unsupported measurement.
+  return /\p{N}|[%‰]|\b(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|milliseconds?|percent(?:age)?|per cent|uur|uren|minuten|stunden?|heures?|horas?|minutos?)\b/u.test(normalized) ||
+    /\b(?:an?|several|multiple|a few)\s+(?:days?|times?|tasks?)\b/u.test(normalized) ||
     normalized.split(/[^\p{L}]+/u).some((word) => numberWords.has(word));
 }
 
@@ -77,7 +80,9 @@ export function validateBrief(brief: AiBriefV1, packet: AiPacketV1) {
         ...(session.sanitizedTitles ?? []), ...session.tools.map((t) => t.name));
       for (const ref of [session.durationFactId, session.startFactId, session.endFactId,
         ...session.tools.map((t) => t.durationFactId)]) if (ref) allowed.add(ref);
-      for (const fact of packet.facts) if (fact.label === `${id} distractions`) allowed.add(fact.id);
+      if (brief.distractions.includes(bullet)) {
+        for (const fact of packet.facts) if (fact.label === `${id} distractions`) allowed.add(fact.id);
+      }
     }
     if (!groundedText(bullet.text, disclosed, allowed)) return null;
   }

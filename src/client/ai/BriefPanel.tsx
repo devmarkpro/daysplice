@@ -66,7 +66,10 @@ export function BriefPanel({ api, timeline, date, deviceId, demo, onClose, onSet
   const [result, setResult] = useState<BriefResponseV1>();
   const [preview, setPreview] = useState<AiPacketPreviewResponseV1>();
   const [style, setStyle] = useState<AiBriefStyleV1>(() => demo ? { language: "English", length: "standard", instructions: "" } : readStyle());
-  const [pending, setPending] = useState("Loading brief…");
+  const [activity, setPending] = useState("Loading brief…");
+  const [checkedTimeline, setCheckedTimeline] = useState(timeline);
+  const checking = checkedTimeline !== timeline;
+  const pending = checking ? "Checking for changes…" : activity;
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const active = useRef<AbortController | null>(null);
@@ -86,7 +89,12 @@ export function BriefPanel({ api, timeline, date, deviceId, demo, onClose, onSet
         setResult((previous) => previous ? { ...previous, stale: true } : previous);
         setError(e instanceof Error ? e.message : "Could not load the brief.");
       }
-    }).finally(() => { if (!request.signal.aborted && active.current === request) setPending(""); });
+    }).finally(() => {
+      if (!request.signal.aborted && active.current === request) {
+        setCheckedTimeline(timeline);
+        setPending("");
+      }
+    });
     return () => active.current?.abort();
   }, [api, date, deviceId, timeline, reload]);
 
@@ -151,7 +159,7 @@ export function BriefPanel({ api, timeline, date, deviceId, demo, onClose, onSet
           <label>Style instructions sent to the CLI<textarea value={style.instructions} maxLength={500} disabled={!!pending}
             onChange={(e) => setStyle({ ...style, instructions: e.currentTarget.value })} /></label>
         </div></details>}
-        {preview && <PayloadInspector preview={preview} busy={!!pending} onRemember={(checked) => setPreview({ ...preview, rememberedApprovalActive: checked })} />}
+        {!checking && preview && <PayloadInspector preview={preview} busy={!!pending} onRemember={(checked) => setPreview({ ...preview, rememberedApprovalActive: checked })} />}
         {preview?.packet.sessions.length === 0 && <p>No sessions to summarize. Check the day and exclusions.</p>}
         {!pending && !preview && result.approvedProviderId && <button type="button" className={buttons.secondaryButton}
           onClick={() => void run(false)}>Preview data</button>}
@@ -162,9 +170,9 @@ export function BriefPanel({ api, timeline, date, deviceId, demo, onClose, onSet
         </button>)}
       </>}
       {pending && <p role="status" aria-atomic="true">{pending}</p>}
-      {pending && result && <button type="button" className={buttons.secondaryButton}
+      {pending && !checking && result && <button type="button" className={buttons.secondaryButton}
         onClick={() => { active.current?.abort(); setPreview(undefined); setPending(""); setError("Cancelled."); }}>Cancel</button>}
-      {result?.artifact && <BriefResult key={result.artifact.runId} artifact={result.artifact} stale={result.stale} onCitation={onCitation} />}
+      {result?.artifact && <BriefResult key={result.artifact.runId} artifact={result.artifact} stale={checking || result.stale} onCitation={onCitation} />}
     </div>
   </section>;
 }
