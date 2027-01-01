@@ -946,10 +946,13 @@ export function RulesPanel({
     };
   }, []);
 
-  // Abort any in-flight preview when sample query inputs change
   useEffect(() => {
     return () => {
+      // A cancelled request skips its finally cleanup. Returning to this date must allow a new preview.
       previewAbortRef.current?.abort();
+      if (isMountedRef.current) {
+        setPreviewingQueryKey((current) => current === previewQueryKey ? null : current);
+      }
     };
   }, [previewQueryKey]);
 

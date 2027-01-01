@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -154,5 +155,41 @@ test("a new project color is a draft until creation succeeds", async ({ page }) 
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     await server.stop();
+  }
+});
+
+test("a cancelled rule preview can be retried on its original date", async ({ page }) => {
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const slow = Promise.withResolvers<undefined>();
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
+    try {
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=workstation-alpha`);
+      await button(page, "Rules").click();
+      const path = "**/api/v1/edits/rules/preview";
+      await page.route(path, async (route) => {
+        await slow.promise;
+        await route.abort();
+      }, { times: 1 });
+      const first = page.waitForRequest(path);
+      const preview = button(page, "Run dry-run preview");
+      await preview.click();
+      await first;
+      const date = page.getByLabel("Preview date", { exact: true });
+      await date.fill("2026-03-10");
+      await expect(preview).toBeEnabled();
+      await date.fill("2026-03-09");
+      await expect(preview).toBeEnabled();
+      await preview.click();
+      await expect(page.getByTestId("preview-sampled-range")).toContainText("Mon, Mar 9");
+      slow.resolve(undefined);
+      await expect(preview).toBeEnabled();
+      await expect(page.getByTestId("rules-editor-panel").getByRole("alert")).toHaveCount(0);
+    } finally {
+      slow.resolve(undefined);
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
   }
 });
