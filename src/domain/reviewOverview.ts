@@ -1,4 +1,4 @@
-import { formatLocalDateInTimeZone, getZonedDateTimeParts } from "./timeZone.ts";
+import { formatLocalDateInTimeZone, getLocalDayStartMs, getZonedDateTimeParts } from "./timeZone.ts";
 import type { EditedTimelineTotals } from "./editedTimeline.ts";
 import {
   formatLocalDateTimePreview,
@@ -58,9 +58,11 @@ function nextLocalStep(previousMs: number, stepMs: number, zone: string): number
  * change. Returns every boundary, including the strip's end.
  */
 function chooseStripBoundaries(startMs: number, endMs: number, zone: string): readonly number[] {
+  // Where the clocks skip midnight, rounding down can land on the previous day, so start at the day's first instant.
+  const dayStartMs = getLocalDayStartMs(formatLocalDateInTimeZone(startMs, zone), zone);
   for (const minutes of STRIP_STEP_MINUTES) {
     const stepMs = minutes * MINUTE_MS;
-    const originMs = floorToLocalStep(startMs, stepMs, zone);
+    const originMs = Math.max(dayStartMs, floorToLocalStep(startMs, stepMs, zone));
     const boundaries = [originMs];
     let lastMs = originMs;
     while (lastMs < endMs && boundaries.length <= MAX_STRIP_TICKS) {

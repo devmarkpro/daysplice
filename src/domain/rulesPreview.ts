@@ -21,7 +21,10 @@ import {
 } from "./reconstruct.ts";
 
 import {
+  addCalendarDays,
+  formatLocalDateInTimeZone,
   getLocalDayRange,
+  getLocalDayStartMs,
   isValidIsoDate,
 } from "./timeZone.ts";
 import { getLocalWeekRange } from "./weeklyTimeline.ts";
@@ -205,4 +208,32 @@ export function chooseRulesPreviewDate(reviewDate: string, datesWithActivity: re
     return reviewDate;
   }
   return datesWithActivity.reduce((latest, date) => (date > latest ? date : latest));
+}
+
+/** Local dates whose daily totals include active time, in the order given. */
+export function listDatesWithActiveTotals(
+  byDay: readonly { readonly localDate: string; readonly totalActiveMs: number }[],
+): readonly string[] {
+  return byDay.filter((day) => day.totalActiveMs > 0).map((day) => day.localDate);
+}
+
+/**
+ * Local dates touched by active or manual time, in order. A span that runs past midnight counts for
+ * every day it covers.
+ */
+export function listLocalDatesWithActivity(
+  spans: readonly { readonly kind: string; readonly start: string; readonly end: string }[],
+  zone: string,
+): readonly string[] {
+  const dates = new Set<string>();
+  for (const span of spans) {
+    if (span.kind !== "active" && span.kind !== "manual-entry") continue;
+    const endMs = Date.parse(span.end);
+    let date = formatLocalDateInTimeZone(Date.parse(span.start), zone);
+    while (getLocalDayStartMs(date, zone) < endMs) {
+      dates.add(date);
+      date = addCalendarDays(date, 1);
+    }
+  }
+  return [...dates].sort();
 }

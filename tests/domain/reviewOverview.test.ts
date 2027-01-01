@@ -77,6 +77,15 @@ describe("day overview", () => {
     expect(overview?.ticks[0]?.to).toBeCloseTo(4 / 25, 10);
   });
 
+  it("starts the strip on the reviewed day where the clocks skip midnight (#137)", () => {
+    // Santiago moves from 00:00 to 01:00 on September 6, 2026, so the day starts at 01:00.
+    const overview = dayOverview([
+      { start: "2026-09-06T04:10:00Z", end: "2026-09-06T14:00:00Z" },
+    ], "America/Santiago");
+    expect(overview?.ticks.map((tick) => tick.label)).toEqual(["01:00", "02:00", "04:00", "06:00", "08:00", "10:00"]);
+    expect(overview?.instantAt(0)).toBe(Date.parse("2026-09-06T04:10:00Z"));
+  });
+
   it("shows manual time instead of also counting the observed time it covers", () => {
     const totals = { activeMs: 60, idleMs: 20, unknownMs: 20 };
     expect(coverageStops(totals)).toEqual({ keptEnd: 60, manualEnd: 60, hiddenEnd: 60, idleEnd: 80 });

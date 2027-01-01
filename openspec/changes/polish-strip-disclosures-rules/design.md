@@ -15,6 +15,7 @@ Rounding happens in local wall-clock time, so zones with half-hour offsets still
 Each label is resolved at its own local step rather than by adding the step to the previous one.
 Across a daylight-saving change one step holds more or less real time, so `DayMap` sizes each jump button to its real length.
 A repeated fall-back hour keeps both of its labels.
+Where the clocks skip midnight, the strip starts at the day's first instant instead of rounding back into the previous day.
 Jumps into the padding before the first capture or after the last one land on the nearest capture.
 
 Keeping the old span and labelling only the whole hours inside it was the alternative.
@@ -31,4 +32,5 @@ A shared React component was the alternative, but it would touch all seventeen c
 
 `chooseRulesPreviewDate` keeps the reviewed day when it has activity or when nothing is known, and otherwise picks the latest day with activity.
 DayReview reads those days from the data it already loaded for the range: the week timeline, the report summary or the rollup.
+Two domain helpers turn that data into dates, and a Week span that runs past midnight counts for both days.
 It makes no extra request.

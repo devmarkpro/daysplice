@@ -47,11 +47,11 @@ button {
 :where(summary)::before {
   content: "";
   flex: none;
-  width: 0.45em;
-  height: 0.45em;
-  margin-inline: 0.15em 0.05em;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
+  width: var(--ds-disclosure-chevron-size);
+  height: var(--ds-disclosure-chevron-size);
+  margin-inline-start: var(--ds-disclosure-chevron-inset);
+  border-right: var(--ds-disclosure-chevron-stroke) solid currentColor;
+  border-bottom: var(--ds-disclosure-chevron-stroke) solid currentColor;
   transform: rotate(-45deg);
   transition: transform var(--ds-transition-fast);
 }

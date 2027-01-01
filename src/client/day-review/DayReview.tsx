@@ -22,13 +22,14 @@ import type {
 } from "../../contracts/index.ts";
 import {
   chooseRulesPreviewDate,
+  listDatesWithActiveTotals,
+  listLocalDatesWithActivity,
   computeFilteredActiveDurationMs,
   formatDurationMs,
   formatShortLocalDateLabel,
   hasActiveOrganizationFilter,
   preferOverview,
   formatLocalCustomRangeLabel,
-  formatLocalDateInTimeZone,
   formatLocalDateLabel,
   formatLocalDateTimePreview,
   formatLocalMonthLabel,
@@ -181,20 +182,13 @@ function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): stri
 /** Local dates in the loaded range with active or manual time, used to start a rule preview on a useful day. */
 function resolveDatesWithActivity(review: ReturnType<typeof useDayReview>, zone: string | null): readonly string[] {
   if (review.rangeView === "reports") {
-    return review.reportSummary?.status === "ready"
-      ? review.reportSummary.data.byDay.filter((day) => day.totalActiveMs > 0).map((day) => day.localDate)
-      : [];
+    return review.reportSummary?.status === "ready" ? listDatesWithActiveTotals(review.reportSummary.data.byDay) : [];
   }
   if (isLongRangeHorizonView(review.rangeView)) {
-    return review.rollupSummary?.status === "ready"
-      ? review.rollupSummary.data.byDay.filter((day) => day.totalActiveMs > 0).map((day) => day.localDate)
-      : [];
+    return review.rollupSummary?.status === "ready" ? listDatesWithActiveTotals(review.rollupSummary.data.byDay) : [];
   }
   if (review.rangeView === "week" && review.weekTimeline?.status === "ready" && zone !== null) {
-    const dates = review.weekTimeline.data.edited.spans
-      .filter((span) => span.kind === "active" || span.kind === "manual-entry")
-      .map((span) => formatLocalDateInTimeZone(Date.parse(span.start), zone));
-    return [...new Set(dates)];
+    return listLocalDatesWithActivity(review.weekTimeline.data.edited.spans, zone);
   }
   return [];
 }

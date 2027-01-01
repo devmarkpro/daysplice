@@ -33,7 +33,11 @@ test("every disclosure turns one shared chevron and the toolbar help keeps its o
   await expect.poll(async () => (await chevron(summary)).transform).toBe("matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)");
   expect(closed.transform).toBe("matrix(0.707107, -0.707107, 0.707107, 0.707107, 0, 0)");
   expect(await summary.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-  await summary.press("Enter");
+  expect(await summary.evaluate((element) => element.matches(":focus-visible") && getComputedStyle(element).outlineStyle)).toBe("solid");
+  // A pointer closes it too, and the chevron turns back.
+  await summary.click();
+  await expect(summary.locator("xpath=..")).not.toHaveAttribute("open");
+  await expect.poll(async () => (await chevron(summary)).transform).toBe(closed.transform);
 
   // Header actions sit on the right edge, like Done in Projects & categories.
   const header = await dialog.getByRole("heading", { name: "Assignment rules" }).boundingBox();
@@ -44,6 +48,9 @@ test("every disclosure turns one shared chevron and the toolbar help keeps its o
 
   // The range starts on an empty Saturday, so the preview starts on the latest day with activity.
   await expect(dialog.getByLabel("Preview date")).toHaveValue("2026-03-10");
+  // A chosen date stays chosen.
+  await dialog.getByLabel("Preview date").fill("2026-03-08");
+  await expect(dialog.getByLabel("Preview date")).toHaveValue("2026-03-08");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);

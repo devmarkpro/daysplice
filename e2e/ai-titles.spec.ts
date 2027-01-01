@@ -24,8 +24,13 @@ test("review, edit, dismiss and undo session titles locally in Demo", async ({ p
     const trigger = page.getByRole("button", { name: "Title my day" });
     await expect(trigger).toBeFocused();
     await trigger.press("Enter");
+    // Reopening moves focus to the panel heading and re-reads the suggestions with the actions disabled.
+    // press() waits for neither, so let both settle before using the keyboard.
+    await expect(panel.getByRole("heading", { name: "Title my day" })).toBeFocused();
     await expect(panel.getByLabel("Title at 08:45")).toHaveValue("Plan the release");
-    await panel.getByRole("button", { name: "Edit & accept" }).press("Enter");
+    const editAndAccept = panel.getByRole("button", { name: "Edit & accept" });
+    await expect(editAndAccept).toBeEnabled();
+    await editAndAccept.press("Enter");
     await expect(choices).toHaveCount(16);
     await expect(sessions.getByText("Plan the release", { exact: true })).toBeVisible();
     await choices.nth(0).check();

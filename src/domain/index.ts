@@ -337,6 +337,8 @@ export {
   MAX_RULES_PREVIEW_RANGE_MS,
   buildRulesPreviewRangeQuery,
   chooseRulesPreviewDate,
+  listDatesWithActiveTotals,
+  listLocalDatesWithActivity,
   previewAssignmentRuleset,
   type BuildRulesPreviewRangeResult,
   type RulesPreviewRangeQuery,

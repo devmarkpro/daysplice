@@ -247,6 +247,7 @@ With no eligible time the score is unavailable, not zero or perfect.
 
 The strip above Day shows the elapsed time between the first and last intervals, including gaps.
 It widens to whole clock steps, such as 00:00 to 18:00 in three-hour steps, so each of its at most eight labels sits at its true time.
+Across a daylight-saving change a step holds more or less real time, and its jump button is wider or narrower to match.
 Select a point to jump to that part of the list, or use the time labels with a keyboard.
 An uncovered stretch leads to the next interval.
 A short outline shows where you landed.
