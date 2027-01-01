@@ -390,6 +390,7 @@ export function readDeviceEditStateForRange(
     entries: [],
     hiddenSpans: [],
     fieldOverrides: [],
+    workBlocks: [],
     projects: [],
     categories: createDefaultGlobalCategories(),
   };
@@ -449,6 +450,7 @@ export async function readEditedTimelineForQuery(
     entries: deviceState.entries,
     hiddenSpans: deviceState.hiddenSpans,
     fieldOverrides: deviceState.fieldOverrides,
+    workBlocks: deviceState.workBlocks,
   });
 
   return {
@@ -508,6 +510,7 @@ export async function readReportSummaryForQuery(
     projects: read.deviceState.projects,
     categories: read.deviceState.categories,
     filter: filterInput.filter,
+    workBlocks: read.deviceState.workBlocks,
   });
 
   return {
@@ -594,6 +597,7 @@ export async function computeRulesDryRunPreview(
     entries: deviceState.entries,
     hiddenSpans: deviceState.hiddenSpans,
     fieldOverrides: deviceState.fieldOverrides,
+    workBlocks: deviceState.workBlocks,
     projects: deviceState.projects,
     categories: deviceState.categories,
     ...(input.maxExamples !== undefined ? { maxExamples: input.maxExamples } : {}),

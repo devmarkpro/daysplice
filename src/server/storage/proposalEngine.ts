@@ -36,6 +36,7 @@ import {
   sortAssignmentRules,
   sortCatalogItems,
   type AssignmentRule,
+  type CapturedWorkBlock,
   type Category,
   type HiddenTimelineSpan,
   type Project,
@@ -317,6 +318,10 @@ function createDryRunMutationBackend(source: MutationBackend): MutationBackend {
   const deletedOverrides = new Set<string>();
   const loadedDevicesOverrides = new Set<string>();
 
+  const workBlocks = new Map<string, CapturedWorkBlock>();
+  const deletedWorkBlocks = new Set<string>();
+  const loadedDevicesWorkBlocks = new Set<string>();
+
   const rules = new Map<string, AssignmentRule>(source.listRules().map((r) => [r.id, r]));
   const appendedRevisions: StoredRevisionRecord[] = [];
 
@@ -340,6 +345,18 @@ function createDryRunMutationBackend(source: MutationBackend): MutationBackend {
     for (const item of source.listFieldOverridesForDevice(deviceId)) {
       if (!fieldOverrides.has(item.id) && !deletedOverrides.has(item.id)) {
         fieldOverrides.set(item.id, item);
+      }
+    }
+  }
+
+  function ensureDeviceWorkBlocksLoaded(deviceId: string): void {
+    if (loadedDevicesWorkBlocks.has(deviceId)) {
+      return;
+    }
+    loadedDevicesWorkBlocks.add(deviceId);
+    for (const item of source.listWorkBlocksForDevice(deviceId)) {
+      if (!workBlocks.has(item.id) && !deletedWorkBlocks.has(item.id)) {
+        workBlocks.set(item.id, item);
       }
     }
   }
@@ -414,6 +431,24 @@ function createDryRunMutationBackend(source: MutationBackend): MutationBackend {
     deleteFieldOverrideById: (id) => {
       fieldOverrides.delete(id);
       deletedOverrides.add(id);
+    },
+    getWorkBlockById: (id) => {
+      if (deletedWorkBlocks.has(id)) {
+        return undefined;
+      }
+      return workBlocks.get(id) ?? source.getWorkBlockById(id);
+    },
+    listWorkBlocksForDevice: (deviceId) => {
+      ensureDeviceWorkBlocksLoaded(deviceId);
+      return [...workBlocks.values()].filter((b) => b.deviceId === deviceId);
+    },
+    upsertWorkBlock: (block) => {
+      deletedWorkBlocks.delete(block.id);
+      workBlocks.set(block.id, block);
+    },
+    deleteWorkBlockById: (id) => {
+      workBlocks.delete(id);
+      deletedWorkBlocks.add(id);
     },
     listRules: () => sortAssignmentRules([...rules.values()]),
     upsertRule: (rule) => {
@@ -1223,6 +1258,22 @@ function buildProposalPreview(
           before: `${hidden.reason} (${formatDurationMs(hiddenRange.durationMs)})`,
           after: "Restored to Observed",
         });
+      } else if (
+        linkedEntry === undefined &&
+        request.payload.entryId === undefined &&
+        request.payload.hiddenSpanId !== undefined
+      ) {
+        const hiddenBlock = source.getWorkBlockById(request.payload.hiddenSpanId);
+        if (hiddenBlock !== undefined && hiddenBlock.deviceId === deviceId && hiddenBlock.hidden) {
+          targetLabel =
+            hiddenBlock.label.trim().length > 0 ? hiddenBlock.label.trim() : "Work Block";
+          affectedRange = makeAffectedRange(hiddenBlock.start, hiddenBlock.end);
+          changes.push({
+            field: "hidden",
+            before: "true",
+            after: "false",
+          });
+        }
       }
       summary =
         targetLabel !== null

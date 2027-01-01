@@ -10,6 +10,7 @@ import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   CategoryV1,
+  EditedTimelineResponseV1,
   ProjectV1,
   DiscoveredDeviceV1,
   ReportSourceIntervalV1,
@@ -64,6 +65,7 @@ import { OrganizationFilterBar } from "./OrganizationControls.tsx";
 import { OrganizationPanel } from "./OrganizationPanel.tsx";
 import { RulesPanel } from "./RulesPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
+import { WorkBlockEditor, type WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import {
   isLongRangeHorizonView,
   useDayReview,
@@ -436,6 +438,28 @@ export function DayReview({
   }, [review.rangeView, readyTimeline, currentWeekStartDate]);
 
   const [dayAnchor,setDayAnchor]=useState<string|null>(null);
+  const [workBlockEditorState, setWorkBlockEditorState] = useState<{
+    readonly target: WorkBlockEditorTarget;
+    readonly scope: string;
+    readonly openedAtRevision: number;
+    readonly deviceId: string;
+    readonly reportingTimeZone: string;
+    readonly localDate: string;
+    readonly rangeStartIso: string;
+    readonly rangeEndIso: string;
+    readonly rangeIncomplete: boolean;
+    readonly editedSpans: readonly EditedTimelineResponseV1["edited"]["spans"][number][];
+    readonly observedSpans: readonly EditedTimelineResponseV1["observed"]["spans"][number][];
+    readonly fieldOverrides: readonly NonNullable<
+      EditedTimelineResponseV1["edited"]["fieldOverrides"]
+    >[number][];
+    readonly workBlocks: readonly NonNullable<
+      EditedTimelineResponseV1["edited"]["workBlocks"]
+    >[number][];
+    readonly projects: readonly ProjectV1[];
+    readonly categories: readonly CategoryV1[];
+  } | null>(null);
+  const workBlockTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [scale, setScale] = useState<Partial<Record<TimelineRangeView, boolean>>>({});
   const [initialScale, setInitialScale] = useState<{visit:string;grouped:boolean}|null>(null);
   const visit = readyTimeline && JSON.stringify([review.mode,review.rangeView,readyTimeline.device.deviceId,readyTimeline.range.start]);
@@ -469,8 +493,25 @@ export function DayReview({
   }, [overview, selectedInterval]);
 
   const editorScope = `${review.mode}:${review.selectedDeviceId ?? ""}:${currentWeekStartDate ?? ""}`;
+  const workBlockEditorScope = `${review.mode}:${review.viewBasis}:${review.selectedDeviceId ?? ""}:${review.selectedDate ?? ""}:${review.rangeView}`;
   const activeEditorSession =
     editorState !== null && editorState.scope === editorScope ? editorState.session : null;
+  const activeWorkBlockEditor =
+    review.viewBasis === "edited" &&
+    workBlockEditorState !== null &&
+    workBlockEditorState.scope === workBlockEditorScope
+      ? workBlockEditorState
+      : null;
+
+  function closeWorkBlockEditor() {
+    setWorkBlockEditorState(null);
+    review.clearMutationError();
+    const trigger = workBlockTriggerRef.current;
+    workBlockTriggerRef.current = null;
+    if (trigger !== null && trigger.isConnected) {
+      queueMicrotask(() => trigger.focus());
+    }
+  }
 
   const reportEdit = useReportEdit(readyReport, review.loadEditorDay, (session, day) => {
     // A catalog refresh must update validation inputs without replacing the draft.
@@ -1175,9 +1216,53 @@ export function DayReview({
                   deviceId: readyTimeline.device.deviceId,
                   ranges: [...params.ranges],
                   entryUpdates: [...(params.entryUpdates ?? [])],
+                  ...(params.pinWorkBlock !== undefined
+                    ? { pinWorkBlock: params.pinWorkBlock }
+                    : {}),
+                  ...(params.updateWorkBlock !== undefined
+                    ? { updateWorkBlock: params.updateWorkBlock }
+                    : {}),
                 },
                 params.successMessage,
               ),
+            );
+          },
+          onOpenWorkBlockEditor: (trigger, target) => {
+            if (review.viewBasis !== "edited" || review.selectedDate === null) return;
+            workBlockTriggerRef.current = trigger;
+            review.clearMutationError();
+            setWorkBlockEditorState({
+              target,
+              scope: workBlockEditorScope,
+              openedAtRevision: readyTimeline.revision,
+              deviceId: readyTimeline.device.deviceId,
+              reportingTimeZone: readyTimeline.reportingTimeZone,
+              localDate: review.selectedDate,
+              rangeStartIso: readyTimeline.range.start,
+              rangeEndIso: readyTimeline.range.end,
+              rangeIncomplete:
+                readyTimeline.truncated ||
+                readyTimeline.incompleteRanges.length > 0 ||
+                (readyTimeline.webIncompleteRanges?.length ?? 0) > 0,
+              editedSpans: readyTimeline.edited.spans,
+              observedSpans: readyTimeline.observed.spans,
+              fieldOverrides: readyTimeline.edited.fieldOverrides ?? [],
+              workBlocks: readyTimeline.edited.workBlocks ?? [],
+              projects: catalogProjects,
+              categories: catalogCategories,
+            });
+          },
+          onUpdateWorkBlock: (blockId, request, successMessage) => {
+            void runDirectAction("Update Work Block", () =>
+              review.updateWorkBlock(blockId, request, successMessage),
+            );
+          },
+          onRepairCorrections: (correctionIds) => {
+            void runDirectAction("Repair legacy corrections", () =>
+              review.repairCorrectionsToWorkBlocks({
+                deviceId: readyTimeline.device.deviceId,
+                correctionIds: [...correctionIds],
+              }),
             );
           },
           onCommitGesture: (target, preview) => {
@@ -1595,6 +1680,17 @@ export function DayReview({
       handlers: editHandlers,
       onInspect: inspectMember,
       onSwitchToEdited: () => review.setViewBasis("edited"),
+      deviceId: readyTimeline.device.deviceId,
+      workBlocks: readyTimeline.edited.workBlocks ?? [],
+      observedSpans: readyTimeline.observed.spans,
+      fieldOverrides: readyTimeline.edited.fieldOverrides ?? [],
+      hiddenSpans: readyTimeline.edited.hiddenSpans,
+      rangeStartIso: readyTimeline.range.start,
+      rangeEndIso: readyTimeline.range.end,
+      rangeIncomplete:
+        readyTimeline.truncated ||
+        readyTimeline.incompleteRanges.length > 0 ||
+        (readyTimeline.webIncompleteRanges?.length ?? 0) > 0,
     };
     const groupKey = `${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`;
     const showEmptyState =
@@ -1711,6 +1807,7 @@ export function DayReview({
             key={`${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`}
             deviceId={readyTimeline.device.deviceId}
             spans={activeSpans}
+            workBlocks={readyTimeline.edited.workBlocks ?? []}
             reportingTimeZone={readyTimeline.reportingTimeZone}
             rangeStartIso={readyTimeline.range.start}
             rangeEndIso={readyTimeline.range.end}
@@ -2191,6 +2288,7 @@ export function DayReview({
                     aria-pressed={review.viewBasis === "observed"}
                     onClick={() => {
                       closeEditor({ restoreFocus: false });
+                      setWorkBlockEditorState(null);
                       review.setViewBasis("observed");
                     }}
                   >
@@ -2305,6 +2403,128 @@ export function DayReview({
           )}
         </div>
       </main>
+      {activeWorkBlockEditor !== null &&
+        review.viewBasis === "edited" && (() => {
+          const wbTarget = activeWorkBlockEditor.target;
+          const wbWorkBlocks =
+            readyTimeline !== null
+              ? (readyTimeline.edited.workBlocks ?? [])
+              : activeWorkBlockEditor.workBlocks;
+          const wbLiveBlock =
+            wbTarget.mode === "edit" && readyTimeline !== null
+              ? (wbWorkBlocks.find((b) => b.id === wbTarget.block.id) ?? null)
+              : undefined;
+          const wbRefreshError =
+            activeTimelineResource?.status === "error"
+              ? activeTimelineResource.error.message
+              : null;
+          return (
+            <WorkBlockEditor
+              key={
+                wbTarget.mode === "edit"
+                  ? `edit:${wbTarget.block.id}:${wbTarget.block.updatedAt}:${String(activeWorkBlockEditor.openedAtRevision)}`
+                  : `create:${wbTarget.startIso}:${wbTarget.endIso}:${String(activeWorkBlockEditor.openedAtRevision)}`
+              }
+              target={wbTarget}
+              deviceId={readyTimeline?.device.deviceId ?? activeWorkBlockEditor.deviceId}
+              reportingTimeZone={
+                readyTimeline?.reportingTimeZone ?? activeWorkBlockEditor.reportingTimeZone
+              }
+              localDate={review.selectedDate ?? activeWorkBlockEditor.localDate}
+              rangeStartIso={readyTimeline?.range.start ?? activeWorkBlockEditor.rangeStartIso}
+              rangeEndIso={readyTimeline?.range.end ?? activeWorkBlockEditor.rangeEndIso}
+              rangeIncomplete={
+                readyTimeline !== null
+                  ? readyTimeline.truncated ||
+                    readyTimeline.incompleteRanges.length > 0 ||
+                    (readyTimeline.webIncompleteRanges?.length ?? 0) > 0
+                  : activeWorkBlockEditor.rangeIncomplete
+              }
+              openedAtRevision={activeWorkBlockEditor.openedAtRevision}
+              {...(wbLiveBlock !== undefined ? { liveBlock: wbLiveBlock } : {})}
+              projects={readyTimeline !== null ? catalogProjects : activeWorkBlockEditor.projects}
+              categories={
+                readyTimeline !== null ? catalogCategories : activeWorkBlockEditor.categories
+              }
+              editedSpans={readyTimeline?.edited.spans ?? activeWorkBlockEditor.editedSpans}
+              observedSpans={readyTimeline?.observed.spans ?? activeWorkBlockEditor.observedSpans}
+              fieldOverrides={
+                readyTimeline !== null
+                  ? (readyTimeline.edited.fieldOverrides ?? [])
+                  : activeWorkBlockEditor.fieldOverrides
+              }
+              allDeviceWorkBlocks={wbWorkBlocks}
+              isMutating={isEditBusy || activeTimelineResource?.status === "loading"}
+              mutationError={review.mutationError}
+              refreshError={wbRefreshError}
+              onRetryRefresh={review.refreshTimeline}
+              onClearError={review.clearMutationError}
+              onReloadLatest={() => {
+                if (readyTimeline === null) {
+                  review.refreshTimeline();
+                  return;
+                }
+                review.clearMutationError();
+                if (wbTarget.mode === "edit") {
+                  if (wbLiveBlock !== null && wbLiveBlock !== undefined) {
+                    setWorkBlockEditorState({
+                      ...activeWorkBlockEditor,
+                      target: {
+                        mode: "edit",
+                        block: wbLiveBlock,
+                        ...(wbTarget.fallbackLabel !== undefined
+                          ? { fallbackLabel: wbTarget.fallbackLabel }
+                          : {}),
+                      },
+                      scope: workBlockEditorScope,
+                      openedAtRevision: readyTimeline.revision,
+                      editedSpans: readyTimeline.edited.spans,
+                      observedSpans: readyTimeline.observed.spans,
+                      fieldOverrides: readyTimeline.edited.fieldOverrides ?? [],
+                      workBlocks: wbWorkBlocks,
+                      projects: catalogProjects,
+                      categories: catalogCategories,
+                    });
+                  } else {
+                    closeWorkBlockEditor();
+                  }
+                } else {
+                  setWorkBlockEditorState({
+                    ...activeWorkBlockEditor,
+                    target: wbTarget,
+                    scope: workBlockEditorScope,
+                    openedAtRevision: readyTimeline.revision,
+                    editedSpans: readyTimeline.edited.spans,
+                    observedSpans: readyTimeline.observed.spans,
+                    fieldOverrides: readyTimeline.edited.fieldOverrides ?? [],
+                    workBlocks: wbWorkBlocks,
+                    projects: catalogProjects,
+                    categories: catalogCategories,
+                  });
+                }
+              }}
+              loadFullRange={(startIso, endIso, signal) =>
+                review.loadRangeTimeline(
+                  readyTimeline?.device.deviceId ?? activeWorkBlockEditor.deviceId,
+                  startIso,
+                  endIso,
+                  signal,
+                )
+              }
+              onClose={closeWorkBlockEditor}
+              onCreate={(request) => review.createWorkBlock(request)}
+              onUpdate={(blockId, request) => review.updateWorkBlock(blockId, request)}
+              onDelete={(blockId, expectedRevision) =>
+                review.deleteWorkBlock(blockId, expectedRevision)
+              }
+              onSplit={(blockId, request) => review.splitWorkBlock(blockId, request)}
+              onMerge={(request) => review.mergeWorkBlocks(request)}
+              onConvertToEntry={(blockId, request) =>
+                review.convertWorkBlockToEntry(blockId, request)
+              }
+            />
+          );
+        })()}
     </div>
   );
 }

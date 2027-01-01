@@ -10,6 +10,7 @@ import {
   type SavedTimelineEntry,
 } from "./editedTimeline.ts";
 import type { Category, Project, SpanFieldOverride } from "./organization.ts";
+import type { CapturedWorkBlock } from "./workBlocks.ts";
 import {
   reconstructObservedTimeline,
   type ObservedIdleEventInput,
@@ -130,6 +131,7 @@ export function previewAssignmentRuleset(input: {
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
   readonly fieldOverrides: readonly SpanFieldOverride[];
+  readonly workBlocks?: readonly CapturedWorkBlock[];
   readonly projects?: readonly Project[];
   readonly categories?: readonly Category[];
   readonly maxExamples?: number;
@@ -161,6 +163,7 @@ export function previewAssignmentRuleset(input: {
     entries: input.entries,
     hiddenSpans: input.hiddenSpans,
     fieldOverrides: input.fieldOverrides,
+    ...(input.workBlocks !== undefined ? { workBlocks: input.workBlocks } : {}),
   });
 
   const afterObserved = reconstructObservedTimeline({
@@ -180,6 +183,7 @@ export function previewAssignmentRuleset(input: {
     entries: input.entries,
     hiddenSpans: input.hiddenSpans,
     fieldOverrides: input.fieldOverrides,
+    ...(input.workBlocks !== undefined ? { workBlocks: input.workBlocks } : {}),
   });
 
   return computeRulesetDryRunDiff({

@@ -5,10 +5,12 @@ import type {
   ApproveAgentProposalResponseV1,
   BatchAssignRequestV1,
   CategoryV1,
+  ConvertWorkBlockToEntryRequestV1,
   CorrectCapturedSpanRequestV1,
   CreateCategoryRequestV1,
   CreateManualEntryRequestV1,
   CreateProjectRequestV1,
+  CreateWorkBlockRequestV1,
   DevicesResponseV1,
   DiscoveredDeviceV1,
   EditedTimelineResponseV1,
@@ -17,10 +19,12 @@ import type {
   HealthResponseV1,
   HideCapturedSpanRequestV1,
   MergeEntriesRequestV1,
+  MergeWorkBlocksRequestV1,
   PreviewRulesRequestV1,
   ProjectV1,
   RejectAgentProposalRequestV1,
   RejectAgentProposalResponseV1,
+  RepairCorrectionsToWorkBlocksRequestV1,
   ReplaceRulesRequestV1,
   ReportSummaryResponseV1,
   RollupSummaryResponseV1,
@@ -30,10 +34,12 @@ import type {
   RulesResponseV1,
   SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
+  SplitWorkBlockRequestV1,
   UiAgentProposalsResponseV1,
   UpdateCategoryRequestV1,
   UpdateManualEntryRequestV1,
   UpdateProjectRequestV1,
+  UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
 import {
   addCalendarDays,
@@ -215,6 +221,39 @@ export interface DayReviewController {
     request: Omit<BatchAssignRequestV1, "expectedRevision">,
     successMessage?: string,
   ) => Promise<boolean>;
+  readonly createWorkBlock: (
+    request: CreateWorkBlockRequestV1,
+    successMessage?: string,
+  ) => Promise<boolean>;
+  readonly updateWorkBlock: (
+    blockId: string,
+    request: UpdateWorkBlockRequestV1,
+    successMessage?: string,
+  ) => Promise<boolean>;
+  readonly deleteWorkBlock: (
+    blockId: string,
+    expectedRevision?: number,
+  ) => Promise<boolean>;
+  readonly splitWorkBlock: (
+    blockId: string,
+    request: SplitWorkBlockRequestV1,
+  ) => Promise<boolean>;
+  readonly mergeWorkBlocks: (
+    request: MergeWorkBlocksRequestV1,
+  ) => Promise<boolean>;
+  readonly convertWorkBlockToEntry: (
+    blockId: string,
+    request: ConvertWorkBlockToEntryRequestV1,
+  ) => Promise<boolean>;
+  readonly repairCorrectionsToWorkBlocks: (
+    request: Omit<RepairCorrectionsToWorkBlocksRequestV1, "expectedRevision">,
+  ) => Promise<boolean>;
+  readonly loadRangeTimeline: (
+    deviceId: string,
+    startIso: string,
+    endIso: string,
+    signal?: AbortSignal,
+  ) => Promise<EditedTimelineResponseV1>;
   readonly rulesRefreshVersion: number;
   readonly loadRules: (signal?: AbortSignal) => Promise<RulesResponseV1>;
   readonly previewRules: (
@@ -1411,6 +1450,159 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, runMutation],
   );
 
+  const createWorkBlock = useCallback(
+    (
+      request: CreateWorkBlockRequestV1,
+      successMessage = "Saved Work Block in Edited view.",
+    ) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = request.expectedRevision ?? fallbackRevision;
+          return activeClient.createWorkBlock(
+            {
+              ...request,
+              ...(rev !== undefined ? { expectedRevision: rev } : {}),
+            },
+            csrf,
+          );
+        },
+        successMessage,
+        "Could not save this Work Block. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const updateWorkBlock = useCallback(
+    (
+      blockId: string,
+      request: UpdateWorkBlockRequestV1,
+      successMessage = "Updated Work Block in Edited view.",
+    ) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = request.expectedRevision ?? fallbackRevision;
+          return activeClient.updateWorkBlock(
+            blockId,
+            {
+              ...request,
+              ...(rev !== undefined ? { expectedRevision: rev } : {}),
+            },
+            csrf,
+          );
+        },
+        successMessage,
+        "Could not update this Work Block. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const deleteWorkBlock = useCallback(
+    (blockId: string, pinnedRevision?: number) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = pinnedRevision ?? fallbackRevision;
+          return activeClient.deleteWorkBlock(
+            blockId,
+            rev !== undefined ? { expectedRevision: rev } : {},
+            csrf,
+          );
+        },
+        "Removed Work Block (underlying captured activity preserved).",
+        "Could not remove this Work Block. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const splitWorkBlock = useCallback(
+    (blockId: string, request: SplitWorkBlockRequestV1) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = request.expectedRevision ?? fallbackRevision;
+          return activeClient.splitWorkBlock(
+            blockId,
+            {
+              ...request,
+              ...(rev !== undefined ? { expectedRevision: rev } : {}),
+            },
+            csrf,
+          );
+        },
+        "Split Work Block in Edited view.",
+        "Could not split this Work Block. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const mergeWorkBlocks = useCallback(
+    (request: MergeWorkBlocksRequestV1) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = request.expectedRevision ?? fallbackRevision;
+          return activeClient.mergeWorkBlocks(
+            {
+              ...request,
+              ...(rev !== undefined ? { expectedRevision: rev } : {}),
+            },
+            csrf,
+          );
+        },
+        "Merged Work Blocks (idle breaks stayed idle).",
+        "Could not merge these Work Blocks. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const convertWorkBlockToEntry = useCallback(
+    (blockId: string, request: ConvertWorkBlockToEntryRequestV1) =>
+      runMutation(
+        (csrf, fallbackRevision) => {
+          const rev = request.expectedRevision ?? fallbackRevision;
+          return activeClient.convertWorkBlockToEntry(
+            blockId,
+            {
+              ...request,
+              ...(rev !== undefined ? { expectedRevision: rev } : {}),
+            },
+            csrf,
+          );
+        },
+        "Converted Work Block into a claimed entry.",
+        "Could not convert this Work Block. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const repairCorrectionsToWorkBlocks = useCallback(
+    (request: Omit<RepairCorrectionsToWorkBlocksRequestV1, "expectedRevision">) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.repairCorrectionsToWorkBlocks(
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        "Repaired legacy label corrections into Captured Work Blocks.",
+        "Could not repair legacy corrections. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
+  const loadRangeTimeline = useCallback(
+    (
+      deviceId: string,
+      startIso: string,
+      endIso: string,
+      signal?: AbortSignal,
+    ): Promise<EditedTimelineResponseV1> =>
+      activeClient.getEditedTimeline(
+        { kind: "half-open-range", deviceId, start: startIso, end: endIso },
+        signal,
+      ),
+    [activeClient],
+  );
+
   // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
   // a newly created project or category), preserving archived IDs and __unassigned__.
   const latestCatalogData =
@@ -1876,6 +2068,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setSpanFieldOverride,
     deleteSpanFieldOverride,
     batchAssign,
+    createWorkBlock,
+    updateWorkBlock,
+    deleteWorkBlock,
+    splitWorkBlock,
+    mergeWorkBlocks,
+    convertWorkBlockToEntry,
+    repairCorrectionsToWorkBlocks,
+    loadRangeTimeline,
     rulesRefreshVersion: mutationRefresh,
     loadRules,
     previewRules,

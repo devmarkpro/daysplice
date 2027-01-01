@@ -5,6 +5,7 @@ import {
   sortAssignmentRules,
   sortCatalogItems,
   type AssignmentRule,
+  type CapturedWorkBlock,
   type Category,
   type HiddenTimelineSpan,
   type Project,
@@ -32,6 +33,15 @@ import {
   type MutationBackend,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
+import {
+  executeConvertWorkBlockToEntry,
+  executeCreateWorkBlock,
+  executeDeleteWorkBlock,
+  executeMergeWorkBlocks,
+  executeRepairCorrectionsToWorkBlocks,
+  executeSplitWorkBlock,
+  executeUpdateWorkBlock,
+} from "./workBlockMutations.ts";
 import {
   createAgentProposalRepositoryMethods,
   type ProposalBackend,
@@ -85,6 +95,7 @@ export function createInMemoryTimelineRepository(
     createDefaultGlobalCategories().map((cat) => [cat.id, cat]),
   );
   let fieldOverrides = new Map<string, SpanFieldOverride>();
+  let workBlocks = new Map<string, CapturedWorkBlock>();
   let rules = new Map<string, AssignmentRule>();
   let revisions: StoredRevisionRecord[] = [];
   let proposals = new Map<string, StoredAgentProposalRecord>();
@@ -136,6 +147,17 @@ export function createInMemoryTimelineRepository(
     },
     deleteFieldOverrideById: (id) => {
       fieldOverrides.delete(id);
+    },
+    getWorkBlockById: (id) => workBlocks.get(id),
+    listWorkBlocksForDevice: (deviceId) =>
+      [...workBlocks.values()]
+        .filter((item) => item.deviceId === deviceId)
+        .sort(compareTimedRecords),
+    upsertWorkBlock: (block) => {
+      workBlocks.set(block.id, block);
+    },
+    deleteWorkBlockById: (id) => {
+      workBlocks.delete(id);
     },
     listRules: () => sortAssignmentRules([...rules.values()]),
     upsertRule: (rule) => {
@@ -304,6 +326,7 @@ export function createInMemoryTimelineRepository(
     const savedProjects = new Map(projects);
     const savedCategories = new Map(categories);
     const savedOverrides = new Map(fieldOverrides);
+    const savedWorkBlocks = new Map(workBlocks);
     const savedRules = new Map(rules);
     const savedRevisions = [...revisions];
     const savedProposals = new Map(proposals);
@@ -316,6 +339,7 @@ export function createInMemoryTimelineRepository(
       projects = savedProjects;
       categories = savedCategories;
       fieldOverrides = savedOverrides;
+      workBlocks = savedWorkBlocks;
       rules = savedRules;
       revisions = savedRevisions;
       proposals = savedProposals;
@@ -368,12 +392,19 @@ export function createInMemoryTimelineRepository(
         )
         .sort(compareTimedRecords);
 
+      const deviceWorkBlocks = [...workBlocks.values()]
+        .filter(
+          (block) => block.deviceId === deviceId && overlapsRange(block.start, block.end, range),
+        )
+        .sort(compareTimedRecords);
+
       return {
         revision: currentRevision,
         canUndo: backend.hasUndoableRevision(),
         entries: deviceEntries,
         hiddenSpans: deviceHidden,
         fieldOverrides: deviceOverrides,
+        workBlocks: deviceWorkBlocks,
         projects: backend.listProjects(),
         categories: backend.listCategories(),
       };
@@ -453,6 +484,24 @@ export function createInMemoryTimelineRepository(
       ),
     batchAssign: (command) =>
       runTransaction(() => executeBatchAssign(backend, command, now().toISOString())),
+    createWorkBlock: (command) =>
+      runTransaction(() => executeCreateWorkBlock(backend, command, now().toISOString())),
+    updateWorkBlock: (blockId, command) =>
+      runTransaction(() => executeUpdateWorkBlock(backend, blockId, command, now().toISOString())),
+    deleteWorkBlock: (blockId, command) =>
+      runTransaction(() => executeDeleteWorkBlock(backend, blockId, command, now().toISOString())),
+    splitWorkBlock: (blockId, command) =>
+      runTransaction(() => executeSplitWorkBlock(backend, blockId, command, now().toISOString())),
+    mergeWorkBlocks: (command) =>
+      runTransaction(() => executeMergeWorkBlocks(backend, command, now().toISOString())),
+    convertWorkBlockToEntry: (blockId, command) =>
+      runTransaction(() =>
+        executeConvertWorkBlockToEntry(backend, blockId, command, now().toISOString()),
+      ),
+    repairCorrectionsToWorkBlocks: (command) =>
+      runTransaction(() =>
+        executeRepairCorrectionsToWorkBlocks(backend, command, now().toISOString()),
+      ),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>

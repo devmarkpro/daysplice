@@ -1,0 +1,264 @@
+.dialogBody {
+  width: min(560px, 100%);
+  padding: var(--ds-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  color: var(--ds-text-primary);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--ds-text-section-size);
+  line-height: var(--ds-text-section-line);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  color: var(--ds-text-secondary);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+  font-family: inherit;
+}
+
+.textarea {
+  min-height: 82px;
+  resize: vertical;
+  padding: var(--ds-space-2);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.dangerButton:focus-visible {
+  outline: 2px solid var(--ds-accent-apricot);
+  outline-offset: 2px;
+}
+
+.inlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-primary);
+  cursor: pointer;
+}
+
+.checkboxLabel input {
+  margin-top: 2px;
+  accent-color: var(--ds-accent-apricot);
+}
+
+.noteHiddenBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+}
+
+.metaText {
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.warningBox {
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-accent-apricot);
+  background: var(--ds-soft-accent);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+
+.errorBox {
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-status-error);
+  background: color-mix(in srgb, var(--ds-status-error) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.errorText {
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-status-error);
+  font-weight: 500;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-2);
+}
+
+.primaryButton,
+.secondaryButton,
+.dangerButton {
+  min-height: 36px;
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.primaryButton {
+  border: 1px solid var(--ds-accent-apricot);
+  background: var(--ds-accent-apricot);
+  color: var(--ds-accent-ink);
+  box-shadow: var(--ds-shadow-control);
+}
+
+.secondaryButton {
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--ds-soft-accent);
+}
+
+.dangerButton {
+  border: 1px solid var(--ds-status-error);
+  background: transparent;
+  color: var(--ds-status-error);
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ds-status-error) 12%, transparent);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.dangerButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lifecycleSection {
+  border-top: 1px solid var(--ds-divider-quiet);
+  padding-top: var(--ds-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.disclosure {
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-bg-ink);
+  padding: var(--ds-space-2) var(--ds-space-3);
+}
+
+.disclosure summary {
+  cursor: pointer;
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+}
+
+.disclosureBody {
+  margin-top: var(--ds-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.mergeCandidate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.mergeCandidate:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+@media (max-width: 520px) {
+  .dialogBody {
+    padding: var(--ds-space-3);
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

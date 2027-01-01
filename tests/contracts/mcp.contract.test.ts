@@ -55,6 +55,14 @@ describe("MCP v1 contract fixtures and strict schemas (#23)", () => {
     );
     expect(edited.observed.totals.activeMs).toBe(3_600_000);
     expect(edited.edited.totals.manualEntryMs).toBe(900_000);
+    expect(edited.edited.blocks).toHaveLength(1);
+    expect(edited.edited.blocks?.[0]).toMatchObject({
+      basis: "captured-evidence",
+      note: null,
+      noteRedacted: true,
+      activeMs: 2_700_000,
+    });
+    expect(edited.resultBounds.blocks?.totalCount).toBe(1);
 
     const rules = parseMcpRulesResponseV1(readContractFixture("mcp-rules.v1.json"));
     expect(rules.rules[0]?.conditions[0]).toEqual({

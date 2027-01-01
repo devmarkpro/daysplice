@@ -106,6 +106,7 @@ export const reportSourceIntervalV1Schema = z
     viaApp: z.string().min(1).nullable(),
     projectId: z.string().min(1).max(128).nullable(),
     categoryId: z.string().min(1).max(128).nullable(),
+    workBlockLabel: z.string().min(1).max(200).optional(),
   })
   .superRefine((interval, ctx) => {
     validateHalfOpenPair(interval.start, interval.end, ctx, interval.durationMs);

@@ -476,6 +476,37 @@ export {
   type RangeSelectionPlan,
 } from "./selectionPlanner.ts";
 export {
+  assertNonOverlappingDeviceWorkBlocks,
+  checkSelectionContiguityForWorkBlock,
+  checkWorkBlockMergeEligibility,
+  computeEvidenceFingerprintForRange,
+  computeWorkBlockDriftStatus,
+  countIntervalOverridesInRange,
+  findConflictingWorkBlocks,
+  findRepairableLegacyCorrections,
+  findUnclaimedActiveRunsInRange,
+  MAX_WORK_BLOCK_NOTE_LENGTH,
+  planMergedWorkBlockNote,
+  previewConvertWorkBlockToClaimedEntry,
+  snapRangeToActiveEvidence,
+  sortWorkBlocks,
+  validateSplitWorkBlock,
+  type CapturedWorkBlock,
+  type ContiguousWorkBlockSelectionCheck,
+  type ConvertWorkBlockPreview,
+  type MergeWorkBlocksEligibility,
+  type MergedWorkBlockNotePlan,
+  type RepairableLegacyCorrection,
+  type SplitWorkBlockValidation,
+  type UnclaimedActiveRun,
+  type WorkBlockConflictSummary,
+  type WorkBlockDriftStatus,
+  type WorkBlockExceptionCounts,
+  type WorkBlockFieldMode,
+} from "./workBlocks.ts";
+export type { ProjectedMcpWorkBlock } from "./mcpProjection.ts";
+export type { ReviewSessionsOptions } from "./reviewSessions.ts";
+export {
   buildQuarterViewModel,
   type BuildQuarterViewModelInput,
   type QuarterAllocationMonthCell,

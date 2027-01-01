@@ -16,6 +16,18 @@ describe("report-summary.v1 contract fixture and conservation invariants (#17)",
     expect(parsed.totals.unassignedAnyMs).toBe(1_800_000);
     expect(parsed.byAttribution).toHaveLength(3);
     expect(parsed.coverageSpans).toHaveLength(2);
+    expect(parsed.intervals[0]?.workBlockLabel).toBe("Morning sprint");
+
+    // Verify workBlockLabel enforces min (1) and max (200) length bounds
+    const emptyBlockLabel = loadFixture();
+    const emptyIntervals = emptyBlockLabel["intervals"] as Record<string, unknown>[];
+    emptyIntervals[0] = { ...emptyIntervals[0], workBlockLabel: "" };
+    expect(() => parseReportSummaryResponseV1(emptyBlockLabel)).toThrow();
+
+    const longBlockLabel = loadFixture();
+    const longIntervals = longBlockLabel["intervals"] as Record<string, unknown>[];
+    longIntervals[0] = { ...longIntervals[0], workBlockLabel: "w".repeat(201) };
+    expect(() => parseReportSummaryResponseV1(longBlockLabel)).toThrow();
 
     // Omitting optional coverageSpans stays valid for backward-compatible v1 consumers
     const withoutCoverage = loadFixture();

@@ -118,6 +118,7 @@ export interface ActiveObservedSpan {
   readonly categoryRuleId?: string | null | undefined;
   readonly assignmentExplanation?: SpanAssignmentExplanation | undefined;
   readonly fieldOverrideIds?: readonly string[] | undefined;
+  readonly workBlockId?: string | undefined;
 }
 
 export interface IdleObservedSpan {

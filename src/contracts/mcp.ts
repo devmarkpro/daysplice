@@ -428,6 +428,7 @@ export const mcpActiveTimelineSpanV1Schema = z
     categoryRuleId: z.string().min(1).max(128).nullable().optional(),
     assignmentExplanation: mcpSpanAssignmentExplanationV1Schema.optional(),
     fieldOverrideIds: z.array(z.string().min(1).max(128)).optional(),
+    workBlockId: z.string().min(1).max(128).optional(),
   })
   .superRefine((span, ctx) => {
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
@@ -556,6 +557,65 @@ export const mcpSavedTimelineEntryV1Schema = z
       });
     }
     if (!entry.noteRedacted && entry.note === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["note"],
+        message: "note must be a string when noteRedacted is false.",
+      });
+    }
+  });
+
+export const mcpWorkBlockV1Schema = z
+  .strictObject({
+    id: z.string().min(1).max(128),
+    deviceId: z.string().min(1).max(256),
+    basis: z.literal("captured-evidence"),
+    label: z.string().max(200),
+    note: z.string().max(4000).nullable(),
+    noteRedacted: z.boolean(),
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+    activeMs: z.number().int().nonnegative(),
+    projectMode: z.enum(["inherit", "manual"]),
+    projectId: z.string().min(1).max(128).nullable(),
+    categoryMode: z.enum(["inherit", "manual"]),
+    categoryId: z.string().min(1).max(128).nullable(),
+    hidden: z.boolean(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .superRefine((block, ctx) => {
+    validateHalfOpenPair(block.start, block.end, ctx);
+    const durationMs = Date.parse(block.end) - Date.parse(block.start);
+    if (Number.isFinite(durationMs) && durationMs > 0 && block.activeMs > durationMs) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["activeMs"],
+        message: "activeMs cannot exceed the Work Block's elapsed duration.",
+      });
+    }
+    if (block.projectMode === "inherit" && block.projectId !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["projectId"],
+        message: "projectId must be null when projectMode is inherit.",
+      });
+    }
+    if (block.categoryMode === "inherit" && block.categoryId !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["categoryId"],
+        message: "categoryId must be null when categoryMode is inherit.",
+      });
+    }
+    if (block.noteRedacted && block.note !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["note"],
+        message: "note must be null when noteRedacted is true.",
+      });
+    }
+    if (!block.noteRedacted && block.note === null) {
       ctx.addIssue({
         code: "custom",
         path: ["note"],
@@ -711,12 +771,14 @@ export const mcpEditedTimelineResponseV1Schema = z.strictObject({
     entries: z.array(mcpSavedTimelineEntryV1Schema).max(MCP_MAX_SPAN_LIMIT),
     hiddenSpans: z.array(hiddenTimelineSpanV1Schema).max(MCP_MAX_SPAN_LIMIT),
     fieldOverrides: z.array(spanFieldOverrideV1Schema).max(MCP_MAX_SPAN_LIMIT),
+    blocks: z.array(mcpWorkBlockV1Schema).max(MCP_MAX_SPAN_LIMIT).optional(),
   }),
   resultBounds: z.strictObject({
     spans: mcpResultBoundsV1Schema,
     entries: mcpResultBoundsV1Schema,
     hiddenSpans: mcpResultBoundsV1Schema,
     fieldOverrides: mcpResultBoundsV1Schema,
+    blocks: mcpResultBoundsV1Schema.optional(),
   }),
   privacyNotice: mcpPrivacyNoticeV1Schema,
 });
@@ -815,6 +877,7 @@ export type McpUnknownTimelineSpanV1 = z.infer<typeof mcpUnknownTimelineSpanV1Sc
 export type McpObservedTimelineSpanV1 = z.infer<typeof mcpObservedTimelineSpanV1Schema>;
 export type McpManualEntryEditedSpanV1 = z.infer<typeof mcpManualEntryEditedSpanV1Schema>;
 export type McpSavedTimelineEntryV1 = z.infer<typeof mcpSavedTimelineEntryV1Schema>;
+export type McpWorkBlockV1 = z.infer<typeof mcpWorkBlockV1Schema>;
 export type McpEditedTimelineSpanV1 = z.infer<typeof mcpEditedTimelineSpanV1Schema>;
 export type McpAssignmentRuleConditionV1 = z.infer<typeof mcpAssignmentRuleConditionV1Schema>;
 export type McpAssignmentRuleV1 = z.infer<typeof mcpAssignmentRuleV1Schema>;

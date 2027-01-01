@@ -4,12 +4,15 @@ import {
   approveAgentProposalRequestV1Schema,
   batchAssignRequestV1Schema,
   CONTRACT_VERSION,
+  convertWorkBlockToEntryRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
   createProjectRequestV1Schema,
+  createWorkBlockRequestV1Schema,
   deleteManualEntryRequestV1Schema,
   deleteSpanFieldOverrideRequestV1Schema,
+  deleteWorkBlockRequestV1Schema,
   EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
@@ -25,12 +28,16 @@ import {
   EDIT_RULES_ENDPOINT_PATH,
   EDIT_RULES_PREVIEW_ENDPOINT_PATH,
   EDIT_UNDO_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
+  EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
   EDITED_TIMELINE_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
   MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
   MCP_MAX_CATALOG_LIMIT,
   MCP_MAX_PENDING_PROPOSALS,
   mergeEntriesRequestV1Schema,
+  mergeWorkBlocksRequestV1Schema,
   parseApiErrorResponseV1,
   parseApproveAgentProposalResponseV1,
   parseEditedTimelineResponseV1,
@@ -43,15 +50,18 @@ import {
   parseUiAgentProposalsResponseV1,
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
+  repairCorrectionsToWorkBlocksRequestV1Schema,
   replaceRulesRequestV1Schema,
   restoreCorrectionRequestV1Schema,
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
+  splitWorkBlockRequestV1Schema,
   timelineHttpQueryV1Schema,
   undoRevisionRequestV1Schema,
   updateCategoryRequestV1Schema,
   updateManualEntryRequestV1Schema,
   updateProjectRequestV1Schema,
+  updateWorkBlockRequestV1Schema,
   type EditedTimelineResponseV1,
   type EditMutationResponseV1,
   type OrganizationResponseV1,
@@ -60,7 +70,13 @@ import {
   type RulesResponseV1,
   type UiAgentProposalsResponseV1,
 } from "../../contracts/index.ts";
-import { createDefaultGlobalCategories } from "../../domain/index.ts";
+import {
+  computeEvidenceFingerprintForRange,
+  createDefaultGlobalCategories,
+  findRepairableLegacyCorrections,
+  parseIsoInstantMs,
+  type EvidenceFingerprint,
+} from "../../domain/index.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { McpTokenManager, UiSessionManager } from "../auth/index.ts";
 import {
@@ -72,6 +88,7 @@ import {
   computeRulesDryRunPreview,
   getOptionalWebIncompleteRangesField,
   readEditedTimelineForQuery,
+  readObservedTimelineForQuery,
   sendAdapterError,
   sendInvalidRequest,
   sendStorageError,
@@ -107,8 +124,12 @@ function formatMutationPayload(result: RepositoryMutationResult): EditMutationRe
     ...(result.project !== undefined ? { project: result.project } : {}),
     ...(result.category !== undefined ? { category: result.category } : {}),
     ...(result.fieldOverride !== undefined ? { fieldOverride: result.fieldOverride } : {}),
+    ...(result.workBlock !== undefined ? { workBlock: result.workBlock } : {}),
     affectedEntryIds: [...result.affectedEntryIds],
     affectedHiddenSpanIds: [...result.affectedHiddenSpanIds],
+    ...(result.affectedWorkBlockIds !== undefined
+      ? { affectedWorkBlockIds: [...result.affectedWorkBlockIds] }
+      : {}),
     canUndo: result.canUndo,
   });
 }
@@ -181,6 +202,7 @@ async function handleGetEditedTimeline(
       entries: read.deviceState.entries,
       hiddenSpans: read.deviceState.hiddenSpans,
       fieldOverrides: read.deviceState.fieldOverrides,
+      workBlocks: read.deviceState.workBlocks,
     },
   });
 }
@@ -731,12 +753,402 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
                   })),
                 }
               : {}),
+            ...(data.pinWorkBlock !== undefined
+              ? {
+                  pinWorkBlock: {
+                    start: data.pinWorkBlock.start,
+                    end: data.pinWorkBlock.end,
+                    ...(data.pinWorkBlock.label !== undefined
+                      ? { label: data.pinWorkBlock.label }
+                      : {}),
+                    ...(data.pinWorkBlock.projectMode !== undefined
+                      ? { projectMode: data.pinWorkBlock.projectMode }
+                      : {}),
+                    ...(data.pinWorkBlock.projectId !== undefined
+                      ? { projectId: data.pinWorkBlock.projectId }
+                      : {}),
+                    ...(data.pinWorkBlock.categoryMode !== undefined
+                      ? { categoryMode: data.pinWorkBlock.categoryMode }
+                      : {}),
+                    ...(data.pinWorkBlock.categoryId !== undefined
+                      ? { categoryId: data.pinWorkBlock.categoryId }
+                      : {}),
+                    ...(data.pinWorkBlock.evidenceFingerprint !== undefined
+                      ? { evidenceFingerprint: data.pinWorkBlock.evidenceFingerprint }
+                      : {}),
+                    ...(data.pinWorkBlock.clearIntervalOverrides !== undefined
+                      ? {
+                          clearIntervalOverrides: {
+                            ...(data.pinWorkBlock.clearIntervalOverrides.project !== undefined
+                              ? { project: data.pinWorkBlock.clearIntervalOverrides.project }
+                              : {}),
+                            ...(data.pinWorkBlock.clearIntervalOverrides.category !== undefined
+                              ? { category: data.pinWorkBlock.clearIntervalOverrides.category }
+                              : {}),
+                          },
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(data.updateWorkBlock !== undefined
+              ? {
+                  updateWorkBlock: {
+                    blockId: data.updateWorkBlock.blockId,
+                    ...(data.updateWorkBlock.projectMode !== undefined
+                      ? { projectMode: data.updateWorkBlock.projectMode }
+                      : {}),
+                    ...(data.updateWorkBlock.projectId !== undefined
+                      ? { projectId: data.updateWorkBlock.projectId }
+                      : {}),
+                    ...(data.updateWorkBlock.categoryMode !== undefined
+                      ? { categoryMode: data.updateWorkBlock.categoryMode }
+                      : {}),
+                    ...(data.updateWorkBlock.categoryId !== undefined
+                      ? { categoryId: data.updateWorkBlock.categoryId }
+                      : {}),
+                    ...(data.updateWorkBlock.evidenceFingerprint !== undefined
+                      ? { evidenceFingerprint: data.updateWorkBlock.evidenceFingerprint }
+                      : {}),
+                    ...(data.updateWorkBlock.clearIntervalOverrides !== undefined
+                      ? {
+                          clearIntervalOverrides: {
+                            ...(data.updateWorkBlock.clearIntervalOverrides.project !== undefined
+                              ? { project: data.updateWorkBlock.clearIntervalOverrides.project }
+                              : {}),
+                            ...(data.updateWorkBlock.clearIntervalOverrides.category !== undefined
+                              ? { category: data.updateWorkBlock.clearIntervalOverrides.category }
+                              : {}),
+                          },
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
             ...(data.expectedRevision !== undefined
               ? { expectedRevision: data.expectedRevision }
               : {}),
           }),
         request.body,
       ),
+    );
+
+    mutationApp.post(EDIT_WORK_BLOCKS_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        createWorkBlockRequestV1Schema,
+        "Invalid Work Block creation payload.",
+        201,
+        (repo, data) =>
+          repo.createWorkBlock({
+            deviceId: data.deviceId,
+            start: data.start,
+            end: data.end,
+            label: data.label,
+            note: data.note,
+            projectMode: data.projectMode,
+            projectId: data.projectId,
+            categoryMode: data.categoryMode,
+            categoryId: data.categoryId,
+            hidden: data.hidden,
+            ...(data.evidenceFingerprint !== undefined
+              ? { evidenceFingerprint: data.evidenceFingerprint }
+              : {}),
+            ...(data.clearIntervalOverrides !== undefined
+              ? {
+                  clearIntervalOverrides: {
+                    ...(data.clearIntervalOverrides.project !== undefined
+                      ? { project: data.clearIntervalOverrides.project }
+                      : {}),
+                    ...(data.clearIntervalOverrides.category !== undefined
+                      ? { category: data.clearIntervalOverrides.category }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        mergeWorkBlocksRequestV1Schema,
+        "Invalid Work Block merge payload.",
+        200,
+        (repo, data) =>
+          repo.mergeWorkBlocks({
+            deviceId: data.deviceId,
+            firstBlockId: data.firstBlockId,
+            secondBlockId: data.secondBlockId,
+            ...(data.label !== undefined ? { label: data.label } : {}),
+            ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.projectMode !== undefined ? { projectMode: data.projectMode } : {}),
+            ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+            ...(data.categoryMode !== undefined ? { categoryMode: data.categoryMode } : {}),
+            ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+            ...(data.hidden !== undefined ? { hidden: data.hidden } : {}),
+            ...(data.evidenceFingerprint !== undefined
+              ? { evidenceFingerprint: data.evidenceFingerprint }
+              : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH, async (request, reply) => {
+      const parsed = repairCorrectionsToWorkBlocksRequestV1Schema.safeParse(request.body);
+      if (!parsed.success) {
+        return sendInvalidRequest(
+          reply,
+          parsed.error.issues[0]?.message ?? "Invalid legacy correction repair payload.",
+        );
+      }
+
+      const data = parsed.data;
+      try {
+        const repo = await options.getRepositoryForWrite();
+        const state = repo.listDeviceState(data.deviceId);
+        const entryById = new Map(state.entries.map((entry) => [entry.id, entry]));
+        const hiddenById = new Map(state.hiddenSpans.map((span) => [span.id, span]));
+
+        const targetEntries = [];
+        for (const correctionId of data.correctionIds) {
+          const entry = entryById.get(correctionId);
+          if (entry === undefined) {
+            return reply.code(404).send(
+              parseApiErrorResponseV1({
+                contractVersion: CONTRACT_VERSION,
+                code: "not-found",
+                message: `Correction entry "${correctionId}" was not found on device "${data.deviceId}".`,
+              }),
+            );
+          }
+          if (entry.kind !== "correction" || entry.hiddenSpanId === null) {
+            return sendInvalidRequest(
+              reply,
+              `Entry "${correctionId}" is not a linked captured-span correction and cannot be repaired.`,
+            );
+          }
+          const linkedHidden = hiddenById.get(entry.hiddenSpanId);
+          if (
+            linkedHidden === undefined ||
+            parseIsoInstantMs(linkedHidden.start) !== parseIsoInstantMs(entry.start) ||
+            parseIsoInstantMs(linkedHidden.end) !== parseIsoInstantMs(entry.end)
+          ) {
+            return sendInvalidRequest(
+              reply,
+              `Correction "${correctionId}" does not match its original captured bounds and cannot be repaired safely.`,
+            );
+          }
+          if (entry.sourceAnchors.length === 0) {
+            return sendInvalidRequest(
+              reply,
+              `Correction "${correctionId}" has no captured source anchors and cannot be repaired safely.`,
+            );
+          }
+          targetEntries.push(entry);
+        }
+
+        // Verify every candidate against live Observed evidence from ActivityWatch before converting.
+        const fingerprintsByCorrectionId: Record<string, EvidenceFingerprint> = {};
+        for (const entry of targetEntries) {
+          const observedRead = await readObservedTimelineForQuery(
+            {
+              kind: "half-open-range",
+              deviceId: data.deviceId,
+              start: entry.start,
+              end: entry.end,
+            },
+            reply,
+            {
+              reportingTimeZone: options.reportingTimeZone,
+              activityWatchAdapter: options.activityWatchAdapter,
+              getRepositoryForRead: () => repo,
+            },
+          );
+          if (!observedRead.ok) {
+            return observedRead.reply;
+          }
+
+          const verified = findRepairableLegacyCorrections({
+            deviceId: data.deviceId,
+            entries: [entry],
+            hiddenSpans: state.hiddenSpans,
+            observed: observedRead.observed,
+            existingWorkBlocks: state.workBlocks,
+          });
+          if (verified.length !== 1) {
+            return sendInvalidRequest(
+              reply,
+              `Correction "${entry.id}" no longer matches live Observed evidence or overlaps a Work Block.`,
+            );
+          }
+
+          fingerprintsByCorrectionId[entry.id] = computeEvidenceFingerprintForRange(
+            observedRead.observed.spans,
+            parseIsoInstantMs(entry.start),
+            parseIsoInstantMs(entry.end),
+          );
+        }
+
+        const result = repo.repairCorrectionsToWorkBlocks({
+          deviceId: data.deviceId,
+          correctionIds: data.correctionIds,
+          fingerprintsByCorrectionId,
+          ...(data.expectedRevision !== undefined
+            ? { expectedRevision: data.expectedRevision }
+            : {}),
+        });
+        return reply.code(200).send(formatMutationPayload(result));
+      } catch (error: unknown) {
+        return sendStorageError(reply, error);
+      }
+    });
+
+    mutationApp.patch<{ Params: { readonly blockId: string } }>(
+      `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/:blockId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          updateWorkBlockRequestV1Schema,
+          "Invalid Work Block update payload.",
+          200,
+          (repo, data) => {
+            const blockId = extractValidEntryId(request.params.blockId);
+            if (blockId === null) {
+              throw new RangeError("Invalid Work Block identifier.");
+            }
+            return repo.updateWorkBlock(blockId, {
+              ...(data.label !== undefined ? { label: data.label } : {}),
+              ...(data.note !== undefined ? { note: data.note } : {}),
+              ...(data.start !== undefined ? { start: data.start } : {}),
+              ...(data.end !== undefined ? { end: data.end } : {}),
+              ...(data.projectMode !== undefined ? { projectMode: data.projectMode } : {}),
+              ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+              ...(data.categoryMode !== undefined ? { categoryMode: data.categoryMode } : {}),
+              ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+              ...(data.hidden !== undefined ? { hidden: data.hidden } : {}),
+              ...(data.evidenceFingerprint !== undefined
+                ? { evidenceFingerprint: data.evidenceFingerprint }
+                : {}),
+              ...(data.clearIntervalOverrides !== undefined
+                ? {
+                    clearIntervalOverrides: {
+                      ...(data.clearIntervalOverrides.project !== undefined
+                        ? { project: data.clearIntervalOverrides.project }
+                        : {}),
+                      ...(data.clearIntervalOverrides.category !== undefined
+                        ? { category: data.clearIntervalOverrides.category }
+                        : {}),
+                    },
+                  }
+                : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
+    );
+
+    mutationApp.delete<{ Params: { readonly blockId: string } }>(
+      `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/:blockId`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          deleteWorkBlockRequestV1Schema,
+          "Invalid Work Block delete payload.",
+          200,
+          (repo, data) => {
+            const blockId = extractValidEntryId(request.params.blockId);
+            if (blockId === null) {
+              throw new RangeError("Invalid Work Block identifier.");
+            }
+            return repo.deleteWorkBlock(blockId, {
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body ?? {},
+        ),
+    );
+
+    mutationApp.post<{ Params: { readonly blockId: string } }>(
+      `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/:blockId/split`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          splitWorkBlockRequestV1Schema,
+          "Invalid Work Block split payload.",
+          200,
+          (repo, data) => {
+            const blockId = extractValidEntryId(request.params.blockId);
+            if (blockId === null) {
+              throw new RangeError("Invalid Work Block identifier.");
+            }
+            return repo.splitWorkBlock(blockId, {
+              splitAt: data.splitAt,
+              ...(data.secondLabel !== undefined ? { secondLabel: data.secondLabel } : {}),
+              ...(data.secondNote !== undefined ? { secondNote: data.secondNote } : {}),
+              ...(data.firstFingerprint !== undefined
+                ? { firstFingerprint: data.firstFingerprint }
+                : {}),
+              ...(data.secondFingerprint !== undefined
+                ? { secondFingerprint: data.secondFingerprint }
+                : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
+    );
+
+    mutationApp.post<{ Params: { readonly blockId: string } }>(
+      `${EDIT_WORK_BLOCKS_ENDPOINT_PATH}/:blockId/convert-to-entry`,
+      (request, reply) =>
+        runValidatedMutation(
+          options,
+          reply,
+          convertWorkBlockToEntryRequestV1Schema,
+          "Invalid Work Block conversion payload.",
+          200,
+          (repo, data) => {
+            const blockId = extractValidEntryId(request.params.blockId);
+            if (blockId === null) {
+              throw new RangeError("Invalid Work Block identifier.");
+            }
+            return repo.convertWorkBlockToEntry(blockId, {
+              label: data.label,
+              ...(data.note !== undefined ? { note: data.note } : {}),
+              ...(data.projectId !== undefined ? { projectId: data.projectId } : {}),
+              ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+              ...(data.conflictResolution !== undefined
+                ? { conflictResolution: data.conflictResolution }
+                : {}),
+              ...(data.expectedRevision !== undefined
+                ? { expectedRevision: data.expectedRevision }
+                : {}),
+            });
+          },
+          request.body,
+        ),
     );
 
     mutationApp.delete<{ Params: { readonly overrideId: string } }>(

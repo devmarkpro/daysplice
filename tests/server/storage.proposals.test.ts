@@ -108,7 +108,9 @@ describe("MCP edit proposal storage, v3->v4 migration backup, binding, audit pro
       now: () => new Date(clockMs),
     });
     openRepos.push(v4Repo);
-    expect(v4Repo.schemaVersion).toBe(4);
+    expect(v4Repo.schemaVersion).toBe(
+      DEFAULT_SQLITE_MIGRATIONS[DEFAULT_SQLITE_MIGRATIONS.length - 1]?.version,
+    );
     expect(v4Repo.lastPreMigrationBackupPath).not.toBeNull();
     expect(fs.existsSync(v4Repo.lastPreMigrationBackupPath ?? "")).toBe(true);
     expect(v4Repo.listOrganization().projects.map((p) => p.name)).toEqual(["Atlas"]);

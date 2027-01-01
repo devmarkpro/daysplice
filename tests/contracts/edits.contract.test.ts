@@ -3,19 +3,27 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   batchAssignRequestV1Schema,
+  capturedWorkBlockV1Schema,
   CONTRACT_VERSION,
+  convertWorkBlockToEntryRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createManualEntryRequestV1Schema,
+  createWorkBlockRequestV1Schema,
   hideCapturedSpanRequestV1Schema,
+  mcpWorkBlockV1Schema,
   mergeEntriesRequestV1Schema,
+  mergeWorkBlocksRequestV1Schema,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseEntryConflictResponseV1,
   parseRevisionsResponseV1,
   parseUiSessionResponseV1,
+  repairCorrectionsToWorkBlocksRequestV1Schema,
   restoreCorrectionRequestV1Schema,
   splitEntryRequestV1Schema,
+  splitWorkBlockRequestV1Schema,
   updateManualEntryRequestV1Schema,
+  updateWorkBlockRequestV1Schema,
 } from "../../src/contracts/index.ts";
 
 function readFixture(fileName: string): { readonly raw: string; readonly json: unknown } {
@@ -243,7 +251,7 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
         ranges: [],
         entryUpdates: [],
       }),
-    ).toThrow(/at least one range or entry update/i);
+    ).toThrow(/at least one range, entry update, or pinned Work Block/i);
 
     // Reject duplicate entryId
     expect(() =>
@@ -342,6 +350,170 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
         })),
       }),
     ).toThrow(/1024 total source anchors/i);
+
+    // Captured Work Blocks contract fixture & strict validation (#89)
+    const wbFixture = parseEditMutationResponseV1(
+      readFixture("edit-work-block-mutation.v1.json").json,
+    );
+    expect(wbFixture.operation).toBe("create-work-block");
+    expect(wbFixture.workBlock?.id).toBe("blk-sprint-001");
+    expect(wbFixture.affectedWorkBlockIds).toEqual(["blk-sprint-001"]);
+    expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(wbFixture)))).toEqual(wbFixture);
+
+    expect(() =>
+      capturedWorkBlockV1Schema.parse({
+        ...(wbFixture.workBlock ?? {}),
+        projectMode: "inherit",
+        projectId: "proj-atlas",
+      }),
+    ).toThrow(/projectId must be null/i);
+
+    expect(() =>
+      createWorkBlockRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        start: "2026-03-09T14:00:00.000Z",
+        end: "2026-03-09T13:00:00.000Z",
+      }),
+    ).toThrow();
+
+    expect(() =>
+      createWorkBlockRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        start: "2026-03-09T13:00:00.000Z",
+        end: "2026-03-09T14:00:00.000Z",
+        projectMode: "inherit",
+        projectId: "proj-atlas",
+      }),
+    ).toThrow(/projectId must be null/i);
+
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [],
+        pinWorkBlock: {
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T14:00:00.000Z",
+          projectId: "proj-atlas",
+        },
+      }),
+    ).toThrow(/projectId must be null/i);
+
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [],
+        pinWorkBlock: {
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T14:00:00.000Z",
+        },
+        updateWorkBlock: {
+          blockId: "blk-1",
+          projectMode: "inherit",
+        },
+      }),
+    ).toThrow(/Cannot specify both pinWorkBlock and updateWorkBlock/i);
+
+    expect(() => updateWorkBlockRequestV1Schema.parse({})).toThrow();
+    expect(() =>
+      updateWorkBlockRequestV1Schema.parse({ start: "2026-03-09T13:00:00.000Z" }),
+    ).toThrow(/Both start and end/i);
+    expect(() =>
+      updateWorkBlockRequestV1Schema.parse({
+        categoryMode: "inherit",
+        categoryId: "cat-development",
+      }),
+    ).toThrow(/categoryId must be null/i);
+    expect(() =>
+      mergeWorkBlocksRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        firstBlockId: "blk-1",
+        secondBlockId: "blk-1",
+      }),
+    ).toThrow(/two different Work Blocks/i);
+    expect(() =>
+      mergeWorkBlocksRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        firstBlockId: "blk-1",
+        secondBlockId: "blk-2",
+        projectMode: "inherit",
+        projectId: "proj-atlas",
+      }),
+    ).toThrow(/projectId must be null/i);
+    expect(() =>
+      convertWorkBlockToEntryRequestV1Schema.parse({ label: "   " }),
+    ).toThrow();
+    expect(() =>
+      repairCorrectionsToWorkBlocksRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        correctionIds: ["e1", "e1"],
+      }),
+    ).toThrow(/Duplicate correctionId/i);
+    expect(
+      splitWorkBlockRequestV1Schema.parse({
+        splitAt: "2026-03-09T13:30:00.000Z",
+        secondLabel: "Part 2",
+      }).secondLabel,
+    ).toBe("Part 2");
+    expect(() =>
+      mcpWorkBlockV1Schema.parse({
+        id: "blk-1",
+        deviceId: "workstation-alpha",
+        basis: "captured-evidence",
+        label: "Sprint",
+        note: "Should be null when redacted",
+        noteRedacted: true,
+        start: "2026-03-09T13:00:00.000Z",
+        end: "2026-03-09T14:00:00.000Z",
+        activeMs: 1800000,
+        projectMode: "inherit",
+        projectId: null,
+        categoryMode: "inherit",
+        categoryId: null,
+        hidden: false,
+        createdAt: "2026-03-09T15:00:00.000Z",
+        updatedAt: "2026-03-09T15:00:00.000Z",
+      }),
+    ).toThrow(/note must be null/i);
+    expect(() =>
+      mcpWorkBlockV1Schema.parse({
+        id: "blk-1",
+        deviceId: "workstation-alpha",
+        basis: "captured-evidence",
+        label: "Sprint",
+        note: null,
+        noteRedacted: true,
+        start: "2026-03-09T13:00:00.000Z",
+        end: "2026-03-09T14:00:00.000Z",
+        activeMs: 7200000,
+        projectMode: "inherit",
+        projectId: null,
+        categoryMode: "inherit",
+        categoryId: null,
+        hidden: false,
+        createdAt: "2026-03-09T15:00:00.000Z",
+        updatedAt: "2026-03-09T15:00:00.000Z",
+      }),
+    ).toThrow(/activeMs cannot exceed/i);
+    expect(() =>
+      mcpWorkBlockV1Schema.parse({
+        id: "blk-1",
+        deviceId: "workstation-alpha",
+        basis: "captured-evidence",
+        label: "Sprint",
+        note: null,
+        noteRedacted: true,
+        start: "2026-03-09T13:00:00.000Z",
+        end: "2026-03-09T14:00:00.000Z",
+        activeMs: 1800000,
+        projectMode: "inherit",
+        projectId: "proj-atlas",
+        categoryMode: "inherit",
+        categoryId: null,
+        hidden: false,
+        createdAt: "2026-03-09T15:00:00.000Z",
+        updatedAt: "2026-03-09T15:00:00.000Z",
+      }),
+    ).toThrow(/projectId must be null/i);
 
     // Additive optional audit actor provenance on RevisionSummaryV1 (#24)
     const withActor = parseRevisionsResponseV1({

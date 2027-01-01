@@ -20,8 +20,10 @@ import {
   type AssignmentRule,
   type AssignmentRuleCondition,
   type AssignmentRuleMatchMode,
+  type CapturedWorkBlock,
   type Category,
   type CategoryScope,
+  type EvidenceFingerprint,
   type HiddenSpanReason,
   type HiddenTimelineSpan,
   type OrganizationColor,
@@ -30,6 +32,7 @@ import {
   type SavedTimelineEntry,
   type SourceAnchor,
   type SpanFieldOverride,
+  type WorkBlockFieldMode,
 } from "../../domain/index.ts";
 import {
   executeBatchAssign,
@@ -53,6 +56,15 @@ import {
   type RevisionSnapshot,
   type StoredRevisionRecord,
 } from "./mutationEngine.ts";
+import {
+  executeConvertWorkBlockToEntry,
+  executeCreateWorkBlock,
+  executeDeleteWorkBlock,
+  executeMergeWorkBlocks,
+  executeRepairCorrectionsToWorkBlocks,
+  executeSplitWorkBlock,
+  executeUpdateWorkBlock,
+} from "./workBlockMutations.ts";
 import {
   createAgentProposalRepositoryMethods,
   type ProposalBackend,
@@ -268,6 +280,33 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_proposals_token_idempotency
         ON agent_proposals (token_id, idempotency_key)
         WHERE idempotency_key IS NOT NULL;
+    `,
+  },
+  {
+    version: 5,
+    name: "005_work_blocks",
+    sql: `
+      CREATE TABLE IF NOT EXISTS work_blocks (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        start_iso TEXT NOT NULL,
+        end_iso TEXT NOT NULL,
+        start_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL CHECK (end_ms > start_ms),
+        project_mode TEXT NOT NULL DEFAULT 'inherit' CHECK (project_mode IN ('inherit', 'manual')),
+        project_id TEXT REFERENCES projects(id),
+        category_mode TEXT NOT NULL DEFAULT 'inherit' CHECK (category_mode IN ('inherit', 'manual')),
+        category_id TEXT REFERENCES categories(id),
+        hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+        evidence_fingerprint_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_work_blocks_device_time
+        ON work_blocks (device_id, start_ms, end_ms);
     `,
   },
 ];
@@ -591,6 +630,45 @@ function mapCategoryRow(row: RawCategoryRow): Category {
   };
 }
 
+interface RawWorkBlockRow {
+  readonly id: string;
+  readonly device_id: string;
+  readonly label: string;
+  readonly note: string;
+  readonly start_iso: string;
+  readonly end_iso: string;
+  readonly project_mode: string;
+  readonly project_id: string | null;
+  readonly category_mode: string;
+  readonly category_id: string | null;
+  readonly hidden: number;
+  readonly evidence_fingerprint_json: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+function mapWorkBlockRow(row: RawWorkBlockRow): CapturedWorkBlock {
+  return {
+    id: row.id,
+    deviceId: row.device_id,
+    label: row.label,
+    note: row.note,
+    start: row.start_iso,
+    end: row.end_iso,
+    projectMode: row.project_mode as WorkBlockFieldMode,
+    projectId: row.project_id,
+    categoryMode: row.category_mode as WorkBlockFieldMode,
+    categoryId: row.category_id,
+    hidden: Number(row.hidden) === 1,
+    evidenceFingerprint:
+      row.evidence_fingerprint_json !== null
+        ? (JSON.parse(row.evidence_fingerprint_json) as EvidenceFingerprint)
+        : null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function mapFieldOverrideRow(row: RawFieldOverrideRow): SpanFieldOverride {
   return {
     id: row.id,
@@ -895,6 +973,36 @@ export async function createSqliteTimelineRepository(
       updated_at = excluded.updated_at
   `);
   const deleteRuleStmt = db.prepare("DELETE FROM assignment_rules WHERE id = ?");
+  const getWorkBlockStmt = db.prepare("SELECT * FROM work_blocks WHERE id = ?");
+  const listDeviceWorkBlocksStmt = db.prepare(
+    "SELECT * FROM work_blocks WHERE device_id = ? ORDER BY start_ms ASC, end_ms ASC, id ASC",
+  );
+  const listDeviceWorkBlocksInRangeStmt = db.prepare(
+    "SELECT * FROM work_blocks WHERE device_id = ? AND start_ms < ? AND end_ms > ? ORDER BY start_ms ASC, end_ms ASC, id ASC",
+  );
+  const upsertWorkBlockStmt = db.prepare(`
+    INSERT INTO work_blocks (
+      id, device_id, label, note, start_iso, end_iso, start_ms, end_ms,
+      project_mode, project_id, category_mode, category_id, hidden,
+      evidence_fingerprint_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      device_id = excluded.device_id,
+      label = excluded.label,
+      note = excluded.note,
+      start_iso = excluded.start_iso,
+      end_iso = excluded.end_iso,
+      start_ms = excluded.start_ms,
+      end_ms = excluded.end_ms,
+      project_mode = excluded.project_mode,
+      project_id = excluded.project_id,
+      category_mode = excluded.category_mode,
+      category_id = excluded.category_id,
+      hidden = excluded.hidden,
+      evidence_fingerprint_json = excluded.evidence_fingerprint_json,
+      updated_at = excluded.updated_at
+  `);
+  const deleteWorkBlockStmt = db.prepare("DELETE FROM work_blocks WHERE id = ?");
   const appendRevisionStmt = db.prepare(`
     INSERT INTO revision_log (
       revision, operation, device_id, created_at, undone_by_revision,
@@ -1152,6 +1260,37 @@ export async function createSqliteTimelineRepository(
     deleteRuleById(ruleId: string): void {
       deleteRuleStmt.run(ruleId);
     },
+    getWorkBlockById(blockId: string): CapturedWorkBlock | undefined {
+      const row = getWorkBlockStmt.get(blockId) as RawWorkBlockRow | undefined;
+      return row !== undefined ? mapWorkBlockRow(row) : undefined;
+    },
+    listWorkBlocksForDevice(deviceId: string): CapturedWorkBlock[] {
+      const rows = listDeviceWorkBlocksStmt.all(deviceId) as unknown as RawWorkBlockRow[];
+      return rows.map(mapWorkBlockRow);
+    },
+    upsertWorkBlock(block: CapturedWorkBlock): void {
+      upsertWorkBlockStmt.run(
+        block.id,
+        block.deviceId,
+        block.label,
+        block.note,
+        block.start,
+        block.end,
+        Date.parse(block.start),
+        Date.parse(block.end),
+        block.projectMode,
+        block.projectId,
+        block.categoryMode,
+        block.categoryId,
+        block.hidden ? 1 : 0,
+        block.evidenceFingerprint !== null ? JSON.stringify(block.evidenceFingerprint) : null,
+        block.createdAt,
+        block.updatedAt,
+      );
+    },
+    deleteWorkBlockById(blockId: string): void {
+      deleteWorkBlockStmt.run(blockId);
+    },
     appendRevision(record: StoredRevisionRecord): void {
       appendRevisionStmt.run(
         record.revision,
@@ -1395,12 +1534,22 @@ export async function createSqliteTimelineRepository(
             ) as unknown as RawFieldOverrideRow[])
           : (listDeviceOverridesStmt.all(deviceId) as unknown as RawFieldOverrideRow[]);
 
+      const workBlockRows =
+        range !== undefined
+          ? (listDeviceWorkBlocksInRangeStmt.all(
+              deviceId,
+              Date.parse(range.end),
+              Date.parse(range.start),
+            ) as unknown as RawWorkBlockRow[])
+          : (listDeviceWorkBlocksStmt.all(deviceId) as unknown as RawWorkBlockRow[]);
+
       return {
         revision: backend.getCurrentRevision(),
         canUndo: backend.hasUndoableRevision(),
         entries: entryRows.map(mapEntryRow),
         hiddenSpans: hiddenRows.map(mapHiddenRow),
         fieldOverrides: overrideRows.map(mapFieldOverrideRow),
+        workBlocks: workBlockRows.map(mapWorkBlockRow),
         projects: backend.listProjects(),
         categories: backend.listCategories(),
       };
@@ -1457,6 +1606,24 @@ export async function createSqliteTimelineRepository(
       ),
     batchAssign: (command) =>
       runTransaction(() => executeBatchAssign(backend, command, now().toISOString())),
+    createWorkBlock: (command) =>
+      runTransaction(() => executeCreateWorkBlock(backend, command, now().toISOString())),
+    updateWorkBlock: (blockId, command) =>
+      runTransaction(() => executeUpdateWorkBlock(backend, blockId, command, now().toISOString())),
+    deleteWorkBlock: (blockId, command) =>
+      runTransaction(() => executeDeleteWorkBlock(backend, blockId, command, now().toISOString())),
+    splitWorkBlock: (blockId, command) =>
+      runTransaction(() => executeSplitWorkBlock(backend, blockId, command, now().toISOString())),
+    mergeWorkBlocks: (command) =>
+      runTransaction(() => executeMergeWorkBlocks(backend, command, now().toISOString())),
+    convertWorkBlockToEntry: (blockId, command) =>
+      runTransaction(() =>
+        executeConvertWorkBlockToEntry(backend, blockId, command, now().toISOString()),
+      ),
+    repairCorrectionsToWorkBlocks: (command) =>
+      runTransaction(() =>
+        executeRepairCorrectionsToWorkBlocks(backend, command, now().toISOString()),
+      ),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>
