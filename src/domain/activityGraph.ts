@@ -34,6 +34,11 @@ export interface ActivityGraphToolNode {
   /** Quick visits to other tools that started and ended in this tool. */
   readonly quickVisitsHosted: number;
   readonly groupId: string | null;
+  /**
+   * Every capture of this tool was a sub-second browser flicker beside its own site.
+   * Its time still counts, but it never takes part in a switch.
+   */
+  readonly flickerOnly: boolean;
   readonly intervalIds: readonly string[];
 }
 
@@ -102,7 +107,6 @@ export interface ActivityGraphGroup {
 
 export interface ActivityGraphTotals {
   readonly filteredActiveMs: number;
-  readonly toolActiveMs: number;
   readonly unattributedMs: number;
   readonly switchCount: number;
   readonly pairCount: number;
@@ -169,6 +173,7 @@ interface MutableTool {
   readonly categoryMs: Map<string | null, number>;
   readonly projectMs: Map<string | null, number>;
   readonly intervalIds: string[];
+  flickerOnly: boolean;
 }
 
 interface MutableOrganization {
@@ -279,7 +284,7 @@ function finishOrganizationNodes(
         kind,
         id: entry.id,
         organizationId: entry.organizationId,
-        label: known?.name ?? missingLabel,
+        label: known === undefined ? missingLabel : known.archivedAt === null ? known.name : `${known.name} (Archived)`,
         color: known?.color ?? MISSING_ORGANIZATION_COLOR,
         archived: known !== undefined && known.archivedAt !== null,
         durationMs: entry.durationMs,
@@ -348,11 +353,13 @@ export function buildActivityGraph(input: BuildActivityGraphInput): ActivityGrap
         categoryMs: new Map(),
         projectMs: new Map(),
         intervalIds: [],
+        flickerOnly: true,
       };
       tools.set(id, tool);
     }
     tool.durationMs += interval.durationMs;
     tool.intervalIds.push(interval.id);
+    tool.flickerOnly &&= fallback.has(interval.id);
     if (interval.viaApp !== null) {
       tool.viaApps.add(interval.viaApp);
     }
@@ -536,6 +543,7 @@ export function buildActivityGraph(input: BuildActivityGraphInput): ActivityGrap
       quickVisitsReceived: quickVisitsReceived.get(tool.id) ?? 0,
       quickVisitsHosted: quickVisitsHosted.get(tool.id) ?? 0,
       groupId: groupIndexByTool.get(tool.id) ?? null,
+      flickerOnly: tool.flickerOnly,
       intervalIds: tool.intervalIds,
     };
   });
@@ -551,7 +559,6 @@ export function buildActivityGraph(input: BuildActivityGraphInput): ActivityGrap
     groups: summarizeGroups(toolNodes, finishedLinks),
     totals: {
       filteredActiveMs,
-      toolActiveMs: filteredActiveMs - unattributedMs,
       unattributedMs,
       switchCount: finishedLinks.reduce((sum, link) => sum + link.totalCount, 0),
       pairCount: finishedLinks.length,

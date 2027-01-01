@@ -1,8 +1,20 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
 
 const SECTION = "How do your tools connect?";
+
+/** Takes screenshots until two in a row match, so fading hover effects can't leak into a comparison. */
+async function stableScreenshot(target: Locator): Promise<Buffer> {
+  let previous = await target.screenshot({ animations: "disabled" });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await target.page().waitForTimeout(100);
+    const next = await target.screenshot({ animations: "disabled" });
+    if (next.equals(previous)) return next;
+    previous = next;
+  }
+  throw new Error("The graph canvas never settled");
+}
 
 async function openDemoGraph(page: Page, baseUrl: string) {
   await page.goto(`${baseUrl}/demo/reports/week/2026-03-09#graph`);
@@ -81,12 +93,21 @@ test.describe("Reports graph (#123)", () => {
       // Tables list every tool and pair and select them.
       await section.getByRole("button", { name: "Show tables" }).click();
       const pairs = section.getByTestId("graph-switches-table");
-      await pairs.getByRole("button").first().click();
+      await pairs.getByRole("button").first().press("Enter");
       await expect(inspector).toContainText("Direct switches between two tools");
-      await expect(section.getByRole("region", { name: /Intervals behind/ })).toBeVisible();
+      const intervals = section.getByRole("region", { name: /Intervals behind/ });
+      await expect(intervals).toBeVisible();
 
       await section.getByRole("group", { name: "Color tools by" }).getByRole("button", { name: "Group" }).click();
       await expect(section.getByRole("list", { name: "Tool colors" })).toContainText("Group 1");
+
+      // Open a supporting interval from the keyboard and come back to the same selection.
+      await intervals.getByRole("button", { name: "Open in Day view" }).first().press("Enter");
+      const back = page.getByTestId("back-to-report-banner");
+      await back.getByRole("button", { name: "← Back to report" }).press("Enter");
+      const restored = page.getByRole("region", { name: SECTION });
+      await expect(restored.getByTestId("graph-inspector")).toContainText("Direct switches between two tools");
+      await expect(restored.getByRole("group", { name: "Color tools by" }).getByRole("button", { name: "Group" })).toHaveAttribute("aria-pressed", "true");
       expect(api).toEqual([]);
     } finally {
       await server.stop();
@@ -108,10 +129,18 @@ test.describe("Reports graph (#123)", () => {
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
 
       const afterScroll = await page.evaluate(() => window.scrollY);
+      const moved = await canvas.boundingBox();
+      if (moved === null) throw new Error("graph canvas has no box after scrolling");
+      // Zoom from an empty corner and wait for the hover highlight to fade, so only a zoom can change the drawing.
+      await page.mouse.move(moved.x + 12, moved.y + moved.height - 12);
+      const beforeZoom = await stableScreenshot(canvas);
       await page.keyboard.down("Control");
       await page.mouse.wheel(0, -240);
       await page.keyboard.up("Control");
+      // Scrolling is asynchronous, so give an unhandled wheel time to move the page before checking.
+      await page.waitForTimeout(500);
       expect(await page.evaluate(() => window.scrollY)).toBe(afterScroll);
+      await expect.poll(async () => (await canvas.screenshot({ animations: "disabled" })).equals(beforeZoom)).toBe(false);
     } finally {
       await server.stop();
     }

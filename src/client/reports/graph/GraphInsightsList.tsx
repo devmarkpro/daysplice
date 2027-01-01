@@ -115,7 +115,11 @@ export function GraphInsightsList({ model, insights, categoryName, selection, on
     selection: { kind: "node", id: item.toolId } as const,
     text: (
       <>
-        <strong>{toolLabel(item.toolId)}</strong> has no category, and {String(item.categorySwitches)} of its{" "}
+        <strong>{toolLabel(item.toolId)}</strong>{" "}
+        {item.unassignedShare >= 1
+          ? "has no category"
+          : `has no category for ${String(Math.round(item.unassignedShare * 100))}% of its time`}
+        , and {String(item.categorySwitches)} of its{" "}
         {plural(item.switchCount, "switch", "switches")} are with {categoryName(item.categoryId)} tools.
       </>
     ),

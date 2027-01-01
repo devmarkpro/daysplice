@@ -293,6 +293,8 @@
 
 .mixRow {
   display: flex;
+  min-height: var(--ds-select-compact-height);
+  padding: var(--ds-space-1) var(--ds-space-2);
   align-items: center;
   justify-content: space-between;
   gap: var(--ds-space-2);

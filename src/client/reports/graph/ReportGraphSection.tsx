@@ -84,14 +84,18 @@ function layoutKeyOf(view: ActivityGraphView): string {
 function useNodeSizes(model: ActivityGraphModel, view: ActivityGraphView) {
   return useMemo(() => {
     const range = nodeSizeRange();
-    // One scale across the whole range, so a local graph never inflates small tools.
-    const maxDuration = Math.max(1, ...model.tools.map((tool) => tool.durationMs), ...view.nodes.map((node) => node.durationMs));
-    // Projects and categories collect time from many tools, so they draw smaller to keep tools in front.
+    // Tools share one scale across the whole range, so a local graph or a layer never resizes them.
+    const maxToolMs = Math.max(1, ...model.tools.map((tool) => tool.durationMs));
+    // Projects and categories collect time from many tools, so they get their own, smaller scale.
+    const maxOrganizationMs = Math.max(1, ...[...model.projects, ...model.categories].map((node) => node.durationMs));
+    const organizationRange = { min: range.min, max: Math.round(range.max * ORGANIZATION_NODE_SCALE) };
     return new Map(
-      view.nodes.map((node) => {
-        const diameter = nodeDiameter(node.durationMs, maxDuration, range);
-        return [node.id, node.kind === "tool" ? diameter : Math.round(diameter * ORGANIZATION_NODE_SCALE)];
-      }),
+      view.nodes.map((node) => [
+        node.id,
+        node.kind === "tool"
+          ? nodeDiameter(node.durationMs, maxToolMs, range)
+          : nodeDiameter(node.durationMs, maxOrganizationMs, organizationRange),
+      ]),
     );
   }, [model, view]);
 }
@@ -551,6 +555,13 @@ export function ReportGraphSection({
               model={model}
               selection={selection}
               focusDepth={focusDepth}
+              hiddenLayer={
+                selection?.kind === "node" && selection.node.kind === "project" && !showProjects
+                  ? "Projects"
+                  : selection?.kind === "node" && selection.node.kind === "category" && !showCategories
+                    ? "Categories"
+                    : null
+              }
               projectMap={projectMap}
               categoryMap={categoryMap}
               onSelect={select}

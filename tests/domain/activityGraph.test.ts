@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildActivityGraph,
   categoryNodeId,
+  createDefaultGlobalCategories,
+  dayRibbons,
   deriveActivityGraphInsights,
   detectGraphCommunities,
   projectNodeId,
@@ -12,6 +14,11 @@ import {
   type ReportCoverageSpan,
   type ReportSourceInterval,
 } from "../../src/domain/index.ts";
+import {
+  buildEditedActivityReport,
+  loadDenseWeekWorkstationAlpha,
+  STANDARD_TEST_CATEGORY_RULES,
+} from "../helpers/reportFixtures.ts";
 
 const DAY = "2026-03-09";
 
@@ -127,8 +134,20 @@ describe("activity graph switches", () => {
     const firefox = model.tools.find((tool) => tool.id === toolNodeId("app:Firefox"));
 
     expect(model.switchLinks.map((link) => link.id)).toEqual([switchLinkId(TERMINAL, site)]);
-    expect(firefox).toMatchObject({ durationMs: 500, switchesIn: 0, switchesOut: 0 });
+    expect(firefox).toMatchObject({ durationMs: 500, switchesIn: 0, switchesOut: 0, flickerOnly: true });
     expect(model.tools.find((tool) => tool.id === site)?.viaApps).toEqual(["Firefox"]);
+    // The flicker keeps its time but never reads as a tool used on its own.
+    expect(deriveActivityGraphInsights(model).unlinked.toolCount).toBe(0);
+    const view = selectActivityGraphView(model, {
+      maxTools: null,
+      minSwitches: 1,
+      showProjects: false,
+      showCategories: false,
+      hideUnlinked: false,
+      focus: null,
+      keepNodeId: null,
+    });
+    expect(view.nodes.map((node) => node.id)).toEqual([TERMINAL, site]);
   });
 
   it("never counts a capture split at local midnight as a switch", () => {
@@ -144,6 +163,31 @@ describe("activity graph switches", () => {
 
     expect(model.totals.switchCount).toBe(1);
     expect(model.tools.find((tool) => tool.id === EDITOR)?.durationMs).toBe(2 * 60 * 60_000);
+  });
+
+  it("counts a switch that lands exactly on midnight once, where day ribbons leave it out of both days", () => {
+    const intervals = [
+      capture("Editor", "2026-03-09T23:40:00Z", "2026-03-10T00:00:00Z", { localDate: "2026-03-09" }),
+      capture("Terminal", "2026-03-10T00:00:00Z", "2026-03-10T00:20:00Z", { localDate: "2026-03-10" }),
+    ];
+    const model = buildActivityGraph({ intervals, projects: [], categories: [] });
+    const day = (localDate: string) => ({
+      localDate,
+      filteredActiveMs: 0,
+      shareRatio: 0,
+      percent: 0,
+      totalActiveMs: 0,
+      idleMs: 0,
+      unknownMs: 0,
+      hiddenMs: 0,
+    });
+    const ribbons = dayRibbons(
+      { reportingTimeZone: "UTC", byDay: [day("2026-03-09"), day("2026-03-10")], intervals },
+      "tool",
+    );
+
+    expect(model.switchLinks).toEqual([expect.objectContaining({ forwardCount: 1, totalCount: 1 })]);
+    expect(ribbons.map((row) => row.switches)).toEqual([0, 0]);
   });
 
   it("counts a switch once across the repeated hour when clocks fall back", () => {
@@ -172,7 +216,7 @@ describe("activity graph switches", () => {
     const toolSum = model.tools.reduce((sum, tool) => sum + tool.durationMs, 0);
 
     expect(toolSum + model.totals.unattributedMs).toBe(model.totals.filteredActiveMs);
-    expect(model.totals).toMatchObject({ filteredActiveMs: 90 * 60_000, toolActiveMs: 45 * 60_000 });
+    expect(model.totals).toMatchObject({ filteredActiveMs: 90 * 60_000, unattributedMs: 45 * 60_000 });
     expect(model.tools.map((tool) => tool.id)).toEqual([EDITOR, TERMINAL]);
     expect(model.tools[0]?.shareRatio).toBeCloseTo(40 / 90);
   });
@@ -233,7 +277,12 @@ describe("activity graph organization", () => {
         toolDurationMs: 30 * 60_000,
       }),
     ]);
-    expect(model.categories[0]).toMatchObject({ id: categoryNodeId("dev"), archived: true, durationMs: 30 * 60_000 });
+    expect(model.categories[0]).toMatchObject({
+      id: categoryNodeId("dev"),
+      label: "Development (Archived)",
+      archived: true,
+      durationMs: 30 * 60_000,
+    });
     expect(model.projectLinks).toEqual([
       expect.objectContaining({ sourceId: EDITOR, targetId: projectNodeId("atlas"), durationMs: 30 * 60_000 }),
     ]);
@@ -338,8 +387,8 @@ describe("activity graph insights", () => {
     });
     // Editor spends most of its time in Development, so both unassigned partners point there.
     expect(insights.unassignedBesideCategory).toEqual([
-      { toolId: TERMINAL, categoryId: "dev", categorySwitches: 6, switchCount: 6 },
-      { toolId: site, categoryId: "dev", categorySwitches: 4, switchCount: 4 },
+      { toolId: TERMINAL, unassignedShare: 1, categoryId: "dev", categorySwitches: 6, switchCount: 6 },
+      { toolId: site, unassignedShare: 1, categoryId: "dev", categorySwitches: 4, switchCount: 4 },
     ]);
   });
 });
@@ -416,6 +465,13 @@ describe("activity graph view", () => {
     );
   });
 
+  it("keeps a selected tool visible when only linked tools are shown", () => {
+    const view = selectActivityGraphView(model, { ...base, minSwitches: 2, hideUnlinked: true, keepNodeId: toolNodeId("app:Notes") });
+
+    expect(view.nodes.map((node) => node.id)).toContain(toolNodeId("app:Notes"));
+    expect(view.nodes.map((node) => node.id)).not.toContain(CHAT);
+  });
+
   it("limits the local graph to the chosen number of steps", () => {
     const chain = graph([
       capture("A", at("09:00:00"), at("09:10:00")),
@@ -451,5 +507,39 @@ describe("activity graph view", () => {
     expect(withProjects.assignmentLinks).toHaveLength(1);
     expect(hiddenFocus.focusNodeId).toBeNull();
     expect(hiddenFocus.nodes).toHaveLength(2);
+  });
+});
+
+describe("activity graph and report totals", () => {
+  it("matches the report's filtered and unattributed totals for the synthetic dense week", () => {
+    const { device, windowEvents, idleEvents } = loadDenseWeekWorkstationAlpha();
+    const categories = createDefaultGlobalCategories();
+    const report = buildEditedActivityReport({
+      query: {
+        kind: "half-open-range",
+        deviceId: device.deviceId,
+        start: "2026-03-09T00:00:00.000Z",
+        end: "2026-03-16T00:00:00.000Z",
+        reportingTimeZone: "UTC",
+      },
+      windowEvents,
+      idleEvents,
+      rules: STANDARD_TEST_CATEGORY_RULES,
+      categories,
+    });
+    const model = buildActivityGraph({
+      intervals: report.intervals,
+      coverageSpans: report.coverageSpans,
+      projects: [],
+      categories,
+    });
+
+    expect(model.totals.filteredActiveMs).toBe(report.totals.filteredActiveMs);
+    expect(model.totals.unattributedMs).toBe(report.totals.unattributedMs);
+    expect(model.tools.length).toBeGreaterThan(1);
+    for (const tool of model.tools) {
+      const row = report.byAttribution.find((candidate) => candidate.key === tool.attributionKey);
+      expect(row?.durationMs, tool.label).toBe(tool.durationMs);
+    }
   });
 });

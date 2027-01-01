@@ -28,6 +28,8 @@ export interface ActivityGraphUnlinkedInsight {
 
 export interface ActivityGraphNeighborCategoryInsight {
   readonly toolId: string;
+  /** Share of the tool's time without a category, from 0.5 to 1. */
+  readonly unassignedShare: number;
   readonly categoryId: string;
   readonly categorySwitches: number;
   readonly switchCount: number;
@@ -61,7 +63,8 @@ function neighborCategory(
   toolById: ReadonlyMap<string, ActivityGraphToolNode>,
 ): ActivityGraphNeighborCategoryInsight | null {
   const switchCount = totalSwitches(tool);
-  if (switchCount < MIN_UNASSIGNED_SWITCHES || unassignedCategoryShare(tool) < MIN_UNASSIGNED_TIME_SHARE) {
+  const unassignedShare = unassignedCategoryShare(tool);
+  if (switchCount < MIN_UNASSIGNED_SWITCHES || unassignedShare < MIN_UNASSIGNED_TIME_SHARE) {
     return null;
   }
   const byCategory = new Map<string, number>();
@@ -78,7 +81,7 @@ function neighborCategory(
   if (best === undefined || best[1] / switchCount < MIN_NEIGHBOR_CATEGORY_SHARE) {
     return null;
   }
-  return { toolId: tool.id, categoryId: best[0], categorySwitches: best[1], switchCount };
+  return { toolId: tool.id, unassignedShare, categoryId: best[0], categorySwitches: best[1], switchCount };
 }
 
 /**
@@ -99,7 +102,7 @@ export function deriveActivityGraphInsights(model: ActivityGraphModel): Activity
     )
     .slice(0, INSIGHT_LIMIT);
 
-  const unlinkedTools = model.tools.filter((tool) => totalSwitches(tool) === 0);
+  const unlinkedTools = model.tools.filter((tool) => totalSwitches(tool) === 0 && !tool.flickerOnly);
   const unassignedBesideCategory = model.tools
     .map((tool) => neighborCategory(tool, model.switchLinks, toolById))
     .filter((insight): insight is ActivityGraphNeighborCategoryInsight => insight !== null)

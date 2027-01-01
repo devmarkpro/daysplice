@@ -15,7 +15,7 @@
 | [07 · Standalone CLI & packaging](https://github.com/devmarkpro/daysplice/milestone/7) | Run Daysplice from a structured CLI with shell completions or a self-contained zero-Node executable. |
 | [08 · Extended time horizons](https://github.com/devmarkpro/daysplice/milestone/8) | Explore activity across Month, Quarter, Year, and adaptive Custom ranges up to 366 days with Observed/Edited parity and direct drill-down. |
 | [09 · Bring-your-own AI](https://github.com/devmarkpro/daysplice/milestone/9) | Connect your own authenticated local Claude Code, Codex, Antigravity, or OpenCode CLI for grounded Daily Briefs, session titles, project/category/rule suggestions, long-range narrative reviews, opt-in reversible Autopilot (#113), and full MCP data access (#114). |
-| [10 · Activity graph](https://github.com/devmarkpro/daysplice/milestone/11) | See how apps, sites, projects and categories connect through direct switches, find the groups of tools you work in and follow the graph across a range. |
+| [11 · Activity graph](https://github.com/devmarkpro/daysplice/milestone/11) | See how apps, sites, projects and categories connect through direct switches, find the groups of tools you work in and follow the graph across a range. |
 
 ## How editing works
 

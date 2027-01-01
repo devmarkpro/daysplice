@@ -1,7 +1,9 @@
 import { useId, type CSSProperties } from "react";
 import type { CategoryV1, ProjectV1 } from "../../../contracts/index.ts";
 import {
+  categoryNodeId,
   formatDurationMs,
+  projectNodeId,
   type ActivityGraphFocusDepth,
   type ActivityGraphGroup,
   type ActivityGraphModel,
@@ -94,6 +96,8 @@ interface GraphInspectorProps {
   readonly model: ActivityGraphModel;
   readonly selection: ResolvedGraphSelection | null;
   readonly focusDepth: ActivityGraphFocusDepth | null;
+  /** The layer a selected project or category needs before it can appear in the graph. */
+  readonly hiddenLayer: "Projects" | "Categories" | null;
   readonly projectMap: ReadonlyMap<string, ProjectV1>;
   readonly categoryMap: ReadonlyMap<string, CategoryV1>;
   readonly onSelect: (selection: GraphSelection | null) => void;
@@ -106,12 +110,15 @@ function MixList({
   total,
   nameFor,
   shape,
+  onSelectId,
 }: {
   readonly title: string;
   readonly shares: readonly ActivityGraphShare[];
   readonly total: number;
   readonly nameFor: (id: string) => { readonly name: string; readonly colorVar: string };
   readonly shape: "circle" | "square";
+  /** Selects the project or category node, which keeps those nodes reachable without the canvas. */
+  readonly onSelectId: (id: string) => void;
 }) {
   if (shares.length === 0) return null;
   const shown = shares.slice(0, MIX_LIMIT);
@@ -122,8 +129,8 @@ function MixList({
         {shown.map((share) => {
           const resolved =
             share.id === null ? { name: "Unassigned", colorVar: "--ds-category-unassigned" } : nameFor(share.id);
-          return (
-            <li key={share.id ?? "unassigned"} className={styles.mixRow}>
+          const content = (
+            <>
               <span className={styles.listLabel}>
                 <span
                   className={`${styles.shape} ${styles[shape]}`}
@@ -135,6 +142,18 @@ function MixList({
               <span className={styles.count}>
                 {formatDurationMs(share.durationMs)} · {String(percentOf(share.durationMs, total))}%
               </span>
+            </>
+          );
+          const { id } = share;
+          return (
+            <li key={id ?? "unassigned"}>
+              {id === null ? (
+                <span className={styles.mixRow}>{content}</span>
+              ) : (
+                <button type="button" className={styles.listButton} onClick={() => onSelectId(id)}>
+                  {content}
+                </button>
+              )}
             </li>
           );
         })}
@@ -176,7 +195,7 @@ function ToolDetails({
       <dl className={styles.facts}>
         <dt>Active time</dt>
         <dd>
-          {formatDurationMs(tool.durationMs)} ({String(percentOf(tool.durationMs, model.totals.filteredActiveMs))}%)
+          {formatDurationMs(tool.durationMs)} ({String(Math.round(tool.shareRatio * 100))}%)
         </dd>
         <dt>Switches</dt>
         <dd>
@@ -198,6 +217,12 @@ function ToolDetails({
             <dd>
               {String(tool.quickVisitsReceived)} into it, {String(tool.quickVisitsHosted)} away and back
             </dd>
+          </>
+        )}
+        {tool.flickerOnly && (
+          <>
+            <dt>Note</dt>
+            <dd>Only sub-second browser captures beside its own site, so it never counts as a switch.</dd>
           </>
         )}
         {group !== undefined && (
@@ -247,6 +272,7 @@ function ToolDetails({
         total={tool.durationMs}
         nameFor={(id) => organizationName("category", id)}
         shape="circle"
+        onSelectId={(id) => onSelect({ kind: "node", id: categoryNodeId(id) })}
       />
       <MixList
         title="Projects"
@@ -254,6 +280,7 @@ function ToolDetails({
         total={tool.durationMs}
         nameFor={(id) => organizationName("project", id)}
         shape="square"
+        onSelectId={(id) => onSelect({ kind: "node", id: projectNodeId(id) })}
       />
     </>
   );
@@ -360,6 +387,7 @@ export function GraphInspector({
   model,
   selection,
   focusDepth,
+  hiddenLayer,
   projectMap,
   categoryMap,
   onSelect,
@@ -407,7 +435,12 @@ export function GraphInspector({
       </div>
       <p className={reportStyles.metaText}>{subtitle}</p>
 
-      {selection.kind === "node" && (
+      {selection.kind === "node" && hiddenLayer !== null && (
+        <p className={reportStyles.metaText} data-testid="graph-hidden-layer">
+          Turn on {hiddenLayer} to see it in the graph and open its local graph.
+        </p>
+      )}
+      {selection.kind === "node" && hiddenLayer === null && (
         <div className={reportStyles.fieldGroup}>
           <span className={reportStyles.fieldLabel} id={`${headingId}-local`}>
             Local graph

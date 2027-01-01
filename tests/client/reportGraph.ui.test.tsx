@@ -27,12 +27,23 @@ function at(time: string): string {
  * Editor and Terminal alternate with a two-minute Chat visit, Notes stands alone after a break,
  * and a manual entry without a tool sits between two captures.
  */
-function createGraphTransport(options?: { readonly empty?: boolean }) {
+interface GraphTransportOptions {
+  readonly empty?: boolean;
+  /** Puts idle time between every capture, so no two tools are directly linked. */
+  readonly separated?: boolean;
+  readonly incomplete?: boolean;
+}
+
+function createGraphTransport(options?: GraphTransportOptions) {
   const device = DEFAULT_MOCK_REPORT_DEVICE;
   const categories = createDefaultGlobalCategories();
   const wOpt = { deviceId: device.deviceId, bucketId: device.windowBucketId ?? "" };
   const aOpt = { deviceId: device.deviceId, bucketId: device.afkBucketId ?? "" };
-  const windows: [string, string, string][] = [
+  const windows: [string, string, string][] = options?.separated === true ? [
+    ["Code Studio", "09:00", "09:20"],
+    ["Terminal", "09:30", "09:40"],
+    ["Notes", "11:30", "11:50"],
+  ] : [
     ["Code Studio", "09:00", "09:20"],
     ["Terminal", "09:20", "09:25"],
     ["Code Studio", "09:25", "09:40"],
@@ -61,6 +72,7 @@ function createGraphTransport(options?: { readonly empty?: boolean }) {
         : [
             afkEvt("ga1", at("09:00"), at("10:10"), "not-afk", aOpt),
             afkEvt("ga2", at("11:30"), at("11:50"), "not-afk", aOpt),
+            ...(options?.separated === true ? [afkEvt("ga3", at("09:20"), at("09:30"), "afk", aOpt)] : []),
           ],
     rules: [
       {
@@ -97,10 +109,30 @@ function createGraphTransport(options?: { readonly empty?: boolean }) {
     hiddenSpans: [],
     fieldOverrides: [],
   });
-  return createMockReportTransport({ device, observed, edited, projects: [], categories }).transport;
+  const incompleteRanges =
+    options?.incomplete === true
+      ? [
+          {
+            watcher: "window" as const,
+            bucketId: device.windowBucketId ?? "",
+            reason: "limit-saturated" as const,
+            start: at("10:10"),
+            end: at("10:20"),
+          },
+        ]
+      : [];
+  return createMockReportTransport({
+    device,
+    observed,
+    edited,
+    projects: [],
+    categories,
+    truncated: incompleteRanges.length > 0,
+    incompleteRanges,
+  }).transport;
 }
 
-async function openGraph(options?: { readonly empty?: boolean }) {
+async function openGraph(options?: GraphTransportOptions) {
   window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#graph");
   render(<App client={createDayspliceClient(createGraphTransport(options))} />);
   return screen.findByRole("region", { name: SECTION_NAME });
@@ -186,6 +218,7 @@ describe("ReportGraphSection UI (#123)", () => {
     fireEvent.click(within(within(section).getByTestId("graph-tools-table")).getByRole("button", { name: "Terminal" }));
     fireEvent.click(within(within(section).getByRole("group", { name: "Local graph" })).getByRole("button", { name: "2 steps" }));
     fireEvent.change(within(section).getByLabelText("Tools shown"), { target: { value: "25" } });
+    fireEvent.click(within(section).getByRole("button", { name: "Projects" }));
 
     const intervals = within(section).getByRole("region", { name: "Intervals behind Terminal" });
     const [open] = within(intervals).getAllByRole("button", { name: "Open in Day view" });
@@ -199,6 +232,7 @@ describe("ReportGraphSection UI (#123)", () => {
       const local = within(restored).getByRole("group", { name: "Local graph" });
       expect(within(local).getByRole("button", { name: "2 steps" }).getAttribute("aria-pressed")).toBe("true");
       expect((within(restored).getByLabelText("Tools shown") as HTMLSelectElement).value).toBe("25");
+      expect(within(restored).getByRole("button", { name: "Projects" }).getAttribute("aria-pressed")).toBe("true");
     });
   });
 
@@ -206,6 +240,81 @@ describe("ReportGraphSection UI (#123)", () => {
     const section = await openGraph({ empty: true });
     expect(within(section).getByTestId("graph-empty-state").textContent).toContain(
       "No app or website activity matches this range and filter.",
+    );
+  });
+
+  it("rebuilds from the same report for Observed and keeps manual time out of it", async () => {
+    await openGraph();
+    fireEvent.click(screen.getByRole("button", { name: "Observed" }));
+
+    await waitFor(() => {
+      const observed = screen.getByRole("region", { name: SECTION_NAME });
+      expect(within(observed).getByTestId("graph-summary").textContent).toBe(
+        "Observed · 4 tools · 5 switches across 2 pairs · 1 group",
+      );
+      expect(within(observed).queryByTestId("graph-unattributed")).toBeNull();
+    });
+  });
+
+  it("shows project and category layers and reaches a category from the keyboard", async () => {
+    const section = await openGraph();
+    const colors = within(section).getByRole("list", { name: "Tool colors" });
+    expect(colors.textContent).toContain("Tools take the color of the category with most of their time:");
+    expect(colors.textContent).toContain("Development");
+
+    fireEvent.click(within(within(section).getByTestId("graph-tools-table")).getByRole("button", { name: "Code Studio" }));
+    const inspector = within(section).getByTestId("graph-inspector");
+    fireEvent.click(within(inspector).getByRole("button", { name: /Development/ }));
+    const category = within(section).getByTestId("graph-inspector");
+    expect(within(category).getByRole("heading", { name: "Development" })).toBeDefined();
+    expect(within(category).getByTestId("graph-hidden-layer").textContent).toBe(
+      "Turn on Categories to see it in the graph and open its local graph.",
+    );
+    expect(within(category).queryByRole("group", { name: "Local graph" })).toBeNull();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Categories" }));
+    const legend = within(section).getByRole("list", { name: "Graph legend" });
+    expect(legend.textContent).toContain("Category");
+    expect(legend.textContent).toContain("Assigned time");
+    const local = within(within(section).getByTestId("graph-inspector")).getByRole("group", { name: "Local graph" });
+    fireEvent.click(within(local).getByRole("button", { name: "1 step" }));
+    expect(within(section).getByTestId("graph-hidden-note").textContent).toContain(
+      "Local graph: 1 step from Development. Showing 1 tool of 4.",
+    );
+  });
+
+  it("explains a pair with the switches in each direction and the intervals on both sides", async () => {
+    const section = await openGraph();
+    fireEvent.click(within(within(section).getByTestId("graph-switches-table")).getByRole("button", { name: "Code Studio ⇄ Team Chat" }));
+    const facts = within(section).getByTestId("graph-inspector").querySelector("dl");
+    expect(facts?.textContent).toBe("Switches2Code Studio → Team Chat1Team Chat → Code Studio1Quick visits0 into Code Studio, 1 into Team Chat");
+    const intervals = within(section).getByRole("region", { name: "Intervals behind Code Studio ⇄ Team Chat" });
+    expect(within(intervals).getAllByRole("row").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("selects an insight's subject and cites the same numbers as the tables", async () => {
+    const section = await openGraph();
+    const insights = within(section).getByTestId("graph-insights");
+    const pair = within(insights).getByRole("button", { name: /Code Studio ⇄ Terminal/ });
+    expect(pair.textContent).toBe("Code Studio ⇄ Terminal: 3 switches, 2 from Code Studio and 1 from Terminal.");
+    const row = within(within(section).getByTestId("graph-switches-table")).getByRole("button", { name: "Code Studio ⇄ Terminal" }).closest("tr");
+    expect(row?.textContent).toContain("3");
+    expect(row?.textContent).toContain("2 Code Studio → Terminal, 1 back");
+
+    fireEvent.click(pair);
+    expect(pair.getAttribute("aria-pressed")).toBe("true");
+    expect(within(section).getByTestId("graph-inspector").textContent).toContain("Direct switches between two tools");
+  });
+
+  it("says when no tools are linked and when part of the range couldn't be read", async () => {
+    const separated = await openGraph({ separated: true });
+    expect(within(separated).getByTestId("graph-no-switches").textContent).toContain("No direct switches in this range.");
+    cleanup();
+    window.history.replaceState(null, "", "/");
+
+    const incomplete = await openGraph({ incomplete: true });
+    expect(within(incomplete).getByRole("note").textContent).toBe(
+      "Part of this range couldn't be read, so switches next to those gaps are missing.",
     );
   });
 });

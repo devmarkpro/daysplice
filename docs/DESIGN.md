@@ -461,20 +461,24 @@ In the Range → Category → Tool Sankey flow (#21), `ReportSankeySection` adds
 
 ### Activity graph
 
-[**Graph**](images/report-graph.webp) answers "How do your tools connect?" for the same range, device, basis and filters as the rest of Reports.
+[**Graph**](images/report-graph.webp) ([phone](images/report-graph-phone.webp)) answers "How do your tools connect?" for the same range, device, basis and filters as the rest of Reports.
 Apps and sites are circles that grow with active time, so a node's area follows its duration.
 A line means at least one direct switch between two tools, and it gets thicker with more switches.
 Idle, unknown, hidden or manual time between two captures breaks the link, using the same continuity rules as day ribbons and Focus.
 A one-millisecond watcher seam keeps it, and a sub-second browser capture beside its own site drops out of the sequence.
+A browser with nothing but those captures keeps its time in the tables but stays out of the graph and never counts as a tool used on its own.
 The graph counts a switch that lands exactly on midnight once for the whole range, while day ribbons leave it out of both days.
 
 - **Shapes and color.**
   Projects are squares and categories are diamonds, linked to their tools by dashed lines that grow with assigned time.
+  They use their own, smaller size scale, so turning a layer on never resizes the tools.
   **Color tools by** reuses the category, project and tool colors from the rest of the app, and a tool takes the color with most of its time.
   The tooltip and inspector list the full mix, so a tool split across categories is never described by color alone.
   **Group** colors tools that switch mostly with each other, using a fixed order of the category palette.
 - **Selection.**
   Select a tool, a line, a group or a table row to open the inspector and highlight its neighbors.
+  The category and project rows in a tool's inspector select those nodes, so they are reachable without the canvas.
+  A project or category on a hidden layer asks you to turn the layer on before it offers a local graph.
   The local graph keeps the tools one, two or three steps away, and **Show whole graph** returns to the full view.
   Supporting intervals sit below the graph with **Edit** and **Open in Day view**, and **Back to report** restores the selection, local graph and limits.
 - **Insights.**

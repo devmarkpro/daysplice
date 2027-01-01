@@ -131,9 +131,11 @@ export function selectActivityGraphView(
   }
 
   const linkedTools = new Set(eligibleSwitches.flatMap((link) => [link.sourceId, link.targetId]));
+  // Flicker-only tools never switch, so drawing them would suggest a tool used on its own.
   const candidates = model.tools.filter(
     (tool) =>
       (neighborhood === null || neighborhood.has(tool.id)) &&
+      (!tool.flickerOnly || pinned.has(tool.id)) &&
       (!options.hideUnlinked || linkedTools.has(tool.id) || pinned.has(tool.id)),
   );
   let visibleTools = capTools(candidates, options.maxTools, pinned);

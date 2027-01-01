@@ -2,7 +2,7 @@ import { useState } from "react";
 import { formatDurationMs, type ActivityGraphModel } from "../../../domain/index.ts";
 import reportStyles from "../ReportsWorkspace.module.css";
 import { NodeBadge } from "./GraphInspector.tsx";
-import { percentOf, type GraphSelection } from "./graphPresentation.ts";
+import type { GraphSelection } from "./graphPresentation.ts";
 import styles from "./ReportGraph.module.css";
 
 const INITIAL_ROWS = 25;
@@ -64,7 +64,7 @@ export function GraphTables({ model, selection, onSelect }: GraphTablesProps) {
                     </button>
                   </th>
                   <td>
-                    {formatDurationMs(tool.durationMs)} ({String(percentOf(tool.durationMs, model.totals.filteredActiveMs))}%)
+                    {formatDurationMs(tool.durationMs)} ({String(Math.round(tool.shareRatio * 100))}%)
                   </td>
                   <td>
                     {String(tool.switchesOut + tool.switchesIn)} ({String(tool.switchesOut)}, {String(tool.switchesIn)})

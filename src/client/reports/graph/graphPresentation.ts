@@ -160,7 +160,7 @@ function nodeTooltip(
     ];
   }
   const lines = [
-    `${formatDurationMs(node.durationMs)} · ${String(percentOf(node.durationMs, model.totals.filteredActiveMs))}% of active time`,
+    `${formatDurationMs(node.durationMs)} · ${String(Math.round(node.shareRatio * 100))}% of active time`,
     describeSwitchCount(node),
   ];
   if (colorBy === "group") {
