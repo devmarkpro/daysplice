@@ -12,15 +12,17 @@ interface ContinuityInput {
   incompleteRanges?: readonly { start: string; end: string }[] | undefined;
 }
 
-function watcherSeams(input: ContinuityInput) {
+export function watcherSeams(
+  unknown: readonly Pick<ReportCoverageSpan, "start" | "end" | "durationMs">[],
+  incompleteRanges?: ContinuityInput["incompleteRanges"],
+) {
   const seams = new Map<string, string>();
-  const unknown = input.coverageSpans?.filter((span) => span.kind === "unknown") ?? [];
   // Midnight can cut a longer gap into two single-millisecond pieces.
   const starts = new Set(unknown.map((span) => span.start));
   const ends = new Set(unknown.map((span) => span.end));
   for (const span of unknown) {
     if (span.durationMs !== WATCHER_SEAM_MS || starts.has(span.end) || ends.has(span.start)) continue;
-    const incomplete = input.incompleteRanges?.some(
+    const incomplete = incompleteRanges?.some(
       (range) =>
         parseIsoInstantMs(range.start) < parseIsoInstantMs(span.end) &&
         parseIsoInstantMs(range.end) > parseIsoInstantMs(span.start),
@@ -73,7 +75,8 @@ function browserFallbacks(
 
 // These links are analytical only. Never change time, website credit or source evidence.
 export function reviewContinuity(input: ContinuityInput) {
-  const seams = watcherSeams(input);
+  const unknown = input.coverageSpans?.filter((span) => span.kind === "unknown") ?? [];
+  const seams = watcherSeams(unknown, input.incompleteRanges);
   const sorted = input.intervals.toSorted(
     (a, b) => parseIsoInstantMs(a.start) - parseIsoInstantMs(b.start),
   );

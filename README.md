@@ -22,6 +22,15 @@ In Edited, a manual entry can divide a hidden interval into two selectable piece
 The dashboard requests their dates, bounds and durations with `x-daysplice-hidden-coverage: 1` on report summaries.
 Without that header, the service returns the original report shape.
 
+## Review a day or week
+
+Open **Review queue** in Day’s **Find time** dialog or the **Week agenda**.
+Check time without a project or category, repeated assignments, unknown coverage and confirmed idle time.
+The same interval can appear in several groups, so don't add the durations together.
+Choose **Inspect** to see the original interval, or **Open session** in Day to check the surrounding work.
+Pending proposals open in Agent approvals for review.
+Nothing changes just by opening the queue.
+
 ## Explore reports
 
 Open `/demo/reports` to explore sample activity without connecting to ActivityWatch.

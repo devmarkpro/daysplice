@@ -174,6 +174,30 @@ gallery("quick switches stay bounded and preserve the original Day and Week evid
   await expect(page.getByTestId("week-selection-inspector")).toContainText("Calendar");
 });
 
+gallery("review queue separates tiny seams and finds repeated assignments without auto-applying", async ({ page, origin }) => {
+  const action = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto(`${origin}/design/controls?sample=fragmented`);
+  await action("Find time").click();
+  await action("Review queue").click();
+  const queue = page.getByRole("region", { name: "Review queue" });
+  await queue.getByRole("button", { name: /One-millisecond gaps/ }).click();
+  await expect(queue.getByRole("listitem")).toHaveCount(6);
+  await expect(queue.getByRole("listitem").first()).toContainText("1 ms");
+  await page.goto(`${origin}/design/controls?sample=session`);
+  await page.getByRole("button", { name: /480 captures/ }).click();
+  const plan = page.getByTestId("session-batch-assign");
+  await plan.getByLabel(/Batch category/).selectOption({ label: "Research" });
+  await plan.getByRole("button", { name: "Apply" }).click();
+  await expect(action("Undo last edit")).toBeEnabled();
+  await action("Find time").click();
+  await action("Review queue").click();
+  await queue.getByRole("button", { name: /Repeated assignments/ }).click();
+  await expect(queue.getByRole("listitem").first()).toContainText("Research");
+  await page.keyboard.press("Escape");
+  await action("Undo last edit").click();
+  await expect(action("Undo last edit")).toBeDisabled();
+});
+
 gallery("phone examples show long labels, dense activity and recoverable failures", async ({ page, origin }) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -203,6 +227,10 @@ gallery("phone examples show long labels, dense activity and recoverable failure
   await expect(page.getByRole("button", { name: "Week", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.goto(`${origin}/design/controls?sample=empty`);
   await expect(page.getByText("No activity recorded")).toBeVisible();
+  await button("Find time").click();
+  await button("Review queue").click();
+  await expect(page.getByRole("region", { name: "Review queue" })).toContainText("No matching intervals to review");
+  await page.keyboard.press("Escape");
   await page.goto(`${origin}/design/controls?sample=partial`);
   await expect(page.getByText(/Partial coverage:/)).toBeVisible();
   await page.goto(`${origin}/design/controls?sample=offline`);

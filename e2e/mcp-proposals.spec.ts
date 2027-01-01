@@ -183,6 +183,21 @@ test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audi
     await expect(page.getByTestId("edited-active-total")).toHaveText("1h");
     await expect(page.getByTestId("agent-approvals-badge")).toHaveText("3");
 
+    await page.getByRole("button", { name: "Find time" }).press("Enter");
+    await page.getByRole("button", { name: "Review queue" }).press("Enter");
+    const queue = page.getByRole("region", { name: "Review queue" });
+    await expect(queue).not.toContainText(privateNote);
+    await queue.getByRole("button", { name: /Pending proposals.*3/ }).press("Enter");
+    const preview = page.getByTestId("agent-approvals-panel");
+    await expect(preview.getByRole("heading", { name: "Agent approvals & audit" })).toBeFocused();
+    await expect(preview.getByTestId("pending-proposals-list").getByRole("listitem").filter({
+      has: page.getByRole("button", { name: "Approve change" }),
+    })).toHaveCount(3);
+    await expect(preview).not.toContainText(privateNote);
+    await expect(page.getByTestId("edited-active-total")).toHaveText("1h");
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Find time" })).toBeFocused();
+
     // 3. Open Agent approvals panel by keyboard, check privacy & responsive widths
     const approvalsBtn = page.getByRole("button", { name: /Agent approvals/i });
     await approvalsBtn.focus();
@@ -201,14 +216,26 @@ test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audi
 
     await assertZeroOverflowAtWidths(page, [1440, 1024, 390]);
 
-    // 4. Reject the first project proposal
+    // The rejected card can disappear before the timeline refresh enables the other proposals.
     const projectCard = panel.getByTestId(`proposal-card-${projectProp.proposal.id}`);
-    await projectCard.getByRole("button", { name: "Reject" }).click();
-    await expect(projectCard).toBeHidden();
+    const approveBtn = entryCard.getByRole("button", { name: "Approve change" });
+    const refresh = Promise.withResolvers<undefined>();
+    await page.route("**/api/v1/edits/timeline?*", async (route) => {
+      await refresh.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await projectCard.getByRole("button", { name: "Reject" }).click();
+      await expect(projectCard).toBeHidden();
+      await expect(approveBtn).toBeDisabled();
+    } finally {
+      refresh.resolve(undefined);
+    }
 
     // 5. Approve the entry proposal by keyboard -> immediately refreshes timeline (1h 30m Edited, Observed stays 1h)
-    const approveBtn = entryCard.getByRole("button", { name: "Approve change" });
+    await expect(approveBtn).toBeEnabled();
     await approveBtn.focus();
+    await expect(approveBtn).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("button", { name: /Orbit Sprint Sync/i })).toBeVisible();
     await expect(page.getByTestId("edited-active-total")).toHaveText("1h 30m");

@@ -1,24 +1,26 @@
+import type { Ref } from "react";
 import type {
   EditedTimelineResponseV1, ReportSourceIntervalV1, ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
   computeFilteredActiveDurationMs, getLocalDayRange, getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey, inspectTime, matchesOrganizationFilter, reviewLabel,
-  type EditedTimelineSpan, type InspectionInterval, type TimelineOrganizationFilter, type WeeklyTimelineSliceResult,
+  type AttentionItem, type EditedTimelineSpan, type TimelineOrganizationFilter, type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
 import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
 
-export interface AgendaItem extends InspectionInterval {
-  readonly label: string;
+export interface AgendaItem extends AttentionItem {
   readonly key: string;
-  readonly site?: boolean;
-  readonly categoryId?: string | null | undefined;
-  readonly projectId?: string | null | undefined;
   readonly selection?: SelectedIntervalRef;
   readonly reportInterval?: ReportSourceIntervalV1;
 }
 
 export type AgendaSource = {
   readonly timeline: EditedTimelineResponseV1;
+  readonly triggerRef: Ref<HTMLButtonElement>;
+  readonly pending: number;
+  readonly onApprovals: () => void;
+  readonly onSession: (start: string) => void;
+  readonly busy: boolean;
   readonly week: WeeklyTimelineSliceResult | null;
   readonly date: string;
   readonly selected: SelectedIntervalRef | null;
@@ -34,7 +36,10 @@ function timelineItem(span: EditedTimelineSpan, selection: SelectedIntervalRef):
   const { kind, start, end } = span;
   const organization = kind === "active" || kind === "manual-entry"
     ? { projectId: span.projectId, categoryId: span.categoryId } : {};
-  return { kind, start, end, key: selection.selectionKey, label: reviewLabel(span),
+  return { kind, start, end, durationMs: span.durationMs, key: selection.selectionKey, label: reviewLabel(span),
+    isContinuation: span.continuesBefore || span.continuesAfter,
+    manualProject: kind === "active" && span.projectSource === "manual",
+    manualCategory: kind === "active" && span.categorySource === "manual",
     site: span.kind === "active" && span.site !== undefined, selection, ...organization };
 }
 
