@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -90,10 +91,8 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "07:00" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "07:15" } });
     const editorPanel = screen.getByTestId("entry-editor-panel");
-    fireEvent.change(within(editorPanel).getByLabelText("Project"), { target: { value: atlasId } });
-    fireEvent.change(within(editorPanel).getByLabelText("Category"), {
-      target: { value: "cat-meeting" },
-    });
+    chooseOrganization(within(editorPanel).getByLabelText("Project"), atlasId);
+    chooseOrganization(within(editorPanel).getByLabelText("Category"), "cat-meeting");
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
     await waitFor(() => {
       expect(screen.queryByTestId("entry-editor-panel")).not.toBeInTheDocument();
@@ -105,9 +104,7 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Open townhall" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "07:15" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "07:30" } });
-    fireEvent.change(within(screen.getByTestId("entry-editor-panel")).getByLabelText("Category"), {
-      target: { value: "cat-meeting" },
-    });
+    chooseOrganization(within(screen.getByTestId("entry-editor-panel")).getByLabelText("Category"), "cat-meeting");
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
     await waitFor(() => {
       expect(screen.queryByTestId("entry-editor-panel")).not.toBeInTheDocument();
@@ -120,15 +117,11 @@ describe("Projects, reusable global categories, and captured field overrides UI 
 
     const codeCardBtn = screen.getByRole("button", { name: /Code Studio.*09:00/ });
     fireEvent.click(codeCardBtn);
-    fireEvent.change(screen.getByLabelText(/Project for Code Studio 09:00/), {
-      target: { value: orbitId },
-    });
+    chooseOrganization(screen.getByLabelText(/Project for Code Studio 09:00/), orbitId);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "New entry" })).toBeEnabled();
     });
-    fireEvent.change(screen.getByLabelText(/Category for Code Studio 09:00/), {
-      target: { value: "cat-development" },
-    });
+    chooseOrganization(screen.getByLabelText(/Category for Code Studio 09:00/), "cat-development");
     await waitFor(() => {
       expect(screen.getByTestId("sidebar-categories-card")).toHaveTextContent("Development");
       expect(screen.getByTestId("edited-manual-total")).toHaveTextContent("30m");
@@ -161,10 +154,8 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-03-10" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "07:15" } });
     const weekEditor = screen.getByTestId("entry-editor-panel");
-    fireEvent.change(within(weekEditor).getByLabelText("Project"), { target: { value: orbitId } });
-    fireEvent.change(within(weekEditor).getByLabelText("Category"), {
-      target: { value: "cat-meeting" },
-    });
+    chooseOrganization(within(weekEditor).getByLabelText("Project"), orbitId);
+    chooseOrganization(within(weekEditor).getByLabelText("Category"), "cat-meeting");
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
     await waitFor(() => {
       expect(screen.queryByTestId("entry-editor-panel")).not.toBeInTheDocument();
@@ -197,9 +188,7 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     ).toBeInTheDocument();
 
     // 6. Filter by Meeting category -> matching active duration across Week is 45m, persisted in URL!
-    fireEvent.change(screen.getByLabelText("Filter by category"), {
-      target: { value: "cat-meeting" },
-    });
+    chooseOrganization(screen.getByLabelText("Filter by category"), "cat-meeting");
     expect(screen.getByTestId("organization-filter-summary")).toHaveTextContent("45m");
     expect(window.location.search).toContain("category=cat-meeting");
 
@@ -215,7 +204,7 @@ describe("Projects, reusable global categories, and captured field overrides UI 
       />,
     );
     await screen.findByTestId("week-timeline-grid");
-    expect(screen.getByLabelText("Filter by category")).toHaveValue("cat-meeting");
+    expect(screen.getByLabelText("Filter by category")).toHaveAttribute("data-value", "cat-meeting");
     expect(screen.getByTestId("organization-filter-summary")).toHaveTextContent("45m");
 
     // Reset captured override to automatic from Week Inspector
@@ -315,8 +304,8 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     fireEvent.click(monCode);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const correctEditor = await screen.findByTestId("entry-editor-panel");
-    expect(within(correctEditor).getByLabelText("Project")).toHaveValue(proj.id);
-    expect(within(correctEditor).getByLabelText("Category")).toHaveValue("cat-development");
+    expect(within(correctEditor).getByLabelText("Project")).toHaveAttribute("data-value", proj.id);
+    expect(within(correctEditor).getByLabelText("Category")).toHaveAttribute("data-value", "cat-development");
     fireEvent.change(within(correctEditor).getByLabelText("Start date"), {
       target: { value: "2026-03-14" },
     });
@@ -338,9 +327,7 @@ describe("Projects, reusable global categories, and captured field overrides UI 
       name: /Tue, Mar 10 23:55 – 24:00, Code Studio.*continues into next day/,
     });
     fireEvent.click(tueOvernight);
-    fireEvent.change(screen.getByLabelText(/Category for Code Studio \(Tue, Mar 10 23:55/), {
-      target: { value: "cat-research" },
-    });
+    chooseOrganization(screen.getByLabelText(/Category for Code Studio \(Tue, Mar 10 23:55/), "cat-research");
     await waitFor(() => {
       expect(
         screen.getByRole("button", {
@@ -403,23 +390,21 @@ describe("Projects, reusable global categories, and captured field overrides UI 
     });
 
     // Filter by TempProj -> Undo creation of TempProj -> stale filter reconciles cleanly back to All projects!
-    fireEvent.change(screen.getByLabelText("Filter by project"), { target: { value: tempId } });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue(tempId);
+    chooseOrganization(screen.getByLabelText("Filter by project"), tempId);
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", tempId);
     expect(window.location.search).toContain(`project=${tempId}`);
 
     fireEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
     await waitFor(() => {
-      expect(screen.getByLabelText("Filter by project")).toHaveValue("");
+      expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "");
       expect(window.location.search).not.toContain(`project=${tempId}`);
     });
 
     // Verify Unassigned project filter persists cleanly across Week -> Day switch!
-    fireEvent.change(screen.getByLabelText("Filter by project"), {
-      target: { value: UNASSIGNED_FILTER_VALUE },
-    });
+    chooseOrganization(screen.getByLabelText("Filter by project"), UNASSIGNED_FILTER_VALUE);
     fireEvent.click(screen.getByRole("button", { name: "Day" }));
     await waitFor(() => {
-      expect(screen.getByLabelText("Filter by project")).toHaveValue(UNASSIGNED_FILTER_VALUE);
+      expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", UNASSIGNED_FILTER_VALUE);
       expect(screen.getByTestId("organization-filter-summary")).toBeInTheDocument();
     });
   });

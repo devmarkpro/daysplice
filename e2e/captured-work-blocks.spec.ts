@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import {
   createStandardWebBuckets,
@@ -72,7 +73,7 @@ test("live server: creates, reloads, splits, merges across idle, preserves Repor
       await dialog.getByLabel("Session label (optional)").fill("Sprint architecture");
       await dialog.getByTestId("work-block-reveal-note").click();
       await dialog.getByLabel("Private note").fill("SECRET_E2E_BLOCK_NOTE");
-      await dialog.getByLabel("Category").selectOption({ label: "Development" });
+      await chooseOrganization(dialog.getByLabel("Category"), "Development");
       await dialog.getByLabel("End time").fill("09:50:00");
       await dialog.getByRole("button", { name: "Save Work Block" }).click();
       await expect(dialog).toBeHidden();

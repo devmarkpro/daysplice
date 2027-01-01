@@ -100,6 +100,7 @@ export {
   planSpanFieldOverrideMutation,
   resolveUniformOverrideFieldForRange,
   sortCatalogItems,
+  suggestOrganizationColor,
   summarizeCategoryBreakdown,
   UNASSIGNED_FILTER_VALUE,
   type Category,

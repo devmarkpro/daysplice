@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -32,7 +33,7 @@ test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend,
     await expect(page.getByTestId("month-daily-trend-section")).toContainText("by project");
 
     // Apply project filter + Observed basis, drill down to Week from weekly rail, and return via banner
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await page.getByRole("button", { name: "Observed", exact: true }).click();
     await expect(page.getByTestId("rollup-basis-pill")).toHaveText("Observed");
 
@@ -46,7 +47,7 @@ test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend,
     await page.getByRole("button", { name: "← Back to March 2026" }).click();
     await expect(page).toHaveURL(/\/demo\/month\/2026-03\?basis=observed&project=proj-atlas$/);
     await expect(page.getByTestId("month-calendar-section")).toBeVisible();
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
 
     // Check 28-day Feb 2026, 29-day leap Feb 2024, and 30-day Apr 2026 via draft + Go submit
     await page.getByLabel("Jump to month").fill("2026-02");
@@ -68,7 +69,7 @@ test("Monthly view renders calendar grid, weekly subtotals, daily stacked trend,
     // Return to March 2026 and verify overflow-free layouts across Light, Dark, Custom Accent, and 1440/1024/390/195px
     await page.getByLabel("Jump to month").fill("2026-03");
     await page.getByRole("button", { name: "Go", exact: true }).click();
-    await page.getByLabel("Filter by project").selectOption("");
+    await chooseOrganization(page.getByLabel("Filter by project"), "All projects");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("month-calendar-section")).toBeVisible();
     await assertHorizonOverflowFreeAcrossThemes(page, "month-calendar-section", "Month horizontal");

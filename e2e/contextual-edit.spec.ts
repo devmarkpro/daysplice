@@ -1,3 +1,4 @@
+import { createOrganization } from "./organization-picker.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -26,10 +27,8 @@ test("correct directly in a report and retain the selected day, basis and privat
     await expect(panel).not.toContainText("interval-partitioner.ts");
     await panel.getByLabel("Label", { exact: true }).fill("Planning practice");
     await panel.getByLabel(/Notes/).fill("Synthetic private note");
-    await button(page, "New project").click();
-    await panel.getByLabel("New project name").fill("Lighthouse");
-    await button(page, "Create project").click();
-    await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText(
+    await createOrganization(panel.getByLabel("Project", { exact: true }), "Lighthouse");
+    await expect(panel.getByLabel("Project", { exact: true })).toHaveValue(
       "Lighthouse",
     );
     await button(page, "Save entry").click();

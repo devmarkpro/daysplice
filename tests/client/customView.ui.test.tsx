@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../src/client/App.tsx";
@@ -191,7 +192,7 @@ describe("Custom date range view with adaptive granularity, presets, CSV export,
     clickSpy.mockRestore();
 
     // Apply filter -> clears stale CSV notice; drill down to Day -> Back banner restores custom dates
-    fireEvent.change(screen.getByLabelText("Filter by project"), { target: { value: "proj-atlas" } });
+    chooseOrganization(screen.getByLabelText("Filter by project"), "proj-atlas");
     await waitFor(() => {
       expect(screen.queryByTestId("custom-csv-notice")).not.toBeInTheDocument();
     });
@@ -216,7 +217,7 @@ describe("Custom date range view with adaptive granularity, presets, CSV export,
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/custom/2026-03-09/2026-03-15");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
     // Open short 7-day range directly in Reports preserving filter & basis
@@ -224,7 +225,7 @@ describe("Custom date range view with adaptive granularity, presets, CSV export,
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/reports/custom/2026-03-09/2026-03-15");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
   });
 
   it("handles single-day custom range and keeps Observed vs Edited totals strictly separated", async () => {

@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { assertHorizonOverflowFreeAcrossThemes } from "./horizonHelpers.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -34,7 +35,7 @@ test("Yearly view renders 4-quarter pace, 12-month stacked trend, 365/366-day he
     await expect(page.getByTestId("year-heatmap-day-2026-03-10")).toBeFocused();
 
     // Apply project filter + Observed basis, drill down to Day, return via Back banner
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await page.getByRole("button", { name: "Observed", exact: true }).click();
     await expect(page.getByTestId("rollup-basis-pill")).toHaveText("Observed");
 
@@ -48,7 +49,7 @@ test("Yearly view renders 4-quarter pace, 12-month stacked trend, 365/366-day he
 
     await page.getByRole("button", { name: /← Back to 2026/ }).click();
     await expect(page).toHaveURL(/\/demo\/year\/2026\?basis=observed&project=proj-atlas$/);
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
 
     // Drill down to Quarter -> browser Back restores Year
     await page
@@ -67,7 +68,7 @@ test("Yearly view renders 4-quarter pace, 12-month stacked trend, 365/366-day he
 
     await page.getByLabel("Jump to year").fill("2026");
     await page.getByRole("button", { name: "Go", exact: true }).click();
-    await page.getByLabel("Filter by project").selectOption("");
+    await chooseOrganization(page.getByLabel("Filter by project"), "All projects");
     await page.getByRole("button", { name: "Edited", exact: true }).click();
     await expect(page.getByTestId("year-quarters-section")).toBeVisible();
     await assertHorizonOverflowFreeAcrossThemes(page, "year-quarters-section", "Year");

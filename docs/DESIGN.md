@@ -56,6 +56,25 @@ Check the working appearance at `/design/controls` with `npm run dev:client`.
 The development gallery uses local controls without a service connection and shares the app’s saved appearance.
 Keep the fixed `/design` snapshots independent.
 
+### Project and category fields
+
+Reuse `OrganizationPicker` for both fields, including [entry editors](images/organization-picker.webp), [session assignments](images/session-picker.webp), Work Blocks and rules.
+Use the same control in filter mode across ranges.
+The working Day reference gives both filters the same width so that selecting a longer name doesn't move the next control.
+
+- Keep the selected ID separate from the search text.
+  Show the name beside its color, and match any part of the name.
+  Use the arrow keys to move, Enter to confirm and Escape to close just the list.
+  Tab or a click outside the field cancels the search.
+- Offer **Create** only for a new name in an editable assignment field.
+  Show the suggested color before saving.
+  `suggestOrganizationColor` uses the normalized name and the existing palette.
+  Save the color once, respect manual choices in the catalog and never recompute it when renaming.
+- Pass the options that describe the action, such as **Keep mixed** for a batch or **Inherit from rules** for a Work Block.
+  Filters include archived history, **All** and **Unassigned**, but never write to the catalog.
+- Keep the list clear of scrolling cards, the phone keyboard and dialog edges.
+  Check `e2e/organization-picker.spec.ts` and the 200 similar names at `/design/controls?sample=catalog`.
+
 ## Working examples
 
 Run `npm run dev:client` and open the [gallery](images/gallery-index.webp) at `/design/controls`.
@@ -248,7 +267,7 @@ If you changed the draft, Escape or Cancel asks whether to discard it.
 **Keep editing** has focus by default.
 If another tab changes the same entry, the editor keeps your draft but blocks saving over the newer version.
 
-Use **New project** or **New category** in the editor to choose a name and color.
+Type a new name in **Project** or **Category** and choose **Create**.
 Creating the item saves a separate catalog revision and selects its returned ID.
 Cancelling the entry leaves the item in the catalog.
 Undo reverses one revision at a time.

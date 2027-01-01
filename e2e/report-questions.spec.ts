@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { startBuiltLoopbackServer } from "./server.ts";
 
@@ -21,11 +22,11 @@ test("choose a report question, reload its filters and compare all sections", as
     await expect(page).toHaveURL(/reports\/day\/2026-03-09#focus$/);
     await page.getByRole("button", { name: "Selected week", exact: true }).click();
     await expect(page).toHaveURL(/reports\/week\/2026-03-09#focus$/);
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await expect(page).toHaveURL(/project=proj-atlas#focus$/);
     await page.reload();
     await expect(focus).toHaveAttribute("aria-current", "location");
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     await page.getByRole("button", { name: "Show focus tables" }).press("Enter");
     await expect(page.getByTestId("focus-daily-table")).toBeVisible();
     await sections.getByRole("button", { name: "All sections" }).click();

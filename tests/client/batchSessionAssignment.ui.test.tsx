@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CategoryV1, EditedTimelineSpanV1, ProjectV1 } from "../../src/contracts/index.ts";
@@ -173,16 +174,16 @@ describe("batch session & multi-interval UI controls (#88)", () => {
     const applyBtn = screen.getByRole("button", { name: "Apply" });
 
     // Defaults to Keep mixed -> Apply is disabled
-    expect((projectSelect as HTMLSelectElement).value).toBe("__keep__");
-    expect((categorySelect as HTMLSelectElement).value).toBe("__keep__");
+    expect(projectSelect.getAttribute("data-value")).toBe("__keep__");
+    expect(categorySelect.getAttribute("data-value")).toBe("__keep__");
     expect((applyBtn as HTMLButtonElement).disabled).toBe(true);
 
     // Selecting Unassigned ("") on a mixed field hides the Only unassigned checkbox (never pins unassigned to manual null)
-    fireEvent.change(projectSelect, { target: { value: "" } });
+    chooseOrganization(projectSelect, "");
     expect(screen.queryByLabelText(/Only unassigned projects/)).toBeNull();
 
     // Pick Project = Orbit AND check "Only unassigned projects" -> leaves Atlas capture untouched!
-    fireEvent.change(projectSelect, { target: { value: "proj-orbit" } });
+    chooseOrganization(projectSelect, "proj-orbit");
     const onlyUnassigned = screen.getByLabelText(/Only unassigned projects \(1 of 2\)/);
     fireEvent.click(onlyUnassigned);
     fireEvent.click(applyBtn);
@@ -313,9 +314,7 @@ describe("batch session & multi-interval UI controls (#88)", () => {
         onApply={onApply}
       />,
     );
-    fireEvent.change(screen.getByLabelText(/Batch project for Mon, Mar 9 09:30–10:00/), {
-      target: { value: "proj-atlas" },
-    });
+    chooseOrganization(screen.getByLabelText(/Batch project for Mon, Mar 9 09:30–10:00/), "proj-atlas");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onApply).toHaveBeenCalledTimes(1);
     const sub = onApply.mock.calls[0]?.[0];
@@ -404,12 +403,8 @@ describe("batch session & multi-interval UI controls (#88)", () => {
     expect(bar.textContent).toContain("40m active");
     expect(bar.textContent).toContain("10m idle unchanged");
 
-    fireEvent.change(screen.getByLabelText(/Batch project for 3 selected intervals/), {
-      target: { value: "proj-atlas" },
-    });
-    fireEvent.change(screen.getByLabelText(/Batch category for 3 selected intervals/), {
-      target: { value: "cat-research" },
-    });
+    chooseOrganization(screen.getByLabelText(/Batch project for 3 selected intervals/), "proj-atlas");
+    chooseOrganization(screen.getByLabelText(/Batch category for 3 selected intervals/), "cat-research");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(onBatchAssign).toHaveBeenCalledTimes(1);
@@ -492,9 +487,7 @@ describe("batch session & multi-interval UI controls (#88)", () => {
 
     // Opting in reveals the Project/Category dropdowns and submits entryUpdates on Apply
     fireEvent.click(optIn);
-    fireEvent.change(screen.getByLabelText(/Batch category for Overnight deploy/), {
-      target: { value: "cat-development" },
-    });
+    chooseOrganization(screen.getByLabelText(/Batch category for Overnight deploy/), "cat-development");
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onBatchAssign).toHaveBeenCalledTimes(1);
     expect(onBatchAssign.mock.calls[0]?.[0]?.entryUpdates).toEqual([

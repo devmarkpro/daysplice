@@ -1,3 +1,4 @@
+import { OrganizationPicker } from "./OrganizationPicker.tsx";
 import { useId } from "react";
 import type {
   CategoryV1,
@@ -106,12 +107,6 @@ export interface OrganizationAssignmentControlsProps {
   readonly onResetToAutomatic?: () => void;
 }
 
-function buildSelectableOptions<
-  T extends { readonly id: string; readonly name: string; readonly archivedAt: string | null },
->(items: readonly T[], currentId: string | null): T[] {
-  return items.filter((item) => item.archivedAt === null || item.id === currentId);
-}
-
 export function OrganizationAssignmentControls({
   itemLabel,
   projectId,
@@ -128,8 +123,6 @@ export function OrganizationAssignmentControls({
 }: OrganizationAssignmentControlsProps) {
   const projectSelectId = useId();
   const categorySelectId = useId();
-  const projectOptions = buildSelectableOptions(projects, projectId);
-  const categoryOptions = buildSelectableOptions(categories, categoryId);
   const hasManualOverride =
     isCapturedSpan && (projectSource === "manual" || categorySource === "manual");
 
@@ -144,48 +137,18 @@ export function OrganizationAssignmentControls({
         <label htmlFor={projectSelectId} className={styles.assignmentLabel}>
           Project
         </label>
-        <select
-          id={projectSelectId}
-          aria-label={`Project for ${itemLabel}`}
-          className={styles.assignmentSelect}
-          value={projectId ?? ""}
-          disabled={disabled}
-          onChange={(event) => {
-            const next = event.target.value;
-            onChangeProject(next === "" ? null : next);
-          }}
-        >
-          <option value="">Unassigned</option>
-          {projectOptions.map((project) => (
-            <option key={project.id} value={project.id}>
-              {formatOrganizationLabel(project)}
-            </option>
-          ))}
-        </select>
+        <OrganizationPicker id={projectSelectId} kind="project" items={projects}
+          label={`Project for ${itemLabel}`} value={projectId ?? ""} disabled={disabled}
+          onChange={(id) => onChangeProject(id || null)} />
       </div>
 
       <div className={styles.assignmentField}>
         <label htmlFor={categorySelectId} className={styles.assignmentLabel}>
           Category
         </label>
-        <select
-          id={categorySelectId}
-          aria-label={`Category for ${itemLabel}`}
-          className={styles.assignmentSelect}
-          value={categoryId ?? ""}
-          disabled={disabled}
-          onChange={(event) => {
-            const next = event.target.value;
-            onChangeCategory(next === "" ? null : next);
-          }}
-        >
-          <option value="">Unassigned</option>
-          {categoryOptions.map((category) => (
-            <option key={category.id} value={category.id}>
-              {formatOrganizationLabel(category)}
-            </option>
-          ))}
-        </select>
+        <OrganizationPicker id={categorySelectId} kind="category" items={categories}
+          label={`Category for ${itemLabel}`} value={categoryId ?? ""} disabled={disabled}
+          onChange={(id) => onChangeCategory(id || null)} />
       </div>
 
       {isCapturedSpan && (
@@ -255,48 +218,20 @@ export function OrganizationFilterBar({
         <label htmlFor={projectFilterId} className={styles.filterLabel}>
           Project
         </label>
-        <select
-          id={projectFilterId}
-          aria-label="Filter by project"
-          className={styles.filterSelect}
-          value={filter.projectId ?? ""}
-          onChange={(event) => {
-            const val = event.target.value;
-            onChangeProjectFilter(val === "" ? null : val);
-          }}
-        >
-          <option value="">All projects</option>
-          <option value={UNASSIGNED_FILTER_VALUE}>Unassigned</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {formatOrganizationLabel(project)}
-            </option>
-          ))}
-        </select>
+        <OrganizationPicker id={projectFilterId} kind="project" items={projects} filter
+          label="Filter by project" value={filter.projectId ?? ""}
+          options={[{ value: "", label: "All projects" }, { value: UNASSIGNED_FILTER_VALUE, label: "Unassigned" }]}
+          onChange={(id) => onChangeProjectFilter(id || null)} />
       </div>
 
       <div className={styles.filterControlGroup}>
         <label htmlFor={categoryFilterId} className={styles.filterLabel}>
           Category
         </label>
-        <select
-          id={categoryFilterId}
-          aria-label="Filter by category"
-          className={styles.filterSelect}
-          value={filter.categoryId ?? ""}
-          onChange={(event) => {
-            const val = event.target.value;
-            onChangeCategoryFilter(val === "" ? null : val);
-          }}
-        >
-          <option value="">All categories</option>
-          <option value={UNASSIGNED_FILTER_VALUE}>Unassigned</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {formatOrganizationLabel(category)}
-            </option>
-          ))}
-        </select>
+        <OrganizationPicker id={categoryFilterId} kind="category" items={categories} filter
+          label="Filter by category" value={filter.categoryId ?? ""}
+          options={[{ value: "", label: "All categories" }, { value: UNASSIGNED_FILTER_VALUE, label: "Unassigned" }]}
+          onChange={(id) => onChangeCategoryFilter(id || null)} />
       </div>
 
       {isFiltered && (

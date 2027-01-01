@@ -1,3 +1,4 @@
+import { chooseOrganization, createOrganization } from "./organization-picker.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -104,10 +105,8 @@ test("new project and category survive saving, reload and private-note-safe edit
     await panel.getByLabel("End time").fill("07:25");
     await panel.getByLabel(/Notes/).fill("Invented planning note");
     for (const [kind, name] of [["project", "Compass"], ["category", "Planning"]] as const) {
-      await button(page, `New ${kind}`).click();
-      await panel.getByLabel(`New ${kind} name`).fill(name);
-      await button(page, `Create ${kind}`).click();
-      await expect(panel.getByRole("combobox", { name: kind, exact: false }).locator("option:checked")).toHaveText(name);
+      await createOrganization(panel.getByRole("combobox", { name: kind }), name);
+      await expect(panel.getByRole("combobox", { name: kind, exact: false })).toHaveValue(name);
     }
     await expect(panel.getByLabel("Label")).toHaveValue("Quarterly planning");
     await expect(panel.getByLabel(/Notes/)).toHaveValue("Invented planning note");
@@ -120,17 +119,18 @@ test("new project and category survive saving, reload and private-note-safe edit
     await expect(saved).toBeVisible();
     await button(page, "Edit saved entry at 07:00").click();
     await expect(page.locator("body")).not.toContainText("Invented planning note");
-    await button(page, "New category").click();
-    await panel.getByLabel("New category name").fill("Review session");
-    await panel.getByLabel("New category name").press("Enter");
-    await expect(panel.getByLabel("Category", { exact: true }).locator("option:checked")).toHaveText("Review session");
+    const category = panel.getByLabel("Category", { exact: true });
+    await category.fill("Review session");
+    await category.press("Enter");
+    await expect(category).toHaveAttribute("aria-expanded", "false");
+    await expect(panel.getByLabel("Category", { exact: true })).toHaveValue("Review session");
     await button(page, "Save changes").click();
     await page.getByRole("button", { name: /Quarterly planning.*Review session.*Compass.*25m/ }).click();
     await expect(page.getByText("Invented planning note")).toBeVisible();
     await page.reload();
     await button(page, "Edit saved entry at 07:00").click();
     await expect(panel.getByLabel(/Notes/)).toHaveCount(0);
-    await panel.getByLabel("Project", { exact: true }).selectOption("");
+    await chooseOrganization(panel.getByLabel("Project", { exact: true }), "Unassigned");
     const patch = page.waitForRequest((request) => request.method() === "PATCH");
     await button(page, "Save changes").click();
     expect((await patch).postDataJSON()).toEqual({ projectId: null, expectedRevision: expect.any(Number) });
@@ -138,7 +138,7 @@ test("new project and category survive saving, reload and private-note-safe edit
     await page.reload();
     await button(page, "Edit saved entry at 07:00").click();
     await expect(panel.getByLabel("Label")).toHaveValue("Quarterly planning");
-    await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("");
+    await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("Unassigned");
     await button(page, "Show saved note").click();
     await expect(panel.getByLabel(/Notes/)).toHaveValue("Invented planning note");
   } finally {
@@ -148,20 +148,22 @@ test("new project and category survive saving, reload and private-note-safe edit
 });
 
 test("failed inline creation cannot submit the draft and Escape cancels just the assignment", async ({ page }) => {
-  const server = await startBuiltLoopbackServer();
+  const fake = await startFakeActivityWatch({ clipEventsToQueryRange: true });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, reportingTimeZone: "America/New_York" });
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${server.baseUrl}/demo`);
+    await page.goto(`${server.baseUrl}/day/2026-03-09?device=workstation-alpha`);
+    await page.route("**/edits/projects", (route) => route.abort(), { times: 1 });
     await button(page, "New entry").click();
     const panel = page.getByTestId("entry-editor-panel");
     await panel.getByLabel("Label").fill("Draft remains");
-    await button(page, "New project").click();
-    await panel.getByLabel("New project name").fill("Atlas");
-    await button(page, "Create project").click();
-    await expect(panel.getByRole("alert")).toContainText("already exists");
+    const project = panel.getByLabel("Project", { exact: true });
+    await project.fill("Atlas");
+    await panel.getByRole("option", { name: /^Create project/ }).click();
+    await expect(panel.getByRole("alert")).toBeVisible();
     await expect(button(page, "Save entry")).toBeDisabled();
-    await expect(panel.getByLabel("New project name")).toHaveValue("Atlas");
-    await panel.getByLabel("New project name").press("Escape");
+    await expect(project).toHaveValue("Atlas");
+    await project.press("Escape");
     await expect(panel.getByLabel("Label")).toHaveValue("Draft remains");
     await expect(panel.getByRole("alert")).toHaveCount(0);
     await expect(button(page, "Save entry")).toBeEnabled();
@@ -177,6 +179,7 @@ test("failed inline creation cannot submit the draft and Escape cancels just the
     await expect(button(page, "Undo last edit")).toBeDisabled();
   } finally {
     await server.stop();
+    await fake.close();
   }
 });
 
@@ -284,25 +287,24 @@ for (const view of ["day", "week"]) {
         await pending.promise;
         await route.abort();
       }, { times: 1 });
-      await button(page, "New project").click();
-      await panel.getByLabel("New project name").fill("Book club");
-      await button(page, "Create project").click();
       try {
-        await expect(button(page, "Create project")).toHaveCount(0);
-        await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
+        await createOrganization(panel.getByLabel("Project", { exact: true }), "Book club");
+        await expect(panel.getByRole("option", { name: /^Create project/ })).toHaveCount(0);
+        await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("Book club");
       } finally {
         pending.resolve(undefined);
       }
       await expect(button(page, "Retry refresh")).toBeVisible({ timeout: 2500 });
+      await expect(panel.getByLabel("Project", { exact: true })).toBeDisabled();
       await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
       await expect(button(page, "Save entry")).toBeDisabled();
-      await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
+      await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("Book club");
       await button(page, "Retry refresh").click();
       await expect(button(page, "Save entry")).toBeEnabled();
       await expect(panel.getByLabel("Label")).toHaveValue("Keep this draft");
       await expect(panel.getByLabel(/Notes/)).toHaveValue("Sample private text");
       await expect(panel.getByLabel("Start time")).toHaveValue(/^08:13/);
-      await expect(panel.getByLabel("Project", { exact: true }).locator("option:checked")).toHaveText("Book club");
+      await expect(panel.getByLabel("Project", { exact: true })).toHaveValue("Book club");
       expect(writes).toBe(1);
     } finally {
       await server.stop();
@@ -371,7 +373,7 @@ test("Escape cannot discard a rule draft while Apply is in flight", async ({ pag
     await card.getByLabel("Rule name").fill("Review work");
     await card.getByLabel(/Condition 1 field/).selectOption("app");
     await card.getByLabel(/Condition 1 pattern/).fill("Code Studio");
-    await card.getByLabel("Assign category").selectOption({ label: "Development" });
+    await chooseOrganization(card.getByLabel("Assign category"), "Development");
     await button(page, "Run dry-run preview").click();
     await expect(panel.getByTestId("rules-preview-results")).toBeVisible();
     await page.route("**/api/v1/edits/rules", async (route) => {
@@ -460,16 +462,17 @@ test("report section jumps keep a single history entry for changing filters", as
       expect(new URL(page.url()).hash).toBe(fragment);
     }
     const filter = page.getByLabel("Filter by category");
-    await filter.selectOption({ label: "Meeting" });
-    const selected = await filter.inputValue();
+    await chooseOrganization(filter, "Meeting");
+    const selected = await filter.getAttribute("data-value") ?? "";
+    expect(selected).toBe("cat-meeting");
     expect(new URL(page.url()).searchParams.get("category")).toBe(selected);
     expect(await page.evaluate(() => window.history.length)).toBe(initialLength);
     await page.goBack();
     await expect(page).toHaveURL(`${server.baseUrl}/design`);
     await page.goForward();
-    await expect(filter).toHaveValue(selected);
+    await expect(filter).toHaveAttribute("data-value", selected);
     await page.reload();
-    await expect(filter).toHaveValue(selected);
+    await expect(filter).toHaveAttribute("data-value", selected);
   } finally {
     await server.stop();
   }
@@ -495,11 +498,12 @@ test("an inline catalog conflict cannot overwrite an entry changed in another ta
     await other.getByLabel(/Notes/).fill("Later example");
     await button(other, "Save changes").click();
     await expect(other.getByTestId("entry-editor-panel")).toHaveCount(0);
-    await button(page, "New project").click();
-    await editor.getByLabel("New project name").fill("Skylark");
-    await button(page, "Create project").click();
-    await expect(editor.getByRole("alert").first()).toBeVisible();
-    await button(page, "Cancel project").click();
+    const project = editor.getByLabel("Project", { exact: true });
+    await project.fill("Skylark");
+    await project.press("Enter");
+    await expect(editor.getByRole("alert").filter({ hasText: "changed" })).toBeVisible();
+    await expect(project).toBeDisabled();
+    await expect(editor.getByRole("listbox")).toHaveCount(0);
     await expect(editor.getByLabel("Label")).toHaveValue("First tab draft");
     await expect(editor).not.toContainText("Later example");
     await expect(button(page, "Save changes")).toBeDisabled();
@@ -594,7 +598,7 @@ test("leaving Demo keeps shared filters on reload but drops the demo device and 
     expect(url.searchParams.has("date")).toBe(false);
     await page.reload();
     await expect(button(page, "Observed")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByLabel("Filter by category")).toHaveValue("__unassigned__");
+    await expect(page.getByLabel("Filter by category")).toHaveAttribute("data-value", "__unassigned__");
   } finally {
     await server.stop();
     await fake.close();
@@ -711,7 +715,7 @@ for (const activation of ["click", "unfocused tap"] as const) {
         }
         // A label change creates a correction; assignment alone preserves the capture.
         if (action === "Save entry") await panel.getByLabel("Label", { exact: true }).fill("Afternoon review");
-        await panel.getByLabel("Category", { exact: true }).selectOption({ label: category });
+        await chooseOrganization(panel.getByLabel("Category", { exact: true }), category);
         await button(page, action).click();
         await expect(panel).toHaveCount(0);
         await expect(saved).toBeFocused();
@@ -754,7 +758,7 @@ test("phone basis, filters and keyboard selection carry across Daybreak views", 
         await page.getByTestId("observed-active-total").innerText(),
       );
       await button(page, "Filters").click();
-      await page.getByLabel("Filter by project").selectOption("proj-atlas");
+      await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
       await button(page, "Filters (active)").click();
       await expect(page.getByLabel("Filter by project")).toBeHidden();
       await expect(page.getByTestId("organization-filter-summary")).toBeVisible();

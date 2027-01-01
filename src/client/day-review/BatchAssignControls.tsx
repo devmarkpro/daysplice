@@ -1,3 +1,4 @@
+import { OrganizationPicker } from "./OrganizationPicker.tsx";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type {
   BatchAssignEntryUpdateRequestV1,
@@ -10,7 +11,6 @@ import {
   buildBatchAssignPlan,
   formatDurationMs,
   formatLocalDateTimePreview,
-  formatOrganizationLabel,
   type BatchFieldIntent,
   type EditedTimelineSpan,
   type FieldSelectionSummary,
@@ -70,13 +70,32 @@ function defaultSelectValue(summary: FieldSelectionSummary): string {
   return summary.uniformValue ?? "";
 }
 
-function buildOptions<
-  T extends { readonly id: string; readonly name: string; readonly archivedAt: string | null },
->(items: readonly T[], summary: FieldSelectionSummary): T[] {
-  const referencedIds = new Set(
-    summary.breakdown.map((item) => item.value).filter((value): value is string => value !== null),
-  );
-  return items.filter((item) => item.archivedAt === null || referencedIds.has(item.id));
+function batchOptions(summary: FieldSelectionSummary, hasCaptures: boolean) {
+  const options = [{ value: "", label: "Unassigned" }];
+  if (summary.state === "mixed") {
+    options.unshift({ value: KEEP_SENTINEL, label: `Keep mixed (${summary.breakdown.length})` });
+  }
+  if (hasCaptures && summary.hasManualOverride) {
+    options.push({ value: AUTO_SENTINEL, label: "Reset to automatic" });
+  }
+  return options;
+}
+
+function isAssignment(value: string) {
+  return value !== "" && value !== KEEP_SENTINEL && value !== AUTO_SENTINEL;
+}
+
+function resolveDraftValue(
+  value: string | undefined,
+  summary: FieldSelectionSummary,
+  catalog: readonly { id: string; archivedAt: string | null }[],
+  refreshing: boolean,
+) {
+  // A just-created item is absent until refresh. After Undo it is gone for good.
+  if (value === undefined) return defaultSelectValue(summary);
+  if (refreshing || !isAssignment(value)) return value;
+  return catalog.some((item) => item.id === value && item.archivedAt === null)
+    ? value : defaultSelectValue(summary);
 }
 
 function buildFieldIntent(
@@ -190,19 +209,14 @@ export function BatchAssignControls({
   const planSignature = `${plan.fingerprint.digest}:${String(plan.activeCaptureCount)}:${plan.projectSummary.state}:${plan.projectSummary.uniformValue ?? ""}:${String(plan.projectSummary.hasManualOverride)}:${plan.categorySummary.state}:${plan.categorySummary.uniformValue ?? ""}:${String(plan.categorySummary.hasManualOverride)}:${includedKey}`;
 
   const [draft, setDraft] = useState<DraftState | null>(null);
+  const [creationError, setCreationError] = useState(false);
+  const writesBlocked = isMutating || creationError;
 
-  const currentProjectSelect =
-    draft !== null && draft.signature === planSignature
-      ? draft.projectSelect
-      : defaultSelectValue(plan.projectSummary);
-  const currentCategorySelect =
-    draft !== null && draft.signature === planSignature
-      ? draft.categorySelect
-      : defaultSelectValue(plan.categorySummary);
-  const currentProjectOnlyUnassigned =
-    draft !== null && draft.signature === planSignature ? draft.projectOnlyUnassigned : false;
-  const currentCategoryOnlyUnassigned =
-    draft !== null && draft.signature === planSignature ? draft.categoryOnlyUnassigned : false;
+  const current = draft?.signature === planSignature ? draft : null;
+  const currentProjectSelect = resolveDraftValue(current?.projectSelect, plan.projectSummary, projects, isMutating);
+  const currentCategorySelect = resolveDraftValue(current?.categorySelect, plan.categorySummary, categories, isMutating);
+  const currentProjectOnlyUnassigned = current?.projectSelect === currentProjectSelect && current.projectOnlyUnassigned;
+  const currentCategoryOnlyUnassigned = current?.categorySelect === currentCategorySelect && current.categoryOnlyUnassigned;
 
   const updateDraft = (patch: Partial<Omit<DraftState, "signature">>) => {
     setDraft({
@@ -214,37 +228,21 @@ export function BatchAssignControls({
     });
   };
 
-  const projectOptions = useMemo(
-    () => buildOptions(projects, plan.projectSummary),
-    [projects, plan.projectSummary],
-  );
-  const categoryOptions = useMemo(
-    () => buildOptions(categories, plan.categorySummary),
-    [categories, plan.categorySummary],
-  );
-
-  const projectIntent = buildFieldIntent(
-    currentProjectSelect,
-    plan.projectSummary,
-    currentProjectOnlyUnassigned,
-  );
-  const categoryIntent = buildFieldIntent(
-    currentCategorySelect,
-    plan.categorySummary,
-    currentCategoryOnlyUnassigned,
-  );
-
-  const batchPlan = useMemo(
-    () =>
-      buildBatchAssignPlan({
-        plan,
-        project: projectIntent,
-        category: categoryIntent,
-        includeEntryIds: includedEntryIds,
-        ...(contextSpans !== undefined ? { contextSpans } : {}),
-      }),
-    [plan, projectIntent, categoryIntent, includedEntryIds, contextSpans],
-  );
+  const { projectIntent, categoryIntent, batchPlan } = useMemo(() => {
+    const projectIntent = buildFieldIntent(currentProjectSelect, plan.projectSummary, currentProjectOnlyUnassigned);
+    const categoryIntent = buildFieldIntent(currentCategorySelect, plan.categorySummary, currentCategoryOnlyUnassigned);
+    const batchPlan = buildBatchAssignPlan({
+      plan,
+      project: projectIntent,
+      category: categoryIntent,
+      includeEntryIds: includedEntryIds,
+      ...(contextSpans !== undefined ? { contextSpans } : {}),
+    });
+    return { projectIntent, categoryIntent, batchPlan };
+  }, [
+    plan, currentProjectSelect, currentProjectOnlyUnassigned, currentCategorySelect,
+    currentCategoryOnlyUnassigned, includedEntryIds, contextSpans,
+  ]);
 
   const canResetToAuto =
     plan.activeRuns.length > 0 &&
@@ -254,17 +252,13 @@ export function BatchAssignControls({
 
   const showProjectScopeToggle =
     plan.projectSummary.state === "mixed" &&
-    currentProjectSelect !== "" &&
-    currentProjectSelect !== KEEP_SENTINEL &&
-    currentProjectSelect !== AUTO_SENTINEL &&
+    isAssignment(currentProjectSelect) &&
     plan.projectSummary.unassignedCount > 0 &&
     plan.projectSummary.unassignedCount < plan.projectSummary.totalCount;
 
   const showCategoryScopeToggle =
     plan.categorySummary.state === "mixed" &&
-    currentCategorySelect !== "" &&
-    currentCategorySelect !== KEEP_SENTINEL &&
-    currentCategorySelect !== AUTO_SENTINEL &&
+    isAssignment(currentCategorySelect) &&
     plan.categorySummary.unassignedCount > 0 &&
     plan.categorySummary.unassignedCount < plan.categorySummary.totalCount;
 
@@ -296,7 +290,7 @@ export function BatchAssignControls({
   }
 
   function handleApply() {
-    if (batchPlan.isNoOp || batchPlan.exceedsLimit || isMutating) {
+    if (batchPlan.isNoOp || batchPlan.exceedsLimit || writesBlocked) {
       return;
     }
     onApply({
@@ -319,7 +313,7 @@ export function BatchAssignControls({
   }
 
   function handleResetToAuto() {
-    if (!canResetToAuto || isMutating) {
+    if (!canResetToAuto || writesBlocked) {
       return;
     }
     const resetPlan = buildBatchAssignPlan({
@@ -368,85 +362,33 @@ export function BatchAssignControls({
               <label htmlFor={projectSelectId} className={css.fieldLabel}>
                 Project
               </label>
-              <select
-                id={projectSelectId}
-                aria-label={`Batch project for ${scopeLabel}`}
-                className={css.select}
-                value={currentProjectSelect}
-                disabled={isMutating}
-                onChange={(event) =>
-                  updateDraft({
-                    projectSelect: event.target.value,
-                    projectOnlyUnassigned:
-                      event.target.value === "" ||
-                      event.target.value === KEEP_SENTINEL ||
-                      event.target.value === AUTO_SENTINEL
-                        ? false
-                        : currentProjectOnlyUnassigned,
-                  })
-                }
-              >
-                {plan.projectSummary.state === "mixed" && (
-                  <option value={KEEP_SENTINEL}>
-                    Keep mixed ({String(plan.projectSummary.breakdown.length)})
-                  </option>
-                )}
-                <option value="">Unassigned</option>
-                {projectOptions.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {formatOrganizationLabel(project)}
-                  </option>
-                ))}
-                {plan.activeRuns.length > 0 && plan.projectSummary.hasManualOverride && (
-                  <option value={AUTO_SENTINEL}>Reset to automatic</option>
-                )}
-              </select>
+              <OrganizationPicker id={projectSelectId} kind="project" items={projects}
+                label={`Batch project for ${scopeLabel}`} disabled={isMutating} value={currentProjectSelect}
+                onCreationError={setCreationError}
+                options={batchOptions(plan.projectSummary, plan.activeRuns.length > 0)}
+                onChange={(value) => updateDraft({
+                  projectSelect: value, projectOnlyUnassigned: isAssignment(value) && currentProjectOnlyUnassigned,
+                })} />
             </div>
 
             <div className={css.field}>
               <label htmlFor={categorySelectId} className={css.fieldLabel}>
                 Category
               </label>
-              <select
-                id={categorySelectId}
-                aria-label={`Batch category for ${scopeLabel}`}
-                className={css.select}
-                value={currentCategorySelect}
-                disabled={isMutating}
-                onChange={(event) =>
-                  updateDraft({
-                    categorySelect: event.target.value,
-                    categoryOnlyUnassigned:
-                      event.target.value === "" ||
-                      event.target.value === KEEP_SENTINEL ||
-                      event.target.value === AUTO_SENTINEL
-                        ? false
-                        : currentCategoryOnlyUnassigned,
-                  })
-                }
-              >
-                {plan.categorySummary.state === "mixed" && (
-                  <option value={KEEP_SENTINEL}>
-                    Keep mixed ({String(plan.categorySummary.breakdown.length)})
-                  </option>
-                )}
-                <option value="">Unassigned</option>
-                {categoryOptions.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {formatOrganizationLabel(category)}
-                  </option>
-                ))}
-                {plan.activeRuns.length > 0 && plan.categorySummary.hasManualOverride && (
-                  <option value={AUTO_SENTINEL}>Reset to automatic</option>
-                )}
-              </select>
+              <OrganizationPicker id={categorySelectId} kind="category" items={categories}
+                label={`Batch category for ${scopeLabel}`} disabled={isMutating} value={currentCategorySelect}
+                onCreationError={setCreationError}
+                options={batchOptions(plan.categorySummary, plan.activeRuns.length > 0)}
+                onChange={(value) => updateDraft({
+                  categorySelect: value, categoryOnlyUnassigned: isAssignment(value) && currentCategoryOnlyUnassigned,
+                })} />
             </div>
 
             <div className={css.actions}>
               <button
                 type="button"
                 className={css.applyButton}
-                disabled={isMutating || batchPlan.isNoOp || batchPlan.exceedsLimit}
+                disabled={writesBlocked || batchPlan.isNoOp || batchPlan.exceedsLimit}
                 onClick={handleApply}
               >
                 Apply
@@ -455,7 +397,7 @@ export function BatchAssignControls({
                 <button
                   type="button"
                   className={css.secondaryButton}
-                  disabled={isMutating}
+                  disabled={writesBlocked}
                   onClick={handleResetToAuto}
                 >
                   Reset to auto

@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -25,7 +26,7 @@ test("Demo mode navigates Month, Quarter, Year, and Custom horizons with Back/Fo
     await expect(page.getByTestId("entry-editor-panel")).toHaveCount(0);
 
     // Set shared filters + Observed basis
-    await page.getByLabel("Filter by project").selectOption("proj-atlas");
+    await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
     await button(page, "Observed").click();
 
     // Month
@@ -50,11 +51,11 @@ test("Demo mode navigates Month, Quarter, Year, and Custom horizons with Back/Fo
     const dailyTable = page.getByRole("table", { name: "Daily rollup summary" });
     await dailyTable.getByRole("button", { name: "Open day 2026-03-09" }).click();
     await expect(page).toHaveURL(/\/demo\/day\/2026-03-09\?basis=observed&project=proj-atlas$/);
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     await expect(button(page, "Observed")).toHaveAttribute("aria-pressed", "true");
 
     // Verify Demo manual entry survived horizon traversal when switching back to Edited
-    await page.getByLabel("Filter by project").selectOption("");
+    await chooseOrganization(page.getByLabel("Filter by project"), "All projects");
     await button(page, "Edited").click();
     await expect(page.getByRole("button", { name: /Horizon check-in/ }).first()).toBeVisible();
 
@@ -78,7 +79,7 @@ test("Demo mode navigates Month, Quarter, Year, and Custom horizons with Back/Fo
       "data-horizon",
       "custom",
     );
-    await expect(page.getByLabel("Filter by project")).toHaveValue("proj-atlas");
+    await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
 
     // Responsive overflow checks across ALL four horizons in Light & Dark modes with a saved custom accent
     await page.evaluate(() => {

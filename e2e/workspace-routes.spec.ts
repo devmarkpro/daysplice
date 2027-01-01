@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { startBuiltLoopbackServer } from "./server.ts";
 
@@ -18,7 +19,7 @@ test("workspace visits restore the day, week, filters and report with Back and F
     await button("Save entry").click();
     await expect(page.getByTestId("entry-editor-panel")).toHaveCount(0);
     await button("Week").click();
-    await page.getByLabel("Filter by category").selectOption({ label: "Meeting" });
+    await chooseOrganization(page.getByLabel("Filter by category"), "Meeting");
     await button("Observed").click();
     const week = page.url();
     expect(new URL(week).pathname).toBe("/demo/week/2026-03-09");
@@ -28,17 +29,17 @@ test("workspace visits restore the day, week, filters and report with Back and F
     await expect(page).toHaveURL(week);
     await expect(page.getByTestId("week-timeline-grid")).toBeVisible();
     await expect(button("Observed")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByLabel("Filter by category")).toHaveValue("cat-meeting");
+    await expect(page.getByLabel("Filter by category")).toHaveAttribute("data-value", "cat-meeting");
     await page.goBack();
     await expect(button("Edited")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByLabel("Filter by category")).toHaveValue("");
+    await expect(page.getByLabel("Filter by category")).toHaveAttribute("data-value", "");
     await expect(page.getByRole("button", { name: /Synthetic visit/ }).first()).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(week);
     await page.goForward();
     await expect(page.getByTestId("reports-workspace")).toBeVisible();
     await page.reload();
-    await expect(page.getByLabel("Filter by category")).toHaveValue("cat-meeting");
+    await expect(page.getByLabel("Filter by category")).toHaveAttribute("data-value", "cat-meeting");
     expect(calls).toEqual([]);
   } finally {
     await server.stop();

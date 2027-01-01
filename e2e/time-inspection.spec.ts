@@ -53,10 +53,8 @@ test("an external filter update refreshes the open agenda and its summary togeth
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Calendar");
   // Simulate an external change while the modal makes the range controls inert.
-  await page.getByLabel("Filter by project").evaluate((select: HTMLSelectElement) => {
-    select.value = "proj-atlas";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await page.getByLabel("Filter by project").dispatchEvent("click");
+  await page.locator('[role="option"][data-value="proj-atlas"]').dispatchEvent("click");
   await expect(dialog).toContainText("Filtered");
   await expect(dialog).not.toContainText("Calendar");
   await expect(dialog).not.toContainText("6h 20m active");

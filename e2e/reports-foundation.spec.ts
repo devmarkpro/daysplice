@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -95,8 +96,8 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
       await entryPanel.getByLabel("Start time").fill("09:15");
       await entryPanel.getByLabel("End date").fill("2026-03-09");
       await entryPanel.getByLabel("End time").fill("09:30");
-      await entryPanel.getByLabel("Project").selectOption({ label: "Atlas" });
-      await entryPanel.getByLabel("Category").selectOption({ label: "Meeting" });
+      await chooseOrganization(entryPanel.getByLabel("Project"), "Atlas");
+      await chooseOrganization(entryPanel.getByLabel("Category"), "Meeting");
       await entryPanel.getByRole("button", { name: "Save entry" }).click();
       await expect(entryPanel).toHaveCount(0);
 
@@ -142,7 +143,7 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
 
       // Switch back to Edited and filter by Project = Atlas -> 15m (Planning call only!)
       await page.getByRole("button", { name: "Edited", exact: true }).click();
-      await page.getByLabel("Filter by project").selectOption({ label: "Atlas" });
+      await chooseOrganization(page.getByLabel("Filter by project"), "Atlas");
       await expect(workspace.getByTestId("report-filtered-active-total")).toHaveText("15m");
 
       // 5) Drill down into Unattributed -> Open in Day view -> Back to report restores filters + drilldown!
@@ -160,14 +161,14 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
       await expect(page.getByRole("button", { name: /Planning call.*15m/ })).toBeVisible();
 
       // Temporarily clear filters in Day view, then return to report -> restores Reports view, exact Atlas project filter, and Unattributed drilldown!
-      const atlasProjectId = await page.getByLabel("Filter by project").inputValue();
+      const atlasProjectId = await page.getByLabel("Filter by project").getAttribute("data-value") ?? "";
       expect(atlasProjectId.length).toBeGreaterThan(0);
       await page.getByRole("button", { name: "Clear filters" }).click();
-      await expect(page.getByLabel("Filter by project")).toHaveValue("");
+      await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", "");
 
       await backBanner.getByRole("button", { name: "← Back to report" }).click();
       await expect(page.getByTestId("reports-workspace")).toBeVisible();
-      await expect(page.getByLabel("Filter by project")).toHaveValue(atlasProjectId);
+      await expect(page.getByLabel("Filter by project")).toHaveAttribute("data-value", atlasProjectId);
       await expect(page.getByTestId("report-drilldown-panel")).toContainText("Planning call");
       await expect(page).toHaveURL(/#breakdown$/);
 

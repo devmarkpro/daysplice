@@ -1,3 +1,4 @@
+import { OrganizationPicker } from "./OrganizationPicker.tsx";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
   CapturedWorkBlockV1,
@@ -20,7 +21,6 @@ import {
   countIntervalOverridesInRange,
   formatExactDurationMs,
   formatLocalDateTimePreview,
-  formatOrganizationLabel,
   getLocalDateTimeInputParts,
   isAmbiguousLocalWallTime,
   planMergedWorkBlockNote,
@@ -174,7 +174,7 @@ export function WorkBlockEditor({
   rangeStartIso,
   rangeEndIso,
   rangeIncomplete = false,
-  openedAtRevision,
+  openedAtRevision: initialRevision,
   liveBlock,
   projects,
   categories,
@@ -199,6 +199,14 @@ export function WorkBlockEditor({
 }: WorkBlockEditorProps) {
   const labelInputId = useId();
   const noteInputId = useId();
+  const [openedAtRevision, setOpenedAtRevision] = useState(initialRevision);
+  const [catalogConflict, setCatalogConflict] = useState(false);
+  const [creationError, setCreationError] = useState(false);
+  const revisionGuard = {
+    expected: openedAtRevision,
+    advance: setOpenedAtRevision,
+    onConflict: () => setCatalogConflict(true),
+  };
   const projectSelectId = useId();
   const categorySelectId = useId();
   const startDateId = useId();
@@ -501,6 +509,7 @@ export function WorkBlockEditor({
   const initialCategorySelectValue = toFieldSelectValue(initialCategoryMode, initialCategoryId);
 
   const isDraftDirty =
+    creationError ||
     label !== initialLabel ||
     note !== initialNote ||
     projectSelect !== initialProjectSelectValue ||
@@ -524,8 +533,8 @@ export function WorkBlockEditor({
     target.mode === "edit" &&
     liveBlock !== undefined &&
     (liveBlock === null || liveBlock.updatedAt !== target.block.updatedAt);
-  const isStale = mutationError?.code === "revision-conflict" || blockChangedExternally;
-  const writesBlocked = isStale || refreshError !== null;
+  const isStale = catalogConflict || mutationError?.code === "revision-conflict" || blockChangedExternally;
+  const writesBlocked = isStale || creationError || refreshError !== null;
 
   const parsedProject = fromFieldSelectValue(projectSelect);
   const parsedCategory = fromFieldSelectValue(categorySelect);
@@ -652,21 +661,6 @@ export function WorkBlockEditor({
     parsedCategory.mode,
     parsedCategory.value,
   ]);
-
-  const selectableProjects = useMemo(
-    () =>
-      projects.filter(
-        (item) => item.archivedAt === null || item.id === parsedProject.value,
-      ),
-    [projects, parsedProject.value],
-  );
-  const selectableCategories = useMemo(
-    () =>
-      categories.filter(
-        (item) => item.archivedAt === null || item.id === parsedCategory.value,
-      ),
-    [categories, parsedCategory.value],
-  );
 
   function handleSnapToEvidence() {
     if (!rangeValid || resolvedStartIso === null || resolvedEndIso === null) {
@@ -1069,48 +1063,22 @@ export function WorkBlockEditor({
             <label htmlFor={projectSelectId} className={css.label}>
               Project
             </label>
-            <select
-              id={projectSelectId}
-              className={css.select}
-              value={projectSelect}
-              disabled={isMutating || isStale}
-              onChange={(event) => {
-                setProjectSelect(event.target.value);
-                setReplaceProjectOverride(null);
-              }}
-            >
-              <option value={INHERIT_SENTINEL}>Inherit from rules</option>
-              <option value="">Unassigned (manual)</option>
-              {selectableProjects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {formatOrganizationLabel(project)}
-                </option>
-              ))}
-            </select>
+            <OrganizationPicker id={projectSelectId} kind="project" items={projects}
+              label="Project" value={projectSelect} disabled={isMutating || isStale || refreshError !== null}
+              options={[{ value: INHERIT_SENTINEL, label: "Inherit from rules" }, { value: "", label: "Unassigned (manual)" }]}
+              revisionGuard={revisionGuard} onCreationError={setCreationError}
+              onChange={(id) => { setProjectSelect(id); setReplaceProjectOverride(null); }} />
           </div>
 
           <div className={css.field}>
             <label htmlFor={categorySelectId} className={css.label}>
               Category
             </label>
-            <select
-              id={categorySelectId}
-              className={css.select}
-              value={categorySelect}
-              disabled={isMutating || isStale}
-              onChange={(event) => {
-                setCategorySelect(event.target.value);
-                setReplaceCategoryOverride(null);
-              }}
-            >
-              <option value={INHERIT_SENTINEL}>Inherit from rules</option>
-              <option value="">Unassigned (manual)</option>
-              {selectableCategories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {formatOrganizationLabel(category)}
-                </option>
-              ))}
-            </select>
+            <OrganizationPicker id={categorySelectId} kind="category" items={categories}
+              label="Category" value={categorySelect} disabled={isMutating || isStale || refreshError !== null}
+              options={[{ value: INHERIT_SENTINEL, label: "Inherit from rules" }, { value: "", label: "Unassigned (manual)" }]}
+              revisionGuard={revisionGuard} onCreationError={setCreationError}
+              onChange={(id) => { setCategorySelect(id); setReplaceCategoryOverride(null); }} />
           </div>
         </div>
 

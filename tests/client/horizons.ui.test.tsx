@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseOrganization } from "./chooseOrganization.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -24,9 +25,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
 
     // Apply project filter + Observed basis
     const projectFilter = await screen.findByLabelText("Filter by project");
-    fireEvent.change(projectFilter, {
-      target: { value: "proj-atlas" },
-    });
+    chooseOrganization(projectFilter, "proj-atlas");
     fireEvent.click(screen.getByRole("button", { name: "Observed" }));
 
     // 1) Switch to Month -> preserves filter, basis, and canonical URL
@@ -39,7 +38,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
     });
     expect(window.location.pathname).toBe("/demo/month/2026-03");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("March 2026");
 
     // Step to next month (April 2026) and back
@@ -63,7 +62,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
     });
     expect(window.location.pathname).toBe("/demo/quarter/2026-Q1");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Q1 2026");
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
 
     // 3) Switch to Year -> shows 2026 with 12-month rollup table & drill down into Month
     fireEvent.click(screen.getByRole("button", { name: "Year" }));
@@ -83,7 +82,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("February 2026");
     });
     expect(window.location.pathname).toBe("/demo/month/2026-02");
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
     // 4) Switch to Custom -> validates inverted range and >366-day range inline
@@ -122,7 +121,7 @@ describe("shared horizon navigation and rollup foundation UI (#64)", () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/day/2026-03-09");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveValue("proj-atlas");
+    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByRole("button", { name: "Observed" })).toHaveAttribute(
       "aria-pressed",
       "true",

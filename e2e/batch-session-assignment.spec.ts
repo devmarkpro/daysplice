@@ -1,3 +1,4 @@
+import { chooseOrganization } from "./organization-picker.ts";
 import { expect, test } from "@playwright/test";
 import {
   createStandardWebBuckets,
@@ -91,7 +92,7 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
       // Batch assign Category = Development across the entire session in one atomic call
       const batchPanel = dayRegion.getByTestId("session-batch-assign");
       await expect(batchPanel).toBeVisible();
-      await batchPanel.getByLabel(/Batch category/).selectOption({ label: "Development" });
+      await chooseOrganization(batchPanel.getByLabel(/Batch category/), "Development");
       await batchPanel.getByRole("button", { name: "Apply", exact: true }).click();
 
       // Edited active total is unchanged, and chapter summary reflects Development
@@ -177,8 +178,8 @@ test("demo mode (zero /api network): Day Sessions, Week Overview slot drawer, Da
     await expect(stickyBar).toContainText("3 selected");
     await expect(stickyBar).toContainText("idle unchanged");
 
-    await stickyBar.getByLabel(/Batch project/).selectOption({ label: "Atlas" });
-    await stickyBar.getByLabel(/Batch category/).selectOption({ label: "Research" });
+    await chooseOrganization(stickyBar.getByLabel(/Batch project/), "Atlas");
+    await chooseOrganization(stickyBar.getByLabel(/Batch category/), "Research");
     await stickyBar.getByRole("button", { name: "Apply", exact: true }).click();
 
     await expect(stickyBar.getByRole("button", { name: "Reset to auto" })).toBeVisible();
@@ -207,7 +208,7 @@ test("demo mode (zero /api network): Day Sessions, Week Overview slot drawer, Da
     await daySessions.getByRole("button", { name: /captures/ }).first().click();
     const sessionBatch = daySessions.getByTestId("session-batch-assign");
     await expect(sessionBatch).toBeVisible();
-    await sessionBatch.getByLabel(/Batch project/).selectOption({ label: "Orbit" });
+    await chooseOrganization(sessionBatch.getByLabel(/Batch project/), "Orbit");
     await sessionBatch.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(daySessions).toContainText("Orbit");
 
@@ -226,7 +227,7 @@ test("demo mode (zero /api network): Day Sessions, Week Overview slot drawer, Da
 
     const weekBatch = page.getByTestId("week-slot-batch-assign");
     await expect(weekBatch).toBeVisible();
-    await weekBatch.getByLabel(/Batch category/).selectOption({ label: "Meeting" });
+    await chooseOrganization(weekBatch.getByLabel(/Batch category/), "Meeting");
     await weekBatch.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(weekBatch.getByRole("button", { name: "Reset to auto" })).toBeVisible();
 

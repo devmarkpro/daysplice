@@ -51,7 +51,6 @@ main.container {
 .navigation button,
 .primaryButton,
 .quickEdit,
-.addAssignment,
 .help summary {
   display: flex;
   align-items: center;
@@ -80,7 +79,6 @@ main.container {
 .navigation button,
 .toolButton,
 .quickEdit,
-.addAssignment,
 .help summary {
   border: none;
   border-radius: var(--ds-radius-block);
@@ -118,8 +116,7 @@ main.container {
 
 .navigation button:is([aria-pressed="true"], [aria-current="true"]),
 .navigation button:hover,
-.toolButton[aria-expanded="true"],
-.addAssignment { color: var(--ds-accent-apricot); }
+.toolButton[aria-expanded="true"] { color: var(--ds-accent-apricot); }
 
 .mastheadTools { margin-left: auto; gap: var(--ds-space-1); }
 .sourceTools { border-left: 1px solid var(--ds-divider-quiet); padding-left: var(--ds-space-4); }
@@ -127,7 +124,6 @@ main.container {
 .toolButton:disabled { opacity: 0.55; cursor: default; }
 .toolButton:enabled:hover,
 .quickEdit:hover,
-.addAssignment:hover,
 .help summary:hover { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); }
 
 .demoPill,
@@ -2023,19 +2019,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   font-weight: 500;
 }
 
-.filterSelect,
-.assignmentSelect {
-  min-height: var(--ds-select-compact-height);
-  padding: var(--ds-space-1) var(--ds-space-2);
-  border-radius: var(--ds-radius-block);
-  border: 1px solid var(--ds-edge-strong);
-  background: var(--ds-surface-slate);
-  color: var(--ds-text-primary);
-  font: inherit;
-  font-size: var(--ds-text-meta-size);
-  line-height: var(--ds-text-meta-line);
-}
-
 .filterSummary {
   display: inline-flex;
   align-items: center;
@@ -2056,6 +2039,8 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 
 .assignmentField {
+  min-width: 0;
+  flex: 1 1 var(--ds-picker-width);
   display: inline-flex;
   align-items: center;
   gap: var(--ds-space-2);
@@ -2772,14 +2757,13 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 
 .filterBar { background: var(--ds-surface-slate); padding: var(--ds-space-2) var(--ds-space-5) var(--ds-space-3); }
 .filterControlGroup { max-width: 100%; min-width: 0; }
-.filterSelect { max-width: min(var(--ds-picker-width), 100%); min-width: 0; text-overflow: ellipsis; border-color: var(--ds-divider-quiet); }
 .filterSummary { flex-wrap: wrap; }
 .timelineList { gap: var(--ds-space-1); }
 .rulerTick { padding-top: calc((var(--ds-row-size) - var(--ds-text-meta-line)) / 2); }
 .cardShell:has(.quickEdit) { display: flex; align-items: center; }
 .cardShell:has(.quickEdit) .cardTrigger { flex: 1; min-width: 0; }
 .quickEdit { flex: none; position: relative; z-index: 3; padding-inline: var(--ds-space-2); margin-right: var(--ds-space-1); }
-.quickEdit .icon, .addAssignment .icon { width: var(--ds-small-icon); height: var(--ds-small-icon); }
+.quickEdit .icon { width: var(--ds-small-icon); height: var(--ds-small-icon); }
 .cardTrigger, .gapCard { min-height: var(--ds-row-size); padding-block: var(--ds-space-1); }
 .cardTrigger:hover { background: var(--ds-bg-ink); }
 .cardShell:focus-within, .timelineRow:focus-visible { z-index: 3; }
@@ -2801,7 +2785,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .weekGrid { min-width: 100%; column-gap: var(--ds-space-1); padding-right: var(--ds-space-2); }
 .weekInspector { border: 1px solid var(--ds-accent-apricot); border-radius: var(--ds-radius-panel); }
 .weekInspector .assignmentField { min-width: 0; max-width: 100%; }
-.weekInspector .assignmentSelect { min-width: 0; max-width: 100%; }
 .weekInspector .cardActionRow { flex-wrap: wrap; }
 .weekInspector .nudgeRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--ds-nudge-min), 100%), 1fr)); }
 .weekInspector .nudgeLabel { grid-column: 1 / -1; }
@@ -2886,17 +2869,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .dialog .dateTimeGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dialog .durationBadge { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); border: 0; }
 .dialog .editorHeader { flex-wrap: wrap; }
-.assignmentHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.addAssignment { padding: var(--ds-space-1); gap: var(--ds-space-1); }
-.addAssignment:disabled { opacity: 0.5; }
-.inlineAssignment {
-  display: grid;
-  gap: var(--ds-space-2);
-  background: var(--ds-bg-ink);
-  padding: var(--ds-space-4);
-  border-radius: var(--ds-radius-block);
-}
-.inlineAssignment .textInput { background: var(--ds-surface-slate); }
 .appearance { display: grid; }
 .appearance fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .appearance legend { padding: 0; margin-bottom: var(--ds-space-2); font-weight: 600; }
@@ -2972,7 +2944,6 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .filterBar { padding-inline: var(--ds-space-3); gap: var(--ds-space-2); }
   .filterControlGroup { flex: 1; }
   .filterLabel { position: absolute; clip-path: inset(50%); }
-  .filterSelect { width: 100%; }
 }
 @media (max-width: 620px) {
   .sourceTools .toolButton { font-size: var(--ds-text-meta-size); }
@@ -2988,8 +2959,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     overflow: hidden;
   }
   .quickEdit { min-width: var(--ds-space-8); min-height: var(--ds-space-8); }
-  .cardShell[data-expanded="true"] .assignmentField,
-  .cardShell[data-expanded="true"] .assignmentSelect { min-width: 0; max-width: 100%; }
+  .cardShell[data-expanded="true"] .assignmentField { min-width: 0; max-width: 100%; }
   .rulerTick { font-size: var(--ds-text-compact-size); text-align: left; }
   .dateHeading { width: 100%; }
   .dateControls { display: contents; }
