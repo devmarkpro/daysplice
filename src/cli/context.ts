@@ -1,5 +1,6 @@
 import os from "node:os";
 import process from "node:process";
+import { createInterface } from "node:readline/promises";
 import type { ParsedOptionValue } from "./parser.ts";
 import { openUrlInBrowser, type BrowserLaunchResult } from "./browser.ts";
 import {
@@ -16,6 +17,7 @@ export interface CliIo {
   readonly platform: NodeJS.Platform;
   readonly homedir: string;
   readonly openBrowser: (url: string) => Promise<BrowserLaunchResult> | BrowserLaunchResult;
+  readonly confirm?: (prompt: string) => Promise<boolean>;
 }
 
 export class CliUsageError extends Error {
@@ -63,6 +65,19 @@ export function createDefaultCliIo(): CliIo {
     platform: process.platform,
     homedir: os.homedir(),
     openBrowser: (url: string) => openUrlInBrowser(url, process.platform, process.env),
+    confirm: async (prompt: string): Promise<boolean> => {
+      if (!process.stdin.isTTY || !process.stderr.isTTY) {
+        return false;
+      }
+      // Write interactive prompts to stderr so stdout stays strictly clean for --json output.
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      try {
+        const answer = (await rl.question(prompt)).trim().toLowerCase();
+        return answer === "y" || answer === "yes";
+      } finally {
+        rl.close();
+      }
+    },
   };
 }
 

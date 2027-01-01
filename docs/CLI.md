@@ -150,6 +150,19 @@ daysplice icons clear
 - **Online toggle:** When `icons.fetchOnline` is `false` (via Settings or `daysplice config set icons.fetchOnline false`), site refreshes skip without making outbound requests while local OS app icons still refresh offline.
 - **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
 
+### `daysplice ai doctor` and `daysplice ai setup`
+
+Inspect locally installed Bring-your-own AI CLIs (`claude`, `codex`, `agy`, `opencode`), verify non-interactive flags, optionally run a fixed synthetic connectivity ping (`--live`, zero activity data), and persist your selected provider to owner-only `0600` `config.json`:
+
+```sh
+daysplice ai doctor
+daysplice ai doctor --provider claude --live --json
+daysplice ai setup
+daysplice ai setup --provider claude --enable --yes --json
+```
+
+See [docs/AI.md](AI.md) for process isolation invariants, error classes, and file-only `executablePath` configuration in `config.json`.
+
 ### `daysplice mcp token create`
 
 Generates a 256-bit `dsp_mcp_...` token defaulting strictly to safe base read-only scopes (sensitive fields redacted, writes disabled unless explicitly granted via `--scopes`):

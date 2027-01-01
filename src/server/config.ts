@@ -5,12 +5,25 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  AI_DEFAULT_TIMEOUT_MS,
+  AI_MAX_TIMEOUT_MS,
+  AI_MIN_TIMEOUT_MS,
+  AI_PROVIDER_IDS,
+  DEFAULT_AI_PROVIDER_CATALOG_V1,
+  DEFAULT_AI_PROVIDER_SETTINGS_V1,
   DEFAULT_ICON_SETTINGS_V1,
+  aiEffortLevelV1Schema,
+  aiModelIdV1Schema,
+  aiProviderIdV1Schema,
   iconSourceV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   MCP_MAX_PROPOSAL_TTL_MS,
   MCP_MIN_PROPOSAL_TTL_MS,
   partialIconSettingsV1Schema,
+  type AiEffortLevelV1,
+  type AiModelIdV1,
+  type AiProviderIdV1,
+  type AiProviderSettingsV1,
   type IconSettingsV1,
   type IconSourceV1,
   type PartialIconSettingsV1,
@@ -49,13 +62,50 @@ const MAX_ROLLUP_CACHE_MAX_ENTRIES = 5_000;
 const DEFAULT_ROLLUP_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_ROLLUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+export const localAiProviderConfigFileSchema = z.strictObject({
+  executablePath: z
+    .string()
+    .min(1)
+    .max(1024)
+    .refine((value) => !value.includes("\0") && !/[\r\n]/.test(value), {
+      message: "Executable path must not contain NUL or newline characters.",
+    })
+    .optional(),
+  model: aiModelIdV1Schema.optional(),
+  effort: aiEffortLevelV1Schema.optional(),
+  allowedModels: z.array(aiModelIdV1Schema).max(32).optional(),
+});
+export type LocalAiProviderConfigFileData = z.infer<typeof localAiProviderConfigFileSchema>;
+
+export const localAiConfigFileSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  activeProvider: aiProviderIdV1Schema.nullable().optional(),
+  timeoutMs: z.number().int().min(AI_MIN_TIMEOUT_MS).max(AI_MAX_TIMEOUT_MS).optional(),
+  providers: z
+    .strictObject({
+      claude: localAiProviderConfigFileSchema.optional(),
+      codex: localAiProviderConfigFileSchema.optional(),
+      agy: localAiProviderConfigFileSchema.optional(),
+      opencode: localAiProviderConfigFileSchema.optional(),
+    })
+    .optional(),
+});
+export type LocalAiConfigFileData = z.infer<typeof localAiConfigFileSchema>;
+
 export const localConfigFileSchema = z.strictObject({
   reportingTimeZone: z.string().min(1).optional(),
   activityWatchUrl: z.string().min(1).optional(),
   activityWatchApiKey: z.string().optional(),
   mcpTokens: z.array(mcpTokenConfigEntrySchema).max(32).optional(),
   icons: partialIconSettingsV1Schema.optional(),
+  ai: localAiConfigFileSchema.optional(),
 });
+
+export interface AiServerConfig {
+  readonly settings: AiProviderSettingsV1;
+  readonly executablePaths: Readonly<Record<AiProviderIdV1, string | null>>;
+  readonly allowedModels: Readonly<Record<AiProviderIdV1, readonly string[]>>;
+}
 
 export interface ActivityWatchAdapterConfig {
   readonly bucketsPath: string;
@@ -89,6 +139,8 @@ export interface ServerConfig {
   readonly mcpProposalTtlMs: number;
   readonly icons: IconSettingsV1;
   readonly iconOverrides: PartialIconSettingsV1;
+  readonly ai: AiServerConfig;
+  readonly aiOverrides?: LocalAiConfigFileData;
   readonly activityWatch: ActivityWatchAdapterConfig;
   readonly rollup: RollupConfig;
   readonly appVersion: string;
@@ -98,10 +150,11 @@ export interface ServerConfig {
 
 export type PublicServerConfig = Omit<
   ServerConfig,
-  "activityWatchApiKey" | "uiBootstrapSecret" | "mcpTokens"
+  "activityWatchApiKey" | "uiBootstrapSecret" | "mcpTokens" | "ai" | "aiOverrides"
 > & {
   readonly hasActivityWatchApiKey: boolean;
   readonly mcpTokenCount: number;
+  readonly ai: AiProviderSettingsV1;
 };
 
 export interface ServerConfigOverrides {
@@ -117,6 +170,7 @@ export interface ServerConfigOverrides {
   readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
   readonly mcpProposalTtlMs?: number;
   readonly icons?: PartialIconSettingsV1;
+  readonly ai?: LocalAiConfigFileData;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly rollup?: Partial<RollupConfig>;
   readonly localConfigPath?: string;
@@ -420,6 +474,7 @@ export interface LocalConfigFileData {
   readonly activityWatchApiKey?: string;
   readonly mcpTokens?: readonly McpTokenConfigInput[];
   readonly icons?: PartialIconSettingsV1;
+  readonly ai?: LocalAiConfigFileData;
 }
 
 export const MAX_LOCAL_CONFIG_FILE_BYTES = 1_048_576;
@@ -524,7 +579,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
   const parsed = localConfigFileSchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new Error(
-      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens, icons).`,
+      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens, icons, ai).`,
     );
   }
 
@@ -534,6 +589,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
     activityWatchApiKey?: string;
     mcpTokens?: readonly McpTokenConfigInput[];
     icons?: PartialIconSettingsV1;
+    ai?: LocalAiConfigFileData;
   } = {};
   if (parsed.data.reportingTimeZone !== undefined) {
     result.reportingTimeZone = parsed.data.reportingTimeZone;
@@ -565,6 +621,9 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
     if (Object.keys(cleanIcons).length > 0) {
       result.icons = cleanIcons;
     }
+  }
+  if (parsed.data.ai !== undefined) {
+    result.ai = parsed.data.ai;
   }
   return result;
 }
@@ -882,17 +941,96 @@ function resolveMcpTokenConfigs(
   return normalizeMcpTokenConfigs(combined);
 }
 
+export function resolveAiServerConfig(
+  localConfigAi: LocalAiConfigFileData | undefined,
+  overrideAi?: LocalAiConfigFileData,
+): AiServerConfig {
+  const merged = {
+    enabled:
+      overrideAi?.enabled ?? localConfigAi?.enabled ?? DEFAULT_AI_PROVIDER_SETTINGS_V1.enabled,
+    activeProvider:
+      overrideAi?.activeProvider !== undefined
+        ? overrideAi.activeProvider
+        : localConfigAi?.activeProvider !== undefined
+          ? localConfigAi.activeProvider
+          : DEFAULT_AI_PROVIDER_SETTINGS_V1.activeProvider,
+    timeoutMs:
+      overrideAi?.timeoutMs ?? localConfigAi?.timeoutMs ?? AI_DEFAULT_TIMEOUT_MS,
+  };
+
+  const executablePaths = {} as Record<AiProviderIdV1, string | null>;
+  const allowedModels = {} as Record<AiProviderIdV1, readonly string[]>;
+  const providerPrefs = {} as Record<
+    AiProviderIdV1,
+    { readonly model: AiModelIdV1; readonly effort: AiEffortLevelV1 }
+  >;
+
+  for (const id of AI_PROVIDER_IDS) {
+    const catalog = DEFAULT_AI_PROVIDER_CATALOG_V1[id];
+    const fileEntry = localConfigAi?.providers?.[id];
+    const overrideEntry = overrideAi?.providers?.[id];
+
+    const rawPath = overrideEntry?.executablePath ?? fileEntry?.executablePath;
+    executablePaths[id] = rawPath !== undefined && rawPath.trim().length > 0 ? rawPath.trim() : null;
+
+    const extraModels = overrideEntry?.allowedModels ?? fileEntry?.allowedModels ?? [];
+    const dedupedModels: string[] = [];
+    for (const model of [...catalog.allowedModels, ...extraModels]) {
+      if (!dedupedModels.includes(model)) {
+        dedupedModels.push(model);
+      }
+    }
+    allowedModels[id] = dedupedModels;
+
+    const configuredModel = overrideEntry?.model ?? fileEntry?.model ?? "default";
+    const effectiveModel = dedupedModels.includes(configuredModel) ? configuredModel : "default";
+    const configuredEffort = overrideEntry?.effort ?? fileEntry?.effort ?? "default";
+    const effectiveEffort = catalog.allowedEfforts.includes(configuredEffort)
+      ? configuredEffort
+      : "default";
+
+    providerPrefs[id] = {
+      model: effectiveModel,
+      effort: effectiveEffort,
+    };
+  }
+
+  return {
+    settings: {
+      enabled: merged.enabled,
+      activeProvider: merged.activeProvider,
+      timeoutMs: merged.timeoutMs,
+      providers: providerPrefs,
+    },
+    executablePaths,
+    allowedModels,
+  };
+}
+
 export function toPublicServerConfig(config: ServerConfig): PublicServerConfig {
   const {
     activityWatchApiKey,
     uiBootstrapSecret: _uiBootstrapSecret,
     mcpTokens,
+    ai,
+    aiOverrides: _aiOverrides,
     ...rest
   } = config;
   return {
     ...rest,
     hasActivityWatchApiKey: activityWatchApiKey !== undefined,
     mcpTokenCount: mcpTokens.length,
+    ai: {
+      enabled: ai.settings.enabled,
+      activeProvider: ai.settings.activeProvider,
+      timeoutMs: ai.settings.timeoutMs,
+      providers: {
+        claude: { ...ai.settings.providers.claude },
+        codex: { ...ai.settings.providers.codex },
+        agy: { ...ai.settings.providers.agy },
+        opencode: { ...ai.settings.providers.opencode },
+      },
+    },
   };
 }
 
@@ -961,6 +1099,7 @@ export function resolveServerConfig(
   );
   const iconOverrides = resolvePinnedIconOverrides(overrides.icons, env);
   const icons = applyIconSettingsPrecedence(iconOverrides, localConfig.icons);
+  const ai = resolveAiServerConfig(localConfig.ai, overrides.ai);
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const rollup = resolveRollupConfig(overrides.rollup, env);
   const appVersion = overrides.appVersion ?? env["npm_package_version"] ?? PACKAGE_VERSION;
@@ -982,6 +1121,8 @@ export function resolveServerConfig(
     mcpProposalTtlMs,
     icons,
     iconOverrides,
+    ai,
+    ...(overrides.ai !== undefined ? { aiOverrides: overrides.ai } : {}),
     activityWatch,
     rollup,
     appVersion,

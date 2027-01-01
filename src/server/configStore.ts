@@ -476,6 +476,7 @@ function normalizeLocalConfigForWrite(candidate: LocalConfigFileData): LocalConf
     activityWatchApiKey?: string;
     mcpTokens?: NonNullable<LocalConfigFileData["mcpTokens"]>;
     icons?: NonNullable<LocalConfigFileData["icons"]>;
+    ai?: NonNullable<LocalConfigFileData["ai"]>;
   } = {};
 
   if (candidate.reportingTimeZone !== undefined) {
@@ -508,6 +509,9 @@ function normalizeLocalConfigForWrite(candidate: LocalConfigFileData): LocalConf
     if (Object.keys(cleanIcons).length > 0) {
       next.icons = cleanIcons;
     }
+  }
+  if (candidate.ai !== undefined) {
+    next.ai = candidate.ai;
   }
 
   localConfigFileSchema.parse(next);

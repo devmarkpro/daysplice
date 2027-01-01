@@ -322,6 +322,7 @@ export function runConfigShowCommand(
             mcpTokenCount: publicConfig.mcpTokenCount,
             mcpProposalTtlMs: publicConfig.mcpProposalTtlMs,
             icons: publicConfig.icons,
+            ai: publicConfig.ai,
             logger: publicConfig.logger,
           },
   };
@@ -357,6 +358,7 @@ export function runConfigShowCommand(
       `  MCP tokens:        ${String(payload.service.mcpTokenCount)}`,
       `  Proposal TTL:      ${String(payload.service.mcpProposalTtlMs)} ms`,
       `  Icons:             ${payload.service.icons.enabled ? "enabled" : "disabled"} (online fetch: ${payload.service.icons.fetchOnline ? "on" : "off"}, source: ${payload.service.icons.source})`,
+      `  Local AI CLI:      ${payload.service.ai.enabled ? "enabled" : "disabled"} (active: ${payload.service.ai.activeProvider ?? "none"}, timeout: ${String(payload.service.ai.timeoutMs)} ms)`,
     );
   }
 

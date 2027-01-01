@@ -9,6 +9,7 @@ import Fastify, {
   type FastifyRequest,
 } from "fastify";
 import {
+  AI_PROVIDERS_ENDPOINT_PATH,
   CONTRACT_VERSION,
   EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
@@ -42,6 +43,7 @@ import {
   createActivityWatchAdapter,
   type ActivityWatchAdapter,
 } from "./activitywatch/index.ts";
+import { createAiService, type AiService } from "./ai/index.ts";
 import {
   createMcpTokenManager,
   createUiSessionManager,
@@ -79,6 +81,7 @@ export interface CreateAppOptions {
   readonly mcpTokenManager?: McpTokenManager;
   readonly settingsStore?: RuntimeSettingsStore;
   readonly iconService?: IconService;
+  readonly aiService?: AiService;
   readonly embeddedClient?: EmbeddedClientStore;
 }
 
@@ -259,6 +262,16 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
   }
   if (pathname === SETTINGS_ENDPOINT_PATH) {
     return ["GET", "HEAD", "PATCH"];
+  }
+  if (pathname === AI_PROVIDERS_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "PATCH"];
+  }
+  if (pathname.startsWith(`${AI_PROVIDERS_ENDPOINT_PATH}/`)) {
+    const remainder = pathname.slice(AI_PROVIDERS_ENDPOINT_PATH.length + 1);
+    const segments = remainder.split("/");
+    if (segments.length === 2 && (segments[0]?.length ?? 0) > 0 && segments[1] === "test") {
+      return ["POST"];
+    }
   }
   if (pathname === ICON_CACHE_ENDPOINT_PATH) {
     return ["GET", "HEAD", "DELETE"];
@@ -560,6 +573,13 @@ export async function createApp(
             "*.updateWorkBlock",
             "*.firstFingerprint",
             "*.secondFingerprint",
+            "*.stderr",
+            "*.stderrForClassification",
+            "*.stdinText",
+            "*.promptText",
+            "*.executablePath",
+            "*.executablePaths",
+            "*.resolvedExecutablePath",
           ],
           censor: "[redacted]",
         },
@@ -658,6 +678,11 @@ export async function createApp(
     });
 
   const settingsStore = options.settingsStore ?? createFileSettingsStore(config);
+  const aiService = options.aiService ?? createAiService(config);
+
+  app.addHook("preClose", async () => {
+    aiService.shutdown();
+  });
   const testIconUpstream = resolveLoopbackTestIconUpstreamUrl(
     process.env["DAYSPLICE_ICON_TEST_UPSTREAM_URL"],
   );
@@ -709,6 +734,7 @@ export async function createApp(
   });
 
   app.addHook("onClose", async () => {
+    aiService.shutdown();
     rollupCache.clear();
     await repoLifecycle.close();
   });
@@ -809,6 +835,7 @@ export async function createApp(
       mcpTokens,
       settingsStore,
       iconService,
+      aiService,
       getSettingsServiceSummary,
       getRepositoryForRead: repoLifecycle.getForRead,
       getRepositoryForWrite: repoLifecycle.getForWrite,

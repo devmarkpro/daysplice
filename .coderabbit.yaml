@@ -60,6 +60,14 @@ reviews:
         - Skips lookup-pinned DNS or redirect SSRF IP checks (`isPrivateIpAddress`), follows unbounded redirects, omits the shared 5-second deadline or 64 KiB cap, or accepts raw SVG or payloads failing binary raster magic-byte validation (`detectAllowedRasterIconMime`).
         - Writes outside owner-only `<dataDir>/icon-cache/` (`0700`/`0600`), follows symlinks, skips strict LRU eviction (500 entries / 25 MiB), or caches URLs, window titles, or notes.
         - Spawns a shell (`shell: true`) during local OS app icon extraction.
+    - path: "src/server/ai/**"
+      instructions: |
+        This is the isolated Bring-your-own local AI CLI provider runtime (`claude`, `codex`, `agy`, `opencode`). ESLint restricts `node:child_process` strictly to `src/server/ai/process.ts`.
+        Flag code that:
+        - Spawns a shell (`shell: true`), fails to refuse Windows `.cmd`/`.bat`/`.ps1` shims, skips an isolated empty `0700` temp `cwd` cleaned up on exit, or fails to kill the entire process group on timeout or cancellation (`SIGTERM` → `SIGKILL`).
+        - Passes prompt or payload text in `argv` instead of `stdin`, forwards `DAYSPLICE_*` / `AW_*` / `ACTIVITYWATCH_*` env vars, omits the `1 MiB` stdout cap or `64 KiB` stderr ring buffer, or logs/returns raw CLI stderr verbatim.
+        - Skips `--help` required-flag verification (`unsupported-version`), ignores streaming or envelope tool-use events (`policy-violation`), skips strict Zod validation (`invalid-output`), or accepts browser-supplied `executablePath` or non-allowlisted models.
+        - Allows MCP Bearer tokens on `/api/v1/ai/*` routes or bypasses the serialized priority queue (`1` active, `3` queued, `"interactive"` ahead of `"background"`).
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

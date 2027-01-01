@@ -1,0 +1,8 @@
+{
+  "contractVersion": "1.0",
+  "code": "policy-violation",
+  "providerId": "codex",
+  "message": "OpenAI Codex attempted to invoke a tool during a read-only structured Daysplice run.",
+  "guidance": "Daysplice discarded the response. Check your CLI configuration and run `daysplice ai doctor --provider codex --live`.",
+  "retryable": false
+}

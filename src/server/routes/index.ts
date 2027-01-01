@@ -3,6 +3,7 @@ import {
   registerActivityWatchRoutes,
   type ActivityWatchRouteOptions,
 } from "./activityWatch.ts";
+import { registerAiRoutes, type AiRouteOptions } from "./ai.ts";
 import { registerEditRoutes, type EditRouteOptions } from "./edits.ts";
 import { registerHealthRoutes, type HealthRouteOptions } from "./health.ts";
 import { registerIconRoutes, type IconRouteOptions } from "./icons.ts";
@@ -14,6 +15,7 @@ import { registerTimelineRoutes, type TimelineRouteOptions } from "./timeline.ts
 
 export type ApiRouteOptions = HealthRouteOptions &
   ActivityWatchRouteOptions &
+  AiRouteOptions &
   TimelineRouteOptions &
   SessionRouteOptions &
   SettingsRouteOptions &
@@ -28,6 +30,7 @@ export function registerApiRoutes(
 ): void {
   registerHealthRoutes(app, options);
   registerActivityWatchRoutes(app, options);
+  registerAiRoutes(app, options);
   registerTimelineRoutes(app, options);
   registerSessionRoutes(app, options);
   registerSettingsRoutes(app, options);

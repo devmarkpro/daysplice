@@ -99,6 +99,16 @@ const SERVER_RESTRICTED_IMPORTS = {
       name: "node:https",
       message: "Direct node:https imports are forbidden in server modules; use the ActivityWatch adapter.",
     },
+    {
+      name: "child_process",
+      message:
+        "Subprocess execution in src/server is restricted to src/server/ai/process.ts (or src/server/icons/localApps.ts for macOS icon extraction).",
+    },
+    {
+      name: "node:child_process",
+      message:
+        "Subprocess execution in src/server is restricted to src/server/ai/process.ts (or src/server/icons/localApps.ts for macOS icon extraction).",
+    },
     ...SERVER_STORAGE_RESTRICTED_PATHS,
   ],
   patterns: [
@@ -504,8 +514,32 @@ export default tseslint.config(
           selector: "ImportExpression[source.value=/(?:\\.\\.\\/)+cli(?:$|\\/)/]",
           message: "Server modules cannot dynamically import src/cli.",
         },
+        {
+          selector: "ImportExpression[source.value=/^(?:node:)?child_process$/]",
+          message:
+            "Dynamic child_process imports are restricted to src/server/ai/process.ts.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='getBuiltinModule']",
+          message: "Dynamic built-in module loading is forbidden in server modules.",
+        },
       ],
       "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
+    },
+  },
+  // Allow node:child_process strictly inside the single hardened AI CLI subprocess runner and macOS local icon extractor
+  {
+    files: ["src/server/ai/process.ts", "src/server/icons/localApps.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: SERVER_RESTRICTED_IMPORTS.paths.filter(
+            (entry) => entry.name !== "node:child_process",
+          ),
+          patterns: SERVER_RESTRICTED_IMPORTS.patterns,
+        },
+      ],
     },
   },
   // Allow SQLite/ORM strictly inside the storage adapter boundary
@@ -589,9 +623,13 @@ export default tseslint.config(
         },
         {
           selector:
-            "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",
+            "ImportExpression[source.value=/^(?:react(?:$|\\/)|react-dom(?:$|\\/)|(?:node:)?child_process$|(?:\\.\\.\\/)+(?:(?:server\\/)?(?:service|main)(?:\\.[cm]?[jt]s)?$|client(?:$|\\/)))/]",
           message:
-            "Route modules cannot dynamically import service startup, process entrypoints, React, or client modules.",
+            "Route modules cannot dynamically import service startup, process entrypoints, child_process, React, or client modules.",
+        },
+        {
+          selector: "CallExpression[callee.property.name='getBuiltinModule']",
+          message: "Dynamic built-in module loading is forbidden in server route modules.",
         },
       ],
     },

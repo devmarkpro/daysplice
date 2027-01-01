@@ -1,6 +1,9 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ICON_SOURCES,
+  type AiDisplayProviderIdV1,
+  type AiProvidersResponseV1,
+  type AiProviderTestResponseV1,
   type IconCacheClearResponseV1,
   type IconCacheRefreshRequestV1,
   type IconCacheRefreshResponseV1,
@@ -8,10 +11,13 @@ import {
   type IconSettingsV1,
   type IconSourceV1,
   type PartialIconSettingsV1,
+  type PatchAiProviderSettingsRequestV1,
   type PatchSettingsRequestV1,
   type SettingsResponseV1,
+  type TestAiProviderRequestV1,
 } from "../../contracts/index.ts";
 import { formatDurationMs, formatIconCacheBytes } from "../../domain/index.ts";
+import { AiProvidersSection } from "../ai/AiProvidersSection.tsx";
 import {
   AppearanceContext,
   defaultAppearance,
@@ -39,6 +45,21 @@ export interface SettingsViewProps {
   >;
   readonly clearIconCache?: () => Promise<
     | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly loadAiProviders?: (signal?: AbortSignal) => Promise<AiProvidersResponseV1>;
+  readonly updateAiProviderSettings?: (
+    request: PatchAiProviderSettingsRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: AiProvidersResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly testAiProvider?: (
+    providerId: AiDisplayProviderIdV1,
+    request?: TestAiProviderRequestV1,
+    signal?: AbortSignal,
+  ) => Promise<
+    | { readonly ok: true; readonly response: AiProviderTestResponseV1 }
     | { readonly ok: false; readonly message: string }
   >;
   readonly onDirtyChange: (dirty: boolean) => void;
@@ -75,6 +96,9 @@ export function SettingsView({
   loadIconCacheStatus,
   refreshIconCache,
   clearIconCache,
+  loadAiProviders,
+  updateAiProviderSettings,
+  testAiProvider,
   onDirtyChange,
 }: SettingsViewProps) {
   const { preference, update: updateAppearance } = useContext(AppearanceContext);
@@ -97,6 +121,7 @@ export function SettingsView({
   const [cacheBusy, setCacheBusy] = useState<"refresh" | "clear" | null>(null);
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
   const [cacheError, setCacheError] = useState<string | null>(null);
+  const [aiDirty, setAiDirty] = useState(false);
   const cacheStatusSeqRef = useRef(0);
 
   useEffect(() => {
@@ -145,10 +170,11 @@ export function SettingsView({
 
   const savedIcons = loadState.status === "ready" ? loadState.data.settings.icons : null;
   const isDirty = savedIcons !== null && draftIcons !== null && !iconsEqual(savedIcons, draftIcons);
+  const anyDirty = isDirty || aiDirty;
 
   useEffect(() => {
-    onDirtyChange(isDirty);
-  }, [isDirty, onDirtyChange]);
+    onDirtyChange(anyDirty);
+  }, [anyDirty, onDirtyChange]);
 
   useEffect(() => {
     return () => {
@@ -788,38 +814,55 @@ export function SettingsView({
                 AI &amp; MCP
               </h2>
               <p className={styles.cardLead}>
-                Scoped local MCP access status and home for upcoming Bring-your-own AI settings.
+                Configure your local Bring-your-own AI CLI provider and inspect scoped local MCP
+                access status.
               </p>
             </div>
           </div>
 
-          {loadState.status === "ready" && (
-            <dl className={styles.definitionList}>
-              <div className={styles.definitionRow}>
-                <dt>Registered MCP tokens</dt>
-                <dd>
-                  <span>
-                    {String(loadState.data.service.mcpTokenCount)}{" "}
-                    {loadState.data.service.mcpTokenCount === 1 ? "token" : "tokens"}
-                  </span>
-                </dd>
-              </div>
-              <div className={styles.definitionRow}>
-                <dt>Agent proposal expiry</dt>
-                <dd>
-                  <span>{formatDurationMs(loadState.data.service.mcpProposalTtlMs)}</span>
-                </dd>
-              </div>
-            </dl>
-          )}
+          {loadAiProviders !== undefined &&
+            updateAiProviderSettings !== undefined &&
+            testAiProvider !== undefined && (
+              <AiProvidersSection
+                mode={mode}
+                loadAiProviders={loadAiProviders}
+                updateAiProviderSettings={updateAiProviderSettings}
+                testAiProvider={testAiProvider}
+                onDirtyChange={setAiDirty}
+              />
+            )}
 
-          <p className={styles.fieldHint}>
-            Provision scoped read-only MCP tokens from the terminal (secrets stay out of the browser
-            and <code className={styles.inlineCode}>config.json</code> stores SHA-256 hashes only):
-          </p>
-          <pre className={styles.commandBox}>
-            daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
-          </pre>
+          <div className={styles.cacheBox}>
+            <h3 className={styles.cacheHeading}>Scoped local MCP access</h3>
+            {loadState.status === "ready" && (
+              <dl className={styles.definitionList}>
+                <div className={styles.definitionRow}>
+                  <dt>Registered MCP tokens</dt>
+                  <dd>
+                    <span>
+                      {String(loadState.data.service.mcpTokenCount)}{" "}
+                      {loadState.data.service.mcpTokenCount === 1 ? "token" : "tokens"}
+                    </span>
+                  </dd>
+                </div>
+                <div className={styles.definitionRow}>
+                  <dt>Agent proposal expiry</dt>
+                  <dd>
+                    <span>{formatDurationMs(loadState.data.service.mcpProposalTtlMs)}</span>
+                  </dd>
+                </div>
+              </dl>
+            )}
+
+            <p className={styles.fieldHint}>
+              Provision scoped read-only MCP tokens from the terminal (secrets stay out of the
+              browser and <code className={styles.inlineCode}>config.json</code> stores SHA-256
+              hashes only):
+            </p>
+            <pre className={styles.commandBox}>
+              daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
+            </pre>
+          </div>
         </section>
       </div>
     </div>
