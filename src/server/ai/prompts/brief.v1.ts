@@ -3,7 +3,7 @@ import { aiBriefV1Schema, type AiBriefStyleV1 } from "../../../contracts/aiBrief
 import type { AiPacketV1 } from "../../../contracts/aiPolicy.ts";
 
 // Keep prompt schema portable. Runtime validation still enforces lengths, counts and handles.
-function portableSchema(value: unknown): unknown {
+export function portableSchema(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(portableSchema);
   if (!value || typeof value !== "object") return value;
   const result: Record<string, unknown> = {};

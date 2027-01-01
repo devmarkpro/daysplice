@@ -11,6 +11,12 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Name the sessions in a day
+
+In **Edited → Sessions**, choose **Title my day**. Preview the unnamed sessions, then request suggestions and edit the ones you want to keep.
+**Accept selected** saves the batch as one change. Use **Undo** to restore the previous labels.
+See [session titles](docs/AI.md#session-titles) for examples.
+
 ## Write a standup
 
 Open **Daily brief & standup** under the Edited total in Day. Check the [activity preview](docs/AI.md#preview-a-day), generate a brief and follow the citations back to the timeline.

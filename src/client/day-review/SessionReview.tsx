@@ -49,7 +49,11 @@ import type { SelectedIntervalRef, WeekScrollPosition } from "./WeekTimelineGrid
 import styles from "./DayReview.module.css";
 import css from "./SessionReview.module.css";
 
+import { TitleChoice, type TitleReviewState } from "../ai/TitlePanel.tsx";
+
 interface SharedProps {
+  titleReview?: TitleReviewState | undefined;
+  titleControl?: React.ReactNode;
   spans: readonly EditedTimelineSpanV1[];
   zone: string;
   filter: TimelineOrganizationFilter;
@@ -412,6 +416,7 @@ function Chapter({
   const displayStartIso = first?.span.start ?? chapterStartIso;
   const displayEndIso = last?.span.end ?? chapterEndIso;
   const startLabel = formatLocalTimeInTimeZone(displayStartIso, props.zone);
+  const suggested = props.titleReview?.result?.items.find((s) => !s.stale && (block ? s.workBlockId === block.id : s.start === displayStartIso));
   const endLabel = formatLocalTimeInTimeZone(displayEndIso, props.zone, {
     isRangeEnd: true,
     rangeEndIso: props.spans.at(-1)?.end ?? displayEndIso,
@@ -669,6 +674,7 @@ function Chapter({
         </span>
         <DayReviewIcon name={open ? "up" : "down"} />
       </button>
+      {suggested && props.titleReview && <TitleChoice key={suggested.id} item={suggested} time={startLabel} review={props.titleReview} inline />}
       {open && (active || hasBlock) && sessionPlan !== null && (
         <div className={css.sessionBatch}>
           <BatchAssignControls
@@ -818,6 +824,7 @@ export function DaySessions(
       <div className={css.heading}>
         <strong>{groups.filter((group) => group.totals.active > 0 || group.block !== undefined).length} work sessions</strong>
         <span>{spans.length} intervals</span>
+        {props.titleControl}
       </div>
       {repairableCorrections.length > 0 && props.handlers?.onRepairCorrections !== undefined && (
         <div className={css.repairBanner} role="status" data-testid="repair-corrections-banner">

@@ -27,6 +27,7 @@ export interface AiPacketInput {
   categories: Catalog;
   hiddenStrings: readonly string[];
   distractionStarts?: ReadonlySet<string>;
+  titleTargets?: ReadonlyMap<string, { end: string; activeMs: number; workBlockId: string | null }>;
   registrableDomain: (host: string) => string | null;
   byteLength: (serialized: string) => number;
 }
@@ -248,6 +249,11 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
       const active = group.members.map((m) => m.span).filter((s): s is Active => s.kind === "active" || s.kind === "manual-entry");
       const chapter = chapterFor(active, group.block, fields, filter, input.registrableDomain);
       if (chapter) {
+        if (input.titleTargets) {
+          const target = input.titleTargets.get(chapter.start);
+          if (!target || target.end !== chapter.end || target.activeMs !== chapter.ms ||
+              target.workBlockId !== (group.block?.id ?? null) || chapter.kind === "manual-entry") continue;
+        }
         chapter.distractions = active.filter((s) => input.distractionStarts?.has(s.start)).length;
         chapters.push(chapter);
       }

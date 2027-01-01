@@ -1,0 +1,20 @@
+{
+  "generate": {
+    "deviceId": "studio", "date": "2026-03-09",
+    "approval": { "previewId": "db7b7cab-6d6a-49fe-bc65-3518dab8610a", "packetHash": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3", "remember": false }
+  },
+  "output": { "suggestions": [{ "handle": "s1", "title": "Review design notes", "summary": "Worked on the draft for {f4}." }] },
+  "review": {
+    "deviceId": "studio", "date": "2026-03-09", "action": "approve",
+    "selected": [{ "id": "cb5696ef-cd11-498d-b28a-ae3b8e8dc89f", "title": "Review draft designs" }]
+  },
+  "result": {
+    "contractVersion": "1.0", "enabled": true, "changed": 0, "error": null,
+    "items": [{
+      "id": "cb5696ef-cd11-498d-b28a-ae3b8e8dc89f", "runId": "synthetic-run", "providerId": "claude", "kind": "session-title",
+      "deviceId": "studio", "date": "2026-03-09", "start": "2026-03-09T13:00:00.000Z", "end": "2026-03-09T14:00:00.000Z",
+      "workBlockId": null, "targetFingerprint": "e7650ff8b1f12c9bda91c1a97931be2782bbc76ae42fe4a89950aeac2bfa6784",
+      "status": "pending", "stale": false, "title": "Review design notes", "summary": "Worked on the draft for 1h."
+    }]
+  }
+}

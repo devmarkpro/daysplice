@@ -1,4 +1,6 @@
 import type { z } from "zod";
+import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH, titleGenerationSchema,
+  titleReviewSchema, titleResultsSchema, type TitleGeneration, type TitleResults, type TitleReview } from "../../contracts/aiTitles.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, briefResponseV1Schema, generateBriefV1Schema,
   type AiBriefScopeV1, type BriefResponseV1, type GenerateBriefV1 } from "../../contracts/aiBrief.ts";
 import {
@@ -204,6 +206,9 @@ export type RollupSummaryQuery = (
 
 export interface DayspliceClient {
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  readTitles(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
+  generateTitles(input: TitleGeneration, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
+  reviewTitles(input: TitleReview, csrf: string, signal?: AbortSignal): Promise<TitleResults>;
   readBrief(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<BriefResponseV1>;
   generateBrief(input: GenerateBriefV1, csrf: string, signal?: AbortSignal): Promise<BriefResponseV1>;
   putAiPolicy(input: PutAiDisclosurePolicyRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPolicyResponseV1>;
@@ -489,6 +494,13 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     }
   }
 
+  function titleRequest<T>(path: string, schema: z.ZodType<T>, input: T, csrf: string, signal?: AbortSignal) {
+    return requestAndParse({ method: "POST", path, parse: titleResultsSchema.parse,
+      body: validateInput(schema, input, "Check the title and chosen sessions."),
+      headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+      failurePrefix: "Session titles", unexpectedMessage: "Unexpected title suggestions response." });
+  }
+
   async function runEditMutation<TBody>(params: {
     readonly method: "POST" | "PATCH" | "DELETE";
     readonly path: string;
@@ -684,6 +696,9 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    readTitles: (input, csrf, signal) => titleRequest(AI_TITLES_PATH, aiBriefScopeV1Schema, input, csrf, signal),
+    generateTitles: (input, csrf, signal) => titleRequest(AI_TITLES_GENERATE_PATH, titleGenerationSchema, input, csrf, signal),
+    reviewTitles: (input, csrf, signal) => titleRequest(AI_TITLES_REVIEW_PATH, titleReviewSchema, input, csrf, signal),
     readBrief(input, csrf, signal) {
       return requestAndParse({ method: "POST", path: AI_BRIEF_PATH, parse: briefResponseV1Schema.parse,
         body: validateInput(aiBriefScopeV1Schema, input, "Choose a device and day."),

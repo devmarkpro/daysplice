@@ -1,5 +1,7 @@
 import { type RevisionSummaryV1, type AiRunLedgerRecordV1 } from "../../contracts/index.ts";
 import { createAiStorage } from "./aiStorage.ts";
+import { createTitleStorage } from "./titleStorage.ts";
+import type { TitleSuggestion } from "../../contracts/aiTitles.ts";
 import {
   compareLexicographically,
   createDefaultGlobalCategories,
@@ -320,7 +322,9 @@ export function createInMemoryTimelineRepository(
     },
   };
 
+  let titles = new Map<string, TitleSuggestion>();
   function runTransaction<T>(fn: () => T): T {
+    const savedTitles = new Map(titles);
     const savedRevision = currentRevision;
     const savedEntries = new Map(entries);
     const savedHidden = new Map(hiddenSpans);
@@ -344,23 +348,30 @@ export function createInMemoryTimelineRepository(
       rules = savedRules;
       revisions = savedRevisions;
       proposals = savedProposals;
+      titles = savedTitles;
       throw error;
     }
   }
 
   let aiPolicy: string | undefined;
   const runs = new Map<string, AiRunLedgerRecordV1>();
+  function insertRun(run: AiRunLedgerRecordV1) {
+    if (runs.has(run.id)) throw new Error("Duplicate AI run.");
+    runs.set(run.id, run);
+  }
   const briefs = new Map<string, string>();
   return {
+    ...createTitleStorage(backend, runTransaction, {
+      insertRun,
+      read: ({ deviceId, date }) => [...titles.values()].filter((r) => r.deviceId === deviceId && r.date === date),
+      write: (row) => { titles.set(row.id, row); },
+    }, now),
     ...createAiStorage({
       getBrief: ({ deviceId, rangeStart, rangeEnd }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd])),
       saveBrief({ deviceId, rangeStart, rangeEnd }, json) { briefs.set(JSON.stringify([deviceId, rangeStart, rangeEnd]), json); },
       read: () => aiPolicy,
       save(policy) { aiPolicy = JSON.stringify(policy); },
-      insert(run) {
-        if (runs.has(run.id)) throw new Error("Duplicate AI run.");
-        runs.set(run.id, run);
-      },
+      insert: insertRun,
       recent(limit) {
         const sorted = [...runs.values()].sort((a, b) => compareLexicographically(b.createdAt, a.createdAt) || compareLexicographically(b.id, a.id));
         return { totalCount: runs.size, rows: sorted.slice(0, limit).map((r) => JSON.stringify(r)) };
@@ -451,6 +462,8 @@ export function createInMemoryTimelineRepository(
                   actorKind,
                   actorTokenId,
                   actorTokenLabel,
+                  sourceSuggestionId,
+                  sourceProvider,
                   proposalId,
                   approvedAt,
                 }) => ({
@@ -462,6 +475,7 @@ export function createInMemoryTimelineRepository(
                   ...(actorKind !== undefined ? { actorKind } : { actorKind: "ui" as const }),
                   ...(actorTokenId !== undefined ? { actorTokenId } : {}),
                   ...(actorTokenLabel !== undefined ? { actorTokenLabel } : {}),
+                  ...(sourceSuggestionId ? { sourceSuggestionId, sourceProvider } : {}),
                   ...(proposalId !== undefined ? { proposalId } : {}),
                   ...(approvedAt !== undefined ? { approvedAt } : {}),
                 }),

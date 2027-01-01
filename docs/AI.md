@@ -47,6 +47,21 @@ The receipt expires after ten minutes and belongs to one UI session, provider, m
 Refresh a changed or expired preview before using it again.
 The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-runs.v1.json` under `fixtures/contracts/`.
 
+## Session titles
+
+Choose **Day → Edited → Sessions → Title my day**. Select **Preview sessions** to see what your CLI would receive and **Suggest titles** to run it.
+The preview skips manual entries, labeled blocks, private activity and work you already dismissed or have waiting for review.
+You can leave window titles off. The model can use apps, sites and your assignments to suggest a name.
+
+Accept, edit or dismiss a title beside its session. To keep several, check them in the list and choose **Accept selected**.
+Daysplice skips sessions that changed. A new block inherits its project and category. An existing block keeps its note and assignments.
+Use **Undo** once to revert the batch. Revision history shows which provider suggested it.
+See the example on [desktop](images/ai-titles.webp) and [phone](images/ai-titles-mobile.webp).
+
+The UI posts to `/api/v1/ai/titles`, `/api/v1/ai/titles/generate` and `/api/v1/ai/titles/review`.
+Migration 008 stores suggestions separately from agent proposals. Summaries stay in private artifact storage, outside Work Block notes, exports and MCP.
+See `fixtures/contracts/ai-titles.v1.json` for the preview receipt, structured output, review and result.
+
 ## Daily brief and standup
 
 In Day, choose **Edited** and open **Daily brief & standup** under the Edited total.

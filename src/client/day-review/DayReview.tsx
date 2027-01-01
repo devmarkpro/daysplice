@@ -56,6 +56,7 @@ import {
 import reportStyles from "../reports/ReportsWorkspace.module.css";
 import { AgentApprovalsPanel } from "./AgentApprovalsPanel.tsx";
 import { BriefPanel } from "../ai/BriefPanel.tsx";
+import { TitlePanel, useTitleReview } from "../ai/TitlePanel.tsx";
 import approvalsStyles from "./AgentApprovalsPanel.module.css";
 import styles from "./DayReview.module.css";
 import { DaySummarySidebar } from "./DaySummarySidebar.tsx";
@@ -253,6 +254,8 @@ export function DayReview({
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
   const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [titlesOpen, setTitlesOpen] = useState(false);
+  const titlesTrigger = useRef<HTMLButtonElement>(null);
   const briefTrigger = useRef<HTMLButtonElement>(null);
   const approvalHeadingRef = useRef<HTMLHeadingElement>(null);
   const queueTriggerRef = useRef<HTMLButtonElement>(null);
@@ -518,6 +521,7 @@ export function DayReview({
     setInitialScale({visit,grouped:preferOverview(readyTimeline[review.viewBasis].spans,review.rangeView === "week")});
   }
   const overview = readyTimeline !== null && (scale[review.rangeView] ?? initialScale?.grouped ?? false);
+  const showTitles = titlesOpen && review.rangeView === "day" && review.viewBasis === "edited";
   const inspectRequested = useRef(false);
   function changeScale(grouped: boolean) {
     if (review.rangeView === "day") dayScrollYRef.current = null;
@@ -601,6 +605,8 @@ export function DayReview({
     });
   });
   const isEditBusy = review.isMutating || review.isRefreshing || reportEdit.loading;
+  const titleReview = useTitleReview(review.aiData, readyTimeline?.device.deviceId, review.selectedDate,
+    readyTimeline?.revision, showTitles, isEditBusy);
 
   function handleOpenIntervalFromReport(
     interval: ReportSourceIntervalV1,
@@ -1780,6 +1786,11 @@ export function DayReview({
       review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans;
 
     const groupedProps = {
+      ...(review.rangeView === "day" && review.viewBasis === "edited" ? {
+        titleReview: showTitles ? titleReview : undefined,
+        titleControl: <button type="button" ref={titlesTrigger} className={styles.secondaryButton} aria-controls="title-review"
+          aria-expanded={showTitles} onClick={() => { setHideSummary(false); setBriefOpen(false); setTitlesOpen(!titlesOpen); }}>Title my day</button>,
+      } : {}),
       spans: activeSpans,
       zone: readyTimeline.reportingTimeZone,
       filter: review.organizationFilter,
@@ -2633,6 +2644,11 @@ export function DayReview({
           {!isFullWidthView && (
             <div ref={railRef} className={styles.rail}>
               <div ref={setInspectorHost} className={styles.inspectorHost} />
+              {showTitles && readyTimeline && <TitlePanel review={titleReview} zone={readyTimeline.reportingTimeZone}
+                settings={() => switchRangeView("settings")} close={() => {
+                  setTitlesOpen(false);
+                  requestAnimationFrame(() => titlesTrigger.current?.focus());
+                }} />}
               {briefOpen && canShowBrief && readyTimeline && review.selectedDate && <BriefPanel
                 key={visit} timeline={readyTimeline} api={review.aiData} demo={review.mode === "demo"}
                 deviceId={readyTimeline.device.deviceId} date={review.selectedDate} onCitation={landOnBriefSession}
@@ -2640,7 +2656,7 @@ export function DayReview({
                 onClose={() => { setBriefOpen(false); requestAnimationFrame(() => briefTrigger.current?.focus()); }} />}
               <DaySummarySidebar
                 briefControl={canShowBrief && <button type="button" ref={briefTrigger} className={styles.secondaryButton}
-                  aria-expanded={briefOpen} onClick={() => setBriefOpen(!briefOpen)}>
+                  aria-expanded={briefOpen} onClick={() => { setTitlesOpen(false); setBriefOpen(!briefOpen); }}>
                   <DayReviewIcon name="notebook" />{briefOpen ? "Close daily brief" : "Daily brief & standup"}
                 </button>}
                 mode={review.mode}

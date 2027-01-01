@@ -30,7 +30,8 @@ export function briefRun(source: PacketProjection, metadata: Pick<AiRunLedgerRec
   "id" | "providerVersion" | "effort" | "status" | "errorCode" | "outputHash" | "latencyMs" | "createdAt">): AiRunLedgerRecordV1 {
   const { providerId, model, packetHash, manifest } = source.preview;
   if (!providerId || !model) throw new AiPolicyConflict("packet-changed");
-  return { feature: "daily-brief", providerId, model, packetHash, promptVersion: "brief.v1",
+  const feature = source.preview.packet.feature;
+  return { feature, providerId, model, packetHash, promptVersion: feature === "session-titles" ? "titles.v1" : "brief.v1",
     packetBytes: manifest.utf8Bytes, approxTokens: manifest.approxTokens, policyRevision: manifest.policyRevision,
     disclosedFields: manifest.disclosedFields, ...metadata };
 }

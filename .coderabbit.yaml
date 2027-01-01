@@ -79,6 +79,11 @@ reviews:
         Verify each measurement against the approved facts and each citation against included handles.
         Reject unvalidated output, allow at most one repair and preserve cancellation through queued runs.
         Keep local citation anchors, captured identifiers and artifacts out of prompts and run metadata.
+    - path: "{src/domain/aiTitles,src/shared/titles,src/server/routes/aiTitles,src/server/storage/titleStorage}.ts"
+      instructions: |
+        Verify that each title targets complete, current and unlabeled evidence on the selected device.
+        Check stale targets, atomic batch Undo, provider provenance and preservation of notes and field overrides.
+        Keep summaries private and proposals separate from authorized timeline changes.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.
