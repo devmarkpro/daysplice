@@ -1,0 +1,216 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  min-width: 0;
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin-bottom: var(--ds-space-3);
+  background: var(--ds-surface-slate);
+  box-shadow: var(--ds-shadow-panel, 0 8px 20px rgba(0, 0, 0, 0.14));
+  border-color: var(--ds-accent-apricot);
+}
+
+.summaryRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ds-space-1) var(--ds-space-3);
+  min-width: 0;
+}
+
+.summaryTitle {
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.summaryMeta {
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.controlsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  color: var(--ds-text-secondary);
+}
+
+.select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-meta-size);
+  font-family: inherit;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--ds-accent-apricot);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.applyButton,
+.secondaryButton {
+  min-height: 34px;
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  font-size: var(--ds-text-meta-size);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.applyButton {
+  border: 1px solid var(--ds-accent-apricot);
+  background: var(--ds-accent-apricot);
+  color: var(--ds-accent-ink);
+  box-shadow: var(--ds-shadow-control);
+}
+
+.applyButton:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.secondaryButton {
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--ds-soft-accent);
+}
+
+.applyButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.applyButton:focus-visible,
+.secondaryButton:focus-visible {
+  outline: 2px solid var(--ds-accent-apricot);
+  outline-offset: 2px;
+}
+
+.scopeList,
+.entryList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin: 0;
+  padding: var(--ds-space-2) 0 0;
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-primary);
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkboxLabel input {
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: var(--ds-accent-apricot);
+}
+
+.checkboxMeta {
+  color: var(--ds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.note,
+.warning {
+  margin: 0;
+  font-size: var(--ds-text-meta-size);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--ds-text-secondary);
+}
+
+.warning {
+  color: var(--ds-danger-ink, #c93b2b);
+  font-weight: 500;
+}
+
+.readOnlyBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-block);
+  border: 1px solid var(--ds-divider-quiet);
+  background: var(--ds-bg-ink);
+  font-size: var(--ds-text-meta-size);
+  color: var(--ds-text-secondary);
+  min-width: 0;
+}
+
+@media (max-width: 320px) {
+  .panel {
+    padding: var(--ds-space-2);
+  }
+
+  .field {
+    flex-basis: 100%;
+  }
+
+  .applyButton,
+  .secondaryButton {
+    white-space: normal;
+  }
+}

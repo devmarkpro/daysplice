@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
 import {
   assertValidHalfOpenInterval,
+  BATCH_ASSIGN_MAX_ENTRY_UPDATES,
+  BATCH_ASSIGN_MAX_RANGES,
   checkMergeCompatibility,
   materializeAssignmentRules,
   parseIsoInstantMs,
@@ -24,6 +26,7 @@ import {
   StorageNotFoundError,
   StorageNothingToUndoError,
   StorageRevisionConflictError,
+  type BatchAssignCommand,
   type CorrectCapturedSpanCommand,
   type CreateCategoryCommand,
   type CreateEntryCommand,
@@ -1182,6 +1185,204 @@ export function executeDeleteSpanFieldOverride(
     beforeFieldOverrides: [existing],
     afterFieldOverrides: [],
     affectedEntryIds: [],
+    affectedHiddenSpanIds: [],
+  });
+}
+
+function areFieldOverridesEqual(left: SpanFieldOverride, right: SpanFieldOverride): boolean {
+  return (
+    left.id === right.id &&
+    left.deviceId === right.deviceId &&
+    left.start === right.start &&
+    left.end === right.end &&
+    left.projectOverridden === right.projectOverridden &&
+    left.projectId === right.projectId &&
+    left.categoryOverridden === right.categoryOverridden &&
+    left.categoryId === right.categoryId &&
+    left.createdAt === right.createdAt &&
+    left.updatedAt === right.updatedAt &&
+    left.sourceAnchors.length === right.sourceAnchors.length &&
+    left.sourceAnchors.every((anchor, idx) => {
+      const other = right.sourceAnchors[idx];
+      return (
+        other !== undefined &&
+        anchor.bucketId === other.bucketId &&
+        anchor.eventId === other.eventId &&
+        anchor.originalStart === other.originalStart &&
+        anchor.originalEnd === other.originalEnd
+      );
+    })
+  );
+}
+
+/**
+ * Atomically applies multiple captured-span field override ranges and optional saved-entry
+ * project/category updates for one device in a single undoable revision.
+ */
+export function executeBatchAssign(
+  backend: MutationBackend,
+  command: BatchAssignCommand,
+  nowIso: string,
+): RepositoryMutationResult {
+  const currentRevision = checkExpectedRevision(backend, command.expectedRevision);
+  const entryUpdates = command.entryUpdates ?? [];
+  if (command.ranges.length === 0 && entryUpdates.length === 0) {
+    throw new RangeError("Batch assignment requires at least one range or entry update.");
+  }
+  if (command.ranges.length > BATCH_ASSIGN_MAX_RANGES) {
+    throw new RangeError(
+      `Batch assignment supports at most ${String(BATCH_ASSIGN_MAX_RANGES)} ranges per request.`,
+    );
+  }
+  if (entryUpdates.length > BATCH_ASSIGN_MAX_ENTRY_UPDATES) {
+    throw new RangeError(
+      `Batch assignment supports at most ${String(BATCH_ASSIGN_MAX_ENTRY_UPDATES)} entry updates per request.`,
+    );
+  }
+
+  // Validate all range bounds, project/category references, and entry targets before writing.
+  const normalizedRanges = command.ranges.map((item) => {
+    const { start: startIso, end: endIso } = normalizeHalfOpenPair(item.start, item.end);
+    if (item.project === undefined && item.category === undefined) {
+      throw new RangeError("At least one field action (project or category) must be provided.");
+    }
+    if (item.project?.mode === "manual") {
+      assertValidProjectRef(backend, item.project.value);
+    }
+    if (item.category?.mode === "manual") {
+      assertValidCategoryRef(backend, item.category.value);
+    }
+    return {
+      startIso,
+      endIso,
+      project: item.project,
+      category: item.category,
+      sourceAnchors: normalizeSourceAnchors(item.sourceAnchors),
+    };
+  });
+
+  const seenEntryIds = new Set<string>();
+  const resolvedEntryUpdates: {
+    readonly existing: SavedTimelineEntry;
+    readonly updated: SavedTimelineEntry;
+  }[] = [];
+
+  for (const item of entryUpdates) {
+    if (seenEntryIds.has(item.entryId)) {
+      throw new RangeError(`Duplicate entryId "${item.entryId}" in batch assignment.`);
+    }
+    seenEntryIds.add(item.entryId);
+    if (item.projectId === undefined && item.categoryId === undefined) {
+      throw new RangeError("At least one field (projectId or categoryId) must be specified.");
+    }
+    const existing = backend.getEntryById(item.entryId);
+    if (existing === undefined || existing.deviceId !== command.deviceId) {
+      throw new StorageNotFoundError(
+        `Saved entry "${item.entryId}" was not found on device "${command.deviceId}".`,
+      );
+    }
+    if (item.projectId !== undefined) {
+      assertValidProjectRef(backend, item.projectId);
+    }
+    if (item.categoryId !== undefined) {
+      assertValidCategoryRef(backend, item.categoryId);
+    }
+    const nextProjectId =
+      item.projectId !== undefined ? item.projectId : (existing.projectId ?? null);
+    const nextCategoryId =
+      item.categoryId !== undefined ? item.categoryId : (existing.categoryId ?? null);
+    if (
+      nextProjectId !== (existing.projectId ?? null) ||
+      nextCategoryId !== (existing.categoryId ?? null)
+    ) {
+      resolvedEntryUpdates.push({
+        existing,
+        updated: {
+          ...existing,
+          projectId: nextProjectId,
+          categoryId: nextCategoryId,
+          updatedAt: nowIso,
+        },
+      });
+    }
+  }
+
+  // Plan all range overrides sequentially in memory against a rolling map so exact before/after
+  // snapshots capture every net deletion, trim, split, and upsert cleanly for single-step Undo.
+  const initialOverrides = backend.listFieldOverridesForDevice(command.deviceId);
+  const initialById = new Map(initialOverrides.map((item) => [item.id, item]));
+  const workingById = new Map(initialById);
+  let lastResultOverride: SpanFieldOverride | null = null;
+
+  for (const range of normalizedRanges) {
+    const plan = planSpanFieldOverrideMutation({
+      deviceId: command.deviceId,
+      startIso: range.startIso,
+      endIso: range.endIso,
+      ...(range.project !== undefined ? { project: range.project } : {}),
+      ...(range.category !== undefined ? { category: range.category } : {}),
+      sourceAnchors: range.sourceAnchors,
+      existingDeviceOverrides: [...workingById.values()],
+      nowIso,
+      createId: () => `ovr-${randomUUID()}`,
+    });
+    for (const removed of plan.removed) {
+      workingById.delete(removed.id);
+    }
+    for (const upserted of plan.upserted) {
+      workingById.set(upserted.id, upserted);
+    }
+    if (plan.resultOverride !== null) {
+      lastResultOverride = plan.resultOverride;
+    }
+  }
+
+  const beforeFieldOverrides: SpanFieldOverride[] = [];
+  const afterFieldOverrides: SpanFieldOverride[] = [];
+
+  for (const [id, initial] of initialById.entries()) {
+    const final = workingById.get(id);
+    if (final === undefined) {
+      beforeFieldOverrides.push(initial);
+      backend.deleteFieldOverrideById(id);
+    } else if (!areFieldOverridesEqual(initial, final)) {
+      beforeFieldOverrides.push(initial);
+      afterFieldOverrides.push(final);
+      backend.upsertFieldOverride(final);
+    }
+  }
+  for (const [id, final] of workingById.entries()) {
+    if (!initialById.has(id)) {
+      afterFieldOverrides.push(final);
+      backend.upsertFieldOverride(final);
+    }
+  }
+
+  const beforeEntries: SavedTimelineEntry[] = [];
+  const afterEntries: SavedTimelineEntry[] = [];
+  const affectedEntryIds: string[] = [];
+  for (const { existing, updated } of resolvedEntryUpdates) {
+    beforeEntries.push(existing);
+    afterEntries.push(updated);
+    affectedEntryIds.push(updated.id);
+    backend.upsertEntry(updated);
+  }
+
+  return commitRevision(backend, {
+    currentRevision,
+    operation: "batch-assign",
+    deviceId: command.deviceId,
+    createdAt: nowIso,
+    entry: afterEntries[0] ?? null,
+    hiddenSpan: null,
+    fieldOverride: lastResultOverride,
+    beforeEntries,
+    afterEntries,
+    beforeHiddenSpans: [],
+    afterHiddenSpans: [],
+    beforeFieldOverrides,
+    afterFieldOverrides,
+    affectedEntryIds,
     affectedHiddenSpanIds: [],
   });
 }

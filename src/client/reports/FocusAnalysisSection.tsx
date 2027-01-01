@@ -394,7 +394,7 @@ export function FocusAnalysisSection({
               );
             })}
 
-            <p className={styles.metaText}>One-millisecond watcher gaps can link adjacent captures, but never count as active time. A bare browser label of up to one second next to its site does not count as a separate task unless assigned.</p>
+            <p className={styles.metaText}>One-millisecond watcher gaps can link adjacent captures, but never count as active time. A bare browser label of up to one second next to its site does not count as a separate task.</p>
             <div className={styles.fieldGroup}>
               <label className={styles.fieldLabel} htmlFor={basisId}>
                 Context grouping

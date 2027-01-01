@@ -12,6 +12,7 @@ import {
   type SpanFieldOverride,
 } from "../../domain/index.ts";
 import {
+  executeBatchAssign,
   executeCorrectCapturedSpan,
   executeCreateCategory,
   executeCreateEntry,
@@ -450,6 +451,8 @@ export function createInMemoryTimelineRepository(
       runTransaction(() =>
         executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
       ),
+    batchAssign: (command) =>
+      runTransaction(() => executeBatchAssign(backend, command, now().toISOString())),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>

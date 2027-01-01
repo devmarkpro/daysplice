@@ -181,6 +181,7 @@ export function reviewWeek(
     date: bin.localDate,
     slot: bin.slotIndex,
     range: bin.rangeLabel,
+    ranges: bin.ranges,
     capacity: bin.binDurationMs,
     repeated: bin.dstRepeated,
     skipped: bin.dstSkipped,

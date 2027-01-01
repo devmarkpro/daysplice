@@ -107,14 +107,18 @@ Choose the initial scale once so an edit or refresh cannot switch views under th
   A leading glance stays with the following work.
   Start another session at the next capture after 45 minutes, never split a single capture just to fit the limit.
   Idle, substantive missing time, hidden spans and saved entries stay separate.
-- The strip follows the leading tool or category of each group. Expand a group for the underlying activity, 16 items at a time.
-  **Edit** targets a member, never a session envelope.
+- The strip follows the leading tool or category of each group. Expand a group for session-level Project and Category batch assignment and the underlying activity, 16 items at a time.
+  Consecutive sub-second captures (`>= 3` items under a second each) collapse visually into one expandable quick-switches row without dropping or hiding raw evidence.
+  **Assign session** writes atomic Edited field overrides across the session's active runs (preserving mixed fields via **Keep mixed** or **Only unassigned**, plus **Reset to auto**).
+  Individual **Edit** still targets a single member, never a session envelope.
   **Inspect** opens **Intervals** with that member selected for evidence, movement and resizing.
 - Week uses a table of 30-minute clock slots. The fill represents active time in the slot, not the number of events.
   The leading tool or category gives the slot its color.
   The overview marks repeated and skipped slots, and **Intervals** separates repeated times in chronological order.
+  Opening a 30-minute slot exposes **Assign this half hour** (active runs clipped to the slot's bounds, including both occurrences of a DST repeated slot, leaving idle/unknown spans untouched and keeping saved entries that extend beyond the slot opt-in).
   Choose **Show 24 hours** to include the time outside the active range.
-- Project and category changes alone use assignment overrides. A different label, note or timing still creates a correction.
+- **Intervals** supports checkbox and Shift-click multi-select in **Edited** view with a sticky batch assignment bar; idle, unknown, and hidden intervals stay untouched, and **Observed** stays strictly read-only.
+- Project and category changes alone use assignment overrides (single or atomic batch). A different label, note or timing still creates a correction.
   Saving a reverted capture makes no change.
   Exact interval details keep fractional seconds. A positive duration below a second reads as **<1s**.
 
@@ -126,7 +130,7 @@ With more than ten legend entries, the first five stay visible and **Other** exp
 
 A reported one-millisecond Unknown boundary can link captures for analysis unless an incomplete read covers it.
 It never counts as active time.
-A bare browser interval of up to a second beside its own site is excluded from switch and focus calculations when it has no project or category.
+A bare browser interval of up to a second beside its own site is excluded from switch and focus calculations based on observed evidence alone, regardless of project or category assignment.
 Its original browser attribution stays in the totals.
 Category focus scores use only classified time, and the summaries distinguish scored duration from total activity.
 With no eligible time the score is unavailable, not zero or perfect.

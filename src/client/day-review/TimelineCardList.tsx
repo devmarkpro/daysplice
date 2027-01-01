@@ -14,6 +14,8 @@ import {
 import type {
   ActiveTimelineSpanV1,
   AnchorSourceStatusV1,
+  BatchAssignEntryUpdateRequestV1,
+  BatchAssignRangeRequestV1,
   CategoryV1,
   EditedTimelineSpanV1,
   FieldOverrideActionV1,
@@ -41,10 +43,13 @@ import {
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
   matchesOrganizationFilter,
+  planRangeSelection,
+  reviewLabel,
   type TimelineGestureKind,
   type TimelineGesturePreview,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
+import { BatchAssignControls } from "./BatchAssignControls.tsx";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationColorStyle } from "./organizationColors.ts";
@@ -116,6 +121,11 @@ export interface TimelineCardEditHandlers {
     readonly project?: FieldOverrideActionV1;
     readonly category?: FieldOverrideActionV1;
     readonly sourceAnchors: readonly SourceAnchorV1[];
+  }) => void;
+  readonly onBatchAssign: (params: {
+    readonly ranges: readonly BatchAssignRangeRequestV1[];
+    readonly entryUpdates?: readonly BatchAssignEntryUpdateRequestV1[];
+    readonly successMessage?: string;
   }) => void;
   readonly onCommitGesture: (
     target: TimelineGestureTarget,
@@ -346,6 +356,7 @@ function TimelineRowFrame({
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
+  batchSelect,
   children,
 }: {
   readonly startTime: string;
@@ -354,10 +365,23 @@ function TimelineRowFrame({
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
+  readonly batchSelect?: {
+    readonly checked: boolean;
+    readonly label: string;
+    readonly disabled: boolean;
+    readonly onToggle: (shiftKey: boolean) => void;
+  };
   readonly children: ReactNode;
 }) {
+  const shiftModifierRef = useRef(false);
+
   return (
-    <li className={styles.timelineRow} tabIndex={-1}>
+    <li
+      className={styles.timelineRow}
+      data-selectable={batchSelect !== undefined}
+      data-batch-selected={batchSelect?.checked === true}
+      tabIndex={-1}
+    >
       {destinationMarker !== null && activeGesture !== null && (
         <DestinationSlotMarker
           position={destinationMarker}
@@ -371,6 +395,39 @@ function TimelineRowFrame({
         {startTime.split(".")[0]}
       </span>
       {children}
+      {batchSelect !== undefined && (
+        <span className={styles.rowSelectCell}>
+          <input
+            type="checkbox"
+            className={styles.rowSelectCheckbox}
+            checked={batchSelect.checked}
+            disabled={batchSelect.disabled}
+            aria-label={batchSelect.label}
+            title="Select interval for batch assignment (Shift-click for range)"
+            onMouseDown={(event) => {
+              shiftModifierRef.current = event.shiftKey;
+            }}
+            onClickCapture={(event) => {
+              if (event.shiftKey) {
+                shiftModifierRef.current = true;
+              }
+            }}
+            onKeyDownCapture={(event) => {
+              if (event.key === " ") {
+                shiftModifierRef.current = event.shiftKey;
+              }
+            }}
+            onChange={(event) => {
+              const nativeShift =
+                "shiftKey" in event.nativeEvent &&
+                Boolean((event.nativeEvent as MouseEvent).shiftKey);
+              const shiftKey = nativeShift || shiftModifierRef.current;
+              shiftModifierRef.current = false;
+              batchSelect.onToggle(shiftKey);
+            }}
+          />
+        </span>
+      )}
     </li>
   );
 }
@@ -750,7 +807,9 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
   isFilterMatch,
   isExpanded,
   isSelected,
+  isBatchSelected,
   onToggle,
+  onBatchSelectToggle,
   editHandlers,
   gesture,
   isConflictTarget,
@@ -769,7 +828,9 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
   readonly isFilterMatch: boolean;
   readonly isExpanded: boolean;
   readonly isSelected: boolean;
+  readonly isBatchSelected: boolean;
   readonly onToggle: () => void;
+  readonly onBatchSelectToggle?: ((shiftKey: boolean) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly isConflictTarget: boolean;
@@ -816,6 +877,16 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
       reportingTimeZone={reportingTimeZone}
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
+      {...(editHandlers !== undefined && onBatchSelectToggle !== undefined
+        ? {
+            batchSelect: {
+              checked: isBatchSelected,
+              disabled: editHandlers.isMutating,
+              label: `Select ${span.label} ${startTime} – ${endTime}`,
+              onToggle: onBatchSelectToggle,
+            },
+          }
+        : {})}
     >
       <div
         className={styles.cardShell}
@@ -995,6 +1066,8 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
   baseLocalDate,
   rangeEndIso,
   isSelected,
+  isBatchSelected,
+  onBatchSelectToggle,
   editHandlers,
   gesture,
   destinationMarker,
@@ -1004,6 +1077,8 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
   readonly isSelected: boolean;
+  readonly isBatchSelected: boolean;
+  readonly onBatchSelectToggle?: ((shiftKey: boolean) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -1031,6 +1106,16 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
       reportingTimeZone={reportingTimeZone}
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
+      {...(editHandlers !== undefined && onBatchSelectToggle !== undefined
+        ? {
+            batchSelect: {
+              checked: isBatchSelected,
+              disabled: editHandlers.isMutating,
+              label: `Select ${reasonLabel} ${startTime} – ${endTime}`,
+              onToggle: onBatchSelectToggle,
+            },
+          }
+        : {})}
     >
       <div
         className={styles.gapCard}
@@ -1105,7 +1190,9 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
   isFilterMatch,
   isExpanded,
   isSelected,
+  isBatchSelected,
   onToggle,
+  onBatchSelectToggle,
   editHandlers,
   gesture,
   destinationMarker,
@@ -1123,7 +1210,9 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
   readonly isFilterMatch: boolean;
   readonly isExpanded: boolean;
   readonly isSelected: boolean;
+  readonly isBatchSelected: boolean;
   readonly onToggle: () => void;
+  readonly onBatchSelectToggle?: ((shiftKey: boolean) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -1181,6 +1270,16 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
       reportingTimeZone={reportingTimeZone}
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
+      {...(editHandlers !== undefined && onBatchSelectToggle !== undefined
+        ? {
+            batchSelect: {
+              checked: isBatchSelected,
+              disabled: editHandlers.isMutating,
+              label: `Select ${primaryLabel} ${startTime} – ${endTime}`,
+              onToggle: onBatchSelectToggle,
+            },
+          }
+        : {})}
     >
       <div
         className={styles.cardShell}
@@ -1358,6 +1457,8 @@ const IdleSpanRow = memo(function IdleSpanRow({
   baseLocalDate,
   rangeEndIso,
   isSelected,
+  isBatchSelected,
+  onBatchSelectToggle,
   editHandlers,
   gesture,
   destinationMarker,
@@ -1367,6 +1468,8 @@ const IdleSpanRow = memo(function IdleSpanRow({
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
   readonly isSelected: boolean;
+  readonly isBatchSelected: boolean;
+  readonly onBatchSelectToggle?: ((shiftKey: boolean) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -1383,6 +1486,16 @@ const IdleSpanRow = memo(function IdleSpanRow({
       reportingTimeZone={reportingTimeZone}
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
+      {...(editHandlers !== undefined && onBatchSelectToggle !== undefined
+        ? {
+            batchSelect: {
+              checked: isBatchSelected,
+              disabled: editHandlers.isMutating,
+              label: `Select Idle ${startTime} – ${endTime}`,
+              onToggle: onBatchSelectToggle,
+            },
+          }
+        : {})}
     >
       <div
         className={styles.gapCard}
@@ -1438,7 +1551,9 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
   rangeEndIso,
   isExpanded,
   isSelected,
+  isBatchSelected,
   onToggle,
+  onBatchSelectToggle,
   editHandlers,
   gesture,
   destinationMarker,
@@ -1449,7 +1564,9 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
   readonly rangeEndIso: string;
   readonly isExpanded: boolean;
   readonly isSelected: boolean;
+  readonly isBatchSelected: boolean;
   readonly onToggle: () => void;
+  readonly onBatchSelectToggle?: ((shiftKey: boolean) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   readonly gesture: GestureController;
   readonly destinationMarker: "top" | "bottom" | null;
@@ -1458,6 +1575,15 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
   const { startTime, endTime } = useSpanTimes(span, reportingTimeZone, rangeEndIso);
   const durationLabel = formatDurationMs(span.durationMs);
   const continuation = formatContinuationText(span.continuesBefore, span.continuesAfter);
+  const unknownBatchSelect =
+    editHandlers !== undefined && onBatchSelectToggle !== undefined
+      ? {
+          checked: isBatchSelected,
+          disabled: editHandlers.isMutating,
+          label: `Select Unknown ${startTime} – ${endTime}`,
+          onToggle: onBatchSelectToggle,
+        }
+      : undefined;
 
   if (span.reason === "missing-window-data" || span.sources.length === 0) {
     return (
@@ -1468,6 +1594,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
         reportingTimeZone={reportingTimeZone}
         baseLocalDate={baseLocalDate}
         rangeEndIso={rangeEndIso}
+        {...(unknownBatchSelect !== undefined ? { batchSelect: unknownBatchSelect } : {})}
       >
         <div
           className={styles.gapCard}
@@ -1529,6 +1656,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
       reportingTimeZone={reportingTimeZone}
       baseLocalDate={baseLocalDate}
       rangeEndIso={rangeEndIso}
+      {...(unknownBatchSelect !== undefined ? { batchSelect: unknownBatchSelect } : {})}
     >
       <div
         className={styles.cardShell}
@@ -1644,6 +1772,7 @@ function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
       onRestoreSpan: (...args) => latest.current?.onRestoreSpan(...args),
       onUpdateEntryOrganization: (...args) => latest.current?.onUpdateEntryOrganization(...args),
       onSetSpanFieldOverride: (...args) => latest.current?.onSetSpanFieldOverride(...args),
+      onBatchAssign: (...args) => latest.current?.onBatchAssign(...args),
       onCommitGesture: (...args) => latest.current?.onCommitGesture(...args),
     };
   }, [isMutating, savedEntries]);
@@ -1672,6 +1801,12 @@ export function TimelineCardList({
 }: TimelineCardListProps) {
   const editHandlers = useRowActions(handlers);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectedBatchKeys, setSelectedBatchKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const batchAnchorIndexRef = useRef<number | null>(null);
+  const spansRef = useRef(spans);
+  useLayoutEffect(() => {
+    spansRef.current = spans;
+  }, [spans]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
@@ -1763,23 +1898,79 @@ export function TimelineCardList({
   }
 
   const select = useTimelineCallback(onSelectInterval);
-  const rows = useMemo(() => spans.map((span) => {
-    const spanKey = getSpanKey(span);
-    function onToggle() {
-      select({
-        localDate: baseLocalDate,
-        selectionKey: getTimelineSpanSelectionKey(span),
-        continuationGroupId: getTimelineSpanContinuationGroupId(span),
-      });
-      setExpandedKeys((current) => {
-        const next = new Set(current);
-        if (next.has(spanKey)) next.delete(spanKey);
-        else next.add(spanKey);
-        return next;
-      });
-    }
-    return { span, spanKey, onToggle };
-  }), [spans, baseLocalDate, select]);
+  const rows = useMemo(
+    () =>
+      spans.map((span, index) => {
+        const spanKey = getSpanKey(span);
+        function onToggle() {
+          select({
+            localDate: baseLocalDate,
+            selectionKey: getTimelineSpanSelectionKey(span),
+            continuationGroupId: getTimelineSpanContinuationGroupId(span),
+          });
+          setExpandedKeys((current) => {
+            const next = new Set(current);
+            if (next.has(spanKey)) next.delete(spanKey);
+            else next.add(spanKey);
+            return next;
+          });
+        }
+        function onToggleBatchSelect(shiftKey: boolean) {
+          const anchor = batchAnchorIndexRef.current;
+          batchAnchorIndexRef.current = index;
+          setSelectedBatchKeys((current) => {
+            const next = new Set(current);
+            if (shiftKey && anchor !== null && anchor >= 0 && anchor < spansRef.current.length) {
+              const lo = Math.min(anchor, index);
+              const hi = Math.max(anchor, index);
+              const adding = !current.has(spanKey);
+              for (let i = lo; i <= hi; i += 1) {
+                const target = spansRef.current[i];
+                if (target !== undefined) {
+                  const key = getSpanKey(target);
+                  if (adding) next.add(key);
+                  else next.delete(key);
+                }
+              }
+            } else if (next.has(spanKey)) {
+              next.delete(spanKey);
+            } else {
+              next.add(spanKey);
+            }
+            return next;
+          });
+        }
+        return { span, spanKey, onToggle, onToggleBatchSelect };
+      }),
+    [spans, baseLocalDate, select],
+  );
+
+  const selectedBatchSpans = useMemo(
+    () =>
+      editHandlers === undefined || selectedBatchKeys.size === 0
+        ? []
+        : spans.filter((span) => selectedBatchKeys.has(getSpanKey(span))),
+    [editHandlers, selectedBatchKeys, spans],
+  );
+
+  const batchSelectionPlan = useMemo(
+    () =>
+      selectedBatchSpans.length > 0
+        ? planRangeSelection({ spans: selectedBatchSpans, contextSpans: spans })
+        : null,
+    [selectedBatchSpans, spans],
+  );
+
+  const includedBatchEntryIds = useMemo(
+    () => new Set((batchSelectionPlan?.entries ?? []).map((entry) => entry.entryId)),
+    [batchSelectionPlan],
+  );
+
+  const firstSelectedSpan = selectedBatchSpans[0];
+  const batchScopeLabel =
+    selectedBatchSpans.length === 1 && firstSelectedSpan !== undefined
+      ? `1 selected interval (${reviewLabel(firstSelectedSpan)})`
+      : `${String(selectedBatchSpans.length)} selected intervals`;
 
   return (
     <div
@@ -1792,10 +1983,31 @@ export function TimelineCardList({
         gesture.handleViewportScroll();
       }}
     >
+      {editHandlers !== undefined && batchSelectionPlan !== null && (
+        <BatchAssignControls
+          heading="Batch assign selected intervals"
+          scopeLabel={batchScopeLabel}
+          variant="sticky"
+          plan={batchSelectionPlan}
+          contextSpans={spans}
+          projects={projects}
+          categories={categories}
+          isMutating={editHandlers.isMutating}
+          includedEntryIds={includedBatchEntryIds}
+          selectedRowCount={selectedBatchSpans.length}
+          testId="intervals-batch-assign-bar"
+          onApply={(submission) => editHandlers.onBatchAssign(submission)}
+          onClearSelection={() => {
+            setSelectedBatchKeys(new Set());
+            batchAnchorIndexRef.current = null;
+          }}
+        />
+      )}
       <ul className={styles.timelineList} data-filtered={isFiltered}>
-        {rows.map(({ span, spanKey, onToggle }, index) => {
+        {rows.map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
           const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
+          const isBatchSelected = editHandlers !== undefined && selectedBatchKeys.has(spanKey);
           const destinationMarker = getMarkerForIndex(index);
           const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
 
@@ -1816,7 +2028,9 @@ export function TimelineCardList({
                 isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
+                isBatchSelected={isBatchSelected}
                 onToggle={onToggle}
+                onBatchSelectToggle={onToggleBatchSelect}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 isConflictTarget={conflictingEntryIds.has(span.entryId)}
@@ -1834,6 +2048,8 @@ export function TimelineCardList({
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
                 isSelected={isSelected}
+                isBatchSelected={isBatchSelected}
+                onBatchSelectToggle={onToggleBatchSelect}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1858,7 +2074,9 @@ export function TimelineCardList({
                 isFilterMatch={isFilterMatch}
                 isExpanded={isExpanded}
                 isSelected={isSelected}
+                isBatchSelected={isBatchSelected}
                 onToggle={onToggle}
+                onBatchSelectToggle={onToggleBatchSelect}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1875,6 +2093,8 @@ export function TimelineCardList({
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
                 isSelected={isSelected}
+                isBatchSelected={isBatchSelected}
+                onBatchSelectToggle={onToggleBatchSelect}
                 editHandlers={editHandlers}
                 gesture={gesture}
                 destinationMarker={destinationMarker}
@@ -1891,7 +2111,9 @@ export function TimelineCardList({
               rangeEndIso={rangeEndIso}
               isExpanded={isExpanded}
               isSelected={isSelected}
+              isBatchSelected={isBatchSelected}
               onToggle={onToggle}
+              onBatchSelectToggle={onToggleBatchSelect}
               editHandlers={editHandlers}
               gesture={gesture}
               destinationMarker={destinationMarker}

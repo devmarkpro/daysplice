@@ -183,6 +183,7 @@ export interface PartitionedTimeBin<TInterval extends PartitionableInterval> {
   readonly dayIndex: number;
   readonly slotIndex: number;
   readonly rangeLabel: string;
+  readonly ranges: readonly { readonly startMs: number; readonly endMs: number }[];
   readonly binDurationMs: number;
   readonly dstSkipped: boolean;
   readonly dstRepeated: boolean;
@@ -209,6 +210,7 @@ interface MutableBinAccum<TInterval extends PartitionableInterval> {
   activeMs: number;
   idleMs: number;
   unknownMs: number;
+  readonly ranges: { startMs: number; endMs: number }[];
   readonly intervalOverlapMap: Map<string, { readonly item: TInterval; overlapMs: number }>;
 }
 
@@ -280,6 +282,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
       activeMs: 0,
       idleMs: 0,
       unknownMs: 0,
+      ranges: [],
       intervalOverlapMap: new Map(),
     }));
 
@@ -314,6 +317,12 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
       }
 
       acc.binDurationMs += clippedEndMs - clippedStartMs;
+      const lastRange = acc.ranges[acc.ranges.length - 1];
+      if (lastRange !== undefined && lastRange.endMs === clippedStartMs) {
+        lastRange.endMs = clippedEndMs;
+      } else {
+        acc.ranges.push({ startMs: clippedStartMs, endMs: clippedEndMs });
+      }
 
       for (const item of dayIntervals) {
         const overlap = Math.min(item.endMs, clippedEndMs) - Math.max(item.startMs, clippedStartMs);
@@ -368,6 +377,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
         dayIndex,
         slotIndex,
         rangeLabel: slot.rangeLabel,
+        ranges: acc.ranges,
         binDurationMs: acc.binDurationMs,
         dstSkipped,
         dstRepeated,

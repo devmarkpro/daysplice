@@ -30,16 +30,13 @@ function watcherSeams(input: ContinuityInput) {
   return seams;
 }
 
-function isUnassignedApp(item: ReportSourceInterval) {
-  return (
-    item.kind === "active" &&
-    item.attributionKind === "app" &&
-    item.categoryId === null &&
-    item.projectId === null
-  );
+function isBareAppCapture(item: ReportSourceInterval) {
+  return item.kind === "active" && item.attributionKind === "app";
 }
 
 // Test the whole bare-app stretch, not the individual slices of an overnight capture.
+// Ignore project/category assignments so bulk-assigning a session never turns 1ms browser
+// flickers next to their own site into artificial Focus context switches.
 function browserFallbacks(
   sorted: readonly ReportSourceInterval[],
   linked: (a: ReportSourceInterval, b: ReportSourceInterval) => boolean,
@@ -47,7 +44,7 @@ function browserFallbacks(
   const fallback = new Set<string>();
   for (let i = 0; i < sorted.length; i++) {
     const head = sorted[i];
-    if (!head || !isUnassignedApp(head)) continue;
+    if (!head || !isBareAppCapture(head)) continue;
     const first = i;
     const prior = sorted[first - 1];
     let tail = head;
@@ -57,7 +54,7 @@ function browserFallbacks(
       next &&
       linked(tail, next) &&
       next.attributionKey === head.attributionKey &&
-      isUnassignedApp(next)
+      isBareAppCapture(next)
     ) {
       durationMs += next.durationMs;
       tail = next;
