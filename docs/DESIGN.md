@@ -463,6 +463,7 @@ In the Range → Category → Tool Sankey flow (#21), `ReportSankeySection` adds
 
 [**Graph**](images/report-graph.webp) ([phone](images/report-graph-phone.webp)) answers "How do your tools connect?" for the same range, device, basis and filters as the rest of Reports.
 Apps and sites are circles that grow with active time, so a node's area follows its duration.
+The minimum size only applies after that scale, so it keeps short tools visible without inflating the others.
 A line means at least one direct switch between two tools, and it gets thicker with more switches.
 Idle, unknown, hidden or manual time between two captures breaks the link, using the same continuity rules as day ribbons and Focus.
 A one-millisecond watcher seam keeps it, and a sub-second browser capture beside its own site drops out of the sequence.
@@ -478,6 +479,7 @@ The graph counts a switch that lands exactly on midnight once for the whole rang
 - **Selection.**
   Select a tool, a line, a group or a table row to open the inspector and highlight its neighbors.
   The category and project rows in a tool's inspector select those nodes, so they are reachable without the canvas.
+  The inspector shows the three largest of each and a **Show all** button for the rest.
   A project or category on a hidden layer asks you to turn the layer on before it offers a local graph.
   The local graph keeps the tools one, two or three steps away, and **Show whole graph** returns to the full view.
   Supporting intervals sit below the graph with **Edit** and **Open in Day view**, and **Back to report** restores the selection, local graph and limits.
@@ -488,7 +490,7 @@ The graph counts a switch that lands exactly on midnight once for the whole rang
 - **Limits.**
   The graph starts with the 50 tools with most time and never draws more than 400.
   **Minimum switches per line** and **Only linked tools** thin a dense week, and a status line says how many tools, how much time and how many lines the limits hide.
-  The tables, inspector and insights keep describing the whole range.
+  The tables, inspector and insights keep describing the whole range, and the selected tool, project or category stays in the graph.
 - **Camera.**
   Drag to pan, use the zoom buttons or keyboard, and pinch or hold Ctrl or ⌘ with the scroll wheel to zoom.
   A plain scroll keeps moving the page so a long report never traps the pointer.

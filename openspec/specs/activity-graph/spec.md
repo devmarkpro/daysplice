@@ -1,8 +1,10 @@
+# activity-graph Specification
+
 ## Purpose
 
 The activity graph shows how apps and sites connect through direct switches in a report range, so a person can find the tools they move between, the groups they work in and the tools they use on their own.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Graph section built from the report snapshot
 Reports SHALL offer a Graph section that draws apps and sites as nodes sized by active time and joins two tools that had at least one direct switch.
@@ -111,7 +113,7 @@ The graph SHALL let a person limit visible tools and weak links and SHALL state 
 
 #### Scenario: Limit a dense week
 - **WHEN** a week has 120 tools and the person keeps the default of 50 tools and raises the minimum to three switches
-- **THEN** the graph shows the 50 tools with the most time and links with at least three switches, states the hidden tool count, hidden time and hidden link count, and keeps a selected tool visible
+- **THEN** the graph shows the 50 tools with the most time and links with at least three switches, states the hidden tool count, hidden time and hidden link count, and keeps a selected tool, project or category visible
 
 #### Scenario: Hide tools without a visible link
 - **WHEN** a person hides tools without a visible link after raising the minimum switch count
@@ -122,7 +124,7 @@ Every graph task SHALL work from the keyboard without dragging or hovering, and 
 
 #### Scenario: Keyboard only
 - **WHEN** a person uses only the keyboard
-- **THEN** they can search for a tool, select tools and pairs from the tables, open the local graph, zoom, fit the view and open supporting intervals
+- **THEN** they can search for a tool, select tools and pairs from the tables, reach every project and category of a selected tool, open the local graph, zoom, fit the view and open supporting intervals
 
 #### Scenario: Scroll past the graph
 - **WHEN** a person scrolls over the graph without a modifier key
