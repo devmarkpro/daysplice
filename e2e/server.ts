@@ -17,6 +17,7 @@ export interface StartBuiltServerOptions {
   readonly dataDir?: string;
   readonly iconUpstreamUrl?: string;
   readonly disableLocalAppIcons?: boolean;
+  readonly pathEnv?: string;
 }
 
 export function startBuiltLoopbackServer(
@@ -60,6 +61,7 @@ export function startBuiltLoopbackServer(
   env["DAYSPLICE_ICON_DISABLE_LOCAL_APPS"] = options.disableLocalAppIcons === false ? "0" : "1";
   env["DAYSPLICE_SERVE_CLIENT"] = "true";
   env["DAYSPLICE_DATA_DIR"] = resolvedDataDir;
+  env["PATH"] = options.pathEnv ?? "";
   if (options.activityWatchApiKey !== undefined) {
     env["DAYSPLICE_AW_API_KEY"] = options.activityWatchApiKey;
   }

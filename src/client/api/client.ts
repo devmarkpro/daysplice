@@ -1,8 +1,11 @@
 import type { z } from "zod";
 import {
+  AI_PROVIDERS_ENDPOINT_PATH,
+  aiProviderIdV1Schema,
   apiErrorResponseV1Schema,
   approveAgentProposalRequestV1Schema,
   batchAssignRequestV1Schema,
+  buildAiProviderTestEndpointPath,
   convertWorkBlockToEntryRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
@@ -42,6 +45,8 @@ import {
   iconCacheRefreshRequestV1Schema,
   mergeEntriesRequestV1Schema,
   mergeWorkBlocksRequestV1Schema,
+  parseAiProvidersResponseV1,
+  parseAiProviderTestResponseV1,
   parseApproveAgentProposalResponseV1,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
@@ -62,6 +67,7 @@ import {
   parseTimelineResponseV1,
   parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
+  patchAiProviderSettingsRequestV1Schema,
   patchSettingsRequestV1Schema,
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
@@ -77,6 +83,7 @@ import {
   setSpanFieldOverrideRequestV1Schema,
   splitEntryRequestV1Schema,
   splitWorkBlockRequestV1Schema,
+  testAiProviderRequestV1Schema,
   TIMELINE_ENDPOINT_PATH,
   timelineQueryV1Schema,
   undoRevisionRequestV1Schema,
@@ -84,6 +91,9 @@ import {
   updateManualEntryRequestV1Schema,
   updateProjectRequestV1Schema,
   updateWorkBlockRequestV1Schema,
+  type AiDisplayProviderIdV1,
+  type AiProvidersResponseV1,
+  type AiProviderTestResponseV1,
   type ApiErrorCodeV1,
   type ApproveAgentProposalRequestV1,
   type ApproveAgentProposalResponseV1,
@@ -112,6 +122,7 @@ import {
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
+  type PatchAiProviderSettingsRequestV1,
   type PatchSettingsRequestV1,
   type PreviewRulesRequestV1,
   type RejectAgentProposalRequestV1,
@@ -129,6 +140,7 @@ import {
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type SplitWorkBlockRequestV1,
+  type TestAiProviderRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiAgentProposalsResponseV1,
@@ -209,6 +221,18 @@ export interface DayspliceClient {
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<IconCacheClearResponseV1>;
+  getAiProviders(signal?: AbortSignal): Promise<AiProvidersResponseV1>;
+  updateAiProviderSettings(
+    request: PatchAiProviderSettingsRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<AiProvidersResponseV1>;
+  testAiProvider(
+    providerId: AiDisplayProviderIdV1,
+    request: TestAiProviderRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<AiProviderTestResponseV1>;
   getEditedTimeline(
     query: TimelineQueryV1,
     signal?: AbortSignal,
@@ -642,6 +666,73 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         failurePrefix: "Icon cache clear failed",
         unexpectedMessage:
           "The local Daysplice service returned an unexpected icon cache clear response.",
+      });
+    },
+
+    getAiProviders(signal?: AbortSignal): Promise<AiProvidersResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: AI_PROVIDERS_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseAiProvidersResponseV1,
+        failurePrefix: "AI providers inspection failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected AI providers response.",
+      });
+    },
+
+    async updateAiProviderSettings(
+      request: PatchAiProviderSettingsRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<AiProvidersResponseV1> {
+      const validated = validateInput(
+        patchAiProviderSettingsRequestV1Schema,
+        request,
+        "Invalid AI provider settings payload.",
+      );
+      return requestAndParse({
+        method: "PATCH",
+        path: AI_PROVIDERS_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseAiProvidersResponseV1,
+        failurePrefix: "AI provider settings update failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected AI providers response.",
+      });
+    },
+
+    async testAiProvider(
+      providerId: AiDisplayProviderIdV1,
+      request: TestAiProviderRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<AiProviderTestResponseV1> {
+      const parsedId = aiProviderIdV1Schema.safeParse(providerId);
+      if (!parsedId.success) {
+        throw new DayspliceApiError(
+          "Unknown AI provider id for live test connection.",
+          400,
+          "invalid-request",
+        );
+      }
+      const validated = validateInput(
+        testAiProviderRequestV1Schema,
+        request,
+        "Invalid AI provider test payload.",
+      );
+      return requestAndParse({
+        method: "POST",
+        path: buildAiProviderTestEndpointPath(parsedId.data),
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseAiProviderTestResponseV1,
+        failurePrefix: "AI provider test connection failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected AI provider test response.",
       });
     },
 

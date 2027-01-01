@@ -19,10 +19,11 @@ describe("shared Daybreak controls", () => {
   });
 
   const switches = styles.filter(({ css }) => /\.modeSwitch\b/.test(css));
-  it("keeps the review, horizon, report and settings switches in the shared set", () => {
+  it("keeps the review, horizon, report, settings, and AI switches in the shared set", () => {
     expect(switches.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "day-review/DayReview.module.css", "horizons/HorizonRollupFoundation.module.css",
       "reports/ReportsWorkspace.module.css", "settings/SettingsView.module.css",
+      "ai/AiProvidersSection.module.css",
     ]));
   });
   it.each(switches)("composes the same segmented control in $name", ({ css }) => {

@@ -2,7 +2,7 @@
 
 **Shape your time.** Daysplice is a local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
 
-[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
+[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Bring-your-own AI](docs/AI.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
 ## Workspace links
 

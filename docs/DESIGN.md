@@ -253,6 +253,10 @@ Multi-tool Day Sessions (with two or more secondary apps or sites), Quick Switch
 Expanded session and Week Overview subitems (`MemberRow`), Find Time agenda rows, Review Queue items, Reports supporting interval tables, Treemap child rows, and Insights tool legends consistently pair `<ToolIcon size="compact" />` (`18px`) with any existing color-coded indicator dot or bar.
 Non-active rows consistently use distinct semantic glyphs across Day Sessions, Day Intervals, Find Time, and Review Queue: a steaming coffee cup (`idle`) for Idle, a question circle (`unknown`) for Unknown, eye-off (`hidden`) for Hidden, and pencil (`manual`) for Manual entries, while the Dark theme toggle uses a dedicated crescent `moon` glyph.
 
+### Settings: Bring-your-own AI CLI providers
+
+In **Settings → AI & MCP** (`src/client/ai/AiProvidersSection.tsx`), local AI provider configuration uses the shared Daybreak `SegmentedControl` for the off-by-default master switch, responsive auto-fit provider cards with single-line non-wrapping status pills (`Ready`, `Not installed`, `Unsupported flags`, `Demo provider`), explicitly labeled allowlisted **Model** and **Effort** `<select>` controls, an in-flight guarded **Test connection** button (`aria-busy`, fixed synthetic ping with zero activity data), inline `role="alert"` error cards pairing error codes with actionable next-step guidance and retry controls, and a single atomic `role="status"` live announcement. In `/demo`, the panel displays a labeled **Demo provider** with zero `/api/*` requests.
+
 **Edited** and **Observed** each show the selected day's active time and its own coverage breakdown.
 Never add them together.
 A manual entry replaces covered time in Edited only.

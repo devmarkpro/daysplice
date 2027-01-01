@@ -1,14 +1,19 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import {
+  AI_PROVIDER_IDS,
+  AI_RUN_QUEUE_MAX_QUEUED,
   batchAssignRequestV1Schema,
   CONTRACT_VERSION,
   convertWorkBlockToEntryRequestV1Schema,
   createWorkBlockRequestV1Schema,
+  DEFAULT_AI_PROVIDER_SETTINGS_V1,
   DEFAULT_ICON_SETTINGS_V1,
   deleteWorkBlockRequestV1Schema,
   iconCacheRefreshRequestV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   mergeWorkBlocksRequestV1Schema,
+  parseAiProvidersResponseV1,
+  parseAiProviderTestResponseV1,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
@@ -20,10 +25,12 @@ import {
   parseReportSummaryResponseV1,
   parseRollupSummaryResponseV1,
   parseSettingsResponseV1,
+  patchAiProviderSettingsRequestV1Schema,
   patchSettingsRequestV1Schema,
   repairCorrectionsToWorkBlocksRequestV1Schema,
   rollupSummaryHttpQueryV1Schema,
   splitWorkBlockRequestV1Schema,
+  testAiProviderRequestV1Schema,
   updateWorkBlockRequestV1Schema,
   parseRevisionsResponseV1,
   parseRulesPreviewResponseV1,
@@ -33,6 +40,10 @@ import {
   parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
+  type AiDisplayProviderIdV1,
+  type AiProviderSettingsV1,
+  type AiProvidersResponseV1,
+  type AiProviderTestResponseV1,
   type AppSettingsV1,
   type BatchAssignRequestV1,
   type ConvertWorkBlockToEntryRequestV1,
@@ -58,6 +69,7 @@ import {
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
+  type PatchAiProviderSettingsRequestV1,
   type PatchSettingsRequestV1,
   type PreviewRulesRequestV1,
   type RepairCorrectionsToWorkBlocksRequestV1,
@@ -74,6 +86,7 @@ import {
   type SetSpanFieldOverrideRequestV1,
   type SplitEntryRequestV1,
   type SplitWorkBlockRequestV1,
+  type TestAiProviderRequestV1,
   type TimelineQueryV1,
   type TimelineResponseV1,
   type UiSessionResponseV1,
@@ -739,6 +752,19 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   let demoSettings: AppSettingsV1 = {
     icons: { ...DEFAULT_ICON_SETTINGS_V1 },
   };
+  let demoAiSettings: AiProviderSettingsV1 = {
+    enabled: DEFAULT_AI_PROVIDER_SETTINGS_V1.enabled,
+    activeProvider: DEFAULT_AI_PROVIDER_SETTINGS_V1.activeProvider,
+    timeoutMs: DEFAULT_AI_PROVIDER_SETTINGS_V1.timeoutMs,
+    providers: {
+      claude: { ...DEFAULT_AI_PROVIDER_SETTINGS_V1.providers.claude },
+      codex: { ...DEFAULT_AI_PROVIDER_SETTINGS_V1.providers.codex },
+      agy: { ...DEFAULT_AI_PROVIDER_SETTINGS_V1.providers.agy },
+      opencode: { ...DEFAULT_AI_PROVIDER_SETTINGS_V1.providers.opencode },
+    },
+  };
+  let demoAiCheckedModel = "default";
+  let demoAiCheckedEffort: "default" | "low" | "medium" | "high" | "max" = "default";
   let demoIconCache = {
     cacheVersion: 0,
     entryCount: 9,
@@ -761,6 +787,47 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       maxEntries: DEFAULT_ICON_CACHE_MAX_ENTRIES,
       maxBytes: DEFAULT_ICON_CACHE_MAX_BYTES,
       lastRefreshedAt: demoIconCache.lastRefreshedAt,
+    });
+  }
+
+  function buildDemoAiProvidersResponse(): AiProvidersResponseV1 {
+    return parseAiProvidersResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      mode: "demo",
+      settings: {
+        enabled: demoAiSettings.enabled,
+        activeProvider: demoAiSettings.activeProvider,
+        timeoutMs: demoAiSettings.timeoutMs,
+        providers: {
+          claude: { ...demoAiSettings.providers.claude },
+          codex: { ...demoAiSettings.providers.codex },
+          agy: { ...demoAiSettings.providers.agy },
+          opencode: { ...demoAiSettings.providers.opencode },
+        },
+      },
+      providers: [
+        {
+          id: "demo",
+          label: "Demo provider",
+          transport: "demo",
+          status: "demo",
+          available: true,
+          version: "synthetic-1.0",
+          commandSource: "demo",
+          hasCustomExecutablePath: false,
+          flagsVerified: true,
+          missingFlags: [],
+          allowedModels: ["default", "demo-fast"],
+          allowedEfforts: ["default", "low", "medium", "high"],
+          error: null,
+        },
+      ],
+      queue: {
+        activeCount: 0,
+        queuedCount: 0,
+        maxQueued: AI_RUN_QUEUE_MAX_QUEUED,
+      },
+      checkedAt: new Date().toISOString(),
     });
   }
 
@@ -2830,6 +2897,77 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         contractVersion: CONTRACT_VERSION,
         removedCount,
         status: buildDemoIconCacheStatus(),
+      });
+    },
+
+    async getAiProviders(): Promise<AiProvidersResponseV1> {
+      return buildDemoAiProvidersResponse();
+    },
+
+    async updateAiProviderSettings(
+      rawRequest: PatchAiProviderSettingsRequestV1,
+    ): Promise<AiProvidersResponseV1> {
+      const request = parseDemoRequest(
+        patchAiProviderSettingsRequestV1Schema,
+        rawRequest,
+        "Invalid AI provider settings payload.",
+      );
+      const nextProviders = {
+        claude: { ...demoAiSettings.providers.claude },
+        codex: { ...demoAiSettings.providers.codex },
+        agy: { ...demoAiSettings.providers.agy },
+        opencode: { ...demoAiSettings.providers.opencode },
+      };
+      if (request.providers !== undefined) {
+        for (const id of AI_PROVIDER_IDS) {
+          const entry = request.providers[id];
+          if (entry !== undefined) {
+            nextProviders[id] = {
+              model: entry.model ?? nextProviders[id].model,
+              effort: entry.effort ?? nextProviders[id].effort,
+            };
+          }
+        }
+      }
+      demoAiSettings = {
+        enabled: request.enabled ?? demoAiSettings.enabled,
+        activeProvider:
+          request.activeProvider !== undefined
+            ? request.activeProvider
+            : demoAiSettings.activeProvider,
+        timeoutMs: request.timeoutMs ?? demoAiSettings.timeoutMs,
+        providers: nextProviders,
+      };
+      return buildDemoAiProvidersResponse();
+    },
+
+    async testAiProvider(
+      providerId: AiDisplayProviderIdV1,
+      rawRequest: TestAiProviderRequestV1 = {},
+    ): Promise<AiProviderTestResponseV1> {
+      const request = parseDemoRequest(
+        testAiProviderRequestV1Schema,
+        rawRequest,
+        "Invalid AI provider test payload.",
+      );
+      if (request.model !== undefined) {
+        demoAiCheckedModel = request.model;
+      }
+      if (request.effort !== undefined) {
+        demoAiCheckedEffort = request.effort;
+      }
+      return parseAiProviderTestResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        ok: true,
+        providerId: providerId === "demo" ? "demo" : providerId,
+        transport: "demo",
+        providerVersion: "synthetic-1.0",
+        model: request.model ?? demoAiCheckedModel,
+        effort: request.effort ?? demoAiCheckedEffort,
+        latencyMs: 12,
+        checkedAt: new Date().toISOString(),
+        syntheticPingOnly: true,
+        error: null,
       });
     },
   };

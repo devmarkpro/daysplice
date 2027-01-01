@@ -1,4 +1,10 @@
-import { CONFIG_SETTING_KEYS, MCP_ALL_SCOPES } from "../contracts/index.ts";
+import {
+  AI_MAX_TIMEOUT_MS,
+  AI_MIN_TIMEOUT_MS,
+  AI_PROVIDER_IDS,
+  CONFIG_SETTING_KEYS,
+  MCP_ALL_SCOPES,
+} from "../contracts/index.ts";
 
 export type CliOptionValueType = "boolean" | "string" | "int";
 
@@ -12,6 +18,8 @@ export type CliHandlerId =
   | "icons.status"
   | "icons.refresh"
   | "icons.clear"
+  | "ai.doctor"
+  | "ai.setup"
   | "mcp.serve"
   | "mcp.token.create"
   | "completion";
@@ -382,6 +390,88 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
         "daysplice icons status --json",
         "daysplice icons refresh --domain github.com",
         "daysplice icons clear",
+      ],
+    },
+    {
+      name: "ai",
+      summary: "Diagnose and configure local Bring-your-own AI CLI providers.",
+      description:
+        "Inspect locally installed AI coding CLIs (claude, codex, agy, opencode), verify non-interactive flags, test synthetic connectivity, and persist owner-only config.json provider preferences.",
+      options: [],
+      subcommands: [
+        {
+          name: "doctor",
+          handlerId: "ai.doctor",
+          summary: "Check local AI CLI paths, versions, required flags, and optional live ping.",
+          description:
+            "Resolves local AI CLI binaries on PATH or owner-only config.json, verifies versions and required non-interactive flags, and—only with --live—runs a fixed synthetic ping with zero activity data.",
+          options: [
+            {
+              long: "provider",
+              type: "string",
+              valueHint: "id",
+              enumValues: AI_PROVIDER_IDS,
+              description: "Restrict diagnostics to one provider (claude, codex, agy, opencode).",
+            },
+            {
+              long: "live",
+              type: "boolean",
+              description:
+                "Run a fixed synthetic JSON ping against ready providers to verify auth and output.",
+            },
+            {
+              long: "timeout",
+              type: "int",
+              valueHint: "ms",
+              min: AI_MIN_TIMEOUT_MS,
+              max: AI_MAX_TIMEOUT_MS,
+              defaultLabel: "120000",
+              description: "Timeout in milliseconds for --live synthetic pings (5000–300000).",
+            },
+          ],
+          examples: [
+            "daysplice ai doctor",
+            "daysplice ai doctor --provider claude --live",
+            "daysplice ai doctor --json",
+          ],
+        },
+        {
+          name: "setup",
+          handlerId: "ai.setup",
+          summary: "Detect installed local AI CLIs and save your selected provider to config.json.",
+          description:
+            "Detects ready local AI CLI providers on PATH or config.json, asks for confirmation (or --yes), and atomically updates owner-only 0600 config.json without modifying secrets or custom executable paths.",
+          options: [
+            {
+              long: "provider",
+              type: "string",
+              valueHint: "id",
+              enumValues: AI_PROVIDER_IDS,
+              description: "Select a specific ready provider (claude, codex, agy, opencode).",
+            },
+            {
+              long: "enable",
+              type: "boolean",
+              description: "Also turn the master ai.enabled switch ON in config.json.",
+            },
+            {
+              long: "yes",
+              short: "y",
+              type: "boolean",
+              description: "Skip interactive confirmation prompt and write config.json.",
+            },
+          ],
+          examples: [
+            "daysplice ai setup",
+            "daysplice ai setup --provider claude --enable --yes",
+            "daysplice ai setup --provider opencode --yes --json",
+          ],
+        },
+      ],
+      examples: [
+        "daysplice ai doctor",
+        "daysplice ai doctor --provider claude --live --json",
+        "daysplice ai setup --provider claude --yes",
       ],
     },
     {

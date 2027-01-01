@@ -196,4 +196,39 @@ describe("portable architecture ESLint boundaries", () => {
       serverMcpMessages.filter((m) => m.ruleId === "no-restricted-imports"),
     ).toHaveLength(2);
   });
+
+  it("restricts node:child_process in src/server/ai strictly to src/server/ai/process.ts (#105)", async () => {
+    const providerMessages = await lintSnippet(
+      "src/server/ai/providers/violation.ts",
+      [
+        'import { spawn } from "node:child_process";',
+        'export const dyn = () => import("node:child_process");',
+        "export const bad = spawn;",
+      ].join("\n"),
+    );
+    expect(providerMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(1);
+    expect(providerMessages.filter((m) => m.ruleId === "no-restricted-syntax")).toHaveLength(1);
+
+    const routeMessages = await lintSnippet(
+      "src/server/routes/aiViolation.ts",
+      [
+        'import { execFile } from "child_process";',
+        'export const dyn = () => import("child_process");',
+        "export const bad = execFile;",
+      ].join("\n"),
+    );
+    expect(routeMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(1);
+    expect(routeMessages.filter((m) => m.ruleId === "no-restricted-syntax")).toHaveLength(1);
+
+    const processRunnerMessages = await lintSnippet(
+      "src/server/ai/process.ts",
+      [
+        'import { spawn } from "node:child_process";',
+        "export const ok = spawn;",
+      ].join("\n"),
+    );
+    expect(processRunnerMessages.filter((m) => m.ruleId === "no-restricted-imports")).toHaveLength(
+      0,
+    );
+  });
 });

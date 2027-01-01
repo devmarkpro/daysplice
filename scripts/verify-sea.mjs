@@ -277,6 +277,18 @@ async function main() {
     assert.equal(iconsClearRes.exitCode, 0, iconsClearRes.stderr);
     assert.equal(JSON.parse(iconsClearRes.stdout).status.cacheVersion, 2);
 
+    // 3d. Verify `daysplice ai doctor --json` runs cleanly with zero Node and empty PATH
+    const aiDoctorRes = await runSea(
+      ["ai", "doctor", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(aiDoctorRes.exitCode, 0, aiDoctorRes.stderr);
+    const aiDoctorJson = JSON.parse(aiDoctorRes.stdout);
+    assert.equal(aiDoctorJson.mode, "static");
+    assert.equal(aiDoctorJson.settings.enabled, false);
+    assert.equal(aiDoctorJson.providers.length, 4);
+    assert.ok(aiDoctorJson.providers.every((p) => p.status === "not-installed"));
+
     // 3b. Verify config set / get / unset atomically updates 0600 config.json with zero Node on PATH
     const setRes = await runSea(
       ["config", "set", "icons.fetchOnline", "false", "--data-dir", dataDir, "--json"],

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_ICON_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
+  AiDisplayProviderIdV1,
+  AiProvidersResponseV1,
+  AiProviderTestResponseV1,
   ApiErrorCodeV1,
   ApproveAgentProposalRequestV1,
   ApproveAgentProposalResponseV1,
@@ -25,6 +28,7 @@ import type {
   IconSettingsV1,
   MergeEntriesRequestV1,
   MergeWorkBlocksRequestV1,
+  PatchAiProviderSettingsRequestV1,
   PatchSettingsRequestV1,
   PreviewRulesRequestV1,
   ProjectV1,
@@ -42,6 +46,7 @@ import type {
   SetSpanFieldOverrideRequestV1,
   SplitEntryRequestV1,
   SplitWorkBlockRequestV1,
+  TestAiProviderRequestV1,
   UiAgentProposalsResponseV1,
   UpdateCategoryRequestV1,
   UpdateManualEntryRequestV1,
@@ -320,6 +325,21 @@ export interface DayReviewController {
   >;
   readonly clearIconCache: () => Promise<
     | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly loadAiProviders: (signal?: AbortSignal) => Promise<AiProvidersResponseV1>;
+  readonly updateAiProviderSettings: (
+    request: PatchAiProviderSettingsRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: AiProvidersResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly testAiProvider: (
+    providerId: AiDisplayProviderIdV1,
+    request?: TestAiProviderRequestV1,
+    signal?: AbortSignal,
+  ) => Promise<
+    | { readonly ok: true; readonly response: AiProviderTestResponseV1 }
     | { readonly ok: false; readonly message: string }
   >;
   readonly undoLatest: () => Promise<boolean>;
@@ -1959,6 +1979,73 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, announce, runWithCsrfRetry, syncIconsFromStatus],
   );
 
+  const loadAiProviders = useCallback(
+    async (signal?: AbortSignal): Promise<AiProvidersResponseV1> => {
+      try {
+        return await activeClient.getAiProviders(signal);
+      } catch (firstError: unknown) {
+        if (firstError instanceof DayspliceApiError && firstError.status === 401) {
+          await ensureCsrfToken(true, signal);
+          return activeClient.getAiProviders(signal);
+        }
+        throw firstError;
+      }
+    },
+    [activeClient, ensureCsrfToken],
+  );
+
+  const updateAiProviderSettings = useCallback(
+    async (
+      request: PatchAiProviderSettingsRequestV1,
+    ): Promise<
+      | { readonly ok: true; readonly response: AiProvidersResponseV1 }
+      | { readonly ok: false; readonly message: string }
+    > => {
+      setIsMutating(true);
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.updateAiProviderSettings(request, csrf),
+        );
+        announce("Saved local AI provider settings.");
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(
+          error,
+          "Could not save AI provider settings. Please retry.",
+        );
+        return { ok: false, message: mapped.message };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry],
+  );
+
+  const testAiProvider = useCallback(
+    async (
+      providerId: AiDisplayProviderIdV1,
+      request: TestAiProviderRequestV1 = {},
+      signal?: AbortSignal,
+    ): Promise<
+      | { readonly ok: true; readonly response: AiProviderTestResponseV1 }
+      | { readonly ok: false; readonly message: string }
+    > => {
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.testAiProvider(providerId, request, csrf, signal),
+        );
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(
+          error,
+          "Could not run synthetic provider test. Please retry.",
+        );
+        return { ok: false, message: mapped.message };
+      }
+    },
+    [activeClient, runWithCsrfRetry],
+  );
+
   // Hydrate icon preferences and cacheVersion once health is ready (never contacts ActivityWatch),
   // and revalidate in Live mode when the tab regains focus/visibility so CLI `icons refresh|clear`
   // or `config set` changes propagate automatically to open browser tabs.
@@ -2410,6 +2497,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     loadIconCacheStatus,
     refreshIconCache,
     clearIconCache,
+    loadAiProviders,
+    updateAiProviderSettings,
+    testAiProvider,
     undoLatest,
   };
 }

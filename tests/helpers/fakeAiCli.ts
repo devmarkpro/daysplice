@@ -1,0 +1,330 @@
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import type { AiProviderIdV1 } from "../../src/contracts/index.ts";
+
+export type FakeAiCliScenario =
+  | "ok"
+  | "slow"
+  | "hang"
+  | "crash"
+  | "garbage"
+  | "oversized"
+  | "schema-violation"
+  | "tool-use-event"
+  | "unsupported-flag"
+  | "auth-error"
+  | "rate-limit";
+
+export interface FakeAiCliConfig {
+  readonly provider: AiProviderIdV1;
+  readonly scenario: FakeAiCliScenario;
+  readonly version?: string;
+  readonly delayMs?: number;
+  readonly recordPath?: string;
+  readonly pidFilePath?: string;
+  readonly secretStderrSentinel?: string;
+}
+
+export interface FakeAiCliInvocationRecord {
+  readonly cwd: string;
+  readonly cwdEntries: readonly string[];
+  readonly cwdModeOctal: string | null;
+  readonly argv: readonly string[];
+  readonly envKeys: readonly string[];
+  readonly envSubset: Readonly<Record<string, string | undefined>>;
+  readonly stdin: string;
+}
+
+const PROVIDER_HELP_TEXT: Readonly<Record<AiProviderIdV1, string>> = {
+  claude: [
+    "Usage: claude [options]",
+    "  -p, --print",
+    "  --output-format <format>",
+    "  --json-schema <schema>",
+    "  --tools <tools...>",
+    "  --strict-mcp-config",
+    "  --disable-slash-commands",
+    "  --no-session-persistence",
+    "  --permission-prompts <target>",
+    "  --model <model>",
+    "  --effort <level>",
+  ].join("\n"),
+  codex: [
+    "Usage: codex exec [OPTIONS] [PROMPT]",
+    "  --output-schema <FILE>",
+    "  -o, --output-last-message <FILE>",
+    "  --json",
+    "  -s, --sandbox <SANDBOX_MODE>",
+    "  --ephemeral",
+    "  --skip-git-repo-check",
+    "  --web-search <MODE>",
+    "  --no-read-memories",
+    "  --no-subagents",
+    "  -C, --cd <DIR>",
+    "  -m, --model <MODEL>",
+    "  --effort <LEVEL>",
+  ].join("\n"),
+  agy: [
+    "Usage of agy:",
+    "  --input-format",
+    "  --output-format",
+    "  --json-schema",
+    "  --disable-slash-commands",
+    "  --mode",
+    "  --sandbox",
+    "  --no-server",
+    "  --print-timeout",
+    "  --model",
+    "  --effort",
+  ].join("\n"),
+  opencode: [
+    "USAGE: opencode run [flags]",
+    "  --format choice",
+    "  --archived",
+    "  --standalone",
+    "  --model, -m string",
+  ].join("\n"),
+};
+
+/**
+ * Generates an executable Node-backed Fake CLI test double on disk for deterministic
+ * verification of every spawn invariant and all 10 AI run error classes (#105).
+ */
+export function createFakeAiCliExecutable(
+  dir: string,
+  fileName: string,
+  config: FakeAiCliConfig,
+): string {
+  fs.mkdirSync(dir, { recursive: true });
+  const scriptPath = path.join(dir, fileName);
+  const fullHelp = PROVIDER_HELP_TEXT[config.provider];
+  const helpText =
+    config.scenario === "unsupported-flag"
+      ? fullHelp.split("\n").slice(0, 2).join("\n")
+      : fullHelp;
+  const version = config.version ?? "9.9.9-fake";
+  const delayMs = config.delayMs ?? (config.scenario === "slow" ? 180 : 0);
+  const secretSentinel = config.secretStderrSentinel ?? "FAKE_RAW_STDERR_SECRET_TOKEN_987654";
+
+  const nodeExec = process.execPath;
+  const source = `#!${nodeExec}
+"use strict";
+const fs = require("node:fs");
+const { spawn } = require("node:child_process");
+
+const CFG = ${JSON.stringify({
+    provider: config.provider,
+    scenario: config.scenario,
+    version,
+    helpText,
+    delayMs,
+    recordPath: config.recordPath ?? null,
+    pidFilePath: config.pidFilePath ?? null,
+    secretSentinel,
+  })};
+
+const argv = process.argv.slice(2);
+
+if (argv.includes("--version")) {
+  process.stdout.write(CFG.version + "\\n");
+  process.exit(0);
+}
+
+if (argv.includes("--help")) {
+  process.stdout.write(CFG.helpText + "\\n");
+  process.exit(0);
+}
+
+function readAllStdin() {
+  return new Promise((resolve) => {
+    const chunks = [];
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    process.stdin.on("error", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+}
+
+function findArgValue(flag) {
+  const idx = argv.indexOf(flag);
+  return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : null;
+}
+
+function emitProviderSuccess(payloadObj) {
+  const jsonText = JSON.stringify(payloadObj);
+  if (CFG.provider === "claude") {
+    process.stdout.write(JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: jsonText,
+      structured_output: payloadObj,
+      permission_denials: [],
+      usage: { server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } },
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "codex") {
+    const outFile = findArgValue("-o");
+    if (outFile) {
+      fs.writeFileSync(outFile, jsonText, "utf8");
+    }
+    process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "fake-thread" }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      type: "item.completed",
+      item: { id: "item_1", type: "agent_message", text: jsonText },
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "agy") {
+    process.stdout.write(JSON.stringify({ event: "init", conversation_id: "fake-agy" }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "step_update",
+      step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: jsonText },
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "result",
+      result: { status: "SUCCESS", response: jsonText, structured_output: payloadObj },
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "opencode") {
+    process.stdout.write(JSON.stringify({ type: "step_start", part: { type: "step-start" } }) + "\\n");
+    process.stdout.write(JSON.stringify({ type: "text", part: { type: "text", text: jsonText } }) + "\\n");
+    process.stdout.write(JSON.stringify({ type: "step_finish", part: { type: "step-finish", reason: "stop" } }) + "\\n");
+  }
+}
+
+function emitProviderToolUse() {
+  if (CFG.provider === "claude") {
+    process.stdout.write(JSON.stringify({
+      type: "result",
+      is_error: false,
+      result: '{"ok":true}',
+      structured_output: { ok: true },
+      permission_denials: [{ tool_name: "Bash" }],
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "codex") {
+    process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "fake-thread" }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      type: "item.started",
+      item: { id: "item_tool", type: "command_execution", command: "ls" },
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "agy") {
+    process.stdout.write(JSON.stringify({ event: "init", conversation_id: "fake-agy" }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "step_update",
+      step_update: { step_index: 1, state: "ACTIVE", step_type: "run_command" },
+    }) + "\\n");
+    return;
+  }
+  if (CFG.provider === "opencode") {
+    process.stdout.write(JSON.stringify({
+      type: "tool_use",
+      part: { type: "tool", name: "bash" },
+    }) + "\\n");
+  }
+}
+
+(async () => {
+  const stdin = await readAllStdin();
+  if (CFG.recordPath) {
+    const cwd = process.cwd();
+    const cwdEntries = fs.readdirSync(cwd);
+    const stat = fs.statSync(cwd);
+    const cwdModeOctal = process.platform === "win32" ? null : (stat.mode & 0o777).toString(8).padStart(4, "0");
+    const rec = {
+      cwd,
+      cwdEntries,
+      cwdModeOctal,
+      argv,
+      envKeys: Object.keys(process.env).sort(),
+      envSubset: {
+        DAYSPLICE_MCP_TOKEN: process.env.DAYSPLICE_MCP_TOKEN,
+        DAYSPLICE_AW_API_KEY: process.env.DAYSPLICE_AW_API_KEY,
+        DAYSPLICE_UI_BOOTSTRAP_SECRET: process.env.DAYSPLICE_UI_BOOTSTRAP_SECRET,
+        AW_API_KEY: process.env.AW_API_KEY,
+        ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+        OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+        GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+        OPENCODE_API_KEY: process.env.OPENCODE_API_KEY,
+        NO_COLOR: process.env.NO_COLOR,
+      },
+      stdin,
+    };
+    fs.writeFileSync(CFG.recordPath, JSON.stringify(rec, null, 2), "utf8");
+  }
+
+  if (CFG.delayMs > 0) {
+    await new Promise((r) => setTimeout(r, CFG.delayMs));
+  }
+
+  switch (CFG.scenario) {
+    case "ok":
+    case "slow":
+      emitProviderSuccess({ ok: true });
+      process.exit(0);
+      break;
+    case "schema-violation":
+      emitProviderSuccess({ ok: "not-a-boolean" });
+      process.exit(0);
+      break;
+    case "garbage":
+      process.stdout.write("<<<not valid json output at all>>>\\n");
+      process.exit(0);
+      break;
+    case "oversized": {
+      const chunk = "x".repeat(64 * 1024);
+      for (let i = 0; i < 32; i += 1) {
+        if (!process.stdout.write(chunk)) {
+          await new Promise((r) => process.stdout.once("drain", r));
+        }
+      }
+      process.stdout.end(() => process.exit(0));
+      break;
+    }
+    case "tool-use-event":
+      emitProviderToolUse();
+      await new Promise((r) => setTimeout(r, 150));
+      process.exit(0);
+      break;
+    case "auth-error":
+      process.stderr.write("Error: Not logged in (401 Unauthorized). " + CFG.secretSentinel + "\\n");
+      process.exit(1);
+      break;
+    case "rate-limit":
+      process.stderr.write("Error: HTTP 429 rate limit exceeded. " + CFG.secretSentinel + "\\n");
+      process.exit(1);
+      break;
+    case "crash":
+      process.stderr.write("Fatal internal crash. " + CFG.secretSentinel + "\\n");
+      process.exit(2);
+      break;
+    case "hang": {
+      // Ignore SIGTERM to verify SIGKILL escalation also tears down process-group descendants
+      process.on("SIGTERM", () => {});
+      const child = spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 10000);'], {
+        stdio: "ignore",
+      });
+      if (CFG.pidFilePath) {
+        fs.writeFileSync(CFG.pidFilePath, JSON.stringify({ parentPid: process.pid, childPid: child.pid }), "utf8");
+      }
+      setInterval(() => {}, 10000);
+      break;
+    }
+    default:
+      process.exit(1);
+  }
+})();
+`;
+
+  fs.writeFileSync(scriptPath, source, { encoding: "utf8", mode: 0o700 });
+  if (process.platform !== "win32") {
+    fs.chmodSync(scriptPath, 0o700);
+  }
+  return scriptPath;
+}

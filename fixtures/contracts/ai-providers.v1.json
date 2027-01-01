@@ -1,0 +1,97 @@
+{
+  "contractVersion": "1.0",
+  "mode": "live",
+  "settings": {
+    "enabled": false,
+    "activeProvider": "claude",
+    "timeoutMs": 120000,
+    "providers": {
+      "claude": { "model": "sonnet", "effort": "medium" },
+      "codex": { "model": "default", "effort": "default" },
+      "agy": { "model": "default", "effort": "default" },
+      "opencode": { "model": "default", "effort": "default" }
+    }
+  },
+  "providers": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "transport": "cli",
+      "status": "ready",
+      "available": true,
+      "version": "2.1.358",
+      "commandSource": "path",
+      "hasCustomExecutablePath": false,
+      "flagsVerified": true,
+      "missingFlags": [],
+      "allowedModels": ["default", "sonnet", "opus", "haiku"],
+      "allowedEfforts": ["default", "low", "medium", "high", "max"],
+      "error": null
+    },
+    {
+      "id": "codex",
+      "label": "OpenAI Codex",
+      "transport": "cli",
+      "status": "not-installed",
+      "available": false,
+      "version": null,
+      "commandSource": "missing",
+      "hasCustomExecutablePath": false,
+      "flagsVerified": false,
+      "missingFlags": [],
+      "allowedModels": ["default", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "o4-mini"],
+      "allowedEfforts": ["default", "low", "medium", "high", "max"],
+      "error": {
+        "contractVersion": "1.0",
+        "code": "not-installed",
+        "providerId": "codex",
+        "message": "OpenAI Codex CLI (codex) was not found on PATH.",
+        "guidance": "Install the OpenAI Codex CLI or configure ai.providers.codex.executablePath in owner-only config.json.",
+        "retryable": false
+      }
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "transport": "cli",
+      "status": "unsupported-version",
+      "available": false,
+      "version": "0.9.0",
+      "commandSource": "config",
+      "hasCustomExecutablePath": true,
+      "flagsVerified": false,
+      "missingFlags": ["--input-format", "--json-schema"],
+      "allowedModels": ["default", "gemini-2.5-pro", "gemini-2.5-flash"],
+      "allowedEfforts": ["default", "low", "medium", "high", "max"],
+      "error": {
+        "contractVersion": "1.0",
+        "code": "unsupported-version",
+        "providerId": "agy",
+        "message": "Antigravity CLI is missing required non-interactive flags: --input-format, --json-schema.",
+        "guidance": "Upgrade the Antigravity CLI and re-run `daysplice ai doctor --provider agy`.",
+        "retryable": false
+      }
+    },
+    {
+      "id": "opencode",
+      "label": "OpenCode",
+      "transport": "cli",
+      "status": "ready",
+      "available": true,
+      "version": "2.7.0",
+      "commandSource": "path",
+      "hasCustomExecutablePath": false,
+      "flagsVerified": true,
+      "missingFlags": [],
+      "allowedModels": ["default"],
+      "allowedEfforts": ["default"],
+      "error": null
+    }
+  ],
+  "queue": {
+    "activeCount": 0,
+    "queuedCount": 0,
+    "maxQueued": 3
+  },
+  "checkedAt": "2026-03-09T10:00:00.000Z"
+}

@@ -1612,6 +1612,9 @@ export function DayReview({
           loadIconCacheStatus={review.loadIconCacheStatus}
           refreshIconCache={review.refreshIconCache}
           clearIconCache={review.clearIconCache}
+          loadAiProviders={review.loadAiProviders}
+          updateAiProviderSettings={review.updateAiProviderSettings}
+          testAiProvider={review.testAiProvider}
           onDirtyChange={handleSettingsDirtyChange}
         />
       );

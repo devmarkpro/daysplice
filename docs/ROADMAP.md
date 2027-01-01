@@ -14,6 +14,7 @@
 | [06 · Agent access](https://github.com/devmarkpro/daysplice/milestone/6) | Use a local MCP client to inspect activity and make authorized, reversible changes. |
 | [07 · Standalone CLI & packaging](https://github.com/devmarkpro/daysplice/milestone/7) | Run Daysplice from a structured CLI with shell completions or a self-contained zero-Node executable. |
 | [08 · Extended time horizons](https://github.com/devmarkpro/daysplice/milestone/8) | Explore activity across Month, Quarter, Year, and adaptive Custom ranges up to 366 days with Observed/Edited parity and direct drill-down. |
+| [09 · Bring-your-own AI](https://github.com/devmarkpro/daysplice/milestone/9) | Connect your own authenticated local Claude Code, Codex, Antigravity, or OpenCode CLI for grounded Daily Briefs, session titles, project/category/rule suggestions, long-range narrative reviews, opt-in reversible Autopilot (#113), and full MCP data access (#114). |
 
 ## How editing works
 
@@ -62,4 +63,4 @@ A future installer should reuse an existing ActivityWatch instance or offer to m
 
 ## Later or outside the current plan
 
-Revisit project-specific categories and merging multiple devices after the core workflows are reliable. Clients, billing, invoicing, hosted sync, screen capture and automatic AI summaries are outside these milestones.
+Revisit project-specific categories and merging multiple devices after the core workflows are reliable. Bring-your-own local CLI AI (including opt-in reversible Autopilot in #113) is part of Milestone `09 · Bring-your-own AI`; hosted/bundled AI models, Daysplice cloud accounts, clients, billing, invoicing, hosted sync, and screen capture remain outside these milestones.

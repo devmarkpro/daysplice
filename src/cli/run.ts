@@ -1,5 +1,6 @@
 import { assertNoCliSecretFlags } from "../mcp/index.ts";
 import { getPackageVersion } from "../server/config.ts";
+import { runAiDoctorCommand, runAiSetupCommand } from "./commands/ai.ts";
 import { runCompletionCommand } from "./commands/completion.ts";
 import {
   runConfigGetCommand,
@@ -109,6 +110,10 @@ function dispatchHandler(
       return runIconsRefreshCommand(options, io);
     case "icons.clear":
       return runIconsClearCommand(options, io);
+    case "ai.doctor":
+      return runAiDoctorCommand(options, io);
+    case "ai.setup":
+      return runAiSetupCommand(options, io);
     case "mcp.serve":
       return runMcpServeCommand(options, rawArgv, io);
     case "mcp.token.create":
