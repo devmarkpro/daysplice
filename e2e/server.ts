@@ -15,6 +15,8 @@ export interface StartBuiltServerOptions {
   readonly reportingTimeZone?: string;
   readonly activityWatchApiKey?: string;
   readonly dataDir?: string;
+  readonly iconUpstreamUrl?: string;
+  readonly disableLocalAppIcons?: boolean;
 }
 
 export function startBuiltLoopbackServer(
@@ -43,6 +45,8 @@ export function startBuiltLoopbackServer(
     Object.entries(process.env).filter(
       ([key]) =>
         !key.startsWith("DAYSPLICE_AW_") &&
+        !key.startsWith("DAYSPLICE_ICON_") &&
+        !key.startsWith("DAYSPLICE_ICONS_") &&
         key !== "DAYSPLICE_UI_BOOTSTRAP_SECRET" &&
         key !== "DAYSPLICE_CONFIG_PATH",
     ),
@@ -52,6 +56,8 @@ export function startBuiltLoopbackServer(
   env["DAYSPLICE_PORT"] = "0";
   env["DAYSPLICE_TIMEZONE"] = options.reportingTimeZone ?? "UTC";
   env["DAYSPLICE_AW_URL"] = options.activityWatchUrl ?? "http://127.0.0.1:1";
+  env["DAYSPLICE_ICON_TEST_UPSTREAM_URL"] = options.iconUpstreamUrl ?? "http://127.0.0.1:1";
+  env["DAYSPLICE_ICON_DISABLE_LOCAL_APPS"] = options.disableLocalAppIcons === false ? "0" : "1";
   env["DAYSPLICE_SERVE_CLIENT"] = "true";
   env["DAYSPLICE_DATA_DIR"] = resolvedDataDir;
   if (options.activityWatchApiKey !== undefined) {

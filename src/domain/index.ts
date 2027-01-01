@@ -208,6 +208,24 @@ export {
   type WeeklyGesturePreview,
 } from "./weeklyGesture.ts";
 export {
+  ALLOWED_RASTER_ICON_MIMES,
+  CURATED_APP_ICON_DOMAINS,
+  DEFAULT_ICON_CACHE_MAX_BYTES,
+  DEFAULT_ICON_CACHE_MAX_ENTRIES,
+  DEFAULT_ICON_NEGATIVE_TTL_MS,
+  DEFAULT_ICON_POSITIVE_TTL_MS,
+  MAX_ICON_PAYLOAD_BYTES,
+  detectAllowedRasterIconMime,
+  formatIconCacheBytes,
+  isAllowedRasterContentType,
+  isEligiblePublicIconHost,
+  isPrivateIpAddress,
+  lookupCuratedAppIconDomain,
+  normalizeAppIconKey,
+  normalizePublicIconHost,
+  type AllowedRasterIconMime,
+} from "./iconPolicy.ts";
+export {
   REPORT_CSV_COLUMNS,
   REPORT_CSV_MIME_TYPE,
   REPORT_CSV_UTF8_BOM,

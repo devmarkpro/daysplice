@@ -1902,6 +1902,19 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   font-weight: 500;
 }
 
+.appRowLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.appRowName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .appsTable td {
   text-align: right;
   white-space: nowrap;

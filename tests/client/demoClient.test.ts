@@ -218,6 +218,15 @@ describe("synthetic demo client", () => {
 
     const reread = await client.getSettings();
     expect(reread.settings.icons).toEqual(updated.settings.icons);
+
+    const cacheStatus = await client.getIconCacheStatus();
+    expect(cacheStatus.entryCount).toBeGreaterThan(0);
+    const refreshed = await client.refreshIconCache({ scope: "all" }, "demo-csrf");
+    expect(refreshed.status.cacheVersion).toBe(1);
+    const cleared = await client.clearIconCache("demo-csrf");
+    expect(cleared.status.entryCount).toBe(0);
+    expect(cleared.status.cacheVersion).toBe(2);
+
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

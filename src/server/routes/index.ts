@@ -5,6 +5,7 @@ import {
 } from "./activityWatch.ts";
 import { registerEditRoutes, type EditRouteOptions } from "./edits.ts";
 import { registerHealthRoutes, type HealthRouteOptions } from "./health.ts";
+import { registerIconRoutes, type IconRouteOptions } from "./icons.ts";
 import { registerMcpRoutes, type McpRouteOptions } from "./mcp.ts";
 import { registerReportRoutes, type ReportRouteOptions } from "./reports.ts";
 import { registerSessionRoutes, type SessionRouteOptions } from "./session.ts";
@@ -16,6 +17,7 @@ export type ApiRouteOptions = HealthRouteOptions &
   TimelineRouteOptions &
   SessionRouteOptions &
   SettingsRouteOptions &
+  IconRouteOptions &
   EditRouteOptions &
   ReportRouteOptions &
   McpRouteOptions;
@@ -29,6 +31,7 @@ export function registerApiRoutes(
   registerTimelineRoutes(app, options);
   registerSessionRoutes(app, options);
   registerSettingsRoutes(app, options);
+  registerIconRoutes(app, options);
   registerEditRoutes(app, options);
   registerReportRoutes(app, options);
   registerMcpRoutes(app, options);

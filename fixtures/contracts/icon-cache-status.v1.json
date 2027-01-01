@@ -1,0 +1,14 @@
+{
+  "contractVersion": "1.0",
+  "enabled": true,
+  "fetchOnline": true,
+  "source": "auto",
+  "cacheVersion": 3,
+  "cacheDir": "/srv/daysplice-example/data/icon-cache",
+  "entryCount": 14,
+  "negativeEntryCount": 2,
+  "totalBytes": 48120,
+  "maxEntries": 500,
+  "maxBytes": 26214400,
+  "lastRefreshedAt": "2026-03-10T09:15:00.000Z"
+}

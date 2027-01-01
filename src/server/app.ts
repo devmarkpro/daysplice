@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import type { Writable } from "node:stream";
 import fastifyStatic from "@fastify/static";
 import Fastify, {
@@ -25,6 +26,10 @@ import {
   EDIT_WORK_BLOCKS_ENDPOINT_PATH,
   EDIT_WORK_BLOCKS_MERGE_ENDPOINT_PATH,
   EDIT_WORK_BLOCKS_REPAIR_ENDPOINT_PATH,
+  ICON_APP_ENDPOINT_PREFIX,
+  ICON_CACHE_ENDPOINT_PATH,
+  ICON_CACHE_REFRESH_ENDPOINT_PATH,
+  ICON_SITE_ENDPOINT_PREFIX,
   MCP_ENDPOINT_PREFIX,
   MCP_PROPOSALS_ENDPOINT_PATH,
   parseApiErrorResponseV1,
@@ -50,6 +55,12 @@ import {
   type EmbeddedClientAsset,
   type EmbeddedClientStore,
 } from "./embeddedClient.ts";
+import {
+  createIconService,
+  createOnlineIconFetcher,
+  resolveLoopbackTestIconUpstreamUrl,
+  type IconService,
+} from "./icons/index.ts";
 import { registerApiRoutes } from "./routes/index.ts";
 import { createDailyRollupCache } from "./rollupCache.ts";
 import { createFileSettingsStore, type RuntimeSettingsStore } from "./settingsStore.ts";
@@ -67,6 +78,7 @@ export interface CreateAppOptions {
   readonly uiBootstrapSecret?: string;
   readonly mcpTokenManager?: McpTokenManager;
   readonly settingsStore?: RuntimeSettingsStore;
+  readonly iconService?: IconService;
   readonly embeddedClient?: EmbeddedClientStore;
 }
 
@@ -218,6 +230,12 @@ function decodeRequestPathname(rawUrl: string): string {
 function sanitizeLogPathname(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, "http://127.0.0.1");
+    if (parsed.pathname.startsWith(`${ICON_SITE_ENDPOINT_PREFIX}/`)) {
+      return `${ICON_SITE_ENDPOINT_PREFIX}/[redacted]`;
+    }
+    if (parsed.pathname.startsWith(`${ICON_APP_ENDPOINT_PREFIX}/`)) {
+      return `${ICON_APP_ENDPOINT_PREFIX}/[redacted]`;
+    }
     return parsed.pathname;
   } catch {
     return "[invalid-url]";
@@ -241,6 +259,12 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
   }
   if (pathname === SETTINGS_ENDPOINT_PATH) {
     return ["GET", "HEAD", "PATCH"];
+  }
+  if (pathname === ICON_CACHE_ENDPOINT_PATH) {
+    return ["GET", "HEAD", "DELETE"];
+  }
+  if (pathname === ICON_CACHE_REFRESH_ENDPOINT_PATH) {
+    return ["POST"];
   }
   if (pathname === EDIT_RULES_ENDPOINT_PATH) {
     return ["GET", "HEAD", "PUT"];
@@ -634,6 +658,29 @@ export async function createApp(
     });
 
   const settingsStore = options.settingsStore ?? createFileSettingsStore(config);
+  const testIconUpstream = resolveLoopbackTestIconUpstreamUrl(
+    process.env["DAYSPLICE_ICON_TEST_UPSTREAM_URL"],
+  );
+  const disableLocalAppIcons = process.env["DAYSPLICE_ICON_DISABLE_LOCAL_APPS"] === "1";
+  const iconService =
+    options.iconService ??
+    createIconService({
+      dataDir: config.dataDir,
+      settingsStore,
+      now: config.now,
+      ...(testIconUpstream !== null
+        ? {
+            fetcher: createOnlineIconFetcher({
+              allowInsecureLoopbackForTest: true,
+              providerUrlBuilders: {
+                duckduckgo: (domain) => `${testIconUpstream}/ddg/${encodeURIComponent(domain)}`,
+                google: (domain) => `${testIconUpstream}/google/${encodeURIComponent(domain)}`,
+              },
+            }),
+          }
+        : {}),
+      ...(disableLocalAppIcons ? { localAppExtractor: async () => null } : {}),
+    });
   const getSettingsServiceSummary = () => {
     const bound = app.server.address();
     const resolvedPort =
@@ -761,6 +808,7 @@ export async function createApp(
       uiSessions,
       mcpTokens,
       settingsStore,
+      iconService,
       getSettingsServiceSummary,
       getRepositoryForRead: repoLifecycle.getForRead,
       getRepositoryForWrite: repoLifecycle.getForWrite,

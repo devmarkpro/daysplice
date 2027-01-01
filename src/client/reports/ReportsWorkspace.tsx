@@ -1,4 +1,5 @@
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { TimeInspector } from "../day-review/TimeInspector.tsx";
 import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
@@ -110,6 +111,7 @@ interface DimensionTableRow {
   readonly label: string;
   readonly fullLabel: string;
   readonly colorVar: string;
+  readonly iconKind?: "site" | "app";
   readonly kindBadge: string | null;
   readonly detail: string;
   readonly durationMs: number;
@@ -432,6 +434,7 @@ export function ReportsWorkspace({
           label: row.label,
           fullLabel: viaDetail.length > 0 ? `${row.label} (${viaDetail})` : row.label,
           colorVar,
+          ...(row.kind === "site" || row.kind === "app" ? { iconKind: row.kind } : {}),
           kindBadge: formatAttributionKindBadge(row.kind),
           detail:
             viaDetail.length > 0
@@ -1019,13 +1022,17 @@ export function ReportsWorkspace({
                           >
                             <td>
                               <span className={styles.labelCell}>
-                                <span
-                                  className={styles.swatch}
-                                  style={
-                                    { "--row-tone": `var(${row.colorVar})` } as CSSProperties
-                                  }
-                                  aria-hidden="true"
-                                />
+                                {row.iconKind !== undefined ? (
+                                  <ToolIcon label={row.label} kind={row.iconKind} size="compact" />
+                                ) : (
+                                  <span
+                                    className={styles.swatch}
+                                    style={
+                                      { "--row-tone": `var(${row.colorVar})` } as CSSProperties
+                                    }
+                                    aria-hidden="true"
+                                  />
+                                )}
                                 <strong>{row.label}</strong>
                                 {row.kindBadge !== null && (
                                   <span className={styles.kindTag}>{row.kindBadge}</span>

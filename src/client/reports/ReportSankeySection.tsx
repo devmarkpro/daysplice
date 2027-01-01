@@ -16,6 +16,7 @@ import {
 } from "../../domain/index.ts";
 import { colorVarForCategoryColor, isCanvas2dAvailable } from "./echartsTheme.ts";
 import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
 const LazyEChartsSankeyFlow = lazy(() => import("./EChartsSankeyFlow.tsx"));
@@ -358,6 +359,11 @@ export function ReportSankeySection({
                 <div className={styles.cellCategoryList} data-testid="sankey-grouped-tools-list">
                   {activeSelection.node.groupedTools.map((gt) => (
                     <span key={gt.attributionKey} className={styles.heatmapLegendItem}>
+                      <ToolIcon
+                        label={gt.label}
+                        kind={gt.attributionKey.startsWith("site:") ? "site" : "app"}
+                        size="compact"
+                      />
                       <strong>{gt.label}</strong>
                       <span className={styles.metaText}>
                         {formatDurationMs(gt.durationMs)} ({String(gt.shareOfTotalPercent)}%)

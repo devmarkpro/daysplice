@@ -238,14 +238,44 @@ async function main() {
     assert.equal(cfgJson.service.hasActivityWatchApiKey, true);
     assert.equal(cfgJson.paths.dataDir, expectedIsolatedOsDataDir(fakeHomeDir));
 
-    // 3. Shell completions for zsh, bash, and fish (including config get/set/unset and setting keys)
+    // 3. Shell completions for zsh, bash, and fish (including config get/set/unset, icons status/refresh/clear, and setting keys)
     for (const shell of ["zsh", "bash", "fish"]) {
       const comp = await runSea(["completion", shell], { cwd: workDir, env: zeroNodeEnv });
       assert.equal(comp.exitCode, 0, `${shell} completion failed: ${comp.stderr}`);
       assert(comp.stdout.includes("daysplice"));
       assert(comp.stdout.includes("mcp"));
       assert(comp.stdout.includes("icons.fetchOnline"));
+      assert(comp.stdout.includes("refresh"));
+      assert(comp.stdout.includes("clear"));
     }
+
+    // 3c. Verify `daysplice icons status|refresh|clear --json` and private-domain rejection with zero Node on PATH
+    const iconsStatusRes = await runSea(
+      ["icons", "status", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(iconsStatusRes.exitCode, 0, iconsStatusRes.stderr);
+    assert.equal(JSON.parse(iconsStatusRes.stdout).entryCount, 0);
+
+    const iconsBadDomain = await runSea(
+      ["icons", "refresh", "--domain", "localhost", "--data-dir", dataDir],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(iconsBadDomain.exitCode, 2);
+
+    const iconsRefreshRes = await runSea(
+      ["icons", "refresh", "--all", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(iconsRefreshRes.exitCode, 0, iconsRefreshRes.stderr);
+    assert.equal(JSON.parse(iconsRefreshRes.stdout).status.cacheVersion, 1);
+
+    const iconsClearRes = await runSea(
+      ["icons", "clear", "--data-dir", dataDir, "--json"],
+      { cwd: workDir, env: zeroNodeEnv },
+    );
+    assert.equal(iconsClearRes.exitCode, 0, iconsClearRes.stderr);
+    assert.equal(JSON.parse(iconsClearRes.stdout).status.cacheVersion, 2);
 
     // 3b. Verify config set / get / unset atomically updates 0600 config.json with zero Node on PATH
     const setRes = await runSea(
@@ -434,6 +464,43 @@ async function main() {
     });
     assert.equal(settingsGetRes.status, 200, settingsGetRes.text);
     assert.equal(JSON.parse(settingsGetRes.text).settings.icons.fetchOnline, true);
+
+    // 7c. Verify icon loopback security headers and authenticated /api/v1/icons/cache* routes inside SEA
+    const blockedIconRes = await httpRequest(`${baseUrl}/api/v1/icons/site/wiki.internal`);
+    assert.equal(blockedIconRes.status, 404);
+    assert.equal(blockedIconRes.headers["x-content-type-options"], "nosniff");
+    assert.equal(blockedIconRes.headers["content-security-policy"], "default-src 'none'; sandbox");
+    assert.equal(blockedIconRes.headers["cache-control"], "no-store");
+
+    const cacheStatusRes = await httpRequest(`${baseUrl}/api/v1/icons/cache`, {
+      headers: { Cookie: sessionCookiePair },
+    });
+    assert.equal(cacheStatusRes.status, 200, cacheStatusRes.text);
+    assert.equal(JSON.parse(cacheStatusRes.text).cacheVersion, 2);
+
+    const cacheRefreshRes = await httpRequest(`${baseUrl}/api/v1/icons/cache/refresh`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+        Cookie: sessionCookiePair,
+        "x-daysplice-csrf": sessionJson.csrfToken,
+      },
+      body: JSON.stringify({ scope: "all" }),
+    });
+    assert.equal(cacheRefreshRes.status, 200, cacheRefreshRes.text);
+    assert.equal(JSON.parse(cacheRefreshRes.text).status.cacheVersion, 3);
+
+    const cacheClearRes = await httpRequest(`${baseUrl}/api/v1/icons/cache`, {
+      method: "DELETE",
+      headers: {
+        Origin: baseUrl,
+        Cookie: sessionCookiePair,
+        "x-daysplice-csrf": sessionJson.csrfToken,
+      },
+    });
+    assert.equal(cacheClearRes.status, 200, cacheClearRes.text);
+    assert.equal(JSON.parse(cacheClearRes.text).status.cacheVersion, 4);
 
     const settingsPatchRes = await httpRequest(`${baseUrl}/api/v1/settings`, {
       method: "PATCH",

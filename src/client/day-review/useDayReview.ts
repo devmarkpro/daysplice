@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_ICON_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
   ApiErrorCodeV1,
   ApproveAgentProposalRequestV1,
@@ -17,6 +18,11 @@ import type {
   EntryConflictSummaryV1,
   HealthResponseV1,
   HideCapturedSpanRequestV1,
+  IconCacheClearResponseV1,
+  IconCacheRefreshRequestV1,
+  IconCacheRefreshResponseV1,
+  IconCacheStatusResponseV1,
+  IconSettingsV1,
   MergeEntriesRequestV1,
   MergeWorkBlocksRequestV1,
   PatchSettingsRequestV1,
@@ -300,6 +306,20 @@ export interface DayReviewController {
     request: PatchSettingsRequestV1,
   ) => Promise<
     | { readonly ok: true; readonly response: SettingsResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly iconSettings: IconSettingsV1;
+  readonly iconCacheVersion: number;
+  readonly iconSettingsLoaded: boolean;
+  readonly loadIconCacheStatus: (signal?: AbortSignal) => Promise<IconCacheStatusResponseV1>;
+  readonly refreshIconCache: (
+    request?: IconCacheRefreshRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: IconCacheRefreshResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly clearIconCache: () => Promise<
+    | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
     | { readonly ok: false; readonly message: string }
   >;
   readonly undoLatest: () => Promise<boolean>;
@@ -1759,17 +1779,73 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient],
   );
 
+  const [iconRuntimeState, setIconRuntimeState] = useState<{
+    readonly client: DayspliceClient;
+    readonly settings: IconSettingsV1;
+    readonly cacheVersion: number;
+    readonly loaded: boolean;
+  }>(() => ({
+    client: activeClient,
+    settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+    cacheVersion: 0,
+    loaded: mode === "demo",
+  }));
+
+  const effectiveIconRuntime =
+    iconRuntimeState.client === activeClient
+      ? iconRuntimeState
+      : {
+          client: activeClient,
+          settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+          cacheVersion: 0,
+          loaded: mode === "demo",
+        };
+
+  const iconSyncSeqRef = useRef(0);
+  const iconRevalidatingRef = useRef(false);
+
+  const syncIconsFromStatus = useCallback(
+    (status: IconCacheStatusResponseV1, expectedSeq?: number): void => {
+      if (expectedSeq !== undefined && iconSyncSeqRef.current !== expectedSeq) {
+        return;
+      }
+      setIconRuntimeState({
+        client: activeClient,
+        settings: {
+          enabled: status.enabled,
+          fetchOnline: status.fetchOnline,
+          source: status.source,
+        },
+        cacheVersion: status.cacheVersion,
+        loaded: true,
+      });
+    },
+    [activeClient],
+  );
+
   const loadSettings = useCallback(
     async (signal?: AbortSignal): Promise<SettingsResponseV1> => {
+      const readSeq = iconSyncSeqRef.current;
+      let response: SettingsResponseV1;
       try {
-        return await activeClient.getSettings(signal);
+        response = await activeClient.getSettings(signal);
       } catch (firstError: unknown) {
         if (firstError instanceof DayspliceApiError && firstError.status === 401) {
           await ensureCsrfToken(true, signal);
-          return activeClient.getSettings(signal);
+          response = await activeClient.getSettings(signal);
+        } else {
+          throw firstError;
         }
-        throw firstError;
       }
+      if (iconSyncSeqRef.current === readSeq) {
+        setIconRuntimeState((prev) => ({
+          client: activeClient,
+          settings: { ...response.settings.icons },
+          cacheVersion: prev.client === activeClient ? prev.cacheVersion : 0,
+          loaded: true,
+        }));
+      }
+      return response;
     },
     [activeClient, ensureCsrfToken],
   );
@@ -1781,11 +1857,22 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       | { readonly ok: true; readonly response: SettingsResponseV1 }
       | { readonly ok: false; readonly message: string }
     > => {
+      const startSeq = ++iconSyncSeqRef.current;
       setIsMutating(true);
       try {
         const response = await runWithCsrfRetry((csrf) =>
           activeClient.updateSettings(request, csrf),
         );
+        if (iconSyncSeqRef.current === startSeq) {
+          // Bump again on settle so any status read that overlapped this mutation is rejected
+          iconSyncSeqRef.current += 1;
+          setIconRuntimeState((prev) => ({
+            client: activeClient,
+            settings: { ...response.settings.icons },
+            cacheVersion: prev.client === activeClient ? prev.cacheVersion : 0,
+            loaded: true,
+          }));
+        }
         announce("Saved Daysplice settings.");
         return { ok: true, response };
       } catch (error: unknown) {
@@ -1797,6 +1884,141 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     },
     [activeClient, announce, runWithCsrfRetry],
   );
+
+  const loadIconCacheStatus = useCallback(
+    async (signal?: AbortSignal): Promise<IconCacheStatusResponseV1> => {
+      const readSeq = iconSyncSeqRef.current;
+      let status: IconCacheStatusResponseV1;
+      try {
+        status = await activeClient.getIconCacheStatus(signal);
+      } catch (firstError: unknown) {
+        if (firstError instanceof DayspliceApiError && firstError.status === 401) {
+          await ensureCsrfToken(true, signal);
+          status = await activeClient.getIconCacheStatus(signal);
+        } else {
+          throw firstError;
+        }
+      }
+      syncIconsFromStatus(status, readSeq);
+      return status;
+    },
+    [activeClient, ensureCsrfToken, syncIconsFromStatus],
+  );
+
+  const refreshIconCache = useCallback(
+    async (
+      request: IconCacheRefreshRequestV1 = { scope: "all" },
+    ): Promise<
+      | { readonly ok: true; readonly response: IconCacheRefreshResponseV1 }
+      | { readonly ok: false; readonly message: string }
+    > => {
+      const startSeq = ++iconSyncSeqRef.current;
+      setIsMutating(true);
+      try {
+        const response = await runWithCsrfRetry((csrf) =>
+          activeClient.refreshIconCache(request, csrf),
+        );
+        if (iconSyncSeqRef.current === startSeq) {
+          const settleSeq = ++iconSyncSeqRef.current;
+          syncIconsFromStatus(response.status, settleSeq);
+        }
+        announce("Refreshed icon cache.");
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(error, "Could not refresh icon cache. Please retry.");
+        return { ok: false, message: mapped.message };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry, syncIconsFromStatus],
+  );
+
+  const clearIconCache = useCallback(
+    async (): Promise<
+      | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
+      | { readonly ok: false; readonly message: string }
+    > => {
+      const startSeq = ++iconSyncSeqRef.current;
+      setIsMutating(true);
+      try {
+        const response = await runWithCsrfRetry((csrf) => activeClient.clearIconCache(csrf));
+        if (iconSyncSeqRef.current === startSeq) {
+          const settleSeq = ++iconSyncSeqRef.current;
+          syncIconsFromStatus(response.status, settleSeq);
+        }
+        announce("Cleared local icon cache.");
+        return { ok: true, response };
+      } catch (error: unknown) {
+        const mapped = toMutationError(error, "Could not clear icon cache. Please retry.");
+        return { ok: false, message: mapped.message };
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [activeClient, announce, runWithCsrfRetry, syncIconsFromStatus],
+  );
+
+  // Hydrate icon preferences and cacheVersion once health is ready (never contacts ActivityWatch),
+  // and revalidate in Live mode when the tab regains focus/visibility so CLI `icons refresh|clear`
+  // or `config set` changes propagate automatically to open browser tabs.
+  useEffect(() => {
+    if (health.status !== "ready") {
+      return;
+    }
+    const controller = new AbortController();
+
+    async function hydrateIcons(): Promise<void> {
+      try {
+        await loadIconCacheStatus(controller.signal);
+      } catch {
+        if (!controller.signal.aborted) {
+          setIconRuntimeState((prev) =>
+            prev.client === activeClient && prev.loaded
+              ? prev
+              : {
+                  client: activeClient,
+                  settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+                  cacheVersion: 0,
+                  loaded: true,
+                },
+          );
+        }
+      }
+    }
+
+    void hydrateIcons();
+
+    if (mode !== "live") {
+      return () => {
+        controller.abort();
+      };
+    }
+
+    const revalidateOnFocus = (): void => {
+      if (
+        controller.signal.aborted ||
+        iconRevalidatingRef.current ||
+        (typeof document !== "undefined" && document.visibilityState === "hidden")
+      ) {
+        return;
+      }
+      iconRevalidatingRef.current = true;
+      void loadIconCacheStatus(controller.signal)
+        .catch(() => undefined)
+        .finally(() => {
+          iconRevalidatingRef.current = false;
+        });
+    };
+
+    window.addEventListener("focus", revalidateOnFocus);
+    document.addEventListener("visibilitychange", revalidateOnFocus);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", revalidateOnFocus);
+      document.removeEventListener("visibilitychange", revalidateOnFocus);
+    };
+  }, [activeClient, health.status, loadIconCacheStatus, mode]);
 
   const approveAgentProposal = useCallback(
     async (
@@ -2182,6 +2404,12 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     rejectAgentProposal,
     loadSettings,
     updateSettings,
+    iconSettings: effectiveIconRuntime.settings,
+    iconCacheVersion: effectiveIconRuntime.cacheVersion,
+    iconSettingsLoaded: effectiveIconRuntime.loaded,
+    loadIconCacheStatus,
+    refreshIconCache,
+    clearIconCache,
     undoLatest,
   };
 }

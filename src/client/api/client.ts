@@ -37,6 +37,9 @@ import {
   entryConflictResponseV1Schema,
   HEALTH_ENDPOINT_PATH,
   hideCapturedSpanRequestV1Schema,
+  ICON_CACHE_ENDPOINT_PATH,
+  ICON_CACHE_REFRESH_ENDPOINT_PATH,
+  iconCacheRefreshRequestV1Schema,
   mergeEntriesRequestV1Schema,
   mergeWorkBlocksRequestV1Schema,
   parseApproveAgentProposalResponseV1,
@@ -45,6 +48,9 @@ import {
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseHealthResponseV1,
+  parseIconCacheClearResponseV1,
+  parseIconCacheRefreshResponseV1,
+  parseIconCacheStatusResponseV1,
   parseOrganizationResponseV1,
   parseRejectAgentProposalResponseV1,
   parseReportSummaryResponseV1,
@@ -99,6 +105,10 @@ import {
   type EntryConflictSummaryV1,
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
+  type IconCacheClearResponseV1,
+  type IconCacheRefreshRequestV1,
+  type IconCacheRefreshResponseV1,
+  type IconCacheStatusResponseV1,
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
   type OrganizationResponseV1,
@@ -189,6 +199,16 @@ export interface DayspliceClient {
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<SettingsResponseV1>;
+  getIconCacheStatus(signal?: AbortSignal): Promise<IconCacheStatusResponseV1>;
+  refreshIconCache(
+    request: IconCacheRefreshRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<IconCacheRefreshResponseV1>;
+  clearIconCache(
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<IconCacheClearResponseV1>;
   getEditedTimeline(
     query: TimelineQueryV1,
     signal?: AbortSignal,
@@ -571,6 +591,57 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         parse: parseSettingsResponseV1,
         failurePrefix: "Settings update failed",
         unexpectedMessage: "The local Daysplice service returned an unexpected settings response.",
+      });
+    },
+
+    getIconCacheStatus(signal?: AbortSignal): Promise<IconCacheStatusResponseV1> {
+      return requestAndParse({
+        method: "GET",
+        path: ICON_CACHE_ENDPOINT_PATH,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseIconCacheStatusResponseV1,
+        failurePrefix: "Icon cache status read failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected icon cache status response.",
+      });
+    },
+
+    async refreshIconCache(
+      request: IconCacheRefreshRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<IconCacheRefreshResponseV1> {
+      const validated = validateInput(
+        iconCacheRefreshRequestV1Schema,
+        request,
+        "Invalid icon cache refresh payload.",
+      );
+      return requestAndParse({
+        method: "POST",
+        path: ICON_CACHE_REFRESH_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        body: validated,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseIconCacheRefreshResponseV1,
+        failurePrefix: "Icon cache refresh failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected icon cache refresh response.",
+      });
+    },
+
+    clearIconCache(
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<IconCacheClearResponseV1> {
+      return requestAndParse({
+        method: "DELETE",
+        path: ICON_CACHE_ENDPOINT_PATH,
+        headers: { "x-daysplice-csrf": csrfToken },
+        ...(signal !== undefined ? { signal } : {}),
+        parse: parseIconCacheClearResponseV1,
+        failurePrefix: "Icon cache clear failed",
+        unexpectedMessage:
+          "The local Daysplice service returned an unexpected icon cache clear response.",
       });
     },
 

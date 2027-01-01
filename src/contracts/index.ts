@@ -263,6 +263,26 @@ export {
   type SettingsServiceSummaryV1,
 } from "./settings.ts";
 export {
+  ICON_APP_ENDPOINT_PREFIX,
+  ICON_CACHE_ENDPOINT_PATH,
+  ICON_CACHE_REFRESH_ENDPOINT_PATH,
+  ICON_SITE_ENDPOINT_PREFIX,
+  iconCacheClearResponseV1Schema,
+  iconCacheRefreshRequestV1Schema,
+  iconCacheRefreshResponseV1Schema,
+  iconCacheRefreshScopeV1Schema,
+  iconCacheStatusResponseV1Schema,
+  parseIconCacheClearResponseV1,
+  parseIconCacheRefreshRequestV1,
+  parseIconCacheRefreshResponseV1,
+  parseIconCacheStatusResponseV1,
+  type IconCacheClearResponseV1,
+  type IconCacheRefreshRequestV1,
+  type IconCacheRefreshResponseV1,
+  type IconCacheRefreshScopeV1,
+  type IconCacheStatusResponseV1,
+} from "./icons.ts";
+export {
   isoCalendarDateV1Schema,
   parseTimelineHttpQueryV1,
   parseTimelineQueryV1,

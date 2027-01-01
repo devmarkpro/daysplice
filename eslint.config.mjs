@@ -539,6 +539,28 @@ export default tseslint.config(
       "no-restricted-syntax": "off",
     },
   },
+  // Allow lookup-pinned node:https/node:http strictly inside the bounded icon fetcher
+  {
+    files: ["src/server/icons/fetcher.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { name: "window", message: "DOM globals are forbidden in server modules." },
+        { name: "document", message: "DOM globals are forbidden in server modules." },
+        { name: "localStorage", message: "Browser storage is forbidden in server modules." },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: SERVER_RESTRICTED_IMPORTS.paths.filter(
+            (entry) => entry.name !== "node:http" && entry.name !== "node:https",
+          ),
+          patterns: SERVER_RESTRICTED_IMPORTS.patterns,
+        },
+      ],
+      "no-restricted-syntax": "off",
+    },
+  },
   // Route registration modules keep all server restrictions AND stay decoupled from service startup/lifecycle
   {
     files: ["src/server/routes/**/*.{ts,tsx}"],

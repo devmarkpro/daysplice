@@ -7,6 +7,11 @@ import {
   runConfigShowCommand,
   runConfigUnsetCommand,
 } from "./commands/config.ts";
+import {
+  runIconsClearCommand,
+  runIconsRefreshCommand,
+  runIconsStatusCommand,
+} from "./commands/icons.ts";
 import { runMcpServeCommand, runMcpTokenCreateCommand } from "./commands/mcp.ts";
 import { runServeCommand } from "./commands/serve.ts";
 import { runStatusCommand } from "./commands/status.ts";
@@ -98,6 +103,12 @@ function dispatchHandler(
       return runConfigSetCommand(options, positionals, io);
     case "config.unset":
       return runConfigUnsetCommand(options, positionals, io);
+    case "icons.status":
+      return runIconsStatusCommand(options, io);
+    case "icons.refresh":
+      return runIconsRefreshCommand(options, io);
+    case "icons.clear":
+      return runIconsClearCommand(options, io);
     case "mcp.serve":
       return runMcpServeCommand(options, rawArgv, io);
     case "mcp.token.create":

@@ -362,6 +362,65 @@ describe("DayspliceClient with configurable Transport", () => {
       code: "invalid-request",
     });
   });
+
+  it("reads, refreshes, and clears icon cache via /api/v1/icons/cache* (#116)", async () => {
+    const seenRequests: TransportRequest[] = [];
+    const sampleStatus = {
+      contractVersion: "1.0",
+      enabled: true,
+      fetchOnline: true,
+      source: "auto",
+      cacheVersion: 1,
+      cacheDir: "/srv/daysplice-example/data/icon-cache",
+      entryCount: 3,
+      negativeEntryCount: 0,
+      totalBytes: 2048,
+      maxEntries: 500,
+      maxBytes: 26_214_400,
+      lastRefreshedAt: "2026-03-10T10:00:00.000Z",
+    };
+    const transport: ClientTransport = {
+      async request(req) {
+        seenRequests.push(req);
+        if (req.method === "GET") {
+          return { status: 200, body: sampleStatus };
+        }
+        if (req.method === "POST") {
+          return {
+            status: 200,
+            body: {
+              contractVersion: "1.0",
+              scope: "all",
+              refreshedCount: 3,
+              failedCount: 0,
+              skippedCount: 0,
+              status: { ...sampleStatus, cacheVersion: 2 },
+            },
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            removedCount: 3,
+            status: { ...sampleStatus, cacheVersion: 3, entryCount: 0, totalBytes: 0 },
+          },
+        };
+      },
+    };
+
+    const client = createDayspliceClient(transport);
+    expect((await client.getIconCacheStatus()).entryCount).toBe(3);
+    expect((await client.refreshIconCache({ scope: "all" }, "csrf-icon")).status.cacheVersion).toBe(
+      2,
+    );
+    expect((await client.clearIconCache("csrf-icon")).removedCount).toBe(3);
+    expect(seenRequests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /api/v1/icons/cache",
+      "POST /api/v1/icons/cache/refresh",
+      "DELETE /api/v1/icons/cache",
+    ]);
+  });
 });
 
 describe("createHttpTransport", () => {

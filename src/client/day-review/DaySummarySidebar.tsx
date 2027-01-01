@@ -1,4 +1,5 @@
 import { toolIdentity } from "./toolIdentity.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import type {
   CategoryV1,
   EditedTimelineResponseV1,
@@ -404,7 +405,14 @@ export function DaySummarySidebar({
               {appSummaries.map((entry) => (
                 <tr key={`${entry.kind}:${entry.app}`}>
                   <th scope="row">
-                    {entry.app}
+                    <span className={styles.appRowLabel}>
+                      <ToolIcon
+                        label={entry.app}
+                        kind={entry.kind === "site" ? "site" : "app"}
+                        size="compact"
+                      />
+                      <span className={styles.appRowName}>{entry.app}</span>
+                    </span>
                     <span aria-hidden="true" className={styles.appTrack}>
                       <span style={{ width: `${entry.percent}%`, background: toolIdentity(entry.app, entry.kind === "site").tone }} />
                     </span>

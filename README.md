@@ -127,6 +127,9 @@ Or use the structured `daysplice` CLI (`./dist/cli/cli/main.js`, declared under 
 ./dist/cli/cli/main.js config get icons.fetchOnline
 ./dist/cli/cli/main.js config set icons.fetchOnline false
 ./dist/cli/cli/main.js config unset icons.fetchOnline
+./dist/cli/cli/main.js icons status --json   # Inspect cached app/site icon store and preferences
+./dist/cli/cli/main.js icons refresh --all   # Re-fetch cached icons (also supports --domain / --app)
+./dist/cli/cli/main.js icons clear           # Remove all locally cached icon files
 ./dist/cli/cli/main.js mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
 ./dist/cli/cli/main.js mcp serve --token-file ~/.config/daysplice/mcp.token
 ./dist/cli/cli/main.js completion zsh  # Also supports bash and fish; see docs/CLI.md
