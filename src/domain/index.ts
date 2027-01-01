@@ -383,7 +383,19 @@ export {
 
 export { coverageStops, dayOverview } from "./reviewOverview.ts";
 export { periodContext, dayRibbons, ribbonLegend, ribbonGroup, type RibbonKey, focusRhythm, previousPeriod, comparePeriods, cumulativeTime, type ComparisonKey } from "./reportInsights.ts";
-export { isWatcherSeam, preferOverview, reviewLabel, reviewSessions, reviewWeek, type ReviewMember } from "./reviewSessions.ts";
+export {
+  foldSessionGaps,
+  isWatcherSeam,
+  LONG_SESSION_GAP_MS,
+  preferOverview,
+  reviewLabel,
+  reviewSessions,
+  reviewWeek,
+  type ReviewMember,
+  type SessionFeedItem,
+  type SessionGap,
+  type SessionGapPart,
+} from "./reviewSessions.ts";
 export {
   MAX_LONG_RANGE_DAYS,
   addCalendarMonths,

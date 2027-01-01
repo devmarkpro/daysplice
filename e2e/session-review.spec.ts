@@ -437,3 +437,83 @@ test("a fragmented phone day starts with its total and actual work", async ({ pa
     await fake.close();
   }
 });
+
+test("breaks between sessions fold into separators that keep totals and open from the keyboard and the strip", async ({ page }) => {
+  const at = (time: string) => new Date(`2026-03-09T${time}Z`).toISOString();
+  const window = (id: number, time: string, seconds: number, app: string) => ({
+    id,
+    timestamp: at(time),
+    duration: seconds,
+    data: { app, title: `Private draft ${id}` },
+  });
+  const afk = (id: number, time: string, seconds: number, status: "afk" | "not-afk") => ({
+    id,
+    timestamp: at(time),
+    duration: seconds,
+    data: { status },
+  });
+  const fake = await startFakeActivityWatch({
+    clipEventsToQueryRange: true,
+    buckets: createStandardWebBuckets("work-mac"),
+    eventsByBucket: {
+      // 09:30 to 09:43 is a short break, 10:03:00.000 to .400 is watcher timing
+      // and 10:23:00.400 to 12:00 is a long break.
+      "aw-watcher-window_work-mac": [
+        window(1, "09:00:00", 1800, "Studio"),
+        window(2, "09:43:00", 1200, "Notebook"),
+        window(3, "10:03:00.400", 1200, "Studio"),
+        window(4, "12:00:00", 1800, "Studio"),
+      ],
+      "aw-watcher-afk_work-mac": [
+        afk(1, "09:00:00", 1800, "not-afk"),
+        afk(2, "09:30:00", 780, "afk"),
+        afk(3, "09:43:00", 2400.4, "not-afk"),
+        afk(4, "10:23:00.400", 5819.6, "afk"),
+        afk(5, "12:00:00", 1800, "not-afk"),
+      ],
+      "aw-watcher-web-chrome_work-mac": [],
+    },
+  });
+  try {
+    const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
+    try {
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+      await expect(page.getByTestId("edited-active-total")).toHaveText("1h 40m");
+      await expect(page.getByTestId("edited-unknown-total")).toHaveText("<1s");
+      // A small day opens in Intervals, so choose the grouped scale.
+      await page.getByRole("button", { name: "Sessions", exact: true }).click();
+      const day = page.getByRole("region", { name: "Day sessions" });
+      await expect(day.getByText("4 work sessions")).toBeVisible();
+      const separators = day.getByTestId("session-gap");
+      await expect(separators).toHaveCount(2);
+      await expect(day).not.toContainText(/unknown/i);
+
+      const short = day.getByRole("button", { name: "Idle 13m, 09:30 to 09:43" });
+      const long = day.getByRole("button", { name: "Idle 1h 37m, 10:23 to 12:00" });
+      await expect(separators.nth(1)).toHaveAttribute("data-long", "true");
+      expect((await short.boundingBox())?.height).toBeGreaterThanOrEqual(24);
+
+      await short.focus();
+      await page.keyboard.press("Enter");
+      await expect(short).toHaveAttribute("aria-expanded", "true");
+      const details = day.getByRole("region", { name: "Interval details" });
+      await expect(details).toContainText("Idle");
+      await details.getByRole("button", { name: "Inspect", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Intervals", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: "Sessions", exact: true }).click();
+
+      await page.getByRole("group", { name: "Jump to time" }).getByRole("button", { name: "Jump to 11:00" }).press("Enter");
+      await expect(long).toBeFocused();
+      await expect(separators.nth(1)).toHaveAttribute("data-landed", "true");
+      await expect(page.getByTestId("edited-active-total")).toHaveText("1h 40m");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect((await short.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+  }
+});

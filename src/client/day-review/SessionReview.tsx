@@ -15,6 +15,7 @@ import {
   computeEvidenceFingerprintForRange,
   findRepairableLegacyCorrections,
   findUnclaimedActiveRunsInRange,
+  foldSessionGaps,
   formatDurationMs,
   formatExactDurationMs,
   formatLocalDateTimePreview,
@@ -30,9 +31,11 @@ import {
   reviewLabel,
   reviewSessions,
   reviewWeek,
+  SUB_SECOND_FLICKER_MS,
   type CollapsedMemberItem,
   type EditedTimelineSpan,
   type ReviewMember,
+  type SessionGap,
   type TimelineOrganizationFilter,
   type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
@@ -232,7 +235,16 @@ function QuickSwitches({ entry, originals, props }: {
   );
 }
 
-function Members({ members, props }: { members: readonly ReviewMember[]; props: SharedProps }) {
+function Members({
+  members,
+  props,
+  seamNote = true,
+}: {
+  members: readonly ReviewMember[];
+  props: SharedProps;
+  /** A break has no active time, so the note about seams left out of it would mean nothing there. */
+  seamNote?: boolean;
+}) {
   const { spans } = props;
   const originals = useMemo(
     () => new Map(spans.map((span) => [getTimelineSpanSelectionKey(span), span])),
@@ -245,7 +257,7 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
 
   return (
     <div className={css.details} role="region" aria-label="Interval details">
-      {seams > 0 && (
+      {seamNote && seams > 0 && (
         <p>
           {seams} one-millisecond {seams === 1 ? "gap" : "gaps"} excluded from active time. See Intervals
           for raw evidence.
@@ -282,6 +294,64 @@ function formatSummaryAssignment(
     parts.push("Mixed categories");
   }
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+const GAP_KIND_LABEL = { idle: "Idle", unknown: "Unknown" } as const;
+
+function SessionGapRow({
+  gap,
+  props,
+  open,
+  toggle,
+}: {
+  gap: SessionGap;
+  props: SharedProps;
+  open: boolean;
+  toggle: () => void;
+}) {
+  const startLabel = formatLocalTimeInTimeZone(gap.start, props.zone);
+  const endLabel = formatLocalTimeInTimeZone(gap.end, props.zone);
+  const lead = gap.parts[0]?.kind ?? "idle";
+  const label = gap.parts
+    .map((part) => `${GAP_KIND_LABEL[part.kind]} ${formatDurationMs(part.durationMs)}`)
+    .join(" · ");
+  const range = startLabel === endLabel ? `at ${startLabel}` : `${startLabel} to ${endLabel}`;
+  return (
+    <li
+      className={css.gap}
+      data-testid="session-gap"
+      data-kind={lead}
+      data-long={gap.long}
+      data-story-end={gap.storyEnd}
+      data-story-start-ms={Date.parse(gap.start)}
+      data-story-end-ms={Date.parse(gap.end)}
+    >
+      {/* The name starts with the visible label so voice control can use it, then adds the clock times. */}
+      <button
+        type="button"
+        className={css.gapSummary}
+        aria-label={`${label}, ${range}`}
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        <span className={css.time}>
+          {gap.long && (
+            <>
+              {startLabel}
+              <small>{endLabel}</small>
+            </>
+          )}
+        </span>
+        <span className={css.gapIcon}>
+          <DayReviewIcon name={lead} />
+        </span>
+        <span className={css.gapLabel}>{label}</span>
+        <span className={css.gapRule} aria-hidden="true" />
+        <DayReviewIcon name={open ? "up" : "down"} />
+      </button>
+      {open && <Members members={gap.members} props={props} seamNote={false} />}
+    </li>
+  );
 }
 
 function Chapter({
@@ -633,7 +703,9 @@ function Chapter({
                   : "Saved entry"}
               {assignmentSummary !== null ? ` · ${assignmentSummary}` : ""}
               {group.totals.idle > 0 && hasBlock ? ` · ${formatDurationMs(group.totals.idle)} idle` : ""}
-              {group.totals.unknown > 0 ? ` · ${formatDurationMs(group.totals.unknown)} unknown` : ""}
+              {group.totals.unknown >= SUB_SECOND_FLICKER_MS
+                ? ` · ${formatDurationMs(group.totals.unknown)} unknown`
+                : ""}
               {continuationLabel !== null ? ` · ${continuationLabel}` : ""}
               {driftLabel !== null ? ` · ${driftLabel}` : ""}
             </small>
@@ -769,6 +841,7 @@ export function DaySessions(
       }),
     [spans, date, filter, props.basis, workBlocks, observedSpans, rangeStartIso, rangeEndIso],
   );
+  const feed = useMemo(() => foldSessionGaps(groups), [groups]);
   const repairableCorrections = useMemo(() => {
     if (
       props.basis !== "edited" ||
@@ -852,14 +925,27 @@ export function DaySessions(
         {(() => {
           const hasExactAnchorMatch =
             anchor !== null && groups.some((candidate) => candidate.chapterKey === anchor);
-          return groups.map((group) => {
+          const isOpen = (keys: readonly string[], start: string, last: string) =>
+            anchor !== null &&
+            (keys.includes(anchor) || (!hasExactAnchorMatch && anchor >= start && anchor < last));
+          return feed.map((item) => {
+            if (item.kind === "gap") {
+              const open = isOpen(item.chapterKeys, item.start, item.end);
+              return (
+                <SessionGapRow
+                  key={item.key}
+                  gap={item}
+                  props={props}
+                  open={open}
+                  toggle={() => onAnchor(open ? null : item.key)}
+                />
+              );
+            }
+            const { group } = item;
             const start = group.block?.start ?? group.members[0]?.span.start;
             const last = group.block?.end ?? group.members.at(-1)?.span.end;
             if (!start || !last) return null;
-            const open =
-              anchor !== null &&
-              (anchor === group.chapterKey ||
-                (!hasExactAnchorMatch && anchor >= start && anchor < last));
+            const open = isOpen([group.chapterKey], start, last);
             return (
               <Chapter
                 key={group.chapterKey}

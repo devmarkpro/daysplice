@@ -1,4 +1,4 @@
-import { WATCHER_SEAM_MS } from "./reviewContinuity.ts";
+import { SUB_SECOND_FLICKER_MS, WATCHER_SEAM_MS } from "./reviewContinuity.ts";
 import type { EditedTimelineSpan } from "./editedTimeline.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 import {
@@ -409,6 +409,107 @@ export function reviewSessions(
     driftStatus: chapter.driftStatus,
     ...summarizeMembers(chapter.members, filter),
   }));
+}
+
+/** A break this long gets a taller separator in Day sessions, so the breaks that shape a day stand out. */
+export const LONG_SESSION_GAP_MS = 60 * 60_000;
+
+export interface SessionGapPart {
+  readonly kind: "idle" | "unknown";
+  readonly durationMs: number;
+}
+
+/** Idle and Unknown time between Day sessions, shown as one separator instead of session rows. */
+export interface SessionGap {
+  readonly kind: "gap";
+  readonly key: string;
+  readonly chapterKeys: readonly string[];
+  /** Span index just past the last member, matching a session row's landing attribute. */
+  readonly storyEnd: number;
+  readonly start: string;
+  readonly end: string;
+  readonly members: readonly ReviewMember[];
+  readonly idleMs: number;
+  readonly unknownMs: number;
+  /** Kinds that last at least a second, longest first, so watcher timing never names a gap. */
+  readonly parts: readonly SessionGapPart[];
+  readonly long: boolean;
+}
+
+export type SessionFeedItem<G> = { readonly kind: "session"; readonly group: G } | SessionGap;
+
+interface FoldableGroup {
+  readonly first: number;
+  readonly chapterKey: string;
+  readonly block: CapturedWorkBlock | undefined;
+  readonly members: readonly ReviewMember[];
+}
+
+function isGapGroup(group: FoldableGroup) {
+  return (
+    group.block === undefined &&
+    group.members.length > 0 &&
+    group.members.every(({ span }) => span.kind === "idle" || span.kind === "unknown")
+  );
+}
+
+function toSessionGap(groups: readonly FoldableGroup[]): SessionGap | null {
+  const members = groups.flatMap((group) => group.members);
+  const firstMember = members[0];
+  const lastMember = members.at(-1);
+  const lastGroup = groups.at(-1);
+  if (firstMember === undefined || lastMember === undefined || lastGroup === undefined) return null;
+  let idleMs = 0;
+  let unknownMs = 0;
+  for (const { span, durationMs } of members) {
+    if (span.kind === "idle") idleMs += durationMs;
+    else unknownMs += durationMs;
+  }
+  // Sub-second Unknown time on its own is watcher timing: it stays in every total but gets no row.
+  if (idleMs === 0 && unknownMs < SUB_SECOND_FLICKER_MS) return null;
+  const parts: SessionGapPart[] = [];
+  if (idleMs >= SUB_SECOND_FLICKER_MS) parts.push({ kind: "idle", durationMs: idleMs });
+  if (unknownMs >= SUB_SECOND_FLICKER_MS) parts.push({ kind: "unknown", durationMs: unknownMs });
+  if (parts.length === 0) parts.push({ kind: "idle", durationMs: idleMs });
+  parts.sort((a, b) => b.durationMs - a.durationMs);
+  return {
+    kind: "gap",
+    key: groups[0]?.chapterKey ?? firstMember.span.start,
+    chapterKeys: groups.map((group) => group.chapterKey),
+    storyEnd: lastGroup.first + lastGroup.members.length,
+    start: firstMember.span.start,
+    end: lastMember.span.end,
+    members,
+    idleMs,
+    unknownMs,
+    parts,
+    long: idleMs + unknownMs >= LONG_SESSION_GAP_MS,
+  };
+}
+
+/**
+ * Replaces each run of adjacent Idle and Unknown groups with one separator for display.
+ * Grouping is unchanged, so session boundaries, title fingerprints and assignment scopes stay put.
+ * Hidden spans, saved entries and Work Blocks are changes the person made, so they keep their rows.
+ */
+export function foldSessionGaps<G extends FoldableGroup>(groups: readonly G[]): SessionFeedItem<G>[] {
+  const items: SessionFeedItem<G>[] = [];
+  let pending: G[] = [];
+  const flush = () => {
+    const gap = toSessionGap(pending);
+    if (gap !== null) items.push(gap);
+    pending = [];
+  };
+  for (const group of groups) {
+    if (isGapGroup(group)) {
+      pending.push(group);
+      continue;
+    }
+    flush();
+    items.push({ kind: "session", group });
+  }
+  flush();
+  return items;
 }
 
 export function reviewWeek(
