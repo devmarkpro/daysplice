@@ -161,9 +161,14 @@ test("color suggestions agree across contexts and archived names can only filter
   const palette = (name: string) => page.getByRole("group", { name, exact: true }).getByRole("button", { name: color });
   await expect(palette("Color for Field notes")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Cancel").click();
+  // Suggestions skip colors used by the same kind, so compare the category catalog with the category picker.
   const name = page.getByLabel("New category name");
-  await name.fill("FIELD NOTES");
-  await expect(palette("Color for new category")).toHaveAttribute("aria-pressed", "true");
+  await name.fill("Lab visits");
+  const categoryColor = await page
+    .getByRole("group", { name: "Color for new category", exact: true })
+    .getByRole("button", { pressed: true })
+    .getAttribute("title");
+  expect(categoryColor).toMatch(/^[A-Z][a-z]+$/);
   await name.clear();
   await button(page, "Archive Field notes").click();
   await expect(page.getByRole("button", { name: /Show archived projects/ })).toBeVisible();
@@ -173,6 +178,10 @@ test("color suggestions agree across contexts and archived names can only filter
   await expect(page.getByRole("status").filter({ hasText: /Restore this project/ })).toBeVisible();
   await expect(add).toHaveCount(0);
   await project.press("Escape");
+  const category = page.getByTestId("entry-editor-panel").getByLabel("Category", { exact: true });
+  await category.fill("  lab visits ");
+  await expect(page.getByRole("option", { name: /Create category/ }).locator("small")).toHaveText(categoryColor ?? "");
+  await category.press("Escape");
   await button(page, "Cancel").click();
   const filter = page.getByLabel("Filter by project");
   await filter.fill("field");

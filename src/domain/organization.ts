@@ -16,14 +16,72 @@ export const ORGANIZATION_COLORS = [
 
 export type OrganizationColor = (typeof ORGANIZATION_COLORS)[number];
 
-// Suggest once at creation. Renames and changes to the palette must not recolor saved work.
-export function suggestOrganizationColor(name: string): OrganizationColor {
+function countColorUse(usedColors: readonly OrganizationColor[]): ReadonlyMap<OrganizationColor, number> {
+  const counts = new Map<OrganizationColor, number>();
+  for (const color of usedColors) {
+    counts.set(color, (counts.get(color) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * Suggest once at creation. Renames and changes to the palette must not recolor saved work.
+ * Starts from the name's hash so a name keeps its suggestion, then skips to the least used color,
+ * because two items of the same kind with one color can't be told apart in charts and filters.
+ */
+export function suggestOrganizationColor(
+  name: string,
+  usedColors: readonly OrganizationColor[] = [],
+): OrganizationColor {
   const key = name.trim().normalize("NFC").toLowerCase();
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (Math.imul(hash, 31) + key.charCodeAt(i)) >>> 0;
   }
-  return ORGANIZATION_COLORS[hash % ORGANIZATION_COLORS.length] ?? ORGANIZATION_COLORS[0];
+  const counts = countColorUse(usedColors);
+  const fewestUses = Math.min(...ORGANIZATION_COLORS.map((color) => counts.get(color) ?? 0));
+  for (let offset = 0; offset < ORGANIZATION_COLORS.length; offset++) {
+    const color = ORGANIZATION_COLORS[(hash + offset) % ORGANIZATION_COLORS.length];
+    if (color !== undefined && (counts.get(color) ?? 0) === fewestUses) {
+      return color;
+    }
+  }
+  return ORGANIZATION_COLORS[0];
+}
+
+interface ColoredCatalogItem {
+  readonly id: string;
+  readonly name: string;
+  readonly color: OrganizationColor;
+  readonly archivedAt: string | null;
+}
+
+export interface SharedOrganizationColor {
+  /** Names of the other active items of the same kind with this color, in catalog order. */
+  readonly sharedWith: readonly string[];
+  /** An unused color to switch to, or `null` when every color is taken. */
+  readonly replacement: OrganizationColor | null;
+}
+
+/** Finds active items whose color another active item of the same kind also uses. */
+export function findSharedOrganizationColors(
+  items: readonly ColoredCatalogItem[],
+): ReadonlyMap<string, SharedOrganizationColor> {
+  const active = items.filter((item) => item.archivedAt === null);
+  const counts = countColorUse(active.map((item) => item.color));
+  const shared = new Map<string, SharedOrganizationColor>();
+  for (const item of active) {
+    if ((counts.get(item.color) ?? 0) < 2) {
+      continue;
+    }
+    const others = active.filter((other) => other.id !== item.id);
+    const replacement = suggestOrganizationColor(item.name, others.map((other) => other.color));
+    shared.set(item.id, {
+      sharedWith: others.filter((other) => other.color === item.color).map((other) => other.name),
+      replacement: counts.has(replacement) ? null : replacement,
+    });
+  }
+  return shared;
 }
 
 export const ORGANIZATION_COLOR_LABELS: Readonly<Record<OrganizationColor, string>> = {
