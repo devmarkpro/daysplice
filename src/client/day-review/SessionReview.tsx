@@ -281,7 +281,7 @@ export function DaySessions(
     >
       <div className={css.heading}>
         <strong>{groups.filter((group) => group.totals.active > 0).length} work sessions</strong>
-        <span>{spans.length} intervals · breaks kept separate</span>
+        <span>{spans.length} intervals</span>
       </div>
       <ol className={css.feed}>
         {groups.map((group) => {

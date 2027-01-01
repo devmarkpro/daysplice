@@ -1,0 +1,14 @@
+.gallery {
+  margin: auto;
+  max-width: var(--ds-shell-max-width);
+  padding: var(--ds-space-5);
+  overflow-wrap: anywhere;
+}
+.gallery header { display: flex; justify-content: space-between; align-items: center; }
+.gallery h1 { font-size: var(--ds-text-page-size); }
+.gallery h2 { margin-top: 0; font-size: var(--ds-text-section-size); }
+.gallery section {
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface-slate);
+}

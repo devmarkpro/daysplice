@@ -47,8 +47,6 @@ main.container {
 .dateHeading,
 .toolbarRight,
 .viewControls,
-.modeSwitch,
-.modeSwitch button,
 .toolButton,
 .navigation button,
 .primaryButton,
@@ -83,8 +81,7 @@ main.container {
 .toolButton,
 .quickEdit,
 .addAssignment,
-.help summary,
-.modeSwitch button {
+.help summary {
   border: none;
   border-radius: var(--ds-radius-block);
   background: transparent;
@@ -140,23 +137,7 @@ main.container {
   font-weight: 550;
 }
 
-.modeSwitch {
-  display: inline-flex;
-  padding: var(--ds-radius-swatch);
-  background: var(--ds-bg-ink);
-  gap: var(--ds-space-half);
-  border-radius: var(--ds-radius-block);
-  flex-wrap: wrap;
-}
-
-.modeSwitch button { padding: var(--ds-space-tight) var(--ds-space-3); border-radius: var(--ds-radius-segment); }
-.modeSwitch button:hover { color: var(--ds-text-primary); }
-.modeSwitch button[aria-pressed="true"] {
-  background: var(--ds-surface-slate);
-  color: var(--ds-accent-apricot);
-  font-weight: 650;
-  box-shadow: var(--ds-shadow-control);
-}
+.modeSwitch { composes: control from "../ui/SegmentedControl.module.css"; }
 
 .toolbar {
   justify-content: space-between;
@@ -3041,4 +3022,60 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .focusButton { display: none; }
   .page:has([data-layout="full-width"]) .masthead { position: static; }
 
+}
+
+@media (max-width: 760px) {
+  .masthead .container { min-height: var(--ds-row-size); padding-block: var(--ds-space-1); }
+  .navigation { width: 100%; justify-content: space-between; }
+  .navigation button { flex: 1; min-height: var(--ds-control-height); }
+  .moreOptions { display: grid; gap: var(--ds-space-4); grid-template-columns: minmax(0, 1fr); padding: var(--ds-space-4); }
+  .moreOptions .viewControls { justify-content: space-between; margin: 0; }
+  .moreOptions .mastheadTools { display: grid; margin: 0; grid-column: auto; justify-content: stretch; }
+  .moreOptions .toolButton { justify-content: flex-start; }
+  .moreOptions .mastheadTools .toolButton > span:not([data-testid]) { display: inline; }
+  .moreOptions .deviceControl { max-width: 100%; min-width: 0; }
+  .moreOptions .deviceSelectShell, .moreOptions .deviceSelectShell select { width: 100%; max-width: 100%; }
+  .toolbar { padding-block: var(--ds-space-2); }
+  .toolbarRight .primaryButton span { display: none; }
+  .toolbarRight .primaryButton { min-width: var(--ds-control-height); justify-content: center; padding: 0; }
+  .dateHeading, .dateControls, .toolbarRight { width: auto; }
+  .dateControls, .toolbarRight { display: contents; }
+  .pageTitle { font-size: var(--ds-text-section-size); line-height: var(--ds-text-section-line); }
+  .phoneTotal {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ds-space-1);
+    background: transparent;
+    border: none;
+    color: var(--ds-text-primary);
+    min-height: var(--ds-control-height);
+    font-size: var(--ds-text-section-size);
+    font-weight: 650;
+    padding: 0;
+    cursor: pointer;
+  }
+  .phoneTotal .icon { color: var(--ds-accent-apricot); }
+  .workspace[data-range-view="day"] .panelHeader { padding-block: var(--ds-space-1); }
+  .workspace[data-range-view="day"] .viewControls { gap: var(--ds-space-2); justify-content: space-between; }
+  .workspace[data-range-view="day"] .viewControls:has(.phoneTotal) { flex: 1 1 80%; }
+  .workspace[data-range-view="day"] .panelHeader > .modeSwitch { margin-right: auto; }
+  .sideCard h2 { scroll-margin-top: var(--ds-masthead-height); }
+}
+
+@media (min-width: 360px) and (max-width: 760px) and (min-height: 480px) {
+  html:has(.navigation) { scroll-padding-bottom: var(--ds-phone-nav-space); }
+  main.container { padding-bottom: var(--ds-phone-nav-space); }
+  .navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 7;
+    background: var(--ds-surface-slate);
+    border-top: 1px solid var(--ds-divider-quiet);
+    padding: var(--ds-space-1) var(--ds-space-2) calc(var(--ds-space-1) + env(safe-area-inset-bottom));
+  }
+  .navigation button { flex-direction: column; gap: var(--ds-space-half); min-height: var(--ds-phone-nav-target); }
+  .navigation button .icon { display: block; }
+  .navigation button[aria-pressed="true"]::after { bottom: auto; top: 0; }
+  .stepButtons button { padding-inline: var(--ds-space-1); }
+  .datePicker { width: var(--ds-space-6); }
 }

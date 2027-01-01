@@ -63,42 +63,7 @@
   font-size: var(--ds-text-meta-size);
 }
 
-.modeSwitch {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: var(--ds-space-1);
-  background: var(--ds-bg-ink);
-  gap: var(--ds-space-half);
-  border-radius: var(--ds-radius-block);
-  min-height: var(--ds-control-height);
-  max-width: 100%;
-}
-
-.modeSwitch button {
-  background: transparent;
-  border: none;
-  color: var(--ds-text-secondary);
-  padding: var(--ds-space-tight) var(--ds-space-3);
-  border-radius: var(--ds-radius-segment);
-  cursor: pointer;
-  font-size: var(--ds-text-meta-size);
-  line-height: var(--ds-text-meta-line);
-  font-weight: 500;
-  transition: background-color var(--ds-transition-fast);
-}
-
-.modeSwitch button:hover {
-  background: var(--ds-divider-quiet);
-}
-
-.modeSwitch button[aria-pressed="true"],
-.modeSwitch button[aria-selected="true"] {
-  background: var(--ds-surface-slate);
-  color: var(--ds-accent-apricot);
-  box-shadow: var(--ds-shadow-control);
-  font-weight: 650;
-}
+.modeSwitch { composes: control from "../ui/SegmentedControl.module.css"; }
 
 .secondaryButton {
   display: inline-flex;

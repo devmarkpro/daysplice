@@ -712,3 +712,55 @@ for (const activation of ["click", "unfocused tap"] as const) {
     }
   });
 }
+
+test("phone basis, filters and keyboard selection carry across Daybreak views", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  const upstream: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) upstream.push(request.url());
+  });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem("daysplice.appearance.v1", JSON.stringify({
+      accent: "#8040bc", mode: "system", density: "comfortable",
+    })));
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+      const select = async (group: RegExp, name: string) => {
+        const choice = page.getByRole("group", { name: group }).getByRole("button", { name, exact: true });
+        await choice.press("Enter");
+        await expect(choice).toHaveAttribute("aria-pressed", "true");
+        await expect(choice).toBeFocused();
+        await expect(choice).toHaveCSS("outline-style", "solid");
+        const selected = await choice.evaluate((el) => getComputedStyle(el).color);
+        expect(selected).toBe(await page.getByTestId("demo-badge").evaluate((el) => getComputedStyle(el).color));
+      };
+      await select(/^Timeline view$/, "Observed");
+      await expect(page.getByRole("button", { name: /Observed active time/ })).toContainText(
+        await page.getByTestId("observed-active-total").innerText(),
+      );
+      await button(page, "Filters").click();
+      await page.getByLabel("Filter by project").selectOption("proj-atlas");
+      await expect(page.getByTestId("organization-filter-summary")).toBeVisible();
+      await button(page, "More").press("Enter");
+      await expect(page.getByLabel("Device", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button(page, "More")).toBeFocused();
+      await button(page, "More").click();
+      await page.setViewportSize({ width: 1024, height: 844 });
+      await expect(button(page, "Month")).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(button(page, "More")).toHaveAttribute("aria-expanded", "false");
+      await button(page, "More").click();
+      await button(page, "Month").click();
+      await expect(page).toHaveURL(/\/demo\/month\/2026-03\?basis=observed&project=proj-atlas$/);
+      await select(/display mode$/, "Table only");
+      await button(page, "Reports").click();
+      await select(/^Report presentation$/, "Table only");
+    }
+    expect(upstream).toEqual([]);
+  } finally {
+    await server.stop();
+  }
+});

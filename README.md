@@ -24,7 +24,14 @@ Day, week, rules, visual reports, CSV export, read-only local MCP reads, and UI-
 
 Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173/design) or [`/design` in the built app](http://127.0.0.1:43110/design) to compare a synthetic day and week. You can select blocks, filter by category and try the offline state without contacting ActivityWatch. The resize handles are a preview.
 
+In development, `/design/controls` previews the shared Daybreak controls with your saved appearance.
+The gallery works with the client alone (`npm run dev:client`) and makes no service requests.
+
 ## Review your time
+
+On phones, use **More** for longer ranges, the device picker, projects, rules and approvals.
+Tap the active time above Day to reach the full **Edited** or **Observed** breakdown.
+Open **Filters** for the color key, project and category.
 
 Busy days open in **Sessions** and busy weeks in **Overview**.
 Expand a session or select a half hour to see its activity, then edit one interval or choose **Inspect** to locate it in **Intervals**.

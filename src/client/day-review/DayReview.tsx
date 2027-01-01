@@ -1,3 +1,4 @@
+import { CalendarNavigation, usePhoneNavigation } from "./CalendarNavigation.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
 import { ReportEditContext } from "../reports/ReportEditButton.tsx";
@@ -16,6 +17,9 @@ import type {
 } from "../../contracts/index.ts";
 import {
   computeFilteredActiveDurationMs,
+  formatDurationMs,
+  formatShortLocalDateLabel,
+  hasActiveOrganizationFilter,
   preferOverview,
   formatLocalCustomRangeLabel,
   formatLocalDateLabel,
@@ -361,6 +365,9 @@ export function DayReview({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const { phone, moreOpen, setMoreOpen } = usePhoneNavigation();
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [hideSummary, setHideSummary] = useState(false);
   const [inspectorHost, setInspectorHost] = useState<HTMLDivElement | null>(null);
 
@@ -1204,7 +1211,7 @@ export function DayReview({
         onClose={() => {
           review.clearMutationError();
           setRulesPanelOpen(false);
-          pendingFocusTargetRef.current = rulesButtonRef.current;
+          pendingFocusTargetRef.current = rulesButtonRef.current ?? moreRef.current;
         }}
         onLoadRules={review.loadRules}
         onPreviewRules={review.previewRules}
@@ -1225,7 +1232,7 @@ export function DayReview({
         onClose={() => {
           review.clearMutationError();
           setApprovalsPanelOpen(false);
-          pendingFocusTargetRef.current = approvalsButtonRef.current;
+          pendingFocusTargetRef.current = approvalsButtonRef.current ?? moreRef.current;
         }}
         onLoadProposals={review.loadAgentProposals}
         onLoadRevisions={review.loadRevisions}
@@ -1246,7 +1253,7 @@ export function DayReview({
         onClose={() => {
           review.clearMutationError();
           setOrganizationPanelOpen(false);
-          pendingFocusTargetRef.current = organizeButtonRef.current;
+          pendingFocusTargetRef.current = organizeButtonRef.current ?? moreRef.current;
         }}
         onCreateProject={(request) => review.createProject(request)}
         onUpdateProject={(projectId, request) => review.updateProject(projectId, request)}
@@ -1702,6 +1709,132 @@ export function DayReview({
     );
   }
 
+  const devicePicker = (
+    <div className={styles.deviceControl}>
+      <label className={styles.deviceSelectShell}>
+        <span className={styles.selectIconLeft}>
+          <DayReviewIcon name="monitor" />
+        </span>
+        <select
+          aria-label="Device"
+          value={review.selectedDeviceId ?? ""}
+          disabled={deviceList.length === 0}
+          onChange={(event) => { setDayAnchor(null); review.setDeviceId(event.target.value); }}
+        >
+          {deviceList.length === 0 ? (
+            <option value="">No devices</option>
+          ) : (
+            deviceList.map((device) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {getDeviceLabel(device, review.mode)}
+              </option>
+            ))
+          )}
+        </select>
+        <span className={styles.selectIconRight}>
+          <DayReviewIcon name="down" />
+        </span>
+      </label>
+    </div>
+  );
+  const workspaceTools = (
+    <div className={styles.mastheadTools}>
+      <button
+        ref={organizeButtonRef}
+        type="button"
+        className={styles.toolButton}
+        aria-label="Projects &amp; categories" title="Projects &amp; categories"
+        aria-expanded={organizationPanelOpen}
+        disabled={!hasLoadedCatalogContext || isEditBusy}
+        onClick={() => {
+          setMoreOpen(false);
+          if (organizationPanelOpen) {
+            review.clearMutationError();
+            setOrganizationPanelOpen(false);
+          } else {
+            closeEditor({ restoreFocus: false });
+            setRulesPanelOpen(false);
+            setApprovalsPanelOpen(false);
+            setOrganizationPanelOpen(true);
+          }
+        }}
+      >
+        <DayReviewIcon name="folder" /><span>Projects &amp; categories</span>
+      </button>
+
+      <button
+        ref={rulesButtonRef}
+        type="button"
+        className={styles.toolButton}
+        aria-label="Rules" title="Rules"
+        aria-expanded={rulesPanelOpen}
+        disabled={
+          isEditBusy ||
+          (!rulesPanelOpen &&
+            (!hasLoadedCatalogContext ||
+              rulesPanelDeviceId === null ||
+              review.selectedDate === null ||
+              reportingTimeZone === null))
+        }
+        onClick={() => {
+          setMoreOpen(false);
+          if (rulesPanelOpen) {
+            review.clearMutationError();
+            setRulesPanelOpen(false);
+          } else {
+            closeEditor({ restoreFocus: false });
+            setOrganizationPanelOpen(false);
+            setApprovalsPanelOpen(false);
+            setRulesPanelOpen(true);
+          }
+        }}
+      >
+        <DayReviewIcon name="rules" /><span>Rules</span>
+      </button>
+      <button
+        ref={approvalsButtonRef}
+        type="button"
+        className={styles.toolButton} title="Agent approvals"
+        aria-expanded={approvalsPanelOpen}
+        aria-label={
+          displayedPendingProposalCount > 0
+            ? `Agent approvals (${String(displayedPendingProposalCount)} pending)`
+            : "Agent approvals"
+        }
+        disabled={isEditBusy}
+        onClick={() => {
+          setMoreOpen(false);
+          if (approvalsPanelOpen) {
+            review.clearMutationError();
+            setApprovalsPanelOpen(false);
+          } else {
+            closeEditor({ restoreFocus: false });
+            setOrganizationPanelOpen(false);
+            setRulesPanelOpen(false);
+            setApprovalsPanelOpen(true);
+          }
+        }}
+      >
+        <DayReviewIcon name="approvals" /><span>Agent approvals</span>
+        {displayedPendingProposalCount > 0 && (
+          <span
+            className={approvalsStyles.pendingBadge}
+            aria-hidden="true"
+            data-testid="agent-approvals-badge"
+          >
+            {String(displayedPendingProposalCount)}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+  const phoneDay = phone && review.rangeView === "day";
+  const dayActive = phoneDay && readyTimeline ? formatDurationMs(readyTimeline[review.viewBasis].totals.activeMs) : null;
+  const filtered = hasActiveOrganizationFilter(review.organizationFilter);
+  const showFilters = !phoneDay || filtersOpen || filtered;
+  const shortDate = phoneDay && review.selectedDate && reportingTimeZone
+    ? formatShortLocalDateLabel(review.selectedDate, reportingTimeZone) : headingLabel;
+
   return (
     <div className={styles.page}>
       <header className={styles.masthead}>
@@ -1710,143 +1843,9 @@ export function DayReview({
             <img src={dark ? "/assets/daysplice-dark.svg" : "/assets/daysplice.svg"} alt="" />
             Daysplice
           </a>
-          <div className={styles.navigation} role="group" aria-label="Calendar range">
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "day"}
-              onClick={() => switchRangeView("day")}
-            >
-              <DayReviewIcon name="day" />Day
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "week"}
-              onClick={() => switchRangeView("week")}
-            >
-              <DayReviewIcon name="week" />Week
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "month"}
-              onClick={() => switchRangeView("month")}
-            >
-              Month
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "quarter"}
-              onClick={() => switchRangeView("quarter")}
-            >
-              Quarter
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "year"}
-              onClick={() => switchRangeView("year")}
-            >
-              Year
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "custom"}
-              onClick={() => switchRangeView("custom")}
-            >
-              Custom
-            </button>
-            <button
-              type="button"
-              aria-pressed={review.rangeView === "reports"}
-              onClick={() => switchRangeView("reports")}
-            >
-              <DayReviewIcon name="reports" />Reports
-            </button>
-          </div>
-          <div className={styles.mastheadTools}>
-            <button
-              ref={organizeButtonRef}
-              type="button"
-              className={styles.toolButton}
-              aria-label="Projects &amp; categories" title="Projects &amp; categories"
-              aria-expanded={organizationPanelOpen}
-              disabled={!hasLoadedCatalogContext || isEditBusy}
-              onClick={() => {
-                if (organizationPanelOpen) {
-                  review.clearMutationError();
-                  setOrganizationPanelOpen(false);
-                } else {
-                  closeEditor({ restoreFocus: false });
-                  setRulesPanelOpen(false);
-                  setApprovalsPanelOpen(false);
-                  setOrganizationPanelOpen(true);
-                }
-              }}
-            >
-              <DayReviewIcon name="folder" /><span>Projects &amp; categories</span>
-            </button>
-
-            <button
-              ref={rulesButtonRef}
-              type="button"
-              className={styles.toolButton}
-              aria-label="Rules" title="Rules"
-              aria-expanded={rulesPanelOpen}
-              disabled={
-                isEditBusy ||
-                (!rulesPanelOpen &&
-                  (!hasLoadedCatalogContext ||
-                    rulesPanelDeviceId === null ||
-                    review.selectedDate === null ||
-                    reportingTimeZone === null))
-              }
-              onClick={() => {
-                if (rulesPanelOpen) {
-                  review.clearMutationError();
-                  setRulesPanelOpen(false);
-                } else {
-                  closeEditor({ restoreFocus: false });
-                  setOrganizationPanelOpen(false);
-                  setApprovalsPanelOpen(false);
-                  setRulesPanelOpen(true);
-                }
-              }}
-            >
-              <DayReviewIcon name="rules" /><span>Rules</span>
-            </button>
-            <button
-              ref={approvalsButtonRef}
-              type="button"
-              className={styles.toolButton} title="Agent approvals"
-              aria-expanded={approvalsPanelOpen}
-              aria-label={
-                displayedPendingProposalCount > 0
-                  ? `Agent approvals (${String(displayedPendingProposalCount)} pending)`
-                  : "Agent approvals"
-              }
-              disabled={isEditBusy}
-              onClick={() => {
-                if (approvalsPanelOpen) {
-                  review.clearMutationError();
-                  setApprovalsPanelOpen(false);
-                } else {
-                  closeEditor({ restoreFocus: false });
-                  setOrganizationPanelOpen(false);
-                  setRulesPanelOpen(false);
-                  setApprovalsPanelOpen(true);
-                }
-              }}
-            >
-              <DayReviewIcon name="approvals" /><span>Agent approvals</span>
-              {displayedPendingProposalCount > 0 && (
-                <span
-                  className={approvalsStyles.pendingBadge}
-                  aria-hidden="true"
-                  data-testid="agent-approvals-badge"
-                >
-                  {String(displayedPendingProposalCount)}
-                </span>
-              )}
-            </button>
-          </div>
+          <CalendarNavigation phone={phone} current={review.rangeView} onRange={switchRangeView}
+            moreRef={moreRef} open={moreOpen} onOpen={setMoreOpen} tools={workspaceTools}
+            device={devicePicker} pending={displayedPendingProposalCount} />
           <div className={styles.sourceTools}>
             {review.mode === "demo" && (
               <>
@@ -1866,7 +1865,7 @@ export function DayReview({
         <div className={styles.toolbar}>
           <div className={styles.dateControls}>
             <div className={styles.dateHeading}>
-              <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle}>{headingLabel}</h1>
+              <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle} aria-label={headingLabel}>{shortDate}</h1>
               <label className={styles.datePicker} title="Select date">
                 <DayReviewIcon name="down" />
                 <input
@@ -1980,32 +1979,7 @@ export function DayReview({
             </div>
           </div>
           <div className={styles.toolbarRight}>
-            <div className={styles.deviceControl}>
-              <label className={styles.deviceSelectShell}>
-                <span className={styles.selectIconLeft}>
-                  <DayReviewIcon name="monitor" />
-                </span>
-                <select
-                  aria-label="Device"
-                  value={review.selectedDeviceId ?? ""}
-                  disabled={deviceList.length === 0}
-                  onChange={(event) => { setDayAnchor(null); review.setDeviceId(event.target.value); }}
-                >
-                  {deviceList.length === 0 ? (
-                    <option value="">No devices</option>
-                  ) : (
-                    deviceList.map((device) => (
-                      <option key={device.deviceId} value={device.deviceId}>
-                        {getDeviceLabel(device, review.mode)}
-                      </option>
-                    ))
-                  )}
-                </select>
-                <span className={styles.selectIconRight}>
-                  <DayReviewIcon name="down" />
-                </span>
-              </label>
-            </div>
+            {!phone && devicePicker}
             {!isFullWidthView && (
               <>
                 <button
@@ -2022,10 +1996,11 @@ export function DayReview({
                   ref={newEntryButtonRef}
                   type="button"
                   className={styles.primaryButton}
+                  aria-label="New entry"
                   disabled={readyTimeline === null || isEditBusy}
                   onClick={openBlankCreateForm}
                 >
-                  <DayReviewIcon name="plus" />New entry
+                  <DayReviewIcon name="plus" /><span>New entry</span>
                 </button>
               </>
             )}
@@ -2142,7 +2117,13 @@ export function DayReview({
 
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>
-                <h2>
+                {dayActive !== null ? (
+                  <button type="button" className={styles.phoneTotal}
+                    aria-label={`${review.viewBasis === "edited" ? "Edited" : "Observed"} active time, ${dayActive}. Go to summary`}
+                    onClick={() => document.getElementById(`${review.viewBasis}-totals-heading`)?.focus()}>
+                    {dayActive} <DayReviewIcon name="down" />
+                  </button>
+                ) : <h2>
                   {review.rangeView === "reports"
                     ? "Reports"
                     : review.rangeView === "month"
@@ -2154,7 +2135,7 @@ export function DayReview({
                           : review.rangeView === "custom"
                             ? "Custom rollup"
                             : "Timeline"}
-                </h2>
+                </h2>}
                 <div className={styles.modeSwitch} role="group" aria-label="Timeline view">
                   <button
                     type="button"
@@ -2179,7 +2160,11 @@ export function DayReview({
                 <button type="button" aria-pressed={overview} onClick={()=>changeScale(true)}>{review.rangeView==="week"?"Overview":"Sessions"}</button>
                 <button type="button" aria-pressed={!overview} onClick={()=>changeScale(false)}>Intervals</button>
               </div>}
-              {!isFullWidthView && (
+              {phoneDay && readyTimeline && !filtered && (
+                <button type="button" className={styles.toolButton} aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen(!filtersOpen)}>Filters</button>
+              )}
+              {!isFullWidthView && showFilters && (
                 <label className={styles.colorControl}>
                   Color by
                   <select value={colorBy} onChange={(event) => updateAppearance({
@@ -2195,7 +2180,7 @@ export function DayReview({
                   <summary><DayReviewIcon name="info" />How to review</summary>
                   <div>
                     <p>Observed is the original capture. Edited includes your changes. Window titles and notes stay hidden until expanded.</p>
-                    {review.rangeView === "day" && <p>Pick a time on the strip to jump there. Colors follow your Color by selection. Thin lines show gaps.</p>}
+                    {review.rangeView === "day" && <p>Pick a time on the strip to jump there. Colors follow your Color by selection. Thin lines show gaps. Sessions keep breaks separate.</p>}
                     {review.viewBasis === "edited" && (
                       <p>In Intervals, drag a block to move it or pull either edge to resize. With the keyboard, use Alt + arrows to move, Alt + [ or ] to adjust the start and Alt + minus or equals for the end. Enter applies, Escape cancels.</p>
                     )}
@@ -2223,7 +2208,7 @@ export function DayReview({
                 categories={catalogCategories}
               />
             )}
-            {(readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
+            {showFilters && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
                 projects={catalogProjects}
                 categories={catalogCategories}
