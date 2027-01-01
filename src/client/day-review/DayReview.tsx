@@ -1,4 +1,5 @@
-import { CalendarNavigation, usePhoneNavigation } from "./CalendarNavigation.tsx";
+import { DiscardDialog } from "./useToolDismiss.tsx";
+import { CalendarNavigation, RangePicker, usePhoneNavigation } from "./CalendarNavigation.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
 import { ReportEditContext } from "../reports/ReportEditButton.tsx";
@@ -1307,16 +1308,9 @@ export function DayReview({
     editorOrErrorContent = (
       <WorkspaceDialog label="Entry editor" busy={isEditBusy} onDismiss={requestClose}>
         {confirmDiscard && (
-          <WorkspaceDialog compact label="Discard changes?" onDismiss={() => setConfirmDiscard(false)}>
-            <div className={styles.appearance}>
-              <h2 className={styles.editorTitle}>Discard changes?</h2>
-              <p className={styles.editorSubtitle}>You’ll lose your unsaved entry changes. New projects and categories will stay in your catalog.</p>
-              <div className={styles.editorActions}>
-                <button type="button" className={styles.primaryButton} onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-                <button type="button" className={styles.secondaryButton} onClick={() => closeEditor()}>Discard changes</button>
-              </div>
-            </div>
-          </WorkspaceDialog>
+          <DiscardDialog
+            message="You’ll lose your unsaved entry changes. New projects and categories will stay in your catalog."
+            keep={() => setConfirmDiscard(false)} discard={() => closeEditor()} />
         )}
         <div className={styles.srOnly} role="status">{review.statusAnnouncement?.text}</div>
         {needsRefresh && (
@@ -1736,16 +1730,15 @@ export function DayReview({
     );
   }
 
-  const toolOpen = rulesPanelOpen || approvalsPanelOpen || organizationPanelOpen;
-  function leaveToolMenu() {
-    if (phone && !toolOpen) {
+  function leaveToolMenu(openingApprovals = false) {
+    if (phone && openingApprovals) {
       toolReturn.current = { location: window.location.href, offset: window.scrollY };
     }
     setMoreOpen(false);
   }
 
   useLayoutEffect(() => {
-    if (phone && toolOpen) {
+    if (phone && approvalsPanelOpen) {
       window.scrollTo(0, 0);
       headingRef.current?.focus({ preventScroll: true });
     } else {
@@ -1753,7 +1746,7 @@ export function DayReview({
       toolReturn.current = null;
       if (phone && origin?.location === window.location.href) window.scrollTo(0, origin.offset);
     }
-  }, [phone, toolOpen]);
+  }, [phone, approvalsPanelOpen]);
 
   const devicePicker = (
     <div className={styles.deviceControl}>
@@ -1849,7 +1842,7 @@ export function DayReview({
         }
         disabled={isEditBusy}
         onClick={() => {
-          leaveToolMenu();
+          leaveToolMenu(!approvalsPanelOpen);
           if (approvalsPanelOpen) {
             review.clearMutationError();
             setApprovalsPanelOpen(false);
@@ -1882,7 +1875,7 @@ export function DayReview({
     ? formatShortLocalDateLabel(review.selectedDate, reportingTimeZone) : headingLabel;
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-approvals={approvalsPanelOpen}>
       <header className={styles.masthead}>
         <div className={styles.container}>
           <a href={review.mode === "demo" ? "/demo" : "/"} className={styles.brand}>
@@ -2024,6 +2017,7 @@ export function DayReview({
               </button>
             </div>
           </div>
+          {!phone && <RangePicker current={review.rangeView} onRange={switchRangeView} />}
           <div className={styles.toolbarRight}>
             {!phone && devicePicker}
             {!isFullWidthView && (

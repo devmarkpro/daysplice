@@ -70,6 +70,16 @@ The second checks keyboard focus, custom accent, navigation, filters and both th
 
 ## Review workspace
 
+On desktop, the masthead switches tasks and the control beside the date chooses a range.
+**Review** returns from Reports to the last review range in this visit.
+Use the existing Appearance dialog for visual settings.
+On phones, keep the frequent Day and Week shortcuts beside Reports and put longer ranges in More.
+
+Rules and Projects & categories open over the current timeline.
+The preview date belongs to the rule draft so changing it leaves the reviewed date and URL alone.
+Escape and Close ask before discarding a changed draft, with Keep editing first.
+Keep approvals in a separate scrollable panel so a person can still switch between the timeline and reports to check the result before undoing it.
+
 The [desktop](images/review-workspace.webp) and [mobile](images/review-mobile.webp) screenshots use the synthetic demo.
 Older task examples below show the interaction, not the current palette.
 

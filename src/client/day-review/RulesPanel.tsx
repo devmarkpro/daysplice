@@ -1,3 +1,5 @@
+import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
+import { useToolDismiss } from "./useToolDismiss.tsx";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   RULES_APPLY_SCOPE_WARNING,
@@ -19,6 +21,7 @@ import {
   buildRulesPreviewRangeQuery,
   evaluateAssignmentRules,
   formatDurationMs,
+  isValidIsoDate,
   formatLocalDateInTimeZone,
   formatLocalDateTimePreview,
   formatOrganizationLabel,
@@ -785,7 +788,7 @@ function PreviewResultsView({
 
 export function RulesPanel({
   deviceId,
-  selectedDate,
+  selectedDate: reviewDate,
   reportingTimeZone,
   projects,
   categories,
@@ -817,6 +820,8 @@ export function RulesPanel({
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [savedRules, setSavedRules] = useState<LocalRuleDraft[]>([]);
   const [draftRules, setDraftRules] = useState<LocalRuleDraft[]>([]);
+  const [previewDate, setPreviewDate] = useState<string | null>(null);
+  const selectedDate = previewDate ?? reviewDate;
   const [previewScope, setPreviewScope] = useState<RulesPreviewScope>("day");
   const [customDates, setCustomDates] = useState<{
     readonly touched: boolean;
@@ -904,6 +909,7 @@ export function RulesPanel({
   );
 
   const isDirty = draftKey !== savedKey;
+  const { requestClose, confirmation } = useToolDismiss(isDirty, isSaving, onClose);
   const isPreviewing = previewingQueryKey === previewQueryKey;
   const previewError =
     previewErrorState !== null && previewErrorState.queryKey === previewQueryKey
@@ -1193,7 +1199,7 @@ export function RulesPanel({
     setApplyError(null);
   }
 
-  return (
+  const panel = (
     <section
       ref={panelRef}
       className={styles.editorPanel}
@@ -1202,7 +1208,7 @@ export function RulesPanel({
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
-          if (!isSaving) onClose();
+          requestClose();
         }
       }}
     >
@@ -1224,7 +1230,7 @@ export function RulesPanel({
           >
             + Add rule
           </button>
-          <button type="button" className={styles.secondaryButton} disabled={isSaving} onClick={onClose}>
+          <button type="button" className={styles.secondaryButton} disabled={isSaving} onClick={requestClose}>
             Close
           </button>
         </div>
@@ -1342,9 +1348,19 @@ export function RulesPanel({
             </div>
 
             <div className={styles.rulePreviewControls}>
+              {previewScope !== "custom" && (
+                <label className={styles.fieldLabel}>
+                  Preview date
+                  <input className={styles.textInput} type="date" value={selectedDate} disabled={isMutating}
+                    onChange={(event) => {
+                      if (isValidIsoDate(event.target.value)) setPreviewDate(event.target.value);
+                    }} />
+                </label>
+              )}
               <div className={styles.modeSwitch} role="group" aria-label="Preview sample range">
                 <button
                   type="button"
+                  disabled={isMutating}
                   aria-pressed={previewScope === "day"}
                   onClick={() => setPreviewScope("day")}
                 >
@@ -1352,6 +1368,7 @@ export function RulesPanel({
                 </button>
                 <button
                   type="button"
+                  disabled={isMutating}
                   aria-pressed={previewScope === "week"}
                   onClick={() => setPreviewScope("week")}
                 >
@@ -1359,6 +1376,7 @@ export function RulesPanel({
                 </button>
                 <button
                   type="button"
+                  disabled={isMutating}
                   aria-pressed={previewScope === "custom"}
                   onClick={() => setPreviewScope("custom")}
                 >
@@ -1375,7 +1393,8 @@ export function RulesPanel({
                     <input
                       id={customStartId}
                       type="date"
-                      className={styles.dateInput}
+                      disabled={isMutating}
+                      className={styles.textInput}
                       value={effectiveCustomStartDate}
                       onChange={(event) =>
                         setCustomDates({
@@ -1393,7 +1412,8 @@ export function RulesPanel({
                     <input
                       id={customEndId}
                       type="date"
-                      className={styles.dateInput}
+                      disabled={isMutating}
+                      className={styles.textInput}
                       value={effectiveCustomEndDate}
                       onChange={(event) =>
                         setCustomDates({
@@ -1493,5 +1513,12 @@ export function RulesPanel({
         </div>
       )}
     </section>
+  );
+
+  return (
+    <WorkspaceDialog wide label="Assignment rules" busy={isSaving} onDismiss={requestClose}>
+      {confirmation}
+      {panel}
+    </WorkspaceDialog>
   );
 }
