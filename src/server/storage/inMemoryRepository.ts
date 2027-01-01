@@ -1,4 +1,5 @@
-import { type RevisionSummaryV1 } from "../../contracts/index.ts";
+import { type RevisionSummaryV1, type AiRunLedgerRecordV1 } from "../../contracts/index.ts";
+import { createAiStorage } from "./aiStorage.ts";
 import {
   compareLexicographically,
   createDefaultGlobalCategories,
@@ -347,7 +348,26 @@ export function createInMemoryTimelineRepository(
     }
   }
 
+  let aiPolicy: string | undefined;
+  const runs = new Map<string, AiRunLedgerRecordV1>();
   return {
+    ...createAiStorage({
+      read: () => aiPolicy,
+      save(policy) { aiPolicy = JSON.stringify(policy); },
+      insert(run) {
+        if (runs.has(run.id)) throw new Error("Duplicate AI run.");
+        runs.set(run.id, run);
+      },
+      recent(limit) {
+        const sorted = [...runs.values()].sort((a, b) => compareLexicographically(b.createdAt, a.createdAt) || compareLexicographically(b.id, a.id));
+        return { totalCount: runs.size, rows: sorted.slice(0, limit).map((r) => JSON.stringify(r)) };
+      },
+      clear() {
+        const count = runs.size;
+        runs.clear();
+        return count;
+      },
+    }, (fn) => fn(), now),
     getState() {
       return {
         currentRevision,

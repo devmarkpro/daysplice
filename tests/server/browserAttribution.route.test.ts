@@ -161,8 +161,11 @@ describe("Optional browser evidence attribution via ActivityWatch adapter and ti
       ["Code Studio", undefined, undefined, 10 * 60_000],
       ["Google Chrome", "docs.example.test", "https://docs.example.test/spec", 10 * 60_000],
       ["Google Chrome", "issues.example.test", "https://issues.example.test/board/14", 10 * 60_000],
-      ["Google Chrome", undefined, undefined, 20 * 60_000],
+      ["Google Chrome", undefined, undefined, 10 * 60_000],
+      ["Google Chrome", undefined, undefined, 10 * 60_000],
     ]);
+    expect(timeline.spans.filter((s) => s.kind === "active" && s.privateBrowsing)
+      .map((s) => s.start)).toEqual(["2026-03-09T09:30:00.000Z"]);
 
     const summary = summarizeObservedApps(timeline.spans);
     expect(summary.reduce((sum, item) => sum + item.durationMs, 0)).toBe(timeline.totals.activeMs);

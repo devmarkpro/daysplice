@@ -9,16 +9,14 @@ import {
   type AiProviderTestResponseV1,
   type AiProvidersResponseV1,
 } from "../../contracts/index.ts";
-import { AiSettingsValidationError, type AiService } from "../ai/index.ts";
-import type { UiSessionManager } from "../auth/index.ts";
+import { AiSettingsValidationError } from "../ai/index.ts";
 import { ConfigFileSafetyError } from "../configStore.ts";
+import { registerAiPolicyRoutes, type AiPolicyRouteOptions } from "./aiPolicy.ts";
 
-export interface AiRouteOptions {
-  readonly uiSessions: UiSessionManager;
-  readonly aiService: AiService;
-}
+export type AiRouteOptions = AiPolicyRouteOptions;
 
 export function registerAiRoutes(app: FastifyInstance, options: AiRouteOptions): void {
+  registerAiPolicyRoutes(app, options);
   // Reading detected local AI providers requires an authenticated UI session and
   // strictly rejects Bearer / MCP tokens and anonymous callers.
   app.get(

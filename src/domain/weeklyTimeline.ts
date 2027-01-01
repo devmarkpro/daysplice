@@ -326,7 +326,7 @@ function clipObservedSpanToDay(
   };
 }
 
-function clipEditedSpanToDay(
+export function clipEditedSpanToDay(
   span: EditedTimelineSpan,
   day: LocalDayRange,
 ): WeeklySlicedSpan<EditedTimelineSpan> | null {

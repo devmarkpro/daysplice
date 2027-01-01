@@ -174,6 +174,7 @@ export const activeTimelineSpanV1Schema = z
     app: z.string().min(1),
     site: z.string().min(1).max(260).optional(),
     url: sanitizedWebUrlV1Schema.optional(),
+    privateBrowsing: z.boolean().optional(),
     continuesBefore: z.boolean(),
     continuesAfter: z.boolean(),
     sources: z.array(intervalSourceReferenceV1Schema).min(1),

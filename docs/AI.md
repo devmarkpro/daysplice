@@ -2,6 +2,51 @@
 
 Daysplice integrates with your own already-authenticated local AI coding CLI (**Claude Code**, **OpenAI Codex**, **Antigravity**, or **OpenCode**) behind a hardened server-side subprocess boundary (`src/server/ai/process.ts`). Daysplice stores **zero API keys**, bundles **zero models**, runs **zero Daysplice cloud**, and keeps the standalone zero-Node SEA executable (`dist/sea/daysplice`) intact.
 
+## Preview a day
+
+Open **Settings → AI & MCP → Data** and choose a feature.
+Select a date and choose **Preview data** to inspect the packet locally.
+Preview uses the current device and basis, independently of project and category filters.
+If you open Settings directly, Daysplice discovers the default device when you request the preview.
+The CLI receives nothing during a preview.
+When you use a CLI, its configured model may run on a hosted service.
+See the synthetic [desktop preview](images/ai-preview.webp) and [phone preview](images/ai-preview-mobile.webp).
+
+By default, the packet includes durations, times, projects, categories, app names, registrable site domains and block or entry labels.
+For example, `docs.team.example.co.uk` becomes `example.co.uk`.
+Window titles, URL paths, private notes and matched rule patterns start off.
+You can change the defaults or edit one feature, and private notes always require a choice for that feature.
+Rule patterns apply to assignments and rules and require the corresponding field.
+Daysplice removes email addresses and common credential formats from titles and limits each title to 120 characters.
+It also skips words with 32 consecutive printable ASCII characters to cover custom MCP tokens, so some long identifiers disappear too.
+It removes URL queries and fragments and uses `Device A` in place of the hostname.
+
+Use **Add exclusion** for an app, a domain including its subdomains, a project or a category.
+Names match without regard to case.
+**Omit** includes only a combined duration, while **Private** counts the time under **Private activity**.
+Omit takes precedence if several rules match.
+Password managers and detected private browsing start excluded.
+Private browsing can also count as an unnamed duration.
+
+The preview lists the fields actually present, the compressed session count, the exact UTF-8 size and an estimate of one token per four bytes.
+If the packet exceeds 32 KiB by default, Daysplice drops titles, URLs and matched patterns first.
+It then combines small sessions into a total, limits the tools per session and, if necessary, combines more sessions until the packet fits.
+**View packet JSON** shows the exact serialized packet and its SHA-256 hash.
+
+You can remember an approval for one provider and feature.
+Saving data settings starts a new revision and clears remembered approvals.
+The **History** tab shows up to 100 recent runs on this device.
+**Forget AI history** clears all run records, including older ones, without changing your timeline or preferences.
+Previews and connection tests do not create activity runs.
+
+### Local API
+
+The UI session can read and replace `/api/v1/ai/policy`, preview a day or up to 336 hours at `POST /api/v1/ai/packets/preview`, and read or clear `/api/v1/ai/runs`.
+`POST /api/v1/ai/packets/verify` rebuilds the packet for a one-time preview receipt and updates the remembered choice.
+The receipt expires after ten minutes and belongs to one UI session, provider, model and policy revision.
+Refresh a changed or expired preview before using it again.
+The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-runs.v1.json` under `fixtures/contracts/`.
+
 ## Supported local CLI providers
 
 Every provider adapter verifies its required non-interactive flags via `--help` before executing and fails cleanly with `unsupported-version` if a CLI update removes or renames a flag:

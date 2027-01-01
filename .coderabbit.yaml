@@ -68,6 +68,12 @@ reviews:
         - Passes prompt or payload text in `argv` instead of `stdin`, forwards `DAYSPLICE_*` / `AW_*` / `ACTIVITYWATCH_*` env vars, omits the `1 MiB` stdout cap or `64 KiB` stderr ring buffer, or logs/returns raw CLI stderr verbatim.
         - Skips `--help` required-flag verification (`unsupported-version`), ignores streaming or envelope tool-use events (`policy-violation`), skips strict Zod validation (`invalid-output`), or accepts browser-supplied `executablePath` or non-allowlisted models.
         - Allows MCP Bearer tokens on `/api/v1/ai/*` routes or bypasses the serialized priority queue (`1` active, `3` queued, `"interactive"` ahead of `"background"`).
+    - path: "{src/shared/ai*,src/domain/aiPacket,src/server/routes/aiPolicy,src/server/storage/aiStorage}.ts"
+      instructions: |
+        Check that local AI previews use the same projection in Demo and Fastify and that only the UI session can change disclosure.
+        Flag private browsing evidence, device identities, excluded names, or disabled fields in a packet, including after compaction.
+        A remembered choice applies only to its feature, provider and policy revision. Reject stale previews before use.
+        Keep packet text, model responses and stderr out of the run ledger and logs.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

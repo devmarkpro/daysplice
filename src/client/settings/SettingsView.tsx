@@ -18,6 +18,8 @@ import {
 } from "../../contracts/index.ts";
 import { formatDurationMs, formatIconCacheBytes } from "../../domain/index.ts";
 import { AiProvidersSection } from "../ai/AiProvidersSection.tsx";
+import { AiSettingsTabs } from "../ai/AiSettingsTabs.tsx";
+import type { DayReviewController, TimelineViewBasis } from "../day-review/useDayReview.ts";
 import {
   AppearanceContext,
   defaultAppearance,
@@ -28,6 +30,9 @@ import type { ReviewMode } from "../day-review/useDayReview.ts";
 import styles from "./SettingsView.module.css";
 
 export interface SettingsViewProps {
+  readonly aiData?: DayReviewController["aiData"];
+  readonly previewDate?: string | null;
+  readonly basis?: TimelineViewBasis;
   readonly mode: ReviewMode;
   readonly loadSettings: (signal?: AbortSignal) => Promise<SettingsResponseV1>;
   readonly updateSettings: (
@@ -96,6 +101,7 @@ export function SettingsView({
   loadIconCacheStatus,
   refreshIconCache,
   clearIconCache,
+  aiData, previewDate = null, basis = "edited",
   loadAiProviders,
   updateAiProviderSettings,
   testAiProvider,
@@ -122,6 +128,7 @@ export function SettingsView({
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
   const [cacheError, setCacheError] = useState<string | null>(null);
   const [aiDirty, setAiDirty] = useState(false);
+  const [policyDirty, setPolicyDirty] = useState(false);
   const cacheStatusSeqRef = useRef(0);
 
   useEffect(() => {
@@ -170,7 +177,7 @@ export function SettingsView({
 
   const savedIcons = loadState.status === "ready" ? loadState.data.settings.icons : null;
   const isDirty = savedIcons !== null && draftIcons !== null && !iconsEqual(savedIcons, draftIcons);
-  const anyDirty = isDirty || aiDirty;
+  const anyDirty = isDirty || aiDirty || policyDirty;
 
   useEffect(() => {
     onDirtyChange(anyDirty);
@@ -813,14 +820,11 @@ export function SettingsView({
               <h2 id="settings-ai-mcp-heading" className={styles.cardTitle}>
                 AI &amp; MCP
               </h2>
-              <p className={styles.cardLead}>
-                Configure your local Bring-your-own AI CLI provider and inspect scoped local MCP
-                access status.
-              </p>
             </div>
           </div>
 
-          {loadAiProviders !== undefined &&
+          <AiSettingsTabs api={aiData} date={previewDate} basis={basis} onDirtyChange={setPolicyDirty}
+            providers={loadAiProviders !== undefined &&
             updateAiProviderSettings !== undefined &&
             testAiProvider !== undefined && (
               <AiProvidersSection
@@ -830,7 +834,7 @@ export function SettingsView({
                 testAiProvider={testAiProvider}
                 onDirtyChange={setAiDirty}
               />
-            )}
+            )}>
 
           <div className={styles.cacheBox}>
             <h3 className={styles.cacheHeading}>Scoped local MCP access</h3>
@@ -863,6 +867,7 @@ export function SettingsView({
               daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
             </pre>
           </div>
+          </AiSettingsTabs>
         </section>
       </div>
     </div>

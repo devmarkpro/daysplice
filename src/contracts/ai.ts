@@ -239,6 +239,7 @@ export type AiRunQueueStatusV1 = z.infer<typeof aiRunQueueStatusV1Schema>;
 export const aiProvidersResponseV1Schema = z.strictObject({
   contractVersion: z.literal(CONTRACT_VERSION),
   mode: z.enum(["live", "demo"]),
+  demoPreference: aiProviderPreferenceV1Schema.optional(),
   settings: aiProviderSettingsV1Schema,
   providers: z.array(aiProviderStatusV1Schema).min(1),
   queue: aiRunQueueStatusV1Schema,
