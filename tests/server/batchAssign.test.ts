@@ -191,6 +191,7 @@ describe("atomic batch session & multi-interval assignment storage + API (#88)",
     if (!proj) throw new Error("Expected test project to be created");
 
     const config = resolveServerConfig({
+      serveClient: false,
       activityWatchUrl: fakeAw.url,
       reportingTimeZone: "America/New_York",
     });
