@@ -15,7 +15,7 @@ The system SHALL authenticate every MCP read request at the local Fastify servic
 
 #### Scenario: Rejecting missing, malformed, forged, expired, revoked, or narrow-scope tokens and blocking route confusion
 - **WHEN** a caller sends a missing, non-Bearer, tampered, expired, or revoked token to `/api/v1/mcp/*`, calls an endpoint whose required scope is absent from the token, sends a forged scope-override header, or presents an MCP token on `/api/v1/session`, `/api/v1/edits/*` mutations, or non-MCP `/api/v1/*` read routes (even with a valid loopback `Origin` header)
-- **THEN** Fastify rejects missing/invalid/expired/revoked tokens with `401 unauthorized`, rejects missing scopes, forged scope headers, and MCP-token use on non-MCP or UI routes with `403 forbidden`, and never invokes ActivityWatch or mutates storage
+- **THEN** Fastify rejects missing/invalid/expired/revoked tokens with `401 unauthorized`, rejects a missing `read:ai` grant with `403 insufficient-scope`, rejects other missing scopes, forged scope headers and MCP-token use on non-MCP or UI routes with `403 forbidden`, and never invokes ActivityWatch or mutates storage
 
 #### Scenario: Reporting a clear offline error when Fastify is unavailable without opening SQLite
 - **WHEN** an MCP client invokes any read tool while the local Daysplice Fastify service is stopped or unreachable
@@ -33,11 +33,15 @@ The MCP server SHALL expose read-only tools for capabilities, devices, observed 
 - **THEN** `tools/list` advertises only read-only tools (`readOnlyHint: true`, `destructiveHint: false`), `daysplice_get_capabilities` reports `mode: "read-only"` and `writesEnabled: false`, unregistered write tool calls return an MCP tool error without mutating storage, and non-GET/HEAD requests to `/api/v1/mcp/*` fail with `405 method-not-allowed`
 
 ### Requirement: Bounded ranges, bounded result sizes, and prevention of arbitrary upstream calls
-The system SHALL enforce strict upper bounds on query time ranges (maximum 14 days / 336 hours) and response item/byte sizes across both Fastify `/api/v1/mcp/*` and MCP tool schemas, compute authoritative totals over the full requested range before slicing returned arrays, and block any arbitrary upstream URL, path, bucket, or HTTP method pass-through.
+The system SHALL enforce strict upper bounds on raw and focus queries (maximum 14 days / 336 elapsed hours), aggregate calendar rollups and saved Narratives (maximum 366 calendar days), and response item/byte sizes across both Fastify `/api/v1/mcp/*` and MCP tool schemas. It SHALL compute authoritative totals over the full requested range before slicing returned arrays and block arbitrary upstream URL, path, bucket or HTTP method pass-through.
 
 #### Scenario: Enforcing range and result-size bounds while preserving full-range totals
-- **WHEN** an MCP client queries a half-open range exceeding 14 days (336 hours), supplies an out-of-range `limit`/`rowLimit`/`intervalLimit`/`maxSourcesPerSpan`/`offset`, or requests a dense day/week whose spans, sources, or report intervals exceed the requested limit
+- **WHEN** an MCP client queries a raw or focus range exceeding 336 elapsed hours, supplies an out-of-range `limit`/`rowLimit`/`intervalLimit`/`maxSourcesPerSpan`/`offset`, or requests a dense day/week whose spans, sources, or report intervals exceed the requested limit
 - **THEN** oversized ranges and out-of-range limits are rejected with `invalid-request`, valid bounded queries slice returned item arrays according to `limit`/`offset` and `maxSourcesPerSpan`, `resultBounds` accurately reports `totalCount`, `returnedCount`, `offset`, `limit`, and `truncated`, and top-level Observed, Edited, and Report totals still equal the exact full-range UI totals
+
+#### Scenario: Reading a leap year without raw activity
+- **WHEN** an MCP client requests 366 calendar days with the reports grant
+- **THEN** it receives aggregate calendar totals without raw activity text, while a 367-day request fails validation
 
 #### Scenario: Blocking arbitrary upstream requests, non-loopback targets, and redirect or path-traversal attempts
 - **WHEN** the MCP server is configured with a non-loopback service URL, a URL containing credentials/query/fragment/traversal, or receives unexpected path/bucket/URL parameters or HTTP redirects

@@ -184,8 +184,9 @@ Tool errors return `{ isError: true }` with a sanitized JSON payload `{ "error":
 | --- | --- |
 | `service-offline` | Local Daysplice Fastify service is not running or unreachable on loopback. Start Daysplice and retry. |
 | `unauthorized` | Missing, invalid, expired, or revoked local MCP token, or no tokens configured on Fastify. |
-| `forbidden` | Valid token lacks the required scope, or a forged scope-override header was rejected. |
-| `invalid-request` | Malformed parameters, unknown/forged tool argument, range > 14 days (336 hours), or out-of-range limit/offset. |
+| `forbidden` | Valid token lacks a required non-AI scope, or a forged scope-override header was rejected. |
+| `insufficient-scope` | The token lacks `read:ai` for saved reports or Autopilot summaries. |
+| `invalid-request` | Malformed parameters, unknown arguments, a range over the tool's limit, or an out-of-range limit or offset. |
 | `entry-conflict` | Proposed entry overlaps existing saved entries while `conflictResolution` is `"reject"` (includes structured `conflicts[]`). |
 | `revision-conflict` | `expectedRevision` or `previewHash` does not match the current revision or preview; generate a fresh preview. |
 | `duplicate-proposal` | Reused `idempotencyKey` or identical active pending proposal already exists. |
