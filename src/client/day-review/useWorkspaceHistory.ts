@@ -28,7 +28,7 @@ export function useWorkspaceHistory(
   route: WorkspaceRoute,
   resolvedDate: string | null,
   restore: (route: WorkspaceRoute) => void,
-  enabled = true,
+  syncWorkspaceUrl = true,
 ) {
   const current = useRef<{ visit: string; index: number; reports: boolean } | null>(null);
   const restoring = useRef(false);
@@ -37,7 +37,6 @@ export function useWorkspaceHistory(
   const visit = `${url.split("?")[0]}:${route.device ?? ""}`;
 
   useLayoutEffect(() => {
-    if (!enabled) return;
     const previous = current.current;
     const push = previous !== null && !restoring.current && previous.visit !== visit;
     const index = (previous?.index ?? window.history.state?.dayspliceIndex ?? 0) + Number(push);
@@ -45,6 +44,13 @@ export function useWorkspaceHistory(
     const hash = reports && (!push || previous?.reports) ? window.location.hash : "";
     const state = { dayspliceIndex: index, anchor: resolvedDate };
     try {
+      if (!syncWorkspaceUrl) {
+        // The gallery keeps its own address, but Reports still writes a section fragment.
+        if (!reports && window.location.hash) {
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        }
+        return;
+      }
       if (push) window.history.pushState(state, "", url + hash);
       else window.history.replaceState(state, "", url + hash);
     } catch {
@@ -52,10 +58,10 @@ export function useWorkspaceHistory(
     }
     current.current = { visit, index, reports };
     restoring.current = false;
-  }, [enabled, url, visit, resolvedDate, route.rangeView]);
+  }, [syncWorkspaceUrl, url, visit, resolvedDate, route.rangeView]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!syncWorkspaceUrl) return;
     function go(event: PopStateEvent) {
       const index = event.state?.dayspliceIndex;
       const previous = current.current;
@@ -87,5 +93,5 @@ export function useWorkspaceHistory(
     }
     window.addEventListener("popstate", go);
     return () => window.removeEventListener("popstate", go);
-  }, [enabled]);
+  }, [syncWorkspaceUrl]);
 }

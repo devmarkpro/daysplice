@@ -334,7 +334,11 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     () => options.exampleClient ?? createDemoClient({ sampleRules: true }),
     [options.exampleClient],
   );
-  const urlDefaults = useMemo(() => parseWorkspaceRoute(new URL(window.location.href)), []);
+  const urlDefaults = useMemo(() => {
+    // The gallery owns its search parameters. A sample always starts from demo defaults.
+    const url = options.exampleClient ? new URL("/demo", window.location.href) : new URL(window.location.href);
+    return parseWorkspaceRoute(url);
+  }, [options.exampleClient]);
 
   const [mode, setModeState] = useState<ReviewMode>(
     () => options.initialMode ?? urlDefaults.mode ?? "live",

@@ -136,7 +136,7 @@ main.container {
   font-size: var(--ds-text-meta-size);
   font-weight: 550;
 }
-.designLink {
+.sourceTools .designLink {
   display: flex;
   align-items: center;
   min-height: var(--ds-phone-nav-target);
