@@ -6,6 +6,7 @@ import { ReportEditContext } from "../reports/ReportEditButton.tsx";
 import { useReportEdit } from "./useReportEdit.ts";
 import {DaySessions, WeekOverview} from "./SessionReview.tsx";
 import { DayMap } from "./DayMap.tsx";
+import { TimeInspector } from "./TimeInspector.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -489,10 +490,16 @@ export function DayReview({
     handleSelectInterval(next);
     changeScale(false);
   }
+  function jumpToInterval(next: SelectedIntervalRef) {
+    // Do not restore a previous visit's scroll offset over an explicit ruler jump.
+    dayScrollYRef.current = null;
+    handleSelectInterval(next);
+  }
   useLayoutEffect(() => {
     if (overview || !inspectRequested.current) return;
     inspectRequested.current = false;
-    const target = panelRef.current?.querySelector<HTMLButtonElement>('[data-selected="true"] button:enabled');
+    const selected = panelRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    const target = selected?.querySelector<HTMLButtonElement>("button:enabled") ?? selected?.closest("li");
     target?.focus({preventScroll:true});
     target?.scrollIntoView({block:"center",inline:"nearest"});
   }, [overview, selectedInterval]);
@@ -2310,6 +2317,12 @@ export function DayReview({
                 <button type="button" aria-pressed={overview} onClick={()=>changeScale(true)}>{review.rangeView==="week"?"Overview":"Sessions"}</button>
                 <button type="button" aria-pressed={!overview} onClick={()=>changeScale(false)}>Intervals</button>
               </div>}
+              {readyTimeline && review.selectedDate && (
+                <TimeInspector key={`${visit}:${review.selectedDate}:${review.viewBasis}:${readyTimeline.revision}`}
+                  timeline={readyTimeline} week={slicedWeek} date={review.selectedDate}
+                  basis={review.viewBasis} filter={review.organizationFilter}
+                  selected={selectedInterval} onReveal={inspectMember} />
+              )}
               {phoneDay && readyTimeline && (
                 <button type="button" ref={filterButtonRef} className={styles.toolButton} aria-expanded={filtersOpen}
                   onClick={() => setFiltersOpen(!filtersOpen)}>
@@ -2352,6 +2365,8 @@ export function DayReview({
             </div>
             {review.rangeView === "day" && readyTimeline !== null && (
               <DayMap grouped={overview}
+                selectedKey={selectedInterval?.selectionKey}
+                onJump={jumpToInterval}
                 spans={review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans}
                 zone={readyTimeline.reportingTimeZone}
                 filter={review.organizationFilter}

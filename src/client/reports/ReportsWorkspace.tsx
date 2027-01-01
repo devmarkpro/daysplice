@@ -1,4 +1,5 @@
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
+import { TimeInspector } from "../day-review/TimeInspector.tsx";
 import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
   OrganizationColorV1,
@@ -715,6 +716,8 @@ export function ReportsWorkspace({
               </button>
             </div>
 
+            {report && <TimeInspector key={`${report.range.start}:${report.range.end}:${report.basis}:${report.revision}`}
+              report={report} onOpenDay={openIntervalWithSnapshot} />}
             <button
               type="button"
               className={styles.secondaryButton}

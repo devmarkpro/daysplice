@@ -126,6 +126,29 @@ Charts read the same tokens again when the palette changes.
 Categories keep their assigned color families and text labels across views.
 Focus has a separate blue to orange scale with a labeled midpoint.
 
+## Find a time
+
+Use the clock in Day or Reports, or open the [Week agenda](images/week-agenda.webp).
+The same dialog opens as a bottom sheet on phones.
+Start with the matching active total and separate idle and unknown durations.
+Selecting an interval replaces that summary with its original bounds, assignment and an action to reveal it in context.
+Closing the dialog leaves the original date, scroll position and selection alone.
+
+The date buttons compare matching active time with the busiest date in the range.
+Their accessible names include the duration.
+The ruler uses elapsed time, so repeated hours have distinct positions.
+Use arrow keys to move a minute or hold Shift to move a second.
+Zoom to 60 or 15 minutes around the selection without enlarging short captures relative to their neighbors.
+
+For example, [find 09:30](images/find-time.webp) on Monday 9 March in the demo.
+The 09:00 to 10:00 window shows five minutes of Terminal, but selecting it still opens the original ten-minute capture.
+A blank area can mean there was no match for the filter.
+Only show the unknown hatch where the source actually reports unknown coverage.
+
+Run `npm run test:e2e -- time-inspection` after building to check the agenda, clock changes, privacy and the return from Day to Reports.
+The working Day references include the clock shortcut in place of a second time zone label at laptop widths.
+Keep the zone visible in the inspector.
+
 ## Read a busy timeline
 
 [Day sessions](images/day-sessions.webp) and the [Week overview](images/week-overview.webp) use the same resolved intervals as **Intervals**.
