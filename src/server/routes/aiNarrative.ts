@@ -2,28 +2,88 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { generateNarrativeSchema, narrativeScopeSchema, narrativeSchema, NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, type NarrativeScope } from "../../contracts/aiNarrative.ts";
 import { validateNarrative } from "../../domain/aiNarrative.ts";
 import { computeFocusAnalysis } from "../../domain/focusMetrics.ts";
-import { AiPolicyConflict, defaultAiPolicy, type AiPacketPreviewStore } from "../../shared/aiPolicy.ts";
+import { AiPolicyConflict, defaultAiPolicy, type AiPacketPreviewStore, type NarrativeReadBounds } from "../../shared/aiPolicy.ts";
+import { formatLocalDateInTimeZone } from "../../domain/timeZone.ts";
 import { makeNarrative, savedNarrative, verifyNarrativeScope, projectNarrative } from "../../shared/narrative.ts";
 import { reviewJsonSchema, reviewPrompt } from "../ai/prompts/review.v1.ts";
 import { runApproved, type Rebuild } from "./aiBrief.ts";
 import type { AiPolicyRouteOptions } from "./aiPolicy.ts";
-import { readRollupForQuery } from "./reports.ts";
+import { readRollupForQuery, type ReportRouteOptions } from "./reports.ts";
 import { readReportSummaryForQuery, sendInvalidRequest } from "./routeHelpers.ts";
 
-export async function rebuildNarrative(scope: NarrativeScope, expectedRevision: number, reply: FastifyReply, options: AiPolicyRouteOptions) {
+// Only freeze the live edge. A correction to a session that ended earlier in
+// the day must still invalidate approval, even if it was the last event.
+const LIVE_EDGE_MS = 60_000;
+
+function clipEvents<T extends { bucketId: string; start: string; end: string }>(events: readonly T[], bounds: NarrativeReadBounds) {
+  return events.flatMap((event) => {
+    const limit = bounds.throughMs.get(event.bucketId) ?? bounds.asOfMs;
+    if (Date.parse(event.start) >= limit) return [];
+    return Date.parse(event.end) <= limit ? [event] : [{ ...event, end: new Date(limit).toISOString() }];
+  });
+}
+
+// A running watcher extends the last event in place. Re-read the same observable
+// prefix for both the rollup and focus, without caching any event text or totals.
+function narrativeReads(options: ReportRouteOptions, saved?: NarrativeReadBounds) {
+  const asOfMs = saved?.asOfMs ?? options.now().getTime();
+  const throughMs = new Map(saved?.throughMs);
+  const liveStart = asOfMs - LIVE_EDGE_MS;
+  const firstLiveDate = formatLocalDateInTimeZone(liveStart, options.reportingTimeZone);
+  const bounds = { asOfMs, throughMs };
+  const adapter = options.activityWatchAdapter;
+  const reads: ReportRouteOptions = {
+    ...options, now: () => new Date(asOfMs),
+    // For the first minute after midnight, yesterday can still have a live
+    // heartbeat. Read it directly and keep clipped facts out of the shared cache.
+    rollupCache: {
+      ...options.rollupCache,
+      get: (key) => key.localDate >= firstLiveDate ? null : options.rollupCache.get(key),
+      set: (row) => { if (row.facts.localDate < firstLiveDate) options.rollupCache.set(row); },
+    },
+    activityWatchAdapter: {
+      ...adapter,
+      discoverDevices: (signal) => adapter.discoverDevices(signal),
+      async readDeviceEvidence(query, signal) {
+        const result = await adapter.readDeviceEvidence(query, signal);
+        const endMs = Date.parse(query.end);
+        if (!result.found || endMs <= liveStart) return result;
+        const { evidence } = result;
+        // The last minute may span two rollup slices. Only the original
+        // preview can establish the end of each stream.
+        if (!saved && endMs <= asOfMs) {
+          for (const events of [evidence.windowEvents, evidence.idleEvents, evidence.webEvents ?? []]) {
+            for (const event of events) {
+              const end = Math.min(asOfMs, Date.parse(event.end));
+              if (end > (throughMs.get(event.bucketId) ?? liveStart)) throughMs.set(event.bucketId, end);
+            }
+          }
+        }
+        return { found: true, evidence: { ...evidence,
+          windowEvents: clipEvents(evidence.windowEvents, bounds), idleEvents: clipEvents(evidence.idleEvents, bounds),
+          ...(evidence.webEvents ? { webEvents: clipEvents(evidence.webEvents, bounds) } : {}) } };
+      },
+    },
+  };
+  return { reads, bounds };
+}
+
+export async function rebuildNarrative(scope: NarrativeScope, expectedRevision: number, reply: FastifyReply, options: AiPolicyRouteOptions,
+  savedBounds?: NarrativeReadBounds) {
   const policy = options.getRepositoryForRead()?.getAiPolicy() ?? defaultAiPolicy();
   if (policy.policyRevision !== expectedRevision) throw new AiPolicyConflict("packet-changed");
   const settings = options.aiService.getAiConfig().settings;
   const id = settings.activeProvider;
+  const { reads, bounds } = narrativeReads(options, savedBounds);
   const source = await projectNarrative(scope, policy, { id, model: id ? settings.providers[id].model : null,
     now: options.now().getTime(), hidden: [...options.aiHiddenStrings] }, async (query) => {
-    const result = await readRollupForQuery(query, reply, options);
+    const result = await readRollupForQuery(query, reply, reads);
     return "byDay" in result ? result : null;
   }, async (rollup) => {
     if (rollup.range.durationMs > options.maxRangeMs) return null;
     const { deviceId, basis, period: { projectId, categoryId } } = scope;
     const result = await readReportSummaryForQuery({ deviceId, kind: "half-open-range", start: rollup.range.start, end: rollup.range.end },
-      { basis, filter: { projectId, categoryId } }, reply, options);
+      { basis, filter: { projectId, categoryId } }, reply, reads);
     if (!result.ok || result.evidence.truncated || result.report.totals.filteredActiveMs !== rollup.totals.filteredActiveMs) return null;
     return computeFocusAnalysis({ ...result.report, rangeStart: rollup.range.start, rangeEnd: rollup.range.end,
       projects: rollup.projects, categories: rollup.categories, binMinutes: 30 });
@@ -38,7 +98,7 @@ export async function rebuildNarrative(scope: NarrativeScope, expectedRevision: 
     }
   };
   assertCurrent();
-  return { ...source, assertCurrent };
+  return { ...source, assertCurrent, bounds };
 }
 
 export function registerNarrativeRoutes(api: FastifyInstance, options: AiPolicyRouteOptions, previews: AiPacketPreviewStore, rebuild: Rebuild) {

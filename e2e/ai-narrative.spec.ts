@@ -1,6 +1,45 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { createFakeAiCliExecutable } from "../tests/helpers/fakeAiCli.ts";
+import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
+import { makeStandardAwBuckets } from "../tests/helpers/serverTestUtils.ts";
 import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
+
+test("Week generates the previewed totals while the watcher keeps recording", async ({ page }) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "daysplice-review-e2e-"));
+  const executablePath = createFakeAiCliExecutable(dataDir, "fake-claude", { provider: "claude", scenario: "narrative" });
+  await writeFile(join(dataDir, "config.json"), JSON.stringify({ ai: { enabled: true, activeProvider: "claude",
+    providers: { claude: { executablePath } } } }), { mode: 0o600 });
+  const deviceId = "test-studio";
+  const now = new Date();
+  // Keep the synthetic half hour within the same reporting date even at UTC midnight.
+  const reportingTimeZone = now.getUTCHours() < 12 ? "Asia/Tokyo" : "America/New_York";
+  const event = { id: 1, timestamp: new Date(now.getTime() - 1_805_000).toISOString(), duration: 1800 };
+  const window = { ...event, data: { app: "Studio", title: "Synthetic draft" } };
+  const afk = { ...event, data: { status: "not-afk" } };
+  const aw = await startFakeActivityWatch({ buckets: makeStandardAwBuckets(deviceId), eventsByBucket: {
+    [`aw-watcher-window_${deviceId}`]: [window], [`aw-watcher-afk_${deviceId}`]: [afk],
+  } });
+  let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>> | undefined;
+  try {
+    server = await startBuiltLoopbackServer({ dataDir, activityWatchUrl: aw.url, reportingTimeZone });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${server.baseUrl}/week/${now.toISOString().slice(0, 10)}?device=${deviceId}`);
+    const panel = page.locator("#narrative");
+    await panel.locator("summary").first().press("Enter");
+    await panel.getByRole("button", { name: "Preview period" }).click();
+    const generate = panel.getByRole("button", { name: "Generate review" });
+    await expect(generate).toBeVisible();
+    window.duration += 5;
+    afk.duration += 5;
+    await generate.click();
+    await expect(panel).toContainText("Active time totaled 30m.");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Copy Markdown" })).toBeVisible();
+  } finally { await server?.stop(); await aw.close(); await rm(dataDir, { recursive: true, force: true }); }
+});
 
 for (const [route, width] of [["reports/week/2026-03-09", 1440], ["month/2026-03", 1024], ["year/2026", 390], ["week/2026-03-09", 390]] as const) {
   test(`Narrative Markdown and period drill-down for ${route}`, async ({ page, context }) => {
