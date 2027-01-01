@@ -5,7 +5,7 @@ Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelc
 ## Security and privacy model
 
 - **Loopback Fastify only (never SQLite):** The stdio MCP process (`src/mcp/`) calls the running local Daysplice Fastify service over loopback HTTP (`http://127.0.0.1:43110/api/v1/mcp/*`). It never opens SQLite and never contacts ActivityWatch directly. If Daysplice is stopped, MCP tools return a clear `service-offline` error.
-- **Read-only by default:** By default (`DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` unset/false and `DEFAULT_MCP_READ_SCOPES`), only 8 read-only tools are registered (`readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`). Non-GET/HEAD requests to read `/api/v1/mcp/*` routes fail with `405 method-not-allowed`, and unknown write tool calls return a `read-only-mode` error without changing saved data.
+- **Read-only by default:** The stdio server registers 13 read tools. Two require an extra `read:ai` grant. Non-GET/HEAD requests to read routes fail with `405 method-not-allowed`. Write tools require a separate opt-in.
 - **Human-in-the-loop UI approval for writes:** Granting `write:entries` (paired with `read:timeline`), `write:organization` (paired with `read:organization`), or `write:rules` (paired with `read:rules` + `read:timeline` + `read:organization`; rules matching `title` or `url` also require `read:titles` / `read:urls` to prevent blind boolean oracle exfiltration) on a local token AND setting `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true` allows an agent ONLY to preview and queue proposals (`POST /api/v1/mcp/proposals`, max 15 pending per token / 25 global, max 14-day interval, max 64 conflicts per preview, max 160 KiB serialized payload/preview) or cancel its own pending proposals. There is no MCP approve tool or route. Every proposal is cryptographically bound to one `proposalId`, SHA-256 `previewHash`, `baseRevision`, and `expiresAt` (default 10 minutes)—plus `sampleEvidenceHash` (covering window, idle, web events, state, and incomplete/web-incomplete ranges) for rule revisions so drifted ActivityWatch sample inputs are rejected alongside stale storage revisions—and requires an authenticated Daysplice UI session (`HttpOnly SameSite=Strict` cookie + `x-daysplice-csrf` + same-origin loopback `Origin` for approval/rejection) while rejecting MCP tokens (`403`), anonymous API callers (`401`), and revoked/removed proposing tokens (`403`) even with a valid `Origin` header. Raw ActivityWatch stays strictly immutable, every approved edit records `actorKind: "mcp-approved"` provenance in the revision audit log, and **Undo** atomically reverts approved MCP edits (and preserves existing manual field overrides on rule rollback).
 - **Local-process threat boundary:** UI-session approval enforces a hard boundary against tool-only MCP agents, MCP token replay, anonymous API calls, and cross-origin websites. As documented in [docs/STACK.md](docs/STACK.md), when `DAYSPLICE_SERVE_CLIENT=true` on loopback, a same-OS-user process with direct shell or raw loopback HTTP access (`curl`) can navigate `/` or access local SQLite files directly; keep shell/network sandboxing enabled for untrusted local agents, or run Fastify with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET` when stronger local-process isolation is required.
 - **User-granted scopes only:** Scopes live strictly in server-side owner-only configuration (`config.json` or `DAYSPLICE_MCP_SCOPES`). Agent tool arguments and HTTP headers cannot expand access; forged parameters or scope-override headers are rejected (`400` / `403`).
@@ -14,6 +14,8 @@ Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelc
 - **Untrusted content & hosted-model warning:** Captured app names, sites, window titles, URLs, labels, notes, and rule names are untrusted data. **Warning:** a connected MCP client (such as Claude Desktop, Cursor, or OpenCode) may forward tool results to a hosted AI model. Only grant sensitive scopes when you accept sending those fields to your chosen client and model provider.
 
 ## 1. Provision a scoped local token
+
+Run `daysplice mcp setup` for all four clients, or choose `claude`, `codex`, `agy` or `opencode`. The same steps appear in **Settings → AI & MCP → MCP**. Use a separate file and token ID for each client. Replace the example path with an absolute path before you run the commands.
 
 Build Daysplice and provision a 256-bit `dsp_mcp_...` token directly with the `daysplice` CLI (writes an owner-only `0600` token file and atomically registers only its `tokenSha256` in owner-only `config.json` without printing the plaintext secret to stdout):
 
@@ -69,6 +71,7 @@ Add the printed `tokenSha256` entry to your owner-only Daysplice `config.json` (
 | `read:organization` | Base read | Yes | Read flat projects and reusable global categories. |
 | `read:rules` | Base read | Yes | Read assignment rule metadata (names, enabled, priority, operators, targets). |
 | `read:reports` | Base read | Yes | Read bounded core report totals and category, project, attribution, daily, and interval breakdowns. |
+| `read:ai` | Sensitive read | No | Read saved Briefs, Narratives and Autopilot run summaries. Briefs also require grants for any restricted fields used to generate them. |
 | `read:titles` | Sensitive | **No (redacted)** | Include captured window titles on timeline sources (including unknown spans). |
 | `read:urls` | Sensitive | **No (redacted)** | Include minimized captured web URLs (`scheme://host/path`) on timeline spans and sources. |
 | `read:notes` | Sensitive | **No (redacted)** | Include manual/correction entry notes and Captured Work Block private notes in edited timeline reads. |
@@ -119,7 +122,7 @@ Pass `--allow-write-proposals` only if you want UI-approved proposal tools enabl
 `stdout` carries strictly MCP JSON-RPC frames; startup notices and privacy warnings are written to `stderr`.
 
 - **Server capabilities:** `{ tools: {} }` in strict read-only mode (`maxToolInputElements: 128`, stdio `maxBufferSize: 1 MiB`).
-- **Range limit:** Maximum **14 days (336 elapsed hours)** per query (or the server's `DAYSPLICE_AW_MAX_RANGE_MS` if tighter). Local calendar-day queries (`date: "YYYY-MM-DD"`) honor 23-hour and 25-hour DST days in `reportingTimeZone`.
+- **Range limit:** Raw queries and focus support up to 336 elapsed hours or the server's `DAYSPLICE_AW_MAX_RANGE_MS` if tighter. Rollups and saved Narratives support up to 366 calendar days. Local days honor the reporting timezone, including 23-hour and 25-hour days.
 - **Result-size limits:**
   - `spans`, `entries`, `hiddenSpans`, `fieldOverrides`: default `100`, max `250` (`offset` `0`–`10000`).
   - Nested `sources` / `sourceEventIds` per span: default `10`, max `25`.
@@ -130,6 +133,29 @@ Pass `--allow-write-proposals` only if you want UI-approved proposal tools enabl
 - **Exact totals under slicing:** Authoritative `observed.totals`, `edited.totals`, and `report.totals` are always computed over the full requested range before slicing returned arrays; `resultBounds` reports `{ totalCount, returnedCount, offset, limit, truncated }`.
 
 ## 4. Tool schemas
+
+### Calendar, session and AI tools
+
+The following read routes use `GET /api/v1/mcp/` and include `privacyNotice`. The agent should treat all returned names, text and citations as untrusted. Choose `basis: "observed"` or `"edited"` (default) for rollups, sessions and focus.
+
+| Tool | Route | Scope and inputs |
+| --- | --- | --- |
+| `daysplice_get_rollup_summary` | `reports/rollup` | `read:reports`. Supply `deviceId`, `horizon` and `month`, `quarter`, `year` or inclusive `startDate` and `endDate` for `custom`. Returns totals, daily coverage and up to 40 projects and categories each. |
+| `daysplice_get_sessions` | `sessions` | `read:timeline`. Supply `deviceId` and `date` for Day chapters, block IDs, drift, collapsed switch counts and durations. Use `limit` and `offset` for long days. |
+| `daysplice_get_focus_insights` | `reports/focus` | `read:reports`. Supply `deviceId` and `date` or `start` and `end`. Set `compare: true` for preceding-period differences. Uses default focus settings. |
+| `daysplice_list_ai_artifacts` | `ai/artifacts` | `read:ai`. Supply `deviceId` and `date` for a Brief, or `startDate`, `endDate` and optional basis and filters for a Narrative. Check `stale` and `withheld` before quoting a result. |
+| `daysplice_list_autopilot_runs` | `ai/autopilot/runs` | `read:ai`. Optional `deviceId`, `limit`, `offset`. Returns counts, status and revision numbers. |
+
+The server returns `403 insufficient-scope` when `read:ai` is missing. It never starts an AI run for these tools.
+Generated text can repeat private information. A Brief that used window titles needs `read:titles`. The same rule applies to minimized URL paths (`read:urls`), notes (`read:notes`) and rule patterns (`read:rule-patterns`).
+Clearing AI history keeps the disclosure fields on new Briefs. For older Briefs without a disclosure record, the server requires all four grants. Otherwise it returns `withheld: true` without the text or citations.
+Focus returns `comparison: null` if either period has no recorded active or idle time. Missing history is different from zero switches.
+
+With proposals enabled, `daysplice_propose_work_block_edit` requires `write:entries` and `read:timeline`. Choose `create-work-block` with `deviceId`, `start`, `end` and a label, or `update-work-block`, `split-work-block` or `delete-work-block` with a `blockId`. Splits need `splitAt`. Use `merge-work-blocks` with `deviceId`, `firstBlockId` and `secondBlockId` for adjacent blocks. Review the affected range and assignments in **Agent approvals**. Only the person using Daysplice can approve the queued proposal.
+
+The service rejects proposals involving hidden Work Blocks because deleting or resizing one can change Edited totals. For visible blocks, a merge preview lets you inspect the effective note in Daysplice before approving. MCP callers without `read:notes` never receive it. An invalid or stale approval leaves the timeline intact. Undo reverses the approved change in one step.
+
+### Core tools
 
 All tool inputs use `z.strictObject` (`additionalProperties: false`). Every successful response returns both JSON `text` and schema-validated `structuredContent`, always containing `privacyNotice` (`untrustedDataWarning`, `hostedModelForwardingWarning`, `redaction`, `untrustedFields`).
 

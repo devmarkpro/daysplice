@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { agentIds, connectionGuide } from "../../shared/mcpSetup.ts";
 import {
   CONTRACT_VERSION,
   MCP_HOSTED_MODEL_WARNING,
@@ -26,6 +27,15 @@ import {
   writeOwnerOnlyTokenFile,
   type PreparedConfigRegistration,
 } from "../tokenProvisioning.ts";
+
+export function runMcpSetupCommand(agent: string | undefined, options: Readonly<Record<string, ParsedOptionValue>>, io: CliIo) {
+  const guides = agentIds.filter((id) => !agent || id === agent).map(connectionGuide);
+  if (!guides.length) throw new CliUsageError("Choose claude, codex, agy or opencode.");
+  const instructions = "Replace /absolute/path/to with a private directory. Register once, restart daysplice serve, then configure your agent. AI results and proposals are off by default.";
+  io.writeStdout(getBooleanOption(options, "json") ? `${JSON.stringify({ instructions, guides })}\n` :
+    [instructions, ...guides.map((g) => `${g.agent} (${g.scopes.join(", ")})\n${g.register}\n${g.snippet}`)].join("\n\n") + "\n");
+  return 0;
+}
 
 export async function runMcpServeCommand(
   options: Readonly<Record<string, ParsedOptionValue>>,

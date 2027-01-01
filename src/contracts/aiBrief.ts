@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { aiDisplayProviderIdV1Schema, aiRunErrorV1Schema } from "./ai.ts";
-import { aiPacketFactV1Schema, verifyAiPacketRequestV1Schema } from "./aiPolicy.ts";
+import { aiDisclosureFieldKeyV1Schema, aiPacketFactV1Schema, verifyAiPacketRequestV1Schema } from "./aiPolicy.ts";
 import { isoCalendarDateV1Schema } from "./timeline.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
@@ -42,6 +42,7 @@ export type GenerateBriefV1 = z.infer<typeof generateBriefV1Schema>;
 
 export const briefArtifactV1Schema = z.strictObject({
   kind: z.literal("daily-brief"), basis: z.literal("edited"),
+  disclosedFields: z.array(aiDisclosureFieldKeyV1Schema).optional(),
   runId: z.string().min(1), providerId: aiDisplayProviderIdV1Schema,
   promptVersion: z.literal("brief.v1"), createdAt: z.iso.datetime(),
   evidenceFingerprint: z.string().regex(/^[a-f0-9]{64}$/),

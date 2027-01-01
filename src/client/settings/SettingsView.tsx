@@ -19,6 +19,7 @@ import {
 import { formatDurationMs, formatIconCacheBytes } from "../../domain/index.ts";
 import { AiProvidersSection } from "../ai/AiProvidersSection.tsx";
 import { AiSettingsTabs } from "../ai/AiSettingsTabs.tsx";
+import { McpSetup } from "../ai/McpSetup.tsx";
 import type { DayReviewController, TimelineViewBasis } from "../day-review/useDayReview.ts";
 import {
   AppearanceContext,
@@ -858,14 +859,7 @@ export function SettingsView({
               </dl>
             )}
 
-            <p className={styles.fieldHint}>
-              Provision scoped read-only MCP tokens from the terminal (secrets stay out of the
-              browser and <code className={styles.inlineCode}>config.json</code> stores SHA-256
-              hashes only):
-            </p>
-            <pre className={styles.commandBox}>
-              daysplice mcp token create --id claude-readonly --write-token-file ~/.config/daysplice/mcp.token --register
-            </pre>
+            <McpSetup />
           </div>
           </AiSettingsTabs>
         </section>

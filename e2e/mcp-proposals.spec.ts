@@ -11,6 +11,7 @@ import {
   parseMcpProposalsListResponseV1,
 } from "../src/contracts/index.ts";
 import { generateLocalMcpToken } from "../src/server/auth/index.ts";
+import { insightResponses } from "../src/contracts/mcpInsights.ts";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { makeStandardAwBuckets } from "../tests/helpers/serverTestUtils.ts";
 import { assertZeroOverflowAtWidths, startBuiltLoopbackServer } from "./server.ts";
@@ -51,6 +52,69 @@ function prepareMcpProposalTempConfig(options: {
   fs.writeFileSync(tokenFile, `${token.token}\n`, { mode: 0o600 });
   return { builtMcpEntry, tempDir, dataDir, tokenFile };
 }
+
+test("review effective Work Block notes only in the UI and preserve hidden sessions (#114)", async ({ page }) => {
+  const { builtMcpEntry, tempDir, dataDir, tokenFile } = prepareMcpProposalTempConfig({
+    prefix: "daysplice-approval-block-", tokenId: "review", tokenLabel: "Local review", scopes: ["read:timeline", "write:entries"],
+  });
+  const deviceId = "work-laptop";
+  const date = "2026-03-09";
+  const first = Date.parse(`${date}T09:00:00Z`);
+  const aw = await startFakeActivityWatch({ buckets: makeStandardAwBuckets(deviceId), eventsByBucket: {
+    [`aw-watcher-window_${deviceId}`]: [
+      ...Array.from({ length: 4 }, (_, i) => ({ id: i + 1, timestamp: new Date(first + i * 250).toISOString(), duration: 0.25,
+        data: { app: i % 2 ? "Studio" : "Reader", title: "Private draft" } })),
+      { id: 5, timestamp: `${date}T09:00:01Z`, duration: 3599, data: { app: "Notes", title: "Confidential" } },
+    ],
+    [`aw-watcher-afk_${deviceId}`]: [{ id: 1, timestamp: `${date}T09:00:00Z`, duration: 3600, data: { status: "not-afk" } }],
+  } });
+  const server = await startBuiltLoopbackServer({ activityWatchUrl: aw.url, dataDir });
+  const client = new Client({ name: "work-block-test", version: "1.0.0" });
+  try {
+    await page.goto(`${server.baseUrl}/day/${date}?device=${deviceId}`);
+    const ids = await page.evaluate(async ({ deviceId, date }) => {
+      const { csrfToken } = await (await fetch("/api/v1/session")).json();
+      const ids: string[] = [];
+      for (const [start, end, note, hidden] of [["2026-03-08T23:00:00Z", `${date}T08:30:00Z`, "", true],
+        [`${date}T09:00:00Z`, `${date}T09:30:00Z`, "First private note", false],
+        [`${date}T09:30:00Z`, `${date}T10:00:00Z`, "Second private note", false]] as const) {
+        const res = await fetch("/api/v1/edits/work-blocks", { method: "POST", headers: { "content-type": "application/json", "x-daysplice-csrf": csrfToken },
+          body: JSON.stringify({ deviceId, start, end, hidden, label: "Sketch", note,
+            evidenceFingerprint: { activeMs: 1, firstStart: start, lastEnd: end, captureCount: 1, digest: "0000000000000000" } }) });
+        if (!res.ok) throw new Error(`Could not seed Work Block: ${res.status}`);
+        ids.push((await res.json()).workBlock.id);
+      }
+      return ids;
+    }, { deviceId, date });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [builtMcpEntry], stderr: "pipe",
+      env: { PATH: process.env["PATH"] ?? "", DAYSPLICE_URL: server.baseUrl, DAYSPLICE_MCP_TOKEN_FILE: tokenFile,
+        DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS: "true" } }));
+    const sessions = async () => insightResponses.sessions.parse((await client.callTool({ name: "daysplice_get_sessions", arguments: { deviceId, date } })).structuredContent).sessions;
+    const chapters = await sessions();
+    expect(chapters.find((s) => s.blockId === ids[0])).toMatchObject({ continuesBefore: true, drift: "outside-range" });
+    expect(chapters.find((s) => s.blockId === ids[1])).toMatchObject({ drift: "changed", collapsedFlickers: 4, note: null, titles: [] });
+    const name = "daysplice_propose_work_block_edit";
+    const blocked = await client.callTool({ name, arguments: { operation: "delete-work-block", blockId: ids[0] } });
+    expect(blocked.isError).toBe(true);
+    const reply = await client.callTool({ name, arguments: { operation: "merge-work-blocks", deviceId, firstBlockId: ids[1], secondBlockId: ids[2] } });
+    expect(JSON.stringify(reply)).not.toContain("private note");
+    const { proposal } = parseMcpProposalResponseV1(reply.structuredContent);
+    expect(proposal.preview.noteRedacted).toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name: /Agent approvals/i }).click();
+    const card = page.getByTestId(`proposal-card-${proposal.id}`);
+    await expect(card).not.toContainText("First private note");
+    await card.getByRole("button", { name: "Show proposed note" }).press("Enter");
+    await expect(card.getByTestId("proposal-note-content")).toContainText("First private note");
+    await expect(card.getByTestId("proposal-note-content")).toContainText("Second private note");
+    await card.getByRole("button", { name: "Approve change" }).click();
+    await expect(card).toHaveCount(0);
+    expect((await sessions()).filter((s) => s.blockId)).toHaveLength(2);
+    await page.getByRole("button", { name: "Undo latest edit" }).click();
+    await expect(page.getByTestId("revisions-audit-table")).toContainText("Undone by");
+    expect(await sessions()).toEqual(chapters);
+  } finally { await client.close(); await server.stop(); await aw.close(); fs.rmSync(tempDir, { recursive: true, force: true }); }
+});
 
 test("end-to-end MCP write proposals, UI approval, rejection, cancellation, audit history, undo, UI refresh, and responsive layout (#24)", async ({
   page,

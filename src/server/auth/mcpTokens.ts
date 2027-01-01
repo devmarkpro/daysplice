@@ -398,7 +398,7 @@ export function createMcpTokenManager(options: McpTokenManagerOptions = {}): Mcp
         return {
           ok: false,
           status: 403,
-          code: "forbidden",
+          code: requiredScope === "read:ai" ? "insufficient-scope" : "forbidden",
           message: `Local MCP token lacks required scope "${requiredScope}".`,
         };
       }

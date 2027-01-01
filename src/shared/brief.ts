@@ -22,6 +22,7 @@ export function makeBrief(source: PacketProjection, brief: AiBriefV1, run: AiRun
   const blockers = validateBrief(brief, preview.packet);
   if (blockers === null) throw new RangeError("Invalid daily brief.");
   return briefArtifactV1Schema.parse({ kind: "daily-brief", basis: "edited", runId: run.id, providerId: run.providerId,
+    disclosedFields: run.disclosedFields,
     promptVersion: run.promptVersion, createdAt: run.createdAt, evidenceFingerprint, policyRevision: run.policyRevision,
     brief, facts: preview.packet.facts, citations: anchors, blockers });
 }

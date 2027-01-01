@@ -3,6 +3,8 @@ import {
   conflictResolutionStrategyV1Schema,
   correctCapturedSpanRequestV1Schema,
   createManualEntryRequestV1Schema,
+  createWorkBlockRequestV1Schema, updateWorkBlockRequestV1Schema, splitWorkBlockRequestV1Schema,
+  mergeWorkBlocksRequestV1Schema, deleteWorkBlockRequestV1Schema,
   deleteManualEntryRequestV1Schema,
   editMutationResponseV1Schema,
   entryConflictSummaryV1Schema,
@@ -98,7 +100,9 @@ export const agentCategoryProposalOperationV1Schema = z.enum([
   "update-category",
 ]);
 
+const workBlockOperation = z.enum(["create-work-block", "update-work-block", "split-work-block", "merge-work-blocks", "delete-work-block"]);
 export const agentProposalOperationV1Schema = z.enum([
+  ...workBlockOperation.options,
   "create-entry",
   "update-entry",
   "split-entry",
@@ -123,7 +127,23 @@ const proposalMetadataFields = {
 } as const;
 
 // Canonical Fastify POST /api/v1/mcp/proposals command envelope
+const blockId = z.string().regex(SAFE_PROPOSAL_RESOURCE_ID_RE);
+const workBlockVariants = [
+  z.strictObject({ operation: z.literal("create-work-block"), payload: createWorkBlockRequestV1Schema, ...proposalMetadataFields }),
+  z.strictObject({ operation: z.literal("update-work-block"), blockId, payload: updateWorkBlockRequestV1Schema, ...proposalMetadataFields }),
+  z.strictObject({ operation: z.literal("split-work-block"), blockId, payload: splitWorkBlockRequestV1Schema, ...proposalMetadataFields }),
+  z.strictObject({ operation: z.literal("merge-work-blocks"), payload: mergeWorkBlocksRequestV1Schema, ...proposalMetadataFields }),
+  z.strictObject({ operation: z.literal("delete-work-block"), blockId, payload: deleteWorkBlockRequestV1Schema, ...proposalMetadataFields }),
+] as const;
+export const mcpWorkBlockInput = z.strictObject({ operation: workBlockOperation, blockId: blockId.optional(), ...proposalMetadataFields,
+  deviceId: z.string().min(1).max(256).optional(), firstBlockId: blockId.optional(), secondBlockId: blockId.optional(),
+  start: z.iso.datetime({ offset: true }).optional(), end: z.iso.datetime({ offset: true }).optional(), splitAt: z.iso.datetime({ offset: true }).optional(),
+  label: z.string().max(200).optional(), secondLabel: z.string().max(200).optional(), note: z.string().max(4000).optional(), secondNote: z.string().max(4000).optional(),
+  projectMode: createWorkBlockRequestV1Schema.shape.projectMode.unwrap().optional(), projectId: blockId.nullable().optional(),
+  categoryMode: createWorkBlockRequestV1Schema.shape.categoryMode.unwrap().optional(), categoryId: blockId.nullable().optional(),
+});
 export const createAgentProposalRequestV1Schema = z.discriminatedUnion("operation", [
+  ...workBlockVariants,
   z.strictObject({
     operation: z.literal("create-entry"),
     payload: createManualEntryRequestV1Schema,

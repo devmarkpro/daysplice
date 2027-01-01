@@ -81,6 +81,7 @@ export const MCP_BASE_READ_SCOPES = [
 ] as const;
 
 export const MCP_SENSITIVE_READ_SCOPES = [
+  "read:ai",
   "read:titles",
   "read:urls",
   "read:notes",
@@ -107,6 +108,7 @@ export const mcpWriteProposalScopeV1Schema = z.enum(MCP_WRITE_PROPOSAL_SCOPES);
 export const mcpScopeV1Schema = z.enum(MCP_ALL_SCOPES);
 
 export const MCP_WRITE_PROPOSAL_TOOL_DEFINITIONS = [
+  { name: "daysplice_propose_work_block_edit", requiredScope: "write:entries", readOnly: false },
   { name: "daysplice_propose_entry_edit", requiredScope: "write:entries", readOnly: false },
   { name: "daysplice_propose_project_edit", requiredScope: "write:organization", readOnly: false },
   { name: "daysplice_propose_category_edit", requiredScope: "write:organization", readOnly: false },
@@ -130,6 +132,11 @@ export const MCP_READ_TOOL_DEFINITIONS = [
   { name: "daysplice_list_categories", requiredScope: "read:organization" },
   { name: "daysplice_list_rules", requiredScope: "read:rules" },
   { name: "daysplice_get_report_summary", requiredScope: "read:reports" },
+  { name: "daysplice_get_rollup_summary", requiredScope: "read:reports" },
+  { name: "daysplice_get_sessions", requiredScope: "read:timeline" },
+  { name: "daysplice_get_focus_insights", requiredScope: "read:reports" },
+  { name: "daysplice_list_ai_artifacts", requiredScope: "read:ai" },
+  { name: "daysplice_list_autopilot_runs", requiredScope: "read:ai" },
 ] as const;
 
 export const mcpToolNameV1Schema = z.enum([
@@ -141,6 +148,12 @@ export const mcpToolNameV1Schema = z.enum([
   "daysplice_list_categories",
   "daysplice_list_rules",
   "daysplice_get_report_summary",
+  "daysplice_get_rollup_summary",
+  "daysplice_get_sessions",
+  "daysplice_get_focus_insights",
+  "daysplice_list_ai_artifacts",
+  "daysplice_list_autopilot_runs",
+  "daysplice_propose_work_block_edit",
   "daysplice_propose_entry_edit",
   "daysplice_propose_project_edit",
   "daysplice_propose_category_edit",
@@ -154,6 +167,7 @@ export const mcpErrorCodeV1Schema = z.enum([
   "invalid-request",
   "unauthorized",
   "forbidden",
+  "insufficient-scope",
   "not-found",
   "entry-conflict",
   "revision-conflict",
@@ -684,6 +698,7 @@ export const mcpCapabilitiesResponseV1Schema = z
     grantedScopes: z.array(mcpScopeV1Schema),
     bounds: z.strictObject({
       maxRangeDays: z.number().int().positive(),
+      maxRollupDays: z.literal(366).optional(),
       maxRangeMs: z.number().int().positive(),
       defaultSpanLimit: z.number().int().positive(),
       maxSpanLimit: z.number().int().positive(),
@@ -700,7 +715,7 @@ export const mcpCapabilitiesResponseV1Schema = z
     tools: z.array(
       z.strictObject({
         name: mcpToolNameV1Schema,
-        requiredScope: z.enum([...MCP_BASE_READ_SCOPES, ...MCP_WRITE_PROPOSAL_SCOPES]).nullable(),
+        requiredScope: z.enum([...MCP_BASE_READ_SCOPES, "read:ai", ...MCP_WRITE_PROPOSAL_SCOPES]).nullable(),
         readOnly: z.boolean(),
       }),
     ),

@@ -44,7 +44,8 @@ export function createAiStorage(backend: AiBackend, transaction: <T>(fn: () => T
       return parsed && !backend.withdrawn(parsed.runId) ? parsed : null;
     },
     saveBrief: (key, artifact, run) => transaction(() => {
-      const json = JSON.stringify(briefArtifactV1Schema.parse(artifact));
+      // Persist the actual run's disclosure even if the separate history is cleared later.
+      const json = JSON.stringify(briefArtifactV1Schema.parse({ ...artifact, disclosedFields: run.disclosedFields }));
       if (artifact.runId !== run.id || run.feature !== artifact.kind || run.status !== "ok" ||
           artifact.policyRevision !== run.policyRevision || artifact.providerId !== run.providerId) {
         throw new RangeError("The brief and its run do not match.");

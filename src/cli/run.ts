@@ -14,7 +14,7 @@ import {
   runIconsRefreshCommand,
   runIconsStatusCommand,
 } from "./commands/icons.ts";
-import { runMcpServeCommand, runMcpTokenCreateCommand } from "./commands/mcp.ts";
+import { runMcpServeCommand, runMcpSetupCommand, runMcpTokenCreateCommand } from "./commands/mcp.ts";
 import { runServeCommand } from "./commands/serve.ts";
 import { runStatusCommand } from "./commands/status.ts";
 import { CliUsageError, createDefaultCliIo, type CliIo } from "./context.ts";
@@ -123,6 +123,8 @@ function dispatchHandler(
       return runAutopilotCommand(handlerId, options, io);
     case "mcp.serve":
       return runMcpServeCommand(options, rawArgv, io);
+    case "mcp.setup":
+      return runMcpSetupCommand(positionals[0], options, io);
     case "mcp.token.create":
       return runMcpTokenCreateCommand(options, io);
     case "completion":

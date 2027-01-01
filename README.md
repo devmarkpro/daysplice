@@ -11,6 +11,11 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Connect an external agent
+
+Run `daysplice mcp setup claude` or choose **Settings → AI & MCP → MCP**. Setup also supports `codex`, `agy` and `opencode`.
+Ask about one day's sessions, focus over up to 336 hours or calendar totals for up to 366 days. [Grant `read:ai`](docs/MCP.md) to share saved reports and Autopilot run summaries. Work Block proposals require approval in Daysplice.
+
 ## Organize completed work
 
 [Autopilot](docs/AI.md#autopilot) starts off. In **Settings → AI & MCP → Autopilot**, choose the actions and schedule, then preview the first run.

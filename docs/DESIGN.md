@@ -317,6 +317,10 @@ Keep **Title my day** beside the session count on Edited Day. Use a short sugges
 Put the summary and batch checkboxes in the review panel. The inline title and the panel share one edit so the person can switch between them.
 Mark stale items **Out of date** and keep dismissal available. Use the existing timeline Undo for the whole selection.
 
+## Connect external agents
+
+In the MCP tab, keep the registration command and agent configuration separate. Wrap snippets at phone widths, provide a copy button for each and announce clipboard success or failure. Show the default scopes next to the commands.
+
 ## Autopilot
 
 Keep setup, the first preview and run history in the AI settings tab. Show the provider, device and limits beside the confirmation. The header offers Pause while active.

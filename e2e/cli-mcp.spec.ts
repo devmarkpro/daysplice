@@ -94,7 +94,7 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
         "--label",
         "E2E CLI Propose",
         "--scopes",
-        `${DEFAULT_MCP_READ_SCOPES.join(",")},write:entries`,
+        `${DEFAULT_MCP_READ_SCOPES.join(",")},read:ai,write:entries`,
         "--write-token-file",
         rwTokenFile,
         "--register",
@@ -145,7 +145,7 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
     expect(roStderr).not.toContain(roSecret);
 
     const roTools = await roClient.listTools();
-    expect(roTools.tools).toHaveLength(8);
+    expect(roTools.tools).toHaveLength(13);
     expect(roTools.tools.some((t) => t.name.includes("propose"))).toBe(false);
 
     const capsCall = await roClient.callTool({ name: "daysplice_get_capabilities", arguments: {} });
@@ -163,6 +163,17 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
     const tl = parseMcpEditedTimelineResponseV1(tlCall.structuredContent);
     expect(tl.observed.totals.activeMs).toBe(1_800_000);
     expect(JSON.stringify(tl)).not.toContain(privateTitle);
+    const day = { deviceId: "work-laptop", date: "2026-03-09" };
+    for (const [name, args] of [
+      ["daysplice_get_rollup_summary", { deviceId: day.deviceId, horizon: "month", month: "2026-03" }],
+      ["daysplice_get_sessions", day], ["daysplice_get_focus_insights", { ...day, compare: true }],
+    ] as const) {
+      const result = await roClient.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result.content).slice(0, 300)).toBeFalsy();
+      expect(result.structuredContent).toHaveProperty("privacyNotice");
+      expect(JSON.stringify(result.structuredContent)).not.toContain(privateTitle);
+    }
+    expect((await roClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).isError).toBe(true);
 
     await roClient.close();
     roClient = null;
@@ -187,9 +198,14 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
     await rwClient.connect(rwTransport);
 
     const rwTools = await rwClient.listTools();
-    expect(rwTools.tools.length).toBeGreaterThan(8);
+    expect(rwTools.tools).toHaveLength(20);
     expect(rwTools.tools.some((t) => t.name === "daysplice_propose_entry_edit")).toBe(true);
     expect(rwTools.tools.some((t) => t.name.includes("approve"))).toBe(false);
+    expect((await rwClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).structuredContent).toMatchObject({ artifacts: [] });
+    expect((await rwClient.callTool({ name: "daysplice_list_autopilot_runs", arguments: {} })).structuredContent).toMatchObject({ runs: [] });
+    const proposal = await rwClient.callTool({ name: "daysplice_propose_work_block_edit", arguments: {
+      operation: "create-work-block", deviceId: day.deviceId, start: "2026-03-09T09:00:00Z", end: "2026-03-09T09:30:00Z", label: "Design" } });
+    expect(proposal.structuredContent).toMatchObject({ proposal: { status: "pending", operation: "create-work-block", baseRevision: 0 } });
 
     await rwClient.close();
     rwClient = null;
