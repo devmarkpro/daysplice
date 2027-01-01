@@ -323,6 +323,12 @@ main.container {
 main.container > :is(.editorPanel, .failedSaveBanner),
 .inspectorHost:not(:empty) { margin-bottom: var(--ds-space-4); }
 .rail { min-width: 0; }
+
+.timelinePanel [data-story-start-ms]:has(> button:focus) {
+  outline: var(--ds-focus-ring);
+  outline-offset: calc(-1 * var(--ds-space-half));
+  background: var(--ds-soft-accent);
+}
 .panelHeader {
   display: flex;
   flex-wrap: wrap;

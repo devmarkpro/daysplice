@@ -1,0 +1,46 @@
+import type { AiDisplayProviderIdV1, AiPacketPreviewRequestV1, AiDisclosurePolicyV1 } from "../contracts/index.ts";
+import {
+  computeActivityReport, computeEvidenceFingerprintForRange, computeFocusAnalysis, EMPTY_ORGANIZATION_FILTER,
+  type AssignmentRule, type CapturedWorkBlock, type Category, type Project, type ReconstructedEditedTimeline,
+} from "../domain/index.ts";
+import { digestJson, projectPacket } from "./aiPreview.ts";
+
+interface TimelineInput {
+  edited: ReconstructedEditedTimeline;
+  reportingTimeZone: string;
+  projects: readonly Project[];
+  categories: readonly Category[];
+  workBlocks: readonly CapturedWorkBlock[];
+  rules: readonly AssignmentRule[];
+  hiddenStrings: readonly string[];
+  policy: AiDisclosurePolicyV1;
+  query: AiPacketPreviewRequestV1;
+  providerId: AiDisplayProviderIdV1 | null;
+  model: string | null;
+  now: number;
+}
+
+export async function projectTimelinePacket(input: TimelineInput) {
+  const { edited, query, projects, categories, reportingTimeZone, workBlocks, policy, hiddenStrings } = input;
+  const { observed, rangeStart, rangeEnd, rangeDurationMs } = edited;
+  const { basis = "edited", feature } = query;
+  const spans = basis === "observed" ? observed.spans : edited.spans;
+  const key = { deviceId: query.deviceId, rangeStart, rangeEnd };
+  const distractionStarts = new Set<string>();
+  let fingerprint = "";
+  if (feature === "daily-brief") {
+    const report = computeActivityReport({ observed, edited, rangeStart, rangeEnd, rangeDurationMs,
+      basis, reportingTimeZone, projects, categories, workBlocks, filter: EMPTY_ORGANIZATION_FILTER });
+    const focus = computeFocusAnalysis({ ...report, rangeStart, rangeEnd, categories, projects, binMinutes: 30 });
+    for (const event of focus.transitions) if (event.kind === "distraction") distractionStarts.add(event.at);
+    // Only the digest stays on this device. None of these local identifiers enter the prompt.
+    const capture = computeEvidenceFingerprintForRange(observed.spans, Date.parse(rangeStart), Date.parse(rangeEnd));
+    fingerprint = await digestJson([capture, spans, workBlocks, input.rules, reportingTimeZone, policy.policyRevision]);
+  }
+  const result = await projectPacket({ policy, basis, feature, reportingTimeZone, rangeStart, rangeEnd,
+    spans, projects, categories, workBlocks, hiddenStrings, distractionStarts }, input.providerId, input.model, input.now);
+  const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
+  return { ...result, evidenceFingerprint, key };
+}
+
+export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>>;

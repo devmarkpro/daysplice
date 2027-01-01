@@ -47,6 +47,31 @@ The receipt expires after ten minutes and belongs to one UI session, provider, m
 Refresh a changed or expired preview before using it again.
 The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-runs.v1.json` under `fixtures/contracts/`.
 
+## Daily brief and standup
+
+In Day, choose **Edited** and open **Daily brief & standup** under the Edited total.
+On a phone, tap the active time to jump to the summary.
+Try [the desktop example](images/daily-brief.webp) or [the phone example](images/daily-brief-mobile.webp) at `/demo/day/2026-03-09`.
+
+1. Enable a provider in **Settings → AI & MCP → Providers**. Demo uses invented activity and needs no CLI.
+2. Choose **Preview data**. Check the data and the provider, then choose **Generate brief**.
+   Remembering approval lets you generate directly with that provider next time. You can still preview first.
+3. Follow a citation to check the session without opening window titles or notes.
+4. Edit the standup and copy it as Markdown or plain text. Copy your changes before leaving the day or generating another brief.
+
+The brief covers the whole Edited day for the selected device. Filters only change your view.
+Daysplice calculates the numbers and flags short category switches with the default Reports focus settings.
+The model writes the text and cites the supporting sessions. If a number or citation fails validation, Daysplice asks for one correction.
+The Blockers field starts empty unless you share a note that explicitly names a blocker, for example `Blocker: waiting for design feedback`.
+
+**Writing preferences** saves the language, length and optional style instructions in this browser.
+Daysplice sends those instructions alongside the activity packet. Use **Cancel** to stop a run.
+If the activity or data settings change, the saved brief shows **Out of date** until you regenerate it.
+
+The UI reads a saved brief at `POST /api/v1/ai/brief` and generates one at `POST /api/v1/ai/brief/generate`.
+SQLite stores validated briefs separately from the run history. Clearing history keeps the briefs.
+Briefs stay out of CSV, rollups and MCP. See `ai-brief.v1.json` and `ai-artifact.v1.json` in `fixtures/contracts/`.
+
 ## Supported local CLI providers
 
 Every provider adapter verifies its required non-interactive flags via `--help` before executing and fails cleanly with `unsupported-version` if a CLI update removes or renames a flag:

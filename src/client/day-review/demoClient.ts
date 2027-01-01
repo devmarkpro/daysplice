@@ -1,5 +1,7 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
+import { aiBriefV1Schema, type BriefArtifactV1 } from "../../contracts/aiBrief.ts";
+import { briefRun, makeBrief, savedBrief, verifyBriefScope } from "../../shared/brief.ts";
 import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, revisePolicy,
   setInspectorPreference, timelineQuery } from "../../shared/aiPolicy.ts";
 import { aiPacketPreviewRequestV1Schema, parseAiRunsListResponseV1, verifyAiPacketRequestV1Schema,
@@ -869,36 +871,84 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }
 
   const previews = new AiPacketPreviewStore();
+  const briefs = new Map<string, BriefArtifactV1>();
   let policy = defaultAiPolicy();
-  let runs = parseAiRunsListResponseV1(demoRuns).runs.map((run) => ({
+  let runs: ReturnType<typeof parseAiRunsListResponseV1>["runs"] = parseAiRunsListResponseV1(demoRuns).runs.map((run) => ({
     ...run, providerId: "demo" as const, providerVersion: "synthetic-1.0", model: "demo-fast",
   }));
 
   async function rebuildPreview(query: AiPacketPreviewRequestV1) {
-    const { buildPacketPreview } = await import("../../shared/aiPreview.ts");
+    const { projectTimelinePacket } = await import("../../shared/aiTimeline.ts");
     if (policy.policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
     const domainQuery = toDomainQuery(timelineQuery(query));
     if (resolveObservedTimelineRange(domainQuery).rangeDurationMs > MAX_REPORT_RANGE_MS) {
       throw new DayspliceApiError("Choose a range of up to 336 hours.", 400, "invalid-request");
     }
     const { device, reconstructed } = computeDemoTimeline(timelineQuery(query));
-    const basis = query.basis ?? "edited";
     const deviceId = device.deviceId;
     const blocks = workBlocks.filter((item) => item.deviceId === deviceId);
-    const timeline = basis === "observed" ? reconstructed : reconstructEditedTimeline({
+    const edited = reconstructEditedTimeline({
       deviceId, observed: reconstructed, workBlocks: blocks,
       entries: entries.filter((item) => item.deviceId === deviceId),
       fieldOverrides: fieldOverrides.filter((item) => item.deviceId === deviceId),
       hiddenSpans: hiddenSpans.filter((item) => item.deviceId === deviceId),
     });
-    return buildPacketPreview({
-      policy, feature: query.feature, basis, projects, categories, workBlocks: blocks,
-      reportingTimeZone: parsedDemoDataset.reportingTimeZone, rangeStart: timeline.rangeStart,
-      rangeEnd: timeline.rangeEnd, spans: timeline.spans, hiddenStrings: [deviceId, device.hostname],
-    }, "demo", demoPreference.model, Date.now());
+    const currentRevision = revision;
+    const result = await projectTimelinePacket({
+      policy, query, edited, projects, categories, workBlocks: blocks, rules,
+      reportingTimeZone: parsedDemoDataset.reportingTimeZone, hiddenStrings: [deviceId, device.hostname],
+      providerId: "demo", model: demoPreference.model, now: Date.now(),
+    });
+    if (currentRevision !== revision || result.preview.model !== demoPreference.model ||
+        policy.policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
+    return result;
   }
 
   return {
+    async readBrief({ deviceId, date }) {
+      const source = await rebuildPreview({ deviceId, date, feature: "daily-brief", expectedRevision: policy.policyRevision });
+      return savedBrief(briefs.get(JSON.stringify(source.key)) ?? null, source, true);
+    },
+    async generateBrief(input, _csrf, signal) {
+      const binding = previews.consume("demo", input.approval, Date.now());
+      verifyBriefScope(binding.query, input);
+      const approvedRevision = revision;
+      const source = await rebuildPreview(binding.query);
+      const { preview } = source;
+      binding.verify(preview, Date.now());
+      const { sessions, facts } = preview.packet;
+      const duration = new Map(facts.map((f) => [f.id, f.durationMs ?? 0]));
+      const longest = [...sessions].sort((a, b) => (duration.get(b.durationFactId) ?? 0) - (duration.get(a.durationFactId) ?? 0));
+      const first = longest[0];
+      if (!first) throw new Error("There are no included sessions for this day.");
+      const seen = new Set<string>();
+      const highlights = longest.flatMap((s) => {
+        const subject = [s.project, s.label, s.tools[0]?.name, s.category].find((value) =>
+          value && /^[\p{L} &'-]+$/u.test(value) && value.length < 60 && !seen.has(value));
+        if (!subject && s !== first) return [];
+        if (subject) seen.add(subject);
+        const text = subject ? `${subject}: {${s.durationFactId}} of active time.` : `Longest session: {${s.durationFactId}}.`;
+        return [{ text, citations: [s.handle] }];
+      }).slice(0, input.style.length === "short" ? 1 : 3);
+      const distractions = sessions.flatMap((s) => {
+        const fact = facts.find((f) => f.label === `${s.handle} distractions`);
+        return fact ? [{ text: `Brief interruptions: {${fact.id}}.`, citations: [s.handle] }] : [];
+      }).slice(0, 2);
+      const followUp = longest.find((s) => !highlights.some((h) => h.citations.includes(s.handle))) ?? first;
+      const brief = aiBriefV1Schema.parse({ highlights, distractions,
+        nextFocus: [{ text: "Review the work from this session before continuing.", citations: [followUp.handle] }], blockerSources: [] });
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
+        status: "ok", errorCode: null, outputHash: await digestJson(brief), latencyMs: 0, createdAt: new Date().toISOString() });
+      signal?.throwIfAborted();
+      binding.verify(preview, Date.now());
+      if (revision !== approvedRevision || preview.model !== demoPreference.model) throw new AiPolicyConflict("packet-changed");
+      const artifact = makeBrief(source, brief, run);
+      policy = setInspectorPreference(policy, preview, input.approval.remember, run.createdAt).policy;
+      briefs.set(JSON.stringify(source.key), artifact);
+      runs.unshift(run);
+      return savedBrief(artifact, source, true);
+    },
     async getAiPolicy() { return policyResponse(structuredClone(policy)); },
     async putAiPolicy(input) {
       const result = revisePolicy(policy, input, new Date().toISOString());
@@ -907,14 +957,14 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     },
     async previewAiPacket(input) {
       const query = aiPacketPreviewRequestV1Schema.parse(input);
-      const preview = await rebuildPreview(query);
+      const { preview } = await rebuildPreview(query);
       previews.register("demo", query, preview);
       return preview;
     },
     async verifyAiPacket(input) {
       const request = verifyAiPacketRequestV1Schema.parse(input);
       const receipt = previews.consume("demo", request, Date.now());
-      const preview = await rebuildPreview(receipt.query);
+      const { preview } = await rebuildPreview(receipt.query);
       receipt.verify(preview, Date.now());
       const result = setInspectorPreference(policy, preview, request.remember, new Date().toISOString());
       policy = result.policy;

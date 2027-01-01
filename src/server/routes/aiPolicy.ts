@@ -6,7 +6,8 @@ import {
 } from "../../contracts/index.ts";
 import { MAX_REPORT_RANGE_MS } from "../../domain/index.ts";
 import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, timelineQuery } from "../../shared/aiPolicy.ts";
-import { buildPacketPreview } from "../../shared/aiPreview.ts";
+import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
+import { registerBriefRoutes } from "./aiBrief.ts";
 import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
 import type { AiService } from "../ai/index.ts";
 import type { UiSessionManager } from "../auth/index.ts";
@@ -41,21 +42,24 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     const settings = options.aiService.getAiConfig().settings;
     const id = settings.activeProvider;
     const basis = query.basis ?? "edited";
-    const timeline = read[basis];
     const { projects, categories, workBlocks } = read.deviceState;
-    const preview = await buildPacketPreview({
-      policy, basis, feature: query.feature, reportingTimeZone: options.reportingTimeZone,
-      rangeStart: timeline.rangeStart, rangeEnd: timeline.rangeEnd, spans: timeline.spans,
+    const result = await projectTimelinePacket({
+      policy, query: { ...query, basis }, reportingTimeZone: options.reportingTimeZone,
+      edited: read.edited, rules: options.getRepositoryForRead()?.listRules().rules ?? [],
+      providerId: id, model: id ? settings.providers[id].model : null, now: now(),
       projects, categories, workBlocks,
       hiddenStrings: [...options.aiHiddenStrings, read.deviceId, read.evidence.device.hostname],
-    }, id, id ? settings.providers[id].model : null, now());
-    const latest = options.aiService.getAiConfig().settings;
-    if (latest.activeProvider !== id || (id && latest.providers[id].model !== preview.model) ||
-      current().policyRevision !== policy.policyRevision ||
-      (options.getRepositoryForRead()?.getState().currentRevision ?? 0) !== read.deviceState.revision) {
-      throw new AiPolicyConflict("packet-changed");
-    }
-    return preview;
+    });
+    const assertCurrent = () => {
+      const latest = options.aiService.getAiConfig().settings;
+      if (latest.activeProvider !== id || (id && latest.providers[id].model !== result.preview.model) ||
+        current().policyRevision !== policy.policyRevision ||
+        (options.getRepositoryForRead()?.getState().currentRevision ?? 0) !== read.deviceState.revision) {
+        throw new AiPolicyConflict("packet-changed");
+      }
+    };
+    assertCurrent();
+    return { ...result, assertCurrent };
   }
 
   void app.register(async (api) => {
@@ -76,6 +80,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       if (!(error instanceof AiPolicyConflict)) throw error;
       return reply.code(409).send({ contractVersion: CONTRACT_VERSION, code: error.code, message: error.message });
     });
+    registerBriefRoutes(api, options, previews, rebuild);
     api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));
     api.put(AI_POLICY_ENDPOINT_PATH, async (request, reply) => {
       const parsed = putAiDisclosurePolicyRequestV1Schema.safeParse(request.body);
@@ -87,8 +92,9 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       if (!parsed.success) return sendInvalidRequest(reply, "Choose a feature, device and date or range.");
       const session = options.uiSessions.getSessionFromRequest(request);
       if (!session) throw new AiPolicyConflict("packet-expired");
-      const preview = await rebuild(parsed.data, reply);
-      if (!preview) return reply;
+      const result = await rebuild(parsed.data, reply);
+      if (!result) return reply;
+      const { preview } = result;
       previews.register(session.sessionId, parsed.data, preview);
       return preview;
     });
@@ -98,9 +104,11 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       const session = options.uiSessions.getSessionFromRequest(request);
       if (!session) throw new AiPolicyConflict("packet-expired");
       const binding = previews.consume(session.sessionId, parsed.data, now());
-      const preview = await rebuild(binding.query, reply);
-      if (!preview) return reply;
+      const result = await rebuild(binding.query, reply);
+      if (!result) return reply;
+      const { preview } = result;
       const repo = await options.getRepositoryForWrite();
+      result.assertCurrent();
       binding.verify(preview, now());
       return repo.rememberAiPreview(preview, parsed.data.remember);
     });

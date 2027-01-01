@@ -1,0 +1,19 @@
+{
+  "kind": "daily-brief",
+  "basis": "edited",
+  "runId": "example-brief-1",
+  "providerId": "claude",
+  "promptVersion": "brief.v1",
+  "createdAt": "2026-03-09T10:04:00.000Z",
+  "evidenceFingerprint": "e7650ff8b1f12c9bda91c1a97931be2782bbc76ae42fe4a89950aeac2bfa6784",
+  "policyRevision": 1,
+  "brief": {
+    "highlights": [{ "text": "Worked on Atlas for {f4}.", "citations": ["s1"] }],
+    "distractions": [],
+    "nextFocus": [{ "text": "Review the Atlas changes.", "citations": ["s1"] }],
+    "blockerSources": []
+  },
+  "facts": [{ "id": "f4", "kind": "duration", "label": "s1 active", "durationMs": 3600000 }],
+  "citations": [{ "handle": "s1", "start": "2026-03-09T13:00:00.000Z" }],
+  "blockers": []
+}

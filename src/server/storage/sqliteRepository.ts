@@ -327,6 +327,21 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       CREATE INDEX idx_ai_runs_created ON ai_runs (created_at DESC, id DESC);
     `,
   },
+  {
+    version: 7,
+    name: "007_ai_artifacts",
+    sql: `
+      CREATE TABLE ai_artifacts (
+        device_id TEXT NOT NULL,
+        range_start TEXT NOT NULL,
+        range_end TEXT NOT NULL,
+        basis TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        artifact_json TEXT NOT NULL CHECK (json_valid(artifact_json)),
+        PRIMARY KEY (device_id, range_start, range_end, basis, kind)
+      );
+    `,
+  },
 ];
 
 function ensureOwnerOnlyDirectory(dirPath: string): void {
@@ -1500,6 +1515,15 @@ export async function createSqliteTimelineRepository(
     schemaVersion,
     lastPreMigrationBackupPath,
     ...createAiStorage({
+      getBrief({ deviceId, rangeStart, rangeEnd }) {
+        const row = db.prepare(`SELECT artifact_json FROM ai_artifacts WHERE device_id=? AND range_start=?
+          AND range_end=? AND basis='edited' AND kind='daily-brief'`).get(deviceId, rangeStart, rangeEnd);
+        return row ? String(row["artifact_json"]) : undefined;
+      },
+      saveBrief({ deviceId, rangeStart, rangeEnd }, json) {
+        db.prepare(`INSERT INTO ai_artifacts VALUES (?, ?, ?, 'edited', 'daily-brief', ?)
+          ON CONFLICT DO UPDATE SET artifact_json=excluded.artifact_json`).run(deviceId, rangeStart, rangeEnd, json);
+      },
       read() {
         const row = db.prepare("SELECT policy_json FROM ai_disclosure_policy WHERE singleton = 1").get();
         return row ? String(row["policy_json"]) : undefined;

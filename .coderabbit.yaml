@@ -74,6 +74,11 @@ reviews:
         Flag private browsing evidence, device identities, excluded names, or disabled fields in a packet, including after compaction.
         A remembered choice applies only to its feature, provider and policy revision. Reject stale previews before use.
         Keep packet text, model responses and stderr out of the run ledger and logs.
+    - path: "{src/domain/aiGrounding,src/shared/brief,src/server/routes/aiBrief,src/server/ai/prompts/brief.v1}.ts"
+      instructions: |
+        Verify each measurement against the approved facts and each citation against included handles.
+        Reject unvalidated output, allow at most one repair and preserve cancellation through queued runs.
+        Keep local citation anchors, captured identifiers and artifacts out of prompts and run metadata.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

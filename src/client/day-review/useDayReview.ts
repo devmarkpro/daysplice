@@ -147,6 +147,8 @@ interface MutationCallbacks {
 
 export interface DayReviewController {
   readonly aiData: {
+    readBrief: (scope: Parameters<DayspliceClient["readBrief"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readBrief"]>;
+    generateBrief: (input: Parameters<DayspliceClient["generateBrief"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateBrief"]>;
     load: DayspliceClient["getAiPolicy"];
     save: (input: PutAiDisclosurePolicyRequestV1) => ReturnType<DayspliceClient["putAiPolicy"]>;
     preview: (input: Omit<AiPacketPreviewRequestV1, "deviceId">) => ReturnType<DayspliceClient["previewAiPacket"]>;
@@ -1750,6 +1752,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
   const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+    readBrief: (input, signal) => runWithCsrfRetry((csrf) => activeClient.readBrief(input, csrf, signal), signal),
+    generateBrief: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateBrief(input, csrf, signal), signal),
     load: (signal) => runWithCsrfRetry(() => activeClient.getAiPolicy(signal), signal),
     save: (input) => runWithCsrfRetry((csrf) => activeClient.putAiPolicy(input, csrf)),
     async preview(input) {

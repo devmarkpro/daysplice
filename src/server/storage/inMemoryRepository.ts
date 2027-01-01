@@ -350,8 +350,11 @@ export function createInMemoryTimelineRepository(
 
   let aiPolicy: string | undefined;
   const runs = new Map<string, AiRunLedgerRecordV1>();
+  const briefs = new Map<string, string>();
   return {
     ...createAiStorage({
+      getBrief: ({ deviceId, rangeStart, rangeEnd }) => briefs.get(JSON.stringify([deviceId, rangeStart, rangeEnd])),
+      saveBrief({ deviceId, rangeStart, rangeEnd }, json) { briefs.set(JSON.stringify([deviceId, rangeStart, rangeEnd]), json); },
       read: () => aiPolicy,
       save(policy) { aiPolicy = JSON.stringify(policy); },
       insert(run) {
