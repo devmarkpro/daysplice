@@ -575,6 +575,9 @@ describe("domain report calculation, attribution without double counting, conser
     // 60m kept Code Studio (proj-legacy, no category) + 15m Ops sync (no project, cat-meeting) = 75m active; 30m hidden!
     expect(fallReport.totals.filteredActiveMs).toBe(75 * 60_000);
     expect(fallReport.totals.hiddenMs).toBe(30 * 60_000);
+    expect(fallReport.hiddenCoverage).toEqual([{
+      localDate: "2026-11-01", start: hiddenSpan.start, end: hiddenSpan.end, durationMs: 30 * 60_000,
+    }]);
     expect(fallReport.totals.unassignedCategoryMs).toBe(60 * 60_000);
     expect(fallReport.totals.unassignedProjectMs).toBe(15 * 60_000);
     expect(fallReport.totals.unassignedAnyMs).toBe(75 * 60_000); // Both spans missing one field, zero double counting!

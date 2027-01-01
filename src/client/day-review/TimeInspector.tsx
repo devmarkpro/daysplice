@@ -260,6 +260,9 @@ function InspectorPanel({ source, close }: Pick<AgendaProps, "source" | "close">
           <button type="button" className={shared.toolButton} onClick={close}>Close</button>
         </header>
         {catalog.truncated && <div role="status">Partial coverage. Some activity may be missing.</div>}
+        {"report" in source && source.report.totals.hiddenMs > 0 && !source.report.hiddenCoverage && (
+          <div role="status">This report includes hidden time but has no hidden interval details.</div>
+        )}
         {days.length > 1 && <div className={styles.dates} role="group" aria-label="Agenda dates">
           {days.map(({ range, activeMs }) => {
             const name = formatShortLocalDateLabel(range.localDate, range.reportingTimeZone);

@@ -18,6 +18,9 @@ On a phone, look for the clock in Day and Reports.
 Enter a start time to find the matching interval, or add an end time to check the totals for that range.
 Choose a row to see its original bounds and open it in the timeline.
 If the clock repeats, choose the earlier or later occurrence.
+In Edited, a manual entry can divide a hidden interval into two selectable pieces.
+The dashboard requests their dates, bounds and durations with `x-daysplice-hidden-coverage: 1` on report summaries.
+Without that header, the service returns the original report shape.
 
 ## Explore reports
 

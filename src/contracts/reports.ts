@@ -18,6 +18,7 @@ import {
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
 
+export const HIDDEN_COVERAGE_HEADER = "x-daysplice-hidden-coverage";
 export const REPORTS_SUMMARY_ENDPOINT_PATH = "/api/v1/reports/summary" as const;
 
 export const reportBasisV1Schema = z.enum(["edited", "observed"]);
@@ -112,14 +113,19 @@ export const reportSourceIntervalV1Schema = z
     validateHalfOpenPair(interval.start, interval.end, ctx, interval.durationMs);
   });
 
+const coverageBounds = {
+  localDate: isoCalendarDateV1Schema,
+  start: z.iso.datetime(),
+  end: z.iso.datetime(),
+  durationMs: z.number().int().positive(),
+};
+
+const hiddenCoverageSchema = z.strictObject(coverageBounds).superRefine((span, ctx) => {
+  validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
+});
+
 export const reportCoverageSpanV1Schema = z
-  .strictObject({
-    kind: z.enum(["idle", "unknown"]),
-    localDate: isoCalendarDateV1Schema,
-    start: z.iso.datetime(),
-    end: z.iso.datetime(),
-    durationMs: z.number().int().positive(),
-  })
+  .strictObject({ ...coverageBounds, kind: z.enum(["idle", "unknown"]) })
   .superRefine((span, ctx) => {
     validateHalfOpenPair(span.start, span.end, ctx, span.durationMs);
   });
@@ -240,6 +246,7 @@ export const reportSummaryResponseV1Schema = z
     byDay: z.array(reportDailyRowV1Schema),
     intervals: z.array(reportSourceIntervalV1Schema),
     coverageSpans: z.array(reportCoverageSpanV1Schema).optional(),
+    hiddenCoverage: z.array(hiddenCoverageSchema).optional(),
   })
   .superRefine((response, ctx) => {
     const { totals } = response;
@@ -313,6 +320,16 @@ export const reportSummaryResponseV1Schema = z
       });
     }
 
+    if (response.hiddenCoverage) {
+      const remaining = new Map(response.byDay.map((day) => [day.localDate, day.hiddenMs]));
+      for (const slice of response.hiddenCoverage) {
+        const available = remaining.get(slice.localDate) ?? 0;
+        remaining.set(slice.localDate, available - slice.durationMs);
+      }
+      if ([...remaining.values()].some((ms) => ms !== 0)) {
+        ctx.addIssue({ code: "custom", path: ["hiddenCoverage"], message: "Hidden slices must reconcile with each day." });
+      }
+    }
     if (response.coverageSpans !== undefined) {
       const sumCovIdle = response.coverageSpans
         .filter((span) => span.kind === "idle")

@@ -5,7 +5,7 @@ import {
   reviewSessions,
   formatLocalDateInTimeZone,
   getSpanOrganization,
-  getTimelineSpanSelectionKey,
+  getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey,
   matchesOrganizationFilter,
   type EditedTimelineSpan,
   type TimelineOrganizationFilter,
@@ -91,7 +91,7 @@ export const DayMap = memo(function DayMap({
     const span = spans[index];
     if (span && Date.parse(span.start) <= targetMs && targetMs < Date.parse(span.end)) {
       const selectionKey = getTimelineSpanSelectionKey(span);
-      onJump?.({ selectionKey, continuationGroupId: selectionKey, localDate: formatLocalDateInTimeZone(targetMs, zone) });
+      onJump?.({ selectionKey, continuationGroupId: getTimelineSpanContinuationGroupId(span), localDate: formatLocalDateInTimeZone(targetMs, zone) });
     }
     clearMarker.current?.();
     row.dataset["landed"] = "true";

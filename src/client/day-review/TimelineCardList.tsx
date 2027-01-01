@@ -177,7 +177,7 @@ function getSpanKey(span: EditedTimelineSpanV1): string {
     return `manual:${span.entryId}`;
   }
   if (span.kind === "hidden") {
-    return `hidden:${span.hiddenSpanId}:${span.start}:${span.end}`;
+    return getTimelineSpanSelectionKey(span);
   }
   if (span.kind === "active") {
     return span.site !== undefined
@@ -205,7 +205,7 @@ function isSpanSelectedInDay(
   if (key === selectedInterval.selectionKey) {
     return true;
   }
-  return getTimelineSpanContinuationGroupId(span) === selectedInterval.continuationGroupId;
+  return span.kind !== "hidden" && getTimelineSpanContinuationGroupId(span) === selectedInterval.continuationGroupId;
 }
 
 function formatContinuationText(continuesBefore: boolean, continuesAfter: boolean): string | null {

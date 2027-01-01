@@ -128,3 +128,33 @@ test("Observed gap inspection focuses the read-only row with no edit button", as
   await expect(row).toBeInViewport();
   await expect(row.getByRole("button")).toHaveCount(0);
 });
+
+test("split hidden fragments keep separate selections and report bounds", async ({ page }) => {
+  await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+  await page.getByRole("button", { name: /Code Studio.*09:00/ }).click();
+  await action(page, "Hide interval").click();
+  await expect(page.getByTestId("edited-hidden-total")).toHaveText("55m");
+  await action(page, "New entry").click();
+  await page.getByLabel("Label", { exact: true }).fill("Planning");
+  await page.getByLabel("Start time").fill("09:15");
+  await page.getByLabel("End time").fill("09:30");
+  await action(page, "Save entry").click();
+  await expect(page.getByTestId("edited-hidden-total")).toHaveText("40m");
+  await action(page, "Find time").click();
+  await find(page, "09:35");
+  await action(page, "Show in timeline").click();
+  const selected = page.locator('[data-kind="hidden"][data-selected="true"]');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveAttribute("aria-label", /09:30/);
+  await action(page, "Find time").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("09:30 – 09:55");
+  await page.keyboard.press("Escape");
+  await action(page, "Reports").click();
+  await action(page, "Find time").click();
+  await expect(dialog).toContainText("40m hidden");
+  await find(page, "09:35");
+  await expect(dialog).toContainText("Hidden");
+  await expect(dialog).toContainText("09:30 – 09:55");
+  await expect(dialog).not.toContainText("interval-partitioner.ts");
+});

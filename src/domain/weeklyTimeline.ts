@@ -248,10 +248,12 @@ export function getTimelineSpanContinuationGroupId(span: EditedTimelineSpan): st
 
 /**
  * Returns a stable cross-view selection key shared between Day and Week views.
- * Saved entries identify by `entryId`; hidden spans by `hiddenSpanId`; observed spans by kind/instants/app.
+ * Saved entries use `entryId`, hidden fragments use the record and bounds, and observed spans use kind, instants and app.
  */
 export function getTimelineSpanSelectionKey(span: EditedTimelineSpan): string {
-  return getTimelineSpanContinuationGroupId(span);
+  const group = getTimelineSpanContinuationGroupId(span);
+  // A manual entry can leave multiple fragments of the same hidden record on one date.
+  return span.kind === "hidden" ? `${group}:${span.start}:${span.end}` : group;
 }
 
 function clipObservedSpanToDay(

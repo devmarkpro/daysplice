@@ -2,7 +2,7 @@ import type {
   EditedTimelineResponseV1, ReportSourceIntervalV1, ReportSummaryResponseV1,
 } from "../../contracts/index.ts";
 import {
-  computeFilteredActiveDurationMs, getLocalDayRange, getTimelineSpanSelectionKey, inspectTime, matchesOrganizationFilter, reviewLabel,
+  computeFilteredActiveDurationMs, getLocalDayRange, getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey, inspectTime, matchesOrganizationFilter, reviewLabel,
   type EditedTimelineSpan, type InspectionInterval, type TimelineOrganizationFilter, type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
 import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
@@ -46,6 +46,10 @@ function reportAgenda(report: ReportSummaryResponseV1) {
       if (span.localDate !== localDate) continue;
       items.push({ ...span, label: span.kind === "idle" ? "Idle" : "Unknown", key: `${span.kind}:${span.start}` });
     }
+    for (const span of report.hiddenCoverage ?? []) {
+      if (span.localDate !== localDate) continue;
+      items.push({ ...span, kind: "hidden", label: "Hidden", key: `hidden:${span.start}` });
+    }
     items.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     return { range: getLocalDayRange(localDate, report.reportingTimeZone), items, activeMs: filteredActiveMs };
   });
@@ -66,7 +70,7 @@ export function buildAgenda(source: AgendaSource) {
   }
   const items = timeline[basis].spans.filter(include).map((span) => {
     const selectionKey = getTimelineSpanSelectionKey(span);
-    return timelineItem(span, { localDate: date, selectionKey, continuationGroupId: selectionKey });
+    return timelineItem(span, { localDate: date, selectionKey, continuationGroupId: getTimelineSpanContinuationGroupId(span) });
   });
   return [{ range: getLocalDayRange(date, timeline.reportingTimeZone), items,
     activeMs: computeFilteredActiveDurationMs(timeline[basis].spans, filter) }];
