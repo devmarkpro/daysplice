@@ -30,7 +30,7 @@ test("choose a report question, reload its filters and compare all sections", as
     await page.getByRole("button", { name: "Show focus tables" }).press("Enter");
     await expect(page.getByTestId("focus-daily-table")).toBeVisible();
     await sections.getByRole("button", { name: "All sections" }).click();
-    for (const section of ["insights", "narrative", "distribution", "patterns", "focus", "treemap", "flow", "graph", "breakdown"]) {
+    for (const section of ["insights", "organize", "narrative", "distribution", "patterns", "focus", "treemap", "flow", "graph", "breakdown"]) {
       await expect(page.locator(`#${section}`)).toBeVisible();
     }
     expect(api).toEqual([]);

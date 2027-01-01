@@ -458,6 +458,24 @@ The [examples](images/report-insights.webp) use the sample rules in `/demo`, not
   The paired bars show recorded duration and the lines show how those durations accumulated through each period.
   No recorded history means no comparison, and a zero baseline has no percentage change.
 
+**Organize** answers how much of the range has a project and a category, and turns the rest into rules.
+It always uses Edited time and follows the project and category filters, so it matches the Unassigned summary card.
+That card offers **Organize unassigned time** whenever its total isn't zero.
+Filter by an Unassigned project to organize only the time without one.
+
+- A 100% meter splits the time into **Organized**, **A rule can assign** and **Needs a manual choice**, and the legend names each part with its duration, so color never carries meaning alone.
+  Saved entries, private browsing and fields cleared by hand need a manual choice, and no group counts them.
+- Each group is a card: an app or site icon, or a folder for a title word, the kind and capture count, the duration and a thin bar with its share of the assignable time in the same gray as the meter's middle part.
+  Below it, the rule reads as one line on wide cards: **When** and the condition chip, then Project, Category and **Review rule**.
+  Under 560 px of card width the icon column folds away and the controls stack at full width.
+- **Review rule** stays enabled without a choice.
+  Pressing it says what is missing and focuses Project, because a disabled button hides why.
+  With a choice it becomes the primary button and opens the rule builder with the rule added last, its name focused and the report range as the dry run.
+- After the rule applies, the builder closes and a status in Organize names the rule with **Undo** and takes focus.
+  It only shows while the timeline is still at the revision that rule made.
+  After Undo, focus moves to the section heading.
+- Sample titles render only when a person opens **Sample captures**, and nothing in Organize leaves the browser.
+
 Give dense treemaps and flow diagrams a full-width view.
 Let people switch views while keeping filters.
 Each chart needs a question, units, a readable legend, a keyboard-accessible detail view, a table alternative and a route to the underlying intervals.

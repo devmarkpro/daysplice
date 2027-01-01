@@ -58,6 +58,7 @@ import {
   type ReportUiSnapshot,
 } from "../reports/ReportsWorkspace.tsx";
 import reportStyles from "../reports/ReportsWorkspace.module.css";
+import type { OrganizeApi, OrganizeRuleRequest } from "../reports/OrganizeSection.tsx";
 import { AgentApprovalsPanel } from "./AgentApprovalsPanel.tsx";
 import { BriefPanel } from "../ai/BriefPanel.tsx";
 import { NarrativePanel } from "../ai/NarrativePanel.tsx";
@@ -271,6 +272,12 @@ export function DayReview({
   } | null>(null);
   const [organizationPanelOpen, setOrganizationPanelOpen] = useState(false);
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
+  // A rule prepared in Reports > Organize; it still goes through the rule builder's dry run.
+  const [rulesPrefill, setRulesPrefill] = useState<OrganizeRuleRequest | null>(null);
+  // Kept with the source it was applied in, so leaving Demo never offers its Undo against live data.
+  const [organizeApplied, setOrganizeApplied] = useState<
+    (NonNullable<OrganizeApi["applied"]> & { readonly mode: ReviewMode }) | null
+  >(null);
   const [approvalsPanelOpen, setApprovalsPanelOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
   const [titlesOpen, setTitlesOpen] = useState(false);
@@ -624,6 +631,36 @@ export function DayReview({
     });
   });
   const isEditBusy = review.isMutating || review.isRefreshing || reportEdit.loading;
+  const { loadEditorDay, replaceRules, undoLatest, rulesRefreshVersion } = review;
+  const appliedHere = organizeApplied?.mode === review.mode ? organizeApplied : null;
+  // Rebuilt each render so its handlers always see the current panels; nothing keys on its identity.
+  const organizeApi: OrganizeApi = {
+    loadEditedTimeline: loadEditorDay,
+    projects: catalogProjects,
+    categories: catalogCategories,
+    refreshVersion: rulesRefreshVersion,
+    busy: isEditBusy,
+    applied: appliedHere,
+    onReviewRule: (request) => {
+      leaveToolMenu(true);
+      closeEditor({ restoreFocus: false });
+      setOrganizationPanelOpen(false);
+      setApprovalsPanelOpen(false);
+      setRulesPrefill(request);
+      setRulesPanelOpen(true);
+    },
+    onUndo: () => {
+      if (appliedHere === null) return;
+      const { revision } = appliedHere;
+      // The cleanup lives in the action, because Retry after a failure repeats only the action.
+      void runDirectAction("Undo rule", async () => {
+        const undone = await undoLatest(revision);
+        if (undone) setOrganizeApplied(null);
+        return undone;
+      });
+    },
+    onAppliedFocused: () => setOrganizeApplied((current) => (current === null ? null : { ...current, focus: false })),
+  };
   const titleReview = useTitleReview(review.aiData, readyTimeline?.device.deviceId, review.selectedDate,
     readyTimeline?.revision, showTitles, isEditBusy);
 
@@ -1438,11 +1475,21 @@ export function DayReview({
         onClose={() => {
           review.clearMutationError();
           setRulesPanelOpen(false);
+          setRulesPrefill(null);
           pendingFocusTargetRef.current = rulesButtonRef.current ?? moreRef.current;
         }}
         onLoadRules={review.loadRules}
         onPreviewRules={review.previewRules}
-        onApplyRules={review.replaceRules}
+        onApplyRules={replaceRules}
+        onInitialDraftApplied={({ ruleName, revision }) => {
+          // Go back to Organize, which offers Undo for exactly this revision.
+          setOrganizeApplied({ ruleName, revision, focus: true, mode: review.mode });
+          review.clearMutationError();
+          setRulesPanelOpen(false);
+          setRulesPrefill(null);
+        }}
+        initialDraft={rulesPrefill?.draft}
+        initialPreviewDates={rulesPrefill !== null ? { startDate: rulesPrefill.startDate, endDate: rulesPrefill.endDate } : undefined}
       />
     );
   } else if (approvalsPanelOpen) {
@@ -1794,6 +1841,7 @@ export function DayReview({
         } : null}>
         <ReportsWorkspace
           narrative={narrative()}
+          organize={organizeApi}
           key={`${review.mode}:${String(restoredReportSnapshot?.id ?? 0)}`}
           reportResource={review.reportSummary}
           loadReportSummary={review.loadReportSummary}
