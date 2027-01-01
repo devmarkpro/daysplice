@@ -40,6 +40,7 @@ import { BatchAssignControls, type BatchAssignSubmission } from "./BatchAssignCo
 import batchCss from "./BatchAssignControls.module.css";
 import { EvidencePager, useEvidencePage } from "./EvidencePager.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import { toolIdentity } from "./toolIdentity.ts";
@@ -546,7 +547,11 @@ function Chapter({
           {startLabel !== endLabel && <small>{endLabel}</small>}
         </span>
         <span className={css.icon}>
-          <DayReviewIcon name={icon} />
+          {primary !== undefined && primary.kind === "active" ? (
+            <ToolIcon label={title} kind={primary.site !== undefined ? "site" : "app"} />
+          ) : (
+            <DayReviewIcon name={icon} />
+          )}
         </span>
         <span className={css.main}>
           <strong>{label}</strong>

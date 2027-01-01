@@ -1,4 +1,5 @@
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ROLLUP_MAX_SAFE_YEAR,
@@ -1008,15 +1009,23 @@ export function HorizonBreakdownSection({
                   ) : (
                     <tr key={entry.key}>
                       <td>
-                        <span>{entry.label}</span>
-                        {entry.item !== null &&
-                        entry.item.kind === "site" &&
-                        entry.item.viaApps.length > 0 ? (
-                          <span className={styles.metaText}>
-                            {" "}
-                            via {entry.item.viaApps.join(", ")}
-                          </span>
-                        ) : null}
+                        <span className={styles.nameCell}>
+                          {entry.item !== null && entry.item.kind !== "unattributed" && (
+                            <ToolIcon
+                              label={entry.label}
+                              kind={entry.item.kind === "site" ? "site" : "app"}
+                              size="compact"
+                            />
+                          )}
+                          <span>{entry.label}</span>
+                          {entry.item !== null &&
+                          entry.item.kind === "site" &&
+                          entry.item.viaApps.length > 0 ? (
+                            <span className={styles.metaText}>
+                              via {entry.item.viaApps.join(", ")}
+                            </span>
+                          ) : null}
+                        </span>
                       </td>
                       <td className={styles.numericCell}>{formatDurationMs(entry.durationMs)}</td>
                       <td className={styles.numericCell}>{String(entry.percent)}%</td>

@@ -12,6 +12,8 @@ import {
   DEFAULT_ICON_SETTINGS_V1,
   DEVICES_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
+  ICON_CACHE_ENDPOINT_PATH,
+  ICON_CACHE_REFRESH_ENDPOINT_PATH,
   SESSION_ENDPOINT_PATH,
   SETTINGS_ENDPOINT_PATH,
   type IconSettingsV1,
@@ -30,6 +32,24 @@ function createSettingsLiveTransport(options: {
 } = {}): ClientTransport {
   let icons: IconSettingsV1 = { ...DEFAULT_ICON_SETTINGS_V1 };
   let shouldFailPatch = options.failNextPatch === true;
+  let cacheVersion = 0;
+  let entryCount = 4;
+  let totalBytes = 4096;
+
+  const buildCacheStatus = () => ({
+    contractVersion: "1.0",
+    enabled: icons.enabled,
+    fetchOnline: icons.fetchOnline,
+    source: icons.source,
+    cacheVersion,
+    cacheDir: "/srv/daysplice-example/data/icon-cache",
+    entryCount,
+    negativeEntryCount: 0,
+    totalBytes,
+    maxEntries: 500,
+    maxBytes: 26_214_400,
+    lastRefreshedAt: cacheVersion > 0 ? "2026-03-10T10:05:00.000Z" : null,
+  });
 
   const buildPayload = () => ({
     contractVersion: "1.0",
@@ -129,6 +149,37 @@ function createSettingsLiveTransport(options: {
         };
         return { status: 200, body: buildPayload() };
       }
+      if (req.path === ICON_CACHE_ENDPOINT_PATH && req.method === "GET") {
+        return { status: 200, body: buildCacheStatus() };
+      }
+      if (req.path === ICON_CACHE_REFRESH_ENDPOINT_PATH && req.method === "POST") {
+        cacheVersion += 1;
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            scope: "all",
+            refreshedCount: entryCount,
+            failedCount: 0,
+            skippedCount: 0,
+            status: buildCacheStatus(),
+          },
+        };
+      }
+      if (req.path === ICON_CACHE_ENDPOINT_PATH && req.method === "DELETE") {
+        const removedCount = entryCount;
+        entryCount = 0;
+        totalBytes = 0;
+        cacheVersion += 1;
+        return {
+          status: 200,
+          body: {
+            contractVersion: "1.0",
+            removedCount,
+            status: buildCacheStatus(),
+          },
+        };
+      }
       return {
         status: 404,
         body: { contractVersion: "1.0", code: "not-found", message: "Not found" },
@@ -207,6 +258,19 @@ describe("SettingsView and /settings workspace integration (#115)", () => {
       (req) => req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH",
     );
     expect(patchRequests.at(-1)?.body).toEqual({ icons: { fetchOnline: false } });
+
+    // Local icon cache panel shows stats, refreshes, and clears cleanly
+    const cacheBox = screen.getByTestId("settings-icon-cache");
+    expect(cacheBox.textContent).toContain("4 cached icons");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh icon cache" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-cache-status").textContent).toContain("Refreshed 4 cached icons");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear icon cache" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-cache-status").textContent).toContain("Cleared 4 cached icons");
+    });
+    expect(cacheBox.textContent).toContain("0 cached icons");
   });
 
   it("operates strictly in-memory on /demo/settings with zero API calls", async () => {
@@ -234,6 +298,16 @@ describe("SettingsView and /settings workspace integration (#115)", () => {
 
       await waitFor(() => {
         expect(screen.getByTestId("settings-save-status").textContent).toContain("Demo icon preferences");
+      });
+
+      // Refresh and clear in Demo memory with zero API traffic
+      fireEvent.click(screen.getByRole("button", { name: "Refresh icon cache" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-cache-status").textContent).toContain("demo icons in memory");
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Clear icon cache" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-cache-status").textContent).toContain("Cleared");
       });
 
       expect(liveRequests).toEqual([]);

@@ -3,6 +3,7 @@ import { DiscardDialog } from "./useToolDismiss.tsx";
 import { CalendarNavigation, RangePicker, usePhoneNavigation } from "./CalendarNavigation.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
+import { IconsProvider } from "../icons/IconsContext.tsx";
 import { ReportEditContext } from "../reports/ReportEditButton.tsx";
 import { useReportEdit } from "./useReportEdit.ts";
 import {DaySessions, WeekOverview} from "./SessionReview.tsx";
@@ -1608,6 +1609,9 @@ export function DayReview({
           mode={review.mode}
           loadSettings={review.loadSettings}
           updateSettings={review.updateSettings}
+          loadIconCacheStatus={review.loadIconCacheStatus}
+          refreshIconCache={review.refreshIconCache}
+          clearIconCache={review.clearIconCache}
           onDirtyChange={handleSettingsDirtyChange}
         />
       );
@@ -2107,7 +2111,18 @@ export function DayReview({
     return created ?? { error: `Saved. Select the ${kind} from the refreshed list.`, saved: true };
   };
 
+  const iconsContextValue = useMemo(
+    () => ({
+      mode: review.mode,
+      settings: review.iconSettings,
+      cacheVersion: review.iconCacheVersion,
+      loaded: review.iconSettingsLoaded,
+    }),
+    [review.iconCacheVersion, review.iconSettings, review.iconSettingsLoaded, review.mode],
+  );
+
   return (
+    <IconsProvider value={iconsContextValue}>
     <OrganizationCreation.Provider value={createForPicker}>
     <div className={styles.page} data-approvals={approvalsPanelOpen}>
       <header className={styles.masthead}>
@@ -2736,5 +2751,6 @@ export function DayReview({
         })()}
     </div>
     </OrganizationCreation.Provider>
+    </IconsProvider>
   );
 }

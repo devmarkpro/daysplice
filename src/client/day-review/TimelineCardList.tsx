@@ -1,5 +1,6 @@
 import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import {
   memo,
   useId,
@@ -1320,7 +1321,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
           onToggle={onToggle}
         >
           <span className={styles.cardIcon} data-tone="active">
-            <DayReviewIcon name={identity.icon} />
+            <ToolIcon label={primaryLabel} kind={span.site !== undefined ? "site" : "app"} />
           </span>
           <span className={styles.cardMain}>
             <span className={styles.cardHeadingRow}>

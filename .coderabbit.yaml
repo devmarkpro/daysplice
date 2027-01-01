@@ -52,6 +52,14 @@ reviews:
         - Upstream or client data used before it passes a Zod schema.
         - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
         - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
+    - path: "src/server/icons/**"
+      instructions: |
+        This is the bounded app/website icon resolver, disk cache, and outbound fetcher. ESLint restricts outbound `node:https`/`node:http` calls strictly to `src/server/icons/fetcher.ts`.
+        Flag code that:
+        - Sends any outbound request when `icons.enabled` or `icons.fetchOnline` is false, or for non-public/internal/test/`.onion`/`.alt` domains, full URLs/paths/queries, private browsing, IP literals, or uncurated app names.
+        - Skips lookup-pinned DNS or redirect SSRF IP checks (`isPrivateIpAddress`), follows unbounded redirects, omits the shared 5-second deadline or 64 KiB cap, or accepts raw SVG or payloads failing binary raster magic-byte validation (`detectAllowedRasterIconMime`).
+        - Writes outside owner-only `<dataDir>/icon-cache/` (`0700`/`0600`), follows symlinks, skips strict LRU eviction (500 entries / 25 MiB), or caches URLs, window titles, or notes.
+        - Spawns a shell (`shell: true`) during local OS app icon extraction.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.

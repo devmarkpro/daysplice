@@ -133,6 +133,23 @@ daysplice config unset icons.fetchOnline
 - **Secret isolation:** Attempts to read, set, or unset secret keys (`activityWatchApiKey`, `mcpTokens`) or unknown keys fail with exit code `2` without modifying `config.json`.
 - **Precedence:** CLI flags > environment variables (`DAYSPLICE_TIMEZONE`, `DAYSPLICE_AW_URL`, `DAYSPLICE_ICONS_ENABLED`, `DAYSPLICE_ICONS_FETCH_ONLINE`, `DAYSPLICE_ICONS_SOURCE`) > `config.json` > built-in defaults. Runtime icon preferences sync automatically with a running `daysplice serve` process; startup settings (`reportingTimeZone`, `activityWatchUrl`) take effect after restarting `daysplice serve`.
 
+### `daysplice icons status`, `refresh`, and `clear`
+
+Inspect, refresh, or clear the bounded owner-only local icon cache (`<data-dir>/icon-cache/`, max 500 entries / 25 MiB LRU, 30-day TTL, 24-hour miss cache):
+
+```sh
+daysplice icons status
+daysplice icons status --json
+daysplice icons refresh --all
+daysplice icons refresh --domain github.com
+daysplice icons refresh --app Slack --json
+daysplice icons clear
+```
+
+- **Privacy & SSRF guards:** `--domain` accepts only public registrable domains; full URLs, paths, queries, `localhost`, `.local`/`.internal`/`.lan`/`.corp`/`.home`/`.arpa`/`.test`, and IP addresses are rejected with exit code `2` without making any network requests.
+- **Online toggle:** When `icons.fetchOnline` is `false` (via Settings or `daysplice config set icons.fetchOnline false`), site refreshes skip without making outbound requests while local OS app icons still refresh offline.
+- **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
+
 ### `daysplice mcp token create`
 
 Generates a 256-bit `dsp_mcp_...` token defaulting strictly to safe base read-only scopes (sensitive fields redacted, writes disabled unless explicitly granted via `--scopes`):

@@ -246,7 +246,9 @@ Tool colors match the application list, with the accent for manual time.
 Category colors match the category list, with a neutral color for unassigned time.
 Thin marks identify gaps.
 The list gives the exact times, duration and assignment for each interval, including short events that don't fit on the strip.
-Tool icons come from the app name or site host, without looking up an icon online.
+App and website icons render through `<ToolIcon>` (`alt=""`, fixed `18px` default / `16px` compact size for zero layout shift).
+In Live mode, icons resolve server-side through loopback `/api/v1/icons/{site|app}/*?v=<cacheVersion>` (never directly from third-party browser URLs), checking local OS app bundles, the bounded `<dataDir>/icon-cache/` disk cache, and configurable public-domain online sources (`auto` / `duckduckgo` / `google`, enabled by default and toggleable off in Settings or `daysplice config set icons.fetchOnline false`) behind a strict public-domain and lookup-pinned SSRF firewall.
+Loaded raster icons sit on `--ds-icon-plate` so dark monochrome logos remain clearly legible on dark surfaces; private/internal hosts, offline misses, and `/demo` use local bundled vector icons or `toolIdentity.ts` glyphs with zero external requests, and disabling `icons.enabled` in Settings or the CLI reverts cleanly to monochrome glyphs.
 
 **Edited** and **Observed** each show the selected day's active time and its own coverage breakdown.
 Never add them together.

@@ -6,12 +6,16 @@ import {
   createWorkBlockRequestV1Schema,
   DEFAULT_ICON_SETTINGS_V1,
   deleteWorkBlockRequestV1Schema,
+  iconCacheRefreshRequestV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   mergeWorkBlocksRequestV1Schema,
   parseDevicesResponseV1,
   parseEditedTimelineResponseV1,
   parseEditMutationResponseV1,
   parseHealthResponseV1,
+  parseIconCacheClearResponseV1,
+  parseIconCacheRefreshResponseV1,
+  parseIconCacheStatusResponseV1,
   parseOrganizationResponseV1,
   parseReportSummaryResponseV1,
   parseRollupSummaryResponseV1,
@@ -46,6 +50,10 @@ import {
   type EditOperationV1,
   type HealthResponseV1,
   type HideCapturedSpanRequestV1,
+  type IconCacheClearResponseV1,
+  type IconCacheRefreshRequestV1,
+  type IconCacheRefreshResponseV1,
+  type IconCacheStatusResponseV1,
   type IncompleteRangeV1,
   type MergeEntriesRequestV1,
   type MergeWorkBlocksRequestV1,
@@ -82,6 +90,8 @@ import {
   computeActivityReport,
   computeEvidenceFingerprintForRange,
   createDefaultGlobalCategories,
+  DEFAULT_ICON_CACHE_MAX_BYTES,
+  DEFAULT_ICON_CACHE_MAX_ENTRIES,
   extractDailyRollupFactsFromChunk,
   findConflictingWorkBlocks,
   findRepairableLegacyCorrections,
@@ -729,6 +739,30 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   let demoSettings: AppSettingsV1 = {
     icons: { ...DEFAULT_ICON_SETTINGS_V1 },
   };
+  let demoIconCache = {
+    cacheVersion: 0,
+    entryCount: 9,
+    negativeEntryCount: 0,
+    totalBytes: 18_432,
+    lastRefreshedAt: null as string | null,
+  };
+
+  function buildDemoIconCacheStatus(): IconCacheStatusResponseV1 {
+    return parseIconCacheStatusResponseV1({
+      contractVersion: CONTRACT_VERSION,
+      enabled: demoSettings.icons.enabled,
+      fetchOnline: demoSettings.icons.fetchOnline,
+      source: demoSettings.icons.source,
+      cacheVersion: demoIconCache.cacheVersion,
+      cacheDir: "demo://in-memory/data/icon-cache",
+      entryCount: demoIconCache.entryCount,
+      negativeEntryCount: demoIconCache.negativeEntryCount,
+      totalBytes: demoIconCache.totalBytes,
+      maxEntries: DEFAULT_ICON_CACHE_MAX_ENTRIES,
+      maxBytes: DEFAULT_ICON_CACHE_MAX_BYTES,
+      lastRefreshedAt: demoIconCache.lastRefreshedAt,
+    });
+  }
 
   function buildDemoSettingsResponse(): SettingsResponseV1 {
     return parseSettingsResponseV1({
@@ -2746,6 +2780,57 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         },
       };
       return buildDemoSettingsResponse();
+    },
+
+    async getIconCacheStatus(): Promise<IconCacheStatusResponseV1> {
+      return buildDemoIconCacheStatus();
+    },
+
+    async refreshIconCache(
+      rawRequest: IconCacheRefreshRequestV1,
+    ): Promise<IconCacheRefreshResponseV1> {
+      const request = parseDemoRequest(
+        iconCacheRefreshRequestV1Schema,
+        rawRequest,
+        "Invalid icon cache refresh payload.",
+      );
+      const refreshedCount = demoSettings.icons.enabled
+        ? request.scope === "all"
+          ? Math.max(demoIconCache.entryCount, 9)
+          : 1
+        : 0;
+      const skippedCount = demoSettings.icons.enabled ? 0 : Math.max(demoIconCache.entryCount, 1);
+      demoIconCache = {
+        cacheVersion: demoIconCache.cacheVersion + 1,
+        entryCount: demoSettings.icons.enabled ? Math.max(demoIconCache.entryCount, 9) : demoIconCache.entryCount,
+        negativeEntryCount: 0,
+        totalBytes: demoSettings.icons.enabled ? Math.max(demoIconCache.totalBytes, 18_432) : demoIconCache.totalBytes,
+        lastRefreshedAt: new Date().toISOString(),
+      };
+      return parseIconCacheRefreshResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        scope: request.scope,
+        refreshedCount,
+        failedCount: 0,
+        skippedCount,
+        status: buildDemoIconCacheStatus(),
+      });
+    },
+
+    async clearIconCache(): Promise<IconCacheClearResponseV1> {
+      const removedCount = demoIconCache.entryCount;
+      demoIconCache = {
+        cacheVersion: demoIconCache.cacheVersion + 1,
+        entryCount: 0,
+        negativeEntryCount: 0,
+        totalBytes: 0,
+        lastRefreshedAt: demoIconCache.lastRefreshedAt,
+      };
+      return parseIconCacheClearResponseV1({
+        contractVersion: CONTRACT_VERSION,
+        removedCount,
+        status: buildDemoIconCacheStatus(),
+      });
     },
   };
 }

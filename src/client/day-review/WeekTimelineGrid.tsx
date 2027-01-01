@@ -1,5 +1,6 @@
 import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { createPortal } from "react-dom";
 import {
   memo,
@@ -617,6 +618,13 @@ function WeekSelectionInspector({
     >
       <div className={styles.weekInspectorHeader}>
         <div className={styles.cardHeadingRow}>
+          {span.kind === "active" && (
+            <ToolIcon
+              label={label}
+              kind={span.site !== undefined ? "site" : "app"}
+              size="compact"
+            />
+          )}
           <strong className={styles.cardTitle}>{label}</strong>
           <span className={span.kind === "manual-entry" ? styles.manualPill : styles.cardPill}>
             {badge}

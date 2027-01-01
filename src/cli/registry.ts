@@ -9,6 +9,9 @@ export type CliHandlerId =
   | "config.get"
   | "config.set"
   | "config.unset"
+  | "icons.status"
+  | "icons.refresh"
+  | "icons.clear"
   | "mcp.serve"
   | "mcp.token.create"
   | "completion";
@@ -315,6 +318,70 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
         "daysplice config get icons.fetchOnline",
         "daysplice config set icons.fetchOnline false",
         "daysplice config unset icons.fetchOnline",
+      ],
+    },
+    {
+      name: "icons",
+      summary: "Inspect, refresh, or clear the local cached app and website icon store.",
+      description:
+        "Manage the bounded owner-only icon cache (<data-dir>/icon-cache/) used for app and public website icons. Online fetching follows icons.enabled, icons.fetchOnline, and icons.source in config.json.",
+      options: [],
+      subcommands: [
+        {
+          name: "status",
+          handlerId: "icons.status",
+          summary: "Print icon preferences, cache directory, count, size, and version.",
+          description:
+            "Inspect effective icon preferences (enabled, fetchOnline, source) and local disk cache statistics without making network requests.",
+          options: [],
+          examples: ["daysplice icons status", "daysplice icons status --json"],
+        },
+        {
+          name: "refresh",
+          handlerId: "icons.refresh",
+          summary: "Re-fetch cached icons or refresh one public website domain or app.",
+          description:
+            "Refreshes all cached icons (--all, default) or a single eligible public website (--domain) or application (--app), incrementing cacheVersion so open browser tabs reload fresh icons.",
+          options: [
+            {
+              long: "all",
+              type: "boolean",
+              defaultLabel: "true",
+              description: "Refresh every entry currently in the local icon cache.",
+            },
+            {
+              long: "domain",
+              type: "string",
+              valueHint: "host",
+              description: "Refresh one eligible public website domain (e.g. github.com).",
+            },
+            {
+              long: "app",
+              type: "string",
+              valueHint: "name",
+              description: "Refresh one application icon (local OS extraction or curated fallback).",
+            },
+          ],
+          examples: [
+            "daysplice icons refresh --all",
+            "daysplice icons refresh --domain github.com",
+            "daysplice icons refresh --app Slack --json",
+          ],
+        },
+        {
+          name: "clear",
+          handlerId: "icons.clear",
+          summary: "Remove all cached icon files and reset the local icon index.",
+          description:
+            "Deletes all locally cached icon blobs and negative-cache entries under <data-dir>/icon-cache/ and increments cacheVersion.",
+          options: [],
+          examples: ["daysplice icons clear", "daysplice icons clear --json"],
+        },
+      ],
+      examples: [
+        "daysplice icons status --json",
+        "daysplice icons refresh --domain github.com",
+        "daysplice icons clear",
       ],
     },
     {

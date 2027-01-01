@@ -1,13 +1,17 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ICON_SOURCES,
+  type IconCacheClearResponseV1,
+  type IconCacheRefreshRequestV1,
+  type IconCacheRefreshResponseV1,
+  type IconCacheStatusResponseV1,
   type IconSettingsV1,
   type IconSourceV1,
   type PartialIconSettingsV1,
   type PatchSettingsRequestV1,
   type SettingsResponseV1,
 } from "../../contracts/index.ts";
-import { formatDurationMs } from "../../domain/index.ts";
+import { formatDurationMs, formatIconCacheBytes } from "../../domain/index.ts";
 import {
   AppearanceContext,
   defaultAppearance,
@@ -24,6 +28,17 @@ export interface SettingsViewProps {
     request: PatchSettingsRequestV1,
   ) => Promise<
     | { readonly ok: true; readonly response: SettingsResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly loadIconCacheStatus?: (signal?: AbortSignal) => Promise<IconCacheStatusResponseV1>;
+  readonly refreshIconCache?: (
+    request?: IconCacheRefreshRequestV1,
+  ) => Promise<
+    | { readonly ok: true; readonly response: IconCacheRefreshResponseV1 }
+    | { readonly ok: false; readonly message: string }
+  >;
+  readonly clearIconCache?: () => Promise<
+    | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
     | { readonly ok: false; readonly message: string }
   >;
   readonly onDirtyChange: (dirty: boolean) => void;
@@ -57,6 +72,9 @@ export function SettingsView({
   mode,
   loadSettings,
   updateSettings,
+  loadIconCacheStatus,
+  refreshIconCache,
+  clearIconCache,
   onDirtyChange,
 }: SettingsViewProps) {
   const { preference, update: updateAppearance } = useContext(AppearanceContext);
@@ -74,6 +92,12 @@ export function SettingsView({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  const [cacheStatus, setCacheStatus] = useState<IconCacheStatusResponseV1 | null>(null);
+  const [cacheBusy, setCacheBusy] = useState<"refresh" | "clear" | null>(null);
+  const [cacheMessage, setCacheMessage] = useState<string | null>(null);
+  const [cacheError, setCacheError] = useState<string | null>(null);
+  const cacheStatusSeqRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -97,11 +121,27 @@ export function SettingsView({
       }
     }
 
+    async function fetchCacheStatus(): Promise<void> {
+      if (loadIconCacheStatus === undefined) {
+        return;
+      }
+      const readSeq = cacheStatusSeqRef.current;
+      try {
+        const status = await loadIconCacheStatus(controller.signal);
+        if (!controller.signal.aborted && cacheStatusSeqRef.current === readSeq) {
+          setCacheStatus(status);
+        }
+      } catch {
+        // Cache stats are supplemental; keep Settings usable if unavailable
+      }
+    }
+
     void fetchSettings();
+    void fetchCacheStatus();
     return () => {
       controller.abort();
     };
-  }, [loadSettings, mode, reloadCount]);
+  }, [loadIconCacheStatus, loadSettings, mode, reloadCount]);
 
   const savedIcons = loadState.status === "ready" ? loadState.data.settings.icons : null;
   const isDirty = savedIcons !== null && draftIcons !== null && !iconsEqual(savedIcons, draftIcons);
@@ -176,6 +216,56 @@ export function SettingsView({
     setDraftIcons({ ...savedIcons });
     setSaveError(null);
     setSaveMessage(null);
+  }
+
+  async function handleRefreshIconCache(): Promise<void> {
+    if (refreshIconCache === undefined || cacheBusy !== null) {
+      return;
+    }
+    const mutationSeq = ++cacheStatusSeqRef.current;
+    setCacheBusy("refresh");
+    setCacheError(null);
+    setCacheMessage(null);
+    const result = await refreshIconCache({ scope: "all" });
+    setCacheBusy(null);
+    if (result.ok) {
+      if (cacheStatusSeqRef.current === mutationSeq) {
+        setCacheStatus(result.response.status);
+      }
+      const { refreshedCount, skippedCount, failedCount } = result.response;
+      setCacheMessage(
+        mode === "demo"
+          ? `Refreshed ${String(refreshedCount)} demo icons in memory (cache v${String(result.response.status.cacheVersion)}).`
+          : `Refreshed ${String(refreshedCount)} cached ${refreshedCount === 1 ? "icon" : "icons"}${skippedCount > 0 ? `, ${String(skippedCount)} skipped` : ""}${failedCount > 0 ? `, ${String(failedCount)} failed` : ""} (cache v${String(result.response.status.cacheVersion)}).`,
+      );
+    } else {
+      setCacheError(result.message);
+    }
+  }
+
+  async function handleClearIconCache(): Promise<void> {
+    if (clearIconCache === undefined || cacheBusy !== null) {
+      return;
+    }
+    const mutationSeq = ++cacheStatusSeqRef.current;
+    setCacheBusy("clear");
+    setCacheError(null);
+    setCacheMessage(null);
+    const result = await clearIconCache();
+    setCacheBusy(null);
+    if (result.ok) {
+      if (cacheStatusSeqRef.current === mutationSeq) {
+        setCacheStatus(result.response.status);
+      }
+      const { removedCount } = result.response;
+      setCacheMessage(
+        mode === "demo"
+          ? `Cleared ${String(removedCount)} demo icons from memory.`
+          : `Cleared ${String(removedCount)} cached ${removedCount === 1 ? "icon" : "icons"} from local disk.`,
+      );
+    } else {
+      setCacheError(result.message);
+    }
   }
 
   return (
@@ -458,7 +548,7 @@ export function SettingsView({
                 </div>
                 <p className={styles.fieldHint}>
                   Auto tries DuckDuckGo icons first and falls back to Google favicons when cached
-                  icon fetching is enabled (#116).
+                  icon fetching is enabled.
                 </p>
               </fieldset>
 
@@ -507,6 +597,58 @@ export function SettingsView({
                   </button>
                 </div>
               </div>
+
+              {(cacheStatus !== null || refreshIconCache !== undefined || clearIconCache !== undefined) && (
+                <div className={styles.cacheBox} data-testid="settings-icon-cache">
+                  <div className={styles.cardHeader}>
+                    <div>
+                      <h3 className={styles.cacheHeading}>Local icon cache</h3>
+                      <p className={styles.fieldHint}>
+                        {cacheStatus !== null
+                          ? `${String(cacheStatus.entryCount)} cached ${cacheStatus.entryCount === 1 ? "icon" : "icons"} (${formatIconCacheBytes(cacheStatus.totalBytes)} / ${formatIconCacheBytes(cacheStatus.maxBytes)}) · v${String(cacheStatus.cacheVersion)}`
+                          : "Bounded local disk cache under icon-cache/."}
+                      </p>
+                    </div>
+                    <div className={styles.actionGroup}>
+                      {refreshIconCache !== undefined && (
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          disabled={cacheBusy !== null || isSaving}
+                          onClick={() => void handleRefreshIconCache()}
+                        >
+                          {cacheBusy === "refresh" ? "Refreshing…" : "Refresh icon cache"}
+                        </button>
+                      )}
+                      {clearIconCache !== undefined && (
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          disabled={cacheBusy !== null || isSaving}
+                          onClick={() => void handleClearIconCache()}
+                        >
+                          {cacheBusy === "clear" ? "Clearing…" : "Clear icon cache"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className={styles.fieldHint}>
+                    CLI: <code className={styles.inlineCode}>daysplice icons status</code> ·{" "}
+                    <code className={styles.inlineCode}>daysplice icons refresh --all</code> ·{" "}
+                    <code className={styles.inlineCode}>daysplice icons clear</code>
+                  </p>
+                  {cacheError !== null && (
+                    <div className={styles.errorBanner} role="alert" data-testid="settings-cache-error">
+                      <span>{cacheError}</span>
+                    </div>
+                  )}
+                  {cacheMessage !== null && (
+                    <p className={styles.statusText} role="status" data-testid="settings-cache-status">
+                      {cacheMessage}
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </section>

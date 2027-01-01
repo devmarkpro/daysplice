@@ -97,6 +97,10 @@
   --ds-swatch-button-size: 28px;
   --ds-swatch-dot-size: 14px;
   --ds-icon-size: 18px;
+  --ds-icon-size-compact: 16px;
+  --ds-icon-plate: #eef0f6;
+  --ds-icon-plate-border: rgb(255 255 255 / 18%);
+  --ds-icon-plate-radius: 5px;
   --ds-brand-mark-size: 28px;
   --ds-sidebar-min: 280px;
   --ds-sidebar-max: 360px;
@@ -319,6 +323,8 @@
   --ds-fill-amber: #ffecdd;
   --ds-focus-line-context: #235dad;
   --ds-focus-line-distraction: #a2356a;
+  --ds-icon-plate: #ffffff;
+  --ds-icon-plate-border: var(--ds-divider-quiet);
 }
 
 :root[data-appearance="dark"] {
@@ -341,6 +347,8 @@
   --ds-accent-ink: #201412;
   --ds-category-unassigned: #9fb4c9;
   --ds-fill-unassigned: #25313e;
+  --ds-icon-plate: #eef0f6;
+  --ds-icon-plate-border: rgb(255 255 255 / 18%);
 }
 
 :root[data-appearance="light"][data-surface="neutral"] {

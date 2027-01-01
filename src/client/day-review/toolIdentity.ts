@@ -17,7 +17,7 @@ const tools: readonly [RegExp, DayReviewIconName, string][] = [
   [/design|canvas|figma|sketch/i, "palette", "rose"],
 ];
 
-// Icons are presentation only. Never use a title, remote favicon or URL lookup.
+// Fallback glyph and tone from app name or site host when icons are disabled, offline, or uncached.
 export function toolIdentity(label: string, site = false): ToolIdentity {
   const match = site ? undefined : tools.find(([pattern]) => pattern.test(label));
   if (match) return { icon: match[1], tone: `var(--ds-tool-${match[2]})` };
