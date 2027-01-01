@@ -1,5 +1,8 @@
 import { Buffer } from "node:buffer";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { AiPolicyRouteOptions } from "./aiPolicy.ts";
+import { insightPaths, type Insight } from "../../contracts/mcpInsights.ts";
+import { readInsight } from "./mcpInsights.ts";
 import { z } from "zod";
 import {
   agentProposalStatusV1Schema,
@@ -97,7 +100,7 @@ import {
   sendStorageError,
 } from "./routeHelpers.ts";
 
-export interface McpRouteOptions {
+export interface McpRouteOptions extends AiPolicyRouteOptions {
   readonly appVersion: string;
   readonly reportingTimeZone: string;
   readonly maxRangeMs: number;
@@ -369,6 +372,17 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
       return payload;
     });
 
+    for (const kind of Object.keys(insightPaths) as Insight[]) {
+      const scope = kind === "sessions" ? "read:timeline" : kind === "artifacts" || kind === "runs" ? "read:ai" : "read:reports";
+      mcpApp.get(insightPaths[kind], async (request, reply) => {
+        const auth = authorizeMcpRoute(options, request, reply, scope);
+        if (!auth.ok) return auth.reply;
+        const notice = buildPrivacyNotice(auth.principal, ["deviceId", "byCategory[].name", "byProject[].name", "sessions[].label",
+          "sessions[].titles", "sessions[].urls", "sessions[].note", "artifacts[].text", "artifacts[].citations", "topDrivers[]"]);
+        return readInsight(kind, getRawQueryRecord(request), auth.principal, notice, reply, options);
+      });
+    }
+
     mcpApp.get(
       MCP_CAPABILITIES_ENDPOINT_PATH,
       async (request, reply): Promise<McpCapabilitiesResponseV1 | FastifyReply> => {
@@ -411,6 +425,7 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
           grantedScopes: [...auth.principal.scopes],
           bounds: {
             maxRangeDays: MCP_MAX_RANGE_DAYS,
+            maxRollupDays: 366,
             maxRangeMs: effectiveMaxRangeMs,
             defaultSpanLimit: MCP_DEFAULT_SPAN_LIMIT,
             maxSpanLimit: MCP_MAX_SPAN_LIMIT,

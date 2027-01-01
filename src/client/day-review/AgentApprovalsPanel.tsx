@@ -55,6 +55,11 @@ export interface AgentApprovalsPanelProps {
 
 const OPERATION_LABELS: Readonly<Record<AgentProposalOperationV1, string>> = {
   "create-entry": "Create entry",
+  "create-work-block": "Create Work Block",
+  "update-work-block": "Update Work Block",
+  "delete-work-block": "Delete Work Block",
+  "split-work-block": "Split Work Block",
+  "merge-work-blocks": "Merge Work Blocks",
   "update-entry": "Update entry",
   "split-entry": "Split entry",
   "merge-entries": "Merge entries",

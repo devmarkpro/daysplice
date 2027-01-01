@@ -6,6 +6,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 ## Commands
 
+- `daysplice mcp setup [claude|codex|agy|opencode]` prints token-file guidance. Keep the CLI and Settings on `src/shared/mcpSetup.ts`.
 - `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
 - `daysplice ai autopilot token create` registers a trigger file. Use `daysplice ai autopilot run|status|pause|resume` with the running service.
 - `npm run build` builds the Vite client (`dist/client`), TypeScript server (`dist/server`), standalone stdio MCP server (`dist/mcp`), and `daysplice` CLI (`dist/cli`).
@@ -71,6 +72,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Keep this optional projection to dates, bounds and durations, separate from focus data, CSV and MCP.
 
 - Preserve the same Observed and Edited calculations across day, week, reports and MCP. A manual entry replaces the covered time in Edited.
+- MCP sessions and focus use the canonical domain functions. Keep long-range responses aggregate-only and use `read:ai` for saved artifacts and run summaries.
+  Check `fixtures/contracts/mcp-*.v1.json` against `src/contracts/mcpInsights.ts`. Work Block proposals require both `write:entries` and `read:timeline`, then UI approval.
 - Keep project and category independent. Respect explicit assignments and support read-only previews.
 - Reuse shared design tokens and stable category colors. Keep keyboard and non-drag alternatives, chart tables and drill-down paths.
 - Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in docs/DESIGN.md so they survive a session change.

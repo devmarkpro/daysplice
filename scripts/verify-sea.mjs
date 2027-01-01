@@ -349,6 +349,15 @@ async function main() {
       assert.equal(fs.statSync(path.join(dataDir, "config.json")).mode & 0o777, 0o600);
     }
 
+    const writeFile = path.join(tempDir, "tokens", "sea-proposals.token");
+    const register = await runSea(["mcp", "token", "create", "--id", "sea-review", "--scopes", "read:timeline,read:ai,write:entries",
+      "--write-token-file", writeFile, "--register", "--data-dir", dataDir, "--json"], { cwd: workDir, env: zeroNodeEnv });
+    assert.equal(register.exitCode, 0, register.stderr);
+    const setup = await runSea(["mcp", "setup", "--json"], { cwd: workDir, env: zeroNodeEnv });
+    assert.equal(setup.exitCode, 0, setup.stderr);
+    assert.deepEqual(JSON.parse(setup.stdout).guides.map((g) => g.agent), ["claude", "codex", "agy", "opencode"]);
+    assert.doesNotMatch(setup.stdout, /dsp_mcp_/);
+
     // 5. Start `daysplice serve` from isolated workDir (no dist/client on disk!)
     serveChild = spawn(
       SEA_BINARY,
@@ -574,7 +583,7 @@ async function main() {
     await mcpClient.connect(transport);
 
     const tools = await mcpClient.listTools();
-    assert.equal(tools.tools.length, 8);
+    assert.equal(tools.tools.length, 13);
 
     const caps = (await mcpClient.callTool({ name: "daysplice_get_capabilities", arguments: {} }))
       .structuredContent;
@@ -590,6 +599,39 @@ async function main() {
     assert.equal(tl.observed.totals.activeMs, 1_800_000);
     assert.equal(tl.edited.totals.activeMs, 3_600_000); // 30m observed + 30m SQLite manual entry!
     assert(!JSON.stringify(tl).includes(privateTitle));
+
+    const day = { deviceId: "work-laptop", date: "2026-03-09" };
+    for (const [name, args] of [
+      ["daysplice_get_sessions", day], ["daysplice_get_focus_insights", day],
+      ["daysplice_get_rollup_summary", { deviceId: day.deviceId, horizon: "custom", startDate: day.date, endDate: day.date }],
+    ]) {
+      const result = await mcpClient.callTool({ name, arguments: args });
+      assert(!result.isError, JSON.stringify(result.content));
+      assert(result.structuredContent.privacyNotice.untrustedDataWarning);
+      assert(!JSON.stringify(result.structuredContent).includes(privateTitle));
+    }
+    assert((await mcpClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).isError);
+    await mcpClient.close();
+    mcpClient = new Client({ name: "daysplice-sea-proposals", version: "1.0.0" });
+    await mcpClient.connect(new StdioClientTransport({ command: SEA_BINARY, cwd: workDir, env: zeroNodeEnv, stderr: "pipe",
+      args: ["mcp", "serve", "--url", baseUrl, "--token-file", writeFile, "--allow-write-proposals"] }));
+    assert.deepEqual((await mcpClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).structuredContent.artifacts, []);
+    assert.deepEqual((await mcpClient.callTool({ name: "daysplice_list_autopilot_runs", arguments: {} })).structuredContent.runs, []);
+    const proposed = await mcpClient.callTool({ name: "daysplice_propose_work_block_edit", arguments: {
+      operation: "create-work-block", deviceId: day.deviceId, label: "SEA check", start: "2026-03-09T09:00:00Z", end: "2026-03-09T09:30:00Z" } });
+    assert(!proposed.isError, JSON.stringify(proposed.content));
+    const { proposal } = proposed.structuredContent;
+    assert.equal(proposal.status, "pending");
+    const uiPost = (route, payload) => httpRequest(`${baseUrl}/api/v1/edits/${route}`, { method: "POST",
+      headers: { "Content-Type": "application/json", Origin: baseUrl, Cookie: sessionCookiePair, "x-daysplice-csrf": sessionJson.csrfToken }, body: JSON.stringify(payload) });
+    const approved = await uiPost(`proposals/${proposal.id}/approve`, { expectedRevision: proposal.baseRevision, previewHash: proposal.previewHash });
+    assert.equal(approved.status, 200, approved.text);
+    const chapters = (await mcpClient.callTool({ name: "daysplice_get_sessions", arguments: day })).structuredContent.sessions;
+    assert(chapters.some((s) => s.label === "SEA check"));
+    const undone = await uiPost("undo", { expectedRevision: proposal.baseRevision + 1 });
+    assert.equal(undone.status, 200, undone.text);
+    const restored = (await mcpClient.callTool({ name: "daysplice_get_sessions", arguments: day })).structuredContent.sessions;
+    assert(!restored.some((s) => s.label === "SEA check"));
 
     await mcpClient.close();
     mcpClient = null;

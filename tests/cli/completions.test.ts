@@ -368,7 +368,7 @@ describe("CLI shell completions generated from CLI_COMMAND_TREE (#56)", () => {
         { encoding: "utf8" },
       );
       expect(probe.status, probe.stderr).toBe(0);
-      expect(probe.stdout).toContain("nested=serve token");
+      expect(probe.stdout).toContain("nested=setup serve token");
       expect(probe.stdout).toContain("colon=devices");
       expect(probe.stdout).toContain("inline_csv=timeline titles");
       expect(probe.stdout).toContain("pos_done=\n");
@@ -395,7 +395,7 @@ describe("CLI shell completions generated from CLI_COMMAND_TREE (#56)", () => {
         { encoding: "utf8" },
       );
       expect(probe.status, probe.stderr).toBe(0);
-      expect(probe.stdout).toContain("nested=serve,token");
+      expect(probe.stdout).toContain("nested=serve,setup,token");
       expect(probe.stdout).toContain("space_csv=read:devices,read:timeline;read:devices,read:titles");
       expect(probe.stdout).toContain(
         "inline_csv=--scopes=read:devices,read:timeline;--scopes=read:devices,read:titles",

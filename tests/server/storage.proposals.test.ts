@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MCP_MAX_PENDING_PROPOSALS,
+  createAgentProposalRequestV1Schema,
   MCP_MAX_PENDING_PROPOSALS_PER_TOKEN,
   MCP_MAX_PREVIEW_CONFLICTS,
 } from "../../src/contracts/index.ts";
@@ -25,6 +26,53 @@ import {
 
 const tempDirs: string[] = [];
 const openRepos: TimelineStorageRepository[] = [];
+
+it.each([false, true])("binds every Work Block operation to a reviewed revision with single-step Undo (sqlite=%s)", async (sqlite) => {
+  const repo = sqlite ? await createSqliteTimelineRepository({ dataDir: createTempDir() }) : createInMemoryTimelineRepository();
+  openRepos.push(repo);
+  const deviceId = "test-device";
+  const state = () => repo.listDeviceState(deviceId);
+  function propose(input: unknown) {
+    return repo.createAgentProposal({ tokenId: "local", tokenLabel: "Local", request: createAgentProposalRequestV1Schema.parse(input) });
+  }
+  function approve(input: unknown) {
+    const before = state();
+    const p = propose(input);
+    expect(p.status).toBe("pending");
+    expect(state()).toEqual(before);
+    expect(p.preview.affectedRange?.durationMs).toBeGreaterThan(0);
+    const approval = { expectedRevision: p.baseRevision, previewHash: p.previewHash, uiSessionId: "ui-session" };
+    expect(() => repo.approveAgentProposal(p.id, { ...approval, previewHash: "0".repeat(64) })).toThrow();
+    repo.approveAgentProposal(p.id, approval);
+    expect(repo.listRevisions().revisions[0]).toMatchObject({ actorKind: "mcp-approved", proposalId: p.id, revision: p.baseRevision + 1 });
+    return p.preview;
+  }
+  const create = { operation: "create-work-block", payload: { deviceId, start: "2026-03-09T08:00:00Z", end: "2026-03-09T09:00:00Z", label: "Sketch" } };
+  expect(approve(create).changes.some((change) => change.field === "note")).toBe(false);
+  expect(() => propose(create)).toThrow(StorageConflictError);
+  const blockId = state().workBlocks[0]?.id;
+  approve({ operation: "update-work-block", blockId, payload: { label: "Design notes", note: "First private note" } });
+  expect(state().workBlocks[0]?.label).toBe("Design notes");
+  approve({ operation: "split-work-block", blockId, payload: { splitAt: "2026-03-09T08:30:00Z", secondNote: "Second private note" } });
+  const split = state().workBlocks;
+  expect(split).toHaveLength(2);
+  const merge = approve({ operation: "merge-work-blocks", payload: { deviceId, firstBlockId: split[0]?.id, secondBlockId: split[1]?.id } });
+  expect(merge.proposedNote).toContain("First private note");
+  expect(merge.proposedNote).toContain("Second private note");
+  expect(merge.proposedNote).toBe(state().workBlocks[0]?.note);
+  expect(state().workBlocks).toHaveLength(1);
+  approve({ operation: "delete-work-block", blockId: state().workBlocks[0]?.id, payload: {} });
+  expect(state().workBlocks).toHaveLength(0);
+  repo.undoLatest();
+  expect(state().workBlocks).toHaveLength(1);
+  repo.undoLatest();
+  expect(state().workBlocks).toEqual(split);
+  if (!blockId) throw new Error("Missing split block");
+  repo.updateWorkBlock(blockId, { hidden: true });
+  expect(() => propose({ operation: "delete-work-block", blockId, payload: {} })).toThrow(/hidden Work Blocks/);
+  expect(state().workBlocks[0]?.hidden).toBe(true);
+  expect(state()).toMatchObject({ entries: [], hiddenSpans: [] });
+});
 
 function createTempDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-proposals-storage-"));

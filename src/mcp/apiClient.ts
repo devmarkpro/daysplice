@@ -44,6 +44,7 @@ import {
   type McpRulesResponseV1,
 } from "../contracts/index.ts";
 import { assertLoopbackServiceUrl } from "./config.ts";
+import { insightPaths, insightResponses, type Insight, type InsightInput, type InsightResult } from "../contracts/mcpInsights.ts";
 
 export interface McpApiClientOptions {
   readonly serviceUrl: string;
@@ -72,6 +73,7 @@ export class McpApiClientError extends Error {
 }
 
 export interface DayspliceMcpApiClient {
+  getInsight<K extends Insight>(kind: K, input: InsightInput<K>, signal?: AbortSignal): Promise<InsightResult<K>>;
   getCapabilities(signal?: AbortSignal): Promise<McpCapabilitiesResponseV1>;
   listDevices(
     input: McpListDevicesToolInputV1,
@@ -113,6 +115,11 @@ export interface DayspliceMcpApiClient {
 const SAFE_PROPOSAL_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const ALLOWED_MCP_PATHS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [insightPaths.sessions, new Set(["deviceId", "basis", "date", "projectId", "categoryId", "limit", "offset"])],
+  [insightPaths.rollup, new Set(["deviceId", "basis", "horizon", "month", "quarter", "year", "startDate", "endDate", "projectId", "categoryId"])],
+  [insightPaths.focus, new Set(["deviceId", "basis", "date", "start", "end", "projectId", "categoryId", "compare"])],
+  [insightPaths.artifacts, new Set(["deviceId", "basis", "date", "startDate", "endDate", "projectId", "categoryId"])],
+  [insightPaths.runs, new Set(["deviceId", "limit", "offset"])],
   [MCP_CAPABILITIES_ENDPOINT_PATH, new Set()],
   [MCP_DEVICES_ENDPOINT_PATH, new Set(["limit", "offset"])],
   [
@@ -149,6 +156,7 @@ function mapApiErrorCodeToMcpCode(code: ApiErrorCodeV1): McpErrorCodeV1 {
     case "invalid-request":
     case "unauthorized":
     case "forbidden":
+    case "insufficient-scope":
     case "not-found":
     case "entry-conflict":
     case "revision-conflict":
@@ -506,6 +514,9 @@ export function createDayspliceMcpApiClient(options: McpApiClientOptions): Daysp
       );
     },
 
+    getInsight<K extends Insight>(kind: K, input: InsightInput<K>, signal?: AbortSignal) {
+      return getJson(insightPaths[kind], input, (value) => insightResponses[kind].parse(value) as InsightResult<K>, signal);
+    },
     getReportSummary(input, signal) {
       return getJson(
         MCP_REPORT_SUMMARY_ENDPOINT_PATH,

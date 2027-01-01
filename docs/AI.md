@@ -2,6 +2,10 @@
 
 Daysplice integrates with your own already-authenticated local AI coding CLI (**Claude Code**, **OpenAI Codex**, **Antigravity**, or **OpenCode**) behind a hardened server-side subprocess boundary (`src/server/ai/process.ts`). Daysplice stores **zero API keys**, bundles **zero models**, runs **zero Daysplice cloud**, and keeps the standalone zero-Node SEA executable (`dist/sea/daysplice`) intact.
 
+## Ask an external agent
+
+Open **Settings → AI & MCP → MCP** to copy the setup for Claude Code, Codex, Antigravity or OpenCode. The default scopes let your agent ask about sessions, focus and calendar totals. To include saved Briefs, Narratives and Autopilot run counts, grant [read:ai](MCP.md#calendar-session-and-ai-tools). This does not let an agent trigger Autopilot.
+
 ## Autopilot
 
 Autopilot starts off. To try it, enable your CLI in **Settings → AI & MCP → Providers**, then open **Autopilot**.

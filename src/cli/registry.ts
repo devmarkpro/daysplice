@@ -1,3 +1,4 @@
+import { agentIds } from "../shared/mcpSetup.ts";
 import {
   AI_MAX_TIMEOUT_MS,
   AI_MIN_TIMEOUT_MS,
@@ -22,6 +23,7 @@ export type CliHandlerId =
   | "ai.setup"
   | `ai.autopilot.${"status" | "pause" | "resume" | "run" | "token"}`
   | "mcp.serve"
+  | "mcp.setup"
   | "mcp.token.create"
   | "completion";
 
@@ -505,6 +507,11 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
         "Expose read-only or UI-approved write-proposal MCP access over stdio and manage scoped local MCP tokens without exposing secrets on the command line.",
       options: [],
       subcommands: [
+        {
+          name: "setup", handlerId: "mcp.setup", summary: "Print token-file setup for external agents.",
+          description: "Print local stdio configuration for Claude Code, Codex, Antigravity or OpenCode. Does not issue a token.", options: [],
+          positionals: [{ name: "agent", required: false, enumValues: agentIds, description: "Print one agent or all four." }],
+        },
         {
           name: "serve",
           handlerId: "mcp.serve",

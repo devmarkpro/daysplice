@@ -35,7 +35,9 @@ describe("MCP v1 contract fixtures and strict schemas (#23)", () => {
     );
     expect(capabilities.mode).toBe("read-only");
     expect(capabilities.writesEnabled).toBe(false);
-    expect(capabilities.tools).toHaveLength(8);
+    expect(capabilities.tools).toHaveLength(13);
+    expect(capabilities.grantedScopes).not.toContain("read:ai");
+    expect(capabilities.tools.filter((tool) => tool.requiredScope === "read:ai")).toHaveLength(2);
     expect(capabilities.privacyNotice.redaction).toEqual({
       titles: "redacted",
       urls: "redacted",

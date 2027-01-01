@@ -13,6 +13,7 @@ export const apiErrorCodeV1Schema = z.enum([
   "invalid-request",
   "unauthorized",
   "forbidden",
+  "insufficient-scope",
   "not-found",
   "method-not-allowed",
   "entry-conflict",

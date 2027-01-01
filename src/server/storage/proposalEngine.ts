@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { executeCreateWorkBlock, executeUpdateWorkBlock, executeDeleteWorkBlock, executeSplitWorkBlock, executeMergeWorkBlocks } from "./workBlockMutations.ts";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   agentProposalPreviewV1Schema,
@@ -498,6 +499,16 @@ function executeProposalCommand(
   nowIso: string,
 ): RepositoryMutationResult {
   switch (request.operation) {
+    case "create-work-block":
+      return executeCreateWorkBlock(backend, { ...defined(request.payload), expectedRevision }, nowIso);
+    case "update-work-block":
+      return executeUpdateWorkBlock(backend, request.blockId, { ...defined(request.payload), expectedRevision }, nowIso);
+    case "delete-work-block":
+      return executeDeleteWorkBlock(backend, request.blockId, { expectedRevision }, nowIso);
+    case "split-work-block":
+      return executeSplitWorkBlock(backend, request.blockId, { ...defined(request.payload), expectedRevision }, nowIso);
+    case "merge-work-blocks":
+      return executeMergeWorkBlocks(backend, { ...defined(request.payload), expectedRevision }, nowIso);
     case "create-entry":
       return executeCreateEntry(
         backend,
@@ -854,6 +865,12 @@ function canonicalizeSemanticPayload(
   return result;
 }
 
+function defined<T extends object>(payload: T) {
+  // The MCP preview never authorizes clearing existing interval overrides.
+  return Object.fromEntries(Object.entries(payload).filter(([key, value]) => key !== "clearIntervalOverrides" && value !== undefined)) as
+    { [K in keyof T as K extends "clearIntervalOverrides" ? never : K]: Exclude<T[K], undefined> };
+}
+
 function assertRangeWithinProposalLimit(start: string, end: string, label: string): void {
   const startMs = Date.parse(start);
   const endMs = Date.parse(end);
@@ -869,6 +886,23 @@ function assertBoundedProposalInterval(
   request: CreateAgentProposalRequestV1,
 ): void {
   switch (request.operation) {
+    case "create-work-block":
+    case "update-work-block":
+    case "merge-work-blocks":
+    case "split-work-block":
+    case "delete-work-block": {
+      const payload = request.payload;
+      const ids = "blockId" in request ? [request.blockId] : request.operation === "merge-work-blocks"
+        ? [request.payload.firstBlockId, request.payload.secondBlockId] : [];
+      if (ids.some((id) => mutationBackend.getWorkBlockById(id)?.hidden)) {
+        throw new RangeError("Review hidden Work Blocks in Daysplice before proposing edits that could change Edited totals.");
+      }
+      if (("hidden" in payload && payload.hidden !== undefined && (request.operation !== "create-work-block" || payload.hidden)) ||
+          "clearIntervalOverrides" in payload || "evidenceFingerprint" in payload || "firstFingerprint" in payload || "secondFingerprint" in payload) {
+        throw new RangeError("Propose labels, notes and assignments without changing visibility, evidence or interval overrides.");
+      }
+      break;
+    }
     case "create-entry":
       assertRangeWithinProposalLimit(request.payload.start, request.payload.end, "entry");
       break;
@@ -988,6 +1022,52 @@ function buildProposalPreview(
   let rulesPreview: AgentRulesProposalPreviewV1 | undefined;
 
   switch (request.operation) {
+    case "create-work-block":
+    case "update-work-block":
+    case "merge-work-blocks":
+    case "split-work-block":
+    case "delete-work-block": {
+      const previous = "blockId" in request ? source.getWorkBlockById(request.blockId) : request.operation === "merge-work-blocks"
+        ? source.getWorkBlockById(request.payload.firstBlockId) : undefined;
+      const next = dryRunResult.workBlock;
+      const block = next ?? previous;
+      if (!block) throw new RangeError("Work Block not found.");
+      const start = request.operation === "split-work-block" && previous ? previous.start : block.start;
+      const end = request.operation === "split-work-block" && previous ? previous.end : block.end;
+      assertRangeWithinProposalLimit(start, end, "Work Block");
+      deviceId = block.deviceId;
+      affectedRange = makeAffectedRange(start, end);
+      targetId = previous?.id ?? null;
+      targetLabel = block.label || "Unlabeled Work Block";
+      const action = request.operation.split("-")[0];
+      summary = `${action} Work Block · ${formatDurationMs(affectedRange.durationMs)}. Captured activity stays intact.`;
+      changes.push({ field: "label", before: previous?.label ?? null, after: next?.label ?? null },
+        { field: "start", before: previous?.start ?? null, after: next?.start ?? null },
+        { field: "end", before: previous?.end ?? null, after: next?.end ?? null });
+      for (const field of ["project", "category"] as const) {
+        const describe = (b?: CapturedWorkBlock | null) => !b ? null : b[`${field}Mode`] !== "manual" ? b[`${field}Mode`] :
+          (field === "project" ? lookupProjectName(source, b.projectId) : lookupCategoryName(source, b.categoryId));
+        changes.push({ field, before: describe(previous), after: describe(next) });
+      }
+      let beforeNote = previous?.note ?? "";
+      let afterNote = next?.note ?? "";
+      if (request.operation === "split-work-block") {
+        changes.push({ field: "second block", before: null, after: request.payload.secondLabel ?? previous?.label ?? "" });
+        afterNote = request.payload.secondNote ?? beforeNote;
+      }
+      if (request.operation === "merge-work-blocks") {
+        const other = source.getWorkBlockById(request.payload.secondBlockId);
+        changes.push({ field: "merged block", before: other?.label ?? null, after: next?.label ?? null });
+        beforeNote ||= other?.note ?? "";
+        if (afterNote) proposedNote = afterNote;
+      }
+      if (beforeNote !== afterNote) {
+        proposedNote = afterNote || null;
+        changes.push(buildNoteDiffRow(beforeNote, afterNote));
+      }
+      conflicts = findConflictSummaries(source, deviceId, start, end);
+      break;
+    }
     case "create-entry": {
       const created = dryRunResult.entry;
       deviceId = request.payload.deviceId;

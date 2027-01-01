@@ -150,6 +150,10 @@ daysplice icons clear
 - **Online toggle:** When `icons.fetchOnline` is `false` (via Settings or `daysplice config set icons.fetchOnline false`), site refreshes skip without making outbound requests while local OS app icons still refresh offline.
 - **Live cache busting:** `refresh` and `clear` increment `cacheVersion` atomically in `<data-dir>/icon-cache/index.json` so open browser sessions pick up fresh icons via `?v=<cacheVersion>`.
 
+### `daysplice mcp setup`
+
+Run `daysplice mcp setup [claude|codex|agy|opencode] [--json]` to print registration and connection instructions. Omit the client name for all four. Replace the path in both snippets, register the token once and restart `daysplice serve`. See [MCP scopes and tools](MCP.md).
+
 ### `daysplice ai autopilot`
 
 Complete the [first run](AI.md#autopilot) in Settings. Start `daysplice serve` with the same data directory as your CLI, then run:

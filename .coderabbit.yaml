@@ -97,6 +97,10 @@ reviews:
       instructions: |
         Check narrative packets against the canonical rollups and evidence coverage. Keep long periods aggregate-only.
         Bind measurements to cited groups and export only validated prose with the same facts as the UI.
+    - path: "{src/server/routes/mcpInsights.ts,src/contracts/mcpInsights.ts,src/server/storage/proposalEngine.ts}"
+      instructions: |
+        Check session and focus parity, aggregate-only calendar totals, read:ai and private-note grants, and the 256 KiB response cap.
+        Require UI-only approval, a fresh revision and a matching preview hash for every Work Block proposal.
     - path: "src/mcp/**"
       instructions: |
         This is the standalone local stdio MCP server talking to loopback Fastify. ESLint already blocks SQLite, Fastify, React, src/server, src/client, and fetch outside src/mcp/apiClient.ts.
