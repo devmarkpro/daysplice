@@ -5,7 +5,7 @@ import {
   putAiDisclosurePolicyRequestV1Schema, type AiPacketPreviewRequestV1,
 } from "../../contracts/index.ts";
 import { MAX_REPORT_RANGE_MS } from "../../domain/index.ts";
-import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, timelineQuery } from "../../shared/aiPolicy.ts";
+import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, timelineQuery, type NarrativeReadBounds } from "../../shared/aiPolicy.ts";
 import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import { registerBriefRoutes } from "./aiBrief.ts";
 import { registerTitleRoutes } from "./aiTitles.ts";
@@ -29,8 +29,8 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
   const current = () => options.getRepositoryForRead()?.getAiPolicy() ?? defaultAiPolicy();
   const now = () => options.now().getTime();
 
-  async function rebuild(query: AiPacketPreviewRequestV1, reply: FastifyReply) {
-    if (query.period && query.basis) return rebuildNarrative({ period: query.period, deviceId: query.deviceId, basis: query.basis }, query.expectedRevision, reply, options);
+  async function rebuild(query: AiPacketPreviewRequestV1, reply: FastifyReply, bounds?: NarrativeReadBounds) {
+    if (query.period && query.basis) return rebuildNarrative({ period: query.period, deviceId: query.deviceId, basis: query.basis }, query.expectedRevision, reply, options, bounds);
     if (current().policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
     const read = await readEditedTimelineForQuery(timelineQuery(query), reply, {
       ...options, maxRangeMs: Math.min(options.maxRangeMs, MAX_REPORT_RANGE_MS),
@@ -101,7 +101,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       const result = await rebuild(parsed.data, reply);
       if (!result) return reply;
       const { preview } = result;
-      previews.register(session.sessionId, parsed.data, preview);
+      previews.register(session.sessionId, parsed.data, preview, "bounds" in result ? result.bounds : undefined);
       return preview;
     });
     api.post(AI_PACKETS_VERIFY_ENDPOINT_PATH, async (request, reply) => {
@@ -110,7 +110,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
       const session = options.uiSessions.getSessionFromRequest(request);
       if (!session) throw new AiPolicyConflict("packet-expired");
       const binding = previews.consume(session.sessionId, parsed.data, now());
-      const result = await rebuild(binding.query, reply);
+      const result = await rebuild(binding.query, reply, binding.bounds);
       if (!result) return reply;
       const { preview } = result;
       const repo = await options.getRepositoryForWrite();

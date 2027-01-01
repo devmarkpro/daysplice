@@ -5,7 +5,7 @@ import type { TimelineStorageRepository } from "../storage/index.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, aiBriefV1Schema, generateBriefV1Schema } from "../../contracts/aiBrief.ts";
 import type { AiPacketPreviewRequestV1 } from "../../contracts/aiPolicy.ts";
 import { validateBrief } from "../../domain/aiGrounding.ts";
-import { AiPolicyConflict, type AiPacketPreviewStore } from "../../shared/aiPolicy.ts";
+import { AiPolicyConflict, type AiPacketPreviewStore, type NarrativeReadBounds } from "../../shared/aiPolicy.ts";
 import { digestJson } from "../../shared/aiPreview.ts";
 import type { PacketProjection } from "../../shared/aiTimeline.ts";
 import { briefRun, makeBrief, savedBrief, verifyBriefScope } from "../../shared/brief.ts";
@@ -14,7 +14,7 @@ import { createAiRunError } from "../ai/index.ts";
 import type { AiPolicyRouteOptions } from "./aiPolicy.ts";
 import { createResponseAbortSignal, sendInvalidRequest } from "./routeHelpers.ts";
 
-export type Rebuild = (query: AiPacketPreviewRequestV1, reply: FastifyReply) => Promise<(PacketProjection & { assertCurrent(): void }) | null>;
+export type Rebuild = (query: AiPacketPreviewRequestV1, reply: FastifyReply, bounds?: NarrativeReadBounds) => Promise<(PacketProjection & { assertCurrent(): void }) | null>;
 
 // Registered only inside the UI-session and CSRF protected AI plugin.
 export function registerBriefRoutes(api: FastifyInstance, options: AiPolicyRouteOptions, previews: AiPacketPreviewStore, rebuild: Rebuild) {
@@ -65,7 +65,7 @@ export async function runApproved<T, R>(request: FastifyRequest, reply: FastifyR
     feature.check(binding.query);
     const { signal, cleanup } = createResponseAbortSignal(reply);
     try {
-      const source = await rebuild(binding.query, reply);
+      const source = await rebuild(binding.query, reply, binding.bounds);
       if (!source) return reply;
       const { preview } = source;
       const { providerId, model, packet } = preview;

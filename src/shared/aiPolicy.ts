@@ -58,20 +58,28 @@ export function timelineQuery(request: AiPacketPreviewRequestV1): TimelineQueryV
   return { kind: "half-open-range", deviceId, start, end };
 }
 
+// Server-only bounds on a live review. Watchers publish their most recent heartbeat
+// independently, so the last observed instant can differ from the preview clock.
+export interface NarrativeReadBounds {
+  readonly asOfMs: number;
+  readonly throughMs: ReadonlyMap<string, number>;
+}
+
 // The server and Demo retain only the query and its receipt, never the inspected packet.
 type Receipt = Pick<AiPacketPreviewResponseV1, "packetHash" | "providerId" | "model" | "expiresAt">;
-interface Binding { session: string; query: AiPacketPreviewRequestV1; receipt: Receipt }
+interface Binding { session: string; query: AiPacketPreviewRequestV1; receipt: Receipt; bounds?: NarrativeReadBounds }
 
 export class AiPacketPreviewStore {
   private readonly pending = new Map<string, Binding>();
 
-  register(session: string, query: AiPacketPreviewRequestV1, preview: AiPacketPreviewResponseV1) {
+  register(session: string, query: AiPacketPreviewRequestV1, preview: AiPacketPreviewResponseV1, bounds?: NarrativeReadBounds) {
     if (this.pending.size >= 64) {
       const oldest = this.pending.keys().next().value;
       if (oldest) this.pending.delete(oldest);
     }
     const { previewId, packetHash, providerId, model, expiresAt } = preview;
-    this.pending.set(previewId, { session, query: { ...query }, receipt: { packetHash, providerId, model, expiresAt } });
+    this.pending.set(previewId, { session, query: { ...query }, receipt: { packetHash, providerId, model, expiresAt },
+      ...(bounds ? { bounds: { asOfMs: bounds.asOfMs, throughMs: new Map(bounds.throughMs) } } : {}) });
   }
 
   consume(session: string, request: VerifyAiPacketRequestV1, nowMs: number) {
@@ -83,6 +91,7 @@ export class AiPacketPreviewStore {
     if (request.packetHash !== receipt.packetHash) throw new AiPolicyConflict("packet-changed");
     return {
       query,
+      bounds: entry.bounds,
       verify(rebuilt: AiPacketPreviewResponseV1, checkedAtMs: number) {
         if (Date.parse(receipt.expiresAt) <= checkedAtMs) throw new AiPolicyConflict("packet-expired");
         if (receipt.packetHash !== rebuilt.packetHash || receipt.providerId !== rebuilt.providerId ||

@@ -96,6 +96,7 @@ The v1 examples are `ai-policy.v1.json`, `ai-packet-preview.v1.json` and `ai-run
 
 Open **Reports → Narrative** or expand **Narrative review** in Week, Month, Quarter, Year or Custom.
 Choose **Preview period** to check the aggregates, then **Generate review**.
+For a period that includes today, generation uses the activity available when you opened the preview. Later activity appears in the next preview. Changes to the reviewed totals, provider, model or data settings still require a fresh preview.
 Follow a citation to the day, week or category behind a sentence.
 **Copy Markdown** and **Download .md** use the same text and labels.
 See [the desktop report](images/narrative-review.webp) and [a year on a phone](images/narrative-review-mobile.webp).
