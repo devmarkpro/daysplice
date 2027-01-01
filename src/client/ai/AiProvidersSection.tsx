@@ -177,6 +177,10 @@ export function AiProvidersSection({
         const data = await loadAiProviders(controller.signal);
         if (!controller.signal.aborted) {
           setLoadState({ status: "ready", data });
+          if (data.demoPreference && !isDirtyRef.current) {
+            setSavedDemoPref(data.demoPreference);
+            setDraftDemoPref(data.demoPreference);
+          }
           // Preserve an unsaved dirty draft across background detection refreshes
           setDraftSettings((current) =>
             current !== null && isDirtyRef.current ? current : cloneAiSettings(data.settings),
@@ -290,16 +294,11 @@ export function AiProvidersSection({
       patch.providers = providerPatches;
     }
 
-    if (mode === "demo" && demoPrefDirty && Object.keys(patch).length === 0) {
-      setSavedDemoPref({ ...draftDemoPref });
-      setSaveMessage("Demo AI provider preferences updated in memory.");
-      return;
-    }
-
     setIsSaving(true);
     setSaveError(null);
     setSaveMessage(null);
-    const result = await updateAiProviderSettings(patch);
+    const update = mode === "demo" ? { ...patch, enabled: draftSettings.enabled, demoPreference: draftDemoPref } : patch;
+    const result = await updateAiProviderSettings(update);
     setIsSaving(false);
 
     if (result.ok) {

@@ -1,0 +1,60 @@
+{
+  "contractVersion": "1.0",
+  "previewId": "db7b7cab-6d6a-49fe-bc65-3518dab8610a",
+  "packetHash": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3",
+  "expiresAt": "2026-03-09T10:10:00.000Z",
+  "providerId": "claude",
+  "model": "sonnet",
+  "rememberedApprovalActive": false,
+  "manifest": {
+    "policyRevision": 1,
+    "disclosedFields": ["clockTimes", "projects", "categories", "appNames"],
+    "includedSessionCount": 1,
+    "includedSpanCount": 1,
+    "compactedSessionCount": 0,
+    "excludedSpanCount": 1,
+    "excludedDurationMs": 300000,
+    "privateBrowsingDurationMs": 120000,
+    "omittedDurationMs": 180000,
+    "privateActivityDurationMs": 0,
+    "utf8Bytes": 1022,
+    "approxTokens": 256,
+    "maxPacketBytes": 32768,
+    "compactionSteps": []
+  },
+  "packet": {
+    "schemaVersion": 1,
+    "feature": "daily-brief",
+    "deviceLabel": "Device A",
+    "basis": "edited",
+    "reportingTimeZone": "America/New_York",
+    "range": {
+      "start": "2026-03-09T04:00:00.000Z",
+      "end": "2026-03-10T04:00:00.000Z",
+      "localDates": ["2026-03-09"]
+    },
+    "facts": [
+      { "id": "f1", "kind": "duration", "label": "Total active time", "durationMs": 3600000 },
+      { "id": "f2", "kind": "clock-time", "label": "Session s1 start", "localTime": "09:00" },
+      { "id": "f3", "kind": "clock-time", "label": "Session s1 end", "localTime": "10:00" },
+      { "id": "f4", "kind": "duration", "label": "Session s1 duration", "durationMs": 3600000 },
+      { "id": "f5", "kind": "duration", "label": "Tool Code Studio duration", "durationMs": 3600000 },
+      { "id": "f6", "kind": "duration", "label": "Excluded omitted time", "durationMs": 180000 },
+      { "id": "f7", "kind": "duration", "label": "Private browsing time", "durationMs": 120000 }
+    ],
+    "sessions": [
+      {
+        "handle": "s1",
+        "kind": "session",
+        "startFactId": "f2",
+        "endFactId": "f3",
+        "durationFactId": "f4",
+        "project": "Atlas",
+        "category": "Development",
+        "tools": [
+          { "kind": "app", "name": "Code Studio", "durationFactId": "f5" }
+        ]
+      }
+    ]
+  }
+}

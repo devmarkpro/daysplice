@@ -10,6 +10,10 @@ import Fastify, {
 } from "fastify";
 import {
   AI_PROVIDERS_ENDPOINT_PATH,
+  AI_POLICY_ENDPOINT_PATH,
+  AI_PACKETS_PREVIEW_ENDPOINT_PATH,
+  AI_PACKETS_VERIFY_ENDPOINT_PATH,
+  AI_RUNS_ENDPOINT_PATH,
   CONTRACT_VERSION,
   EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
@@ -257,6 +261,9 @@ function isAssetOrFilePathname(pathname: string): boolean {
 }
 
 function getAllowedApiMethods(pathname: string): readonly string[] {
+  if (pathname === AI_POLICY_ENDPOINT_PATH) return ["GET", "HEAD", "PUT"];
+  if (pathname === AI_RUNS_ENDPOINT_PATH) return ["GET", "HEAD", "DELETE"];
+  if (pathname === AI_PACKETS_PREVIEW_ENDPOINT_PATH || pathname === AI_PACKETS_VERIFY_ENDPOINT_PATH) return ["POST"];
   if (pathname === SESSION_ENDPOINT_PATH) {
     return ["GET", "HEAD", "POST"];
   }
@@ -577,6 +584,9 @@ export async function createApp(
             "*.stderrForClassification",
             "*.stdinText",
             "*.promptText",
+            "*.packet",
+            "*.outputText",
+            "*.policy",
             "*.executablePath",
             "*.executablePaths",
             "*.resolvedExecutablePath",
@@ -836,6 +846,7 @@ export async function createApp(
       settingsStore,
       iconService,
       aiService,
+      aiHiddenStrings: [config.activityWatchApiKey, bootstrapSecret].filter((value): value is string => !!value),
       getSettingsServiceSummary,
       getRepositoryForRead: repoLifecycle.getForRead,
       getRepositoryForWrite: repoLifecycle.getForWrite,

@@ -257,7 +257,8 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       ["09:00", "09:10", "Code Studio", undefined, undefined, [undefined]],
       ["09:10", "09:15", "Google Chrome", "docs.example.test", "https://docs.example.test/page-a", ["https://docs.example.test/page-a"]],
       ["09:15", "09:30", "Google Chrome", "code.example.test", undefined, ["https://code.example.test/pr/42", "https://code.example.test/pr/43"]],
-      ["09:30", "09:40", "Google Chrome", undefined, undefined, [undefined]],
+      ["09:30", "09:35", "Google Chrome", undefined, undefined, [undefined]],
+      ["09:35", "09:40", "Google Chrome", undefined, undefined, [undefined]],
       ["09:40", "09:50", "Firefox", undefined, undefined, [undefined]],
     ]);
 
@@ -272,7 +273,7 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       { app: "code.example.test", kind: "site", durationMs: 15 * 60_000, percent: 30, spanCount: 1 },
       { app: "Code Studio", kind: "app", durationMs: 10 * 60_000, percent: 20, spanCount: 1 },
       { app: "Firefox", kind: "app", durationMs: 10 * 60_000, percent: 20, spanCount: 1 },
-      { app: "Google Chrome", kind: "app", durationMs: 10 * 60_000, percent: 20, spanCount: 1 },
+      { app: "Google Chrome", kind: "app", durationMs: 10 * 60_000, percent: 20, spanCount: 2 },
       { app: "docs.example.test", kind: "site", durationMs: 5 * 60_000, percent: 10, spanCount: 1 },
     ]);
     expect(summaries.reduce((acc, row) => acc + row.durationMs, 0)).toBe(withWeb.totals.activeMs);
@@ -284,6 +285,10 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       hiddenSpans: [],
     });
     expect(edited.totals.activeMs).toBe(withWeb.totals.activeMs);
+    for (const timeline of [withWeb, edited]) {
+      expect(timeline.spans.filter((s) => s.kind === "active" && s.privateBrowsing)
+        .map((s) => [s.start, s.end])).toEqual([["2026-03-09T09:30:00.000Z", "2026-03-09T09:35:00.000Z"]]);
+    }
     expect(
       edited.spans
         .filter((s) => s.kind === "active")
@@ -292,7 +297,8 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       ["Code Studio", undefined, 10 * 60_000],
       ["Google Chrome", "docs.example.test", 5 * 60_000],
       ["Google Chrome", "code.example.test", 15 * 60_000],
-      ["Google Chrome", undefined, 10 * 60_000],
+      ["Google Chrome", undefined, 5 * 60_000],
+      ["Google Chrome", undefined, 5 * 60_000],
       ["Firefox", undefined, 10 * 60_000],
     ]);
 
@@ -308,6 +314,7 @@ describe("browser-to-website attribution in observed, edited, and weekly timelin
       undefined,
       "docs.example.test",
       "code.example.test",
+      undefined,
       undefined,
       undefined,
     ]);

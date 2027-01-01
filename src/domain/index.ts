@@ -1,3 +1,4 @@
+export { buildAiPacket, disclosureFor, sanitizeAiTitle, type AiPacketInput } from "./aiPacket.ts";
 export {
   ASSIGNMENT_RULE_FIELDS,
   ASSIGNMENT_RULE_MATCH_MODES,

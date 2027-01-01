@@ -1,0 +1,25 @@
+{
+  "contractVersion": "1.0",
+  "totalCount": 1,
+  "runs": [
+    {
+      "id": "airun-001",
+      "feature": "daily-brief",
+      "providerId": "claude",
+      "providerVersion": "2.1.358",
+      "model": "sonnet",
+      "effort": "medium",
+      "promptVersion": "brief.v1",
+      "policyRevision": 1,
+      "packetHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "packetBytes": 612,
+      "approxTokens": 153,
+      "disclosedFields": ["appNames", "siteDomains", "workBlockLabels"],
+      "status": "ok",
+      "errorCode": null,
+      "outputHash": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "latencyMs": 1420,
+      "createdAt": "2026-03-09T10:01:00.000Z"
+    }
+  ]
+}

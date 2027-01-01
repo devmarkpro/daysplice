@@ -1,0 +1,346 @@
+import type {
+  AiDisclosureFieldKeyV1, AiDisclosureFieldsV1, AiDisclosurePolicyV1, AiFeatureIdV1,
+  AiPacketFactV1, AiPacketManifestV1, AiPacketSessionV1, AiPacketV1,
+} from "../contracts/aiPolicy.ts";
+import { sanitizeWebUrl } from "./browserAttribution.ts";
+import { computeEditedTimelineTotals, type EditedTimelineSpan } from "./editedTimeline.ts";
+import { formatExactLocalTimeInTimeZone } from "./format.ts";
+import { compareLexicographically } from "./isoInstant.ts";
+import { EMPTY_ORGANIZATION_FILTER } from "./organization.ts";
+import { reviewSessions } from "./reviewSessions.ts";
+import { addCalendarDays, formatLocalDateInTimeZone, getLocalDayRange } from "./timeZone.ts";
+import { clipEditedSpanToDay } from "./weeklyTimeline.ts";
+import type { CapturedWorkBlock } from "./workBlocks.ts";
+
+type Active = Extract<EditedTimelineSpan, { kind: "active" | "manual-entry" }>;
+type Catalog = readonly { id: string; name: string }[];
+export interface AiPacketInput {
+  policy: AiDisclosurePolicyV1;
+  feature: AiFeatureIdV1;
+  basis: "observed" | "edited";
+  rangeStart: string;
+  rangeEnd: string;
+  reportingTimeZone: string;
+  spans: readonly EditedTimelineSpan[];
+  workBlocks: readonly CapturedWorkBlock[];
+  projects: Catalog;
+  categories: Catalog;
+  hiddenStrings: readonly string[];
+  registrableDomain: (host: string) => string | null;
+  byteLength: (serialized: string) => number;
+}
+
+export function disclosureFor(policy: AiDisclosurePolicyV1, feature: AiFeatureIdV1): AiDisclosureFieldsV1 {
+  const fields: AiDisclosureFieldsV1 = { ...policy.fields };
+  const overrides = policy.featureOverrides[feature];
+  for (const key of Object.keys(fields) as AiDisclosureFieldKeyV1[]) {
+    fields[key] = overrides?.[key] ?? fields[key];
+  }
+  return {
+    ...fields,
+    privateNotes: policy.featureOverrides[feature]?.privateNotes === true,
+    minimizedUrlPaths: fields.siteDomains && fields.minimizedUrlPaths,
+    rulePatterns: feature === "classify-rules" && fields.rulePatterns,
+  };
+}
+
+// Custom MCP secrets may use any printable ASCII, including punctuation. This
+// covers hash-only registrations too, without giving the builder credentials.
+const tokenRun = /[!-~]{32}/;
+
+// Filter before truncating so the front of a long credential cannot survive the limit.
+function cleanText(text: string, limit: number): string {
+  return text.normalize("NFKC").split(/\s+/u).filter((word) =>
+    !word.includes("@") && !word.includes("/") && !word.includes("?") &&
+    !tokenRun.test(word) && !/(?:\bsk-|gh[pousr]_|github_pat_|xox[a-z]-|dsp_mcp_|eyJ[\w-]+\.|[a-f0-9]{24})/i.test(word)
+  ).join(" ").trim().slice(0, limit).toWellFormed();
+}
+
+export function sanitizeAiTitle(text: string): string {
+  return cleanText(text, 120);
+}
+
+function normalized(value: string) {
+  return value.normalize("NFKC").trim().toLowerCase();
+}
+
+function appKey(value: string) {
+  return normalized(value).replace(/\.(?:exe|app)$/, "").replace(/[ _-]/g, "");
+}
+
+function hostOf(site: string) {
+  return normalized(site).split(":")[0]?.replace(/\.$/, "") ?? "";
+}
+
+function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
+  const names = (items: Catalog) => new Map(items.map(({ id, name }) => [id, name]));
+  const projects = names(input.projects);
+  const categories = names(input.categories);
+  const rules = input.policy.exclusions.map((r) => ({ ...r, pattern: normalized(r.pattern) }));
+  const hidden = new Set([...input.hiddenStrings.map(normalized), ...rules.map((r) => r.pattern)].filter(Boolean));
+  for (const { targetKind, pattern } of rules) {
+    if (targetKind !== "project" && targetKind !== "category") continue;
+    const catalog = targetKind === "project" ? projects : categories;
+    for (const [id, name] of catalog) if (normalized(id) === pattern) hidden.add(normalized(name));
+  }
+  const excludedSources = new Set<string>();
+  const excludedBlocks = new Set<string>();
+  function mode(span: Active) {
+    const project = projects.get(span.projectId ?? "") ?? "";
+    const category = categories.get(span.categoryId ?? "") ?? "";
+    const host = span.kind === "active" ? hostOf(span.site ?? "") : "";
+    let result = span.kind === "active" && span.privateBrowsing ? input.policy.privateBrowsingMode : null;
+    for (const { targetKind, pattern, mode } of rules) {
+      const matches = targetKind === "domain" ? host === pattern || host.endsWith(`.${pattern}`)
+        : targetKind === "app" ? span.kind === "active" && appKey(span.app) === appKey(pattern)
+        : targetKind === "project" ? normalized(project) === pattern || normalized(span.projectId ?? "") === pattern
+        : normalized(category) === pattern || normalized(span.categoryId ?? "") === pattern;
+      if (!matches) continue;
+      if (result !== "omit") result = mode;
+    }
+    return result;
+  }
+  const sourceKey = (source: { bucketId: string; eventId: string }) => `${source.bucketId}\0${source.eventId}`;
+  const modes = new Map<Active, ReturnType<typeof mode>>();
+  // A single window capture can straddle a private tab, an override and a public tab.
+  // Suppress its title everywhere even when the surrounding time is still included.
+  for (const span of input.spans) {
+    if (span.kind !== "active" && span.kind !== "manual-entry") continue;
+    const exclusion = mode(span);
+    modes.set(span, exclusion);
+    if (span.kind !== "active") continue;
+    if (!fields.appNames) hidden.add(normalized(span.app));
+    if (!fields.siteDomains && span.site) hidden.add(hostOf(span.site));
+    if (exclusion) {
+      for (const source of span.sources) excludedSources.add(sourceKey(source));
+      if (span.workBlockId) excludedBlocks.add(span.workBlockId);
+    }
+  }
+  const denied = [...hidden].filter(Boolean);
+  function blocked(text: string) {
+    const key = normalized(text);
+    return denied.some((word) => key.includes(word));
+  }
+  function safe(text: string, limit: number, sanitize = cleanText) {
+    if (blocked(text)) return "";
+    const value = sanitize(text, limit);
+    return blocked(value) ? "" : value;
+  }
+  function url(raw: string) {
+    const parsed = sanitizeWebUrl(raw);
+    if (!parsed || blocked(parsed.url)) return "";
+    const domain = input.registrableDomain(hostOf(parsed.site));
+    const path = parsed.url.slice(parsed.url.indexOf("/", parsed.url.indexOf("://") + 3));
+    if (!domain || safe(domain, 253) !== domain || !path.startsWith("/")) return "";
+    try {
+      const decoded = decodeURIComponent(path);
+      if (blocked(decoded) || decoded.includes("#") || tokenRun.test(path) || tokenRun.test(decoded) ||
+          decoded.split("/").some((part) => cleanText(part, 512) !== part)) return "";
+    } catch { return ""; }
+    return `${parsed.url.split(":")[0]}://${domain}${path}`.slice(0, 512).toWellFormed();
+  }
+  return { projects, categories, modes, excludedBlocks, safe, url,
+    mayShareTitle: (source: Parameters<typeof sourceKey>[0]) => !excludedSources.has(sourceKey(source)) };
+}
+
+interface Chapter {
+  start: string;
+  end: string;
+  ms: number;
+  kind: AiPacketSessionV1["kind"];
+  project: string | null;
+  category: string | null;
+  label: string;
+  note: string;
+  titles: Set<string>;
+  urls: Set<string>;
+  patterns: Set<string>;
+  tools: Map<string, { kind: "app" | "site"; name: string; ms: number }>;
+}
+
+function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, fields: AiDisclosureFieldsV1,
+  filter: ReturnType<typeof projection>, domain: AiPacketInput["registrableDomain"]): Chapter | null {
+  const first = spans[0];
+  if (!first) return null;
+  const metadata = block ?? (first.kind === "manual-entry" ? first : undefined);
+  const common = (key: "projectId" | "categoryId", names: Map<string, string>) => {
+    const id = first[key];
+    return id && spans.every((span) => span[key] === id) ? filter.safe(names.get(id) ?? "", 120) || null : null;
+  };
+  const chapter: Chapter = {
+    kind: block ? "work-block" : first.kind === "manual-entry" ? "manual-entry" : "session",
+    start: first.start, end: spans.at(-1)?.end ?? first.end, ms: 0,
+    label: fields.workBlockLabels ? filter.safe(metadata?.label ?? "", 200) : "",
+    note: fields.privateNotes ? filter.safe(metadata?.note ?? "", 500) : "",
+    project: fields.projects ? common("projectId", filter.projects) : null,
+    category: fields.categories ? common("categoryId", filter.categories) : null,
+    titles: new Set(), urls: new Set(), tools: new Map(), patterns: new Set(),
+  };
+  for (const span of spans) {
+    chapter.ms += span.durationMs;
+    if (span.kind !== "active") continue;
+    const site = fields.siteDomains && span.site ? domain(hostOf(span.site)) : null;
+    const name = filter.safe(site ?? (fields.appNames ? span.app : ""), 200);
+    if (name) {
+      const kind = site ? "site" : "app";
+      const key = `${kind}:${name}`;
+      chapter.tools.set(key, { kind, name, ms: (chapter.tools.get(key)?.ms ?? 0) + span.durationMs });
+    }
+    for (const source of span.sources) {
+      if (fields.windowTitles && filter.mayShareTitle(source)) {
+        const title = filter.safe(source.title, 120, sanitizeAiTitle);
+        if (title) chapter.titles.add(title);
+      }
+      if (fields.minimizedUrlPaths && source.url) {
+        const url = filter.url(source.url);
+        if (url) chapter.urls.add(url);
+      }
+    }
+    if (fields.rulePatterns && span.assignmentExplanation) {
+      for (const match of Object.values(span.assignmentExplanation)) {
+        for (const { field, pattern } of match.matchedConditions) {
+          let value = "";
+          if (field === "app" && fields.appNames) value = filter.safe(pattern, 256);
+          if (field === "title" && fields.windowTitles && span.sources.every(filter.mayShareTitle)) value = filter.safe(pattern, 120);
+          if (field === "site" && site && site === pattern) value = filter.safe(site, 200);
+          if (field === "url" && fields.minimizedUrlPaths) value = filter.url(pattern).slice(0, 256);
+          if (value) chapter.patterns.add(value);
+        }
+      }
+    }
+  }
+  return chapter;
+}
+
+function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
+  const filter = projection(input, fields);
+  const counts = { excludedSpanCount: 0, includedSpanCount: 0, excludedDurationMs: 0,
+    omittedDurationMs: 0, privateActivityDurationMs: 0, privateBrowsingDurationMs: 0 };
+  const visible: EditedTimelineSpan[] = [];
+  for (const span of input.spans) {
+    if (span.kind === "active" || span.kind === "manual-entry") {
+      const mode = filter.modes.get(span);
+      if (mode) {
+        counts.excludedSpanCount++;
+        counts.excludedDurationMs += span.durationMs;
+        if (mode === "omit") counts.omittedDurationMs += span.durationMs;
+        else if (span.kind === "active" && span.privateBrowsing) counts.privateBrowsingDurationMs += span.durationMs;
+        else counts.privateActivityDurationMs += span.durationMs;
+        continue;
+      }
+      counts.includedSpanCount++;
+    }
+    visible.push(span);
+  }
+  const chapters: Chapter[] = [];
+  const localDates: string[] = [];
+  const zone = input.reportingTimeZone;
+  const last = formatLocalDateInTimeZone(Date.parse(input.rangeEnd) - 1, zone);
+  const blocks = input.basis === "edited" ? input.workBlocks.filter((b) => !b.hidden && !filter.excludedBlocks.has(b.id)) : [];
+  for (let date = formatLocalDateInTimeZone(Date.parse(input.rangeStart), zone); date <= last; date = addCalendarDays(date, 1)) {
+    localDates.push(date);
+    const day = getLocalDayRange(date, zone);
+    const pieces = visible.flatMap((span) => clipEditedSpanToDay(span, day)?.span ?? []);
+    for (const group of reviewSessions(pieces, date, EMPTY_ORGANIZATION_FILTER, { workBlocks: blocks })) {
+      const active = group.members.map((m) => m.span).filter((s): s is Active => s.kind === "active" || s.kind === "manual-entry");
+      const chapter = chapterFor(active, group.block, fields, filter, input.registrableDomain);
+      if (chapter) chapters.push(chapter);
+    }
+  }
+  return { chapters, localDates, counts };
+}
+
+export function buildAiPacket(input: AiPacketInput): { packet: AiPacketV1; manifest: AiPacketManifestV1 } {
+  const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
+  const fields = disclosureFor(policy, feature);
+  const { chapters, localDates, counts } = collectChapters(input, fields);
+  const totals = computeEditedTimelineTotals(input.spans);
+  const steps: AiPacketManifestV1["compactionSteps"] = [];
+  const max = policy.maxPacketBytes;
+  const small = (c: Chapter) => c.ms < 60_000 && c.kind === "session";
+  const ranked = [...chapters].sort((a, b) => Number(small(a)) - Number(small(b)) ||
+    b.ms - a.ms || compareLexicographically(a.start, b.start));
+
+  function render(keep: number, toolCap: number, detailed: boolean) {
+    const facts: AiPacketFactV1[] = [];
+    const disclosed = new Set<AiDisclosureFieldKeyV1>();
+    function fact(label: string, value: number | string) {
+      const id = `f${facts.length + 1}`;
+      facts.push(typeof value === "number" ? { id, kind: "duration", label, durationMs: value }
+        : { id, kind: "clock-time", label, localTime: formatExactLocalTimeInTimeZone(value, reportingTimeZone, { milliseconds: true }) });
+      return id;
+    }
+    fact("Total active time", totals.activeMs);
+    fact("Idle", totals.idleMs);
+    fact("Unknown", totals.unknownMs);
+    fact("Hidden", totals.hiddenMs);
+    fact("Omitted activity", counts.omittedDurationMs);
+    fact("Private activity", counts.privateActivityDurationMs);
+    fact("Private browsing", counts.privateBrowsingDurationMs);
+    if (keep < ranked.length) fact("Other sessions", ranked.slice(keep).reduce((a, c) => a + c.ms, 0));
+    if (fields.clockTimes) disclosed.add("clockTimes");
+    const sessions: AiPacketSessionV1[] = [];
+    const selected = new Set(ranked.slice(0, keep));
+    for (const chapter of chapters) {
+      if (!selected.has(chapter)) continue;
+      const { kind, label, note, project, category, start, end, ms, titles, urls, patterns } = chapter;
+      const handle = `${kind === "work-block" ? "b" : kind === "manual-entry" ? "m" : "s"}${sessions.length + 1}`;
+      if (label) disclosed.add("workBlockLabels");
+      if (project) disclosed.add("projects");
+      if (category) disclosed.add("categories");
+      if (note) disclosed.add("privateNotes");
+      if (detailed && titles.size) disclosed.add("windowTitles");
+      if (detailed && urls.size) disclosed.add("minimizedUrlPaths");
+      if (detailed && patterns.size) disclosed.add("rulePatterns");
+      const tools = [...chapter.tools.values()].sort((a, b) => b.ms - a.ms || compareLexicographically(a.name, b.name));
+      sessions.push({
+        handle, kind,
+        ...(fields.clockTimes ? { startFactId: fact(`${handle} start`, start), endFactId: fact(`${handle} end`, end) } : {}),
+        durationFactId: fact(`${handle} active`, ms), ...(label ? { label } : {}), project, category,
+        tools: tools.slice(0, toolCap).map((tool) => {
+          disclosed.add(tool.kind === "site" ? "siteDomains" : "appNames");
+          return { kind: tool.kind, name: tool.name, durationFactId: fact(`${handle} tool`, tool.ms) };
+        }),
+        ...(detailed && titles.size ? { sanitizedTitles: [...titles] } : {}),
+        ...(detailed && urls.size ? { minimizedUrls: [...urls] } : {}),
+        ...(note ? { note } : {}),
+        ...(detailed && patterns.size ? { rulePatterns: [...patterns] } : {}),
+      });
+    }
+    const packet: AiPacketV1 = { schemaVersion: 1, feature, deviceLabel: "Device A", basis, reportingTimeZone,
+      range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions };
+    const utf8Bytes = input.byteLength(JSON.stringify(packet));
+    return { packet, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
+      ...counts, includedSessionCount: sessions.length, compactedSessionCount: chapters.length - sessions.length,
+      utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: max, compactionSteps: steps } };
+  }
+  let result = render(chapters.length, Infinity, true);
+  if (result.manifest.utf8Bytes <= max) return result;
+  if (chapters.some((c) => c.titles.size || c.urls.size || c.patterns.size)) {
+    steps.push("dropped-titles");
+    result = render(chapters.length, Infinity, false);
+    if (result.manifest.utf8Bytes <= max) return result;
+  }
+  let keep = Math.min(ranked.length, Math.max(1, ranked.filter((c) => !small(c)).length));
+  if (keep < chapters.length) {
+    steps.push("merged-small-sessions");
+    result = render(keep, Infinity, false);
+    if (result.manifest.utf8Bytes <= max) return result;
+  }
+  for (const cap of [5, 3, 1]) {
+    if (!ranked.slice(0, keep).some((c) => c.tools.size > cap)) continue;
+    if (!steps.includes("capped-top-tools")) steps.push("capped-top-tools");
+    result = render(keep, cap, false);
+    if (result.manifest.utf8Bytes <= max) return result;
+  }
+  if (!steps.includes("merged-small-sessions")) steps.splice(steps.includes("dropped-titles") ? 1 : 0, 0, "merged-small-sessions");
+  let low = 0;
+  while (low < keep) {
+    const mid = Math.ceil((low + keep) / 2);
+    if (render(mid, 1, false).manifest.utf8Bytes <= max) low = mid;
+    else keep = mid - 1;
+  }
+  result = render(low, 1, false);
+  if (result.manifest.utf8Bytes > max) throw new RangeError("Choose a shorter preview range.");
+  return result;
+}

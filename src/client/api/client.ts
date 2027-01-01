@@ -1,6 +1,11 @@
 import type { z } from "zod";
 import {
   AI_PROVIDERS_ENDPOINT_PATH,
+  AI_POLICY_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH, AI_RUNS_ENDPOINT_PATH,
+  parseAiPolicyResponseV1, parseAiPacketPreviewResponseV1, parseAiRunsListResponseV1, parseAiRunsClearResponseV1,
+  putAiDisclosurePolicyRequestV1Schema, aiPacketPreviewRequestV1Schema, verifyAiPacketRequestV1Schema,
+  type AiPolicyResponseV1, type AiPacketPreviewRequestV1, type AiPacketPreviewResponseV1,
+  type AiRunsListResponseV1, type AiRunsClearResponseV1, type PutAiDisclosurePolicyRequestV1, type VerifyAiPacketRequestV1,
   aiProviderIdV1Schema,
   apiErrorResponseV1Schema,
   approveAgentProposalRequestV1Schema,
@@ -196,6 +201,12 @@ export type RollupSummaryQuery = (
 };
 
 export interface DayspliceClient {
+  getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  putAiPolicy(input: PutAiDisclosurePolicyRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  previewAiPacket(input: AiPacketPreviewRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPacketPreviewResponseV1>;
+  verifyAiPacket(input: VerifyAiPacketRequestV1, csrf: string, signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  getAiRuns(signal?: AbortSignal): Promise<AiRunsListResponseV1>;
+  clearAiRuns(csrf: string, signal?: AbortSignal): Promise<AiRunsClearResponseV1>;
   getHealth(signal?: AbortSignal): Promise<HealthResponseV1>;
   getDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
   getDeviceActivity(
@@ -669,6 +680,37 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    getAiPolicy(signal) {
+      return requestAndParse({ method: "GET", path: AI_POLICY_ENDPOINT_PATH, parse: parseAiPolicyResponseV1,
+        ...(signal ? { signal } : {}), failurePrefix: "Cannot read AI settings", unexpectedMessage: "Unexpected policy response." });
+    },
+    async putAiPolicy(input, csrf, signal) {
+      return requestAndParse({ method: "PUT", path: AI_POLICY_ENDPOINT_PATH, parse: parseAiPolicyResponseV1,
+        body: validateInput(putAiDisclosurePolicyRequestV1Schema, input, "Check the disclosure settings."),
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot save AI settings", unexpectedMessage: "Unexpected policy response." });
+    },
+    async previewAiPacket(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: AI_PACKETS_PREVIEW_ENDPOINT_PATH, parse: parseAiPacketPreviewResponseV1,
+        body: validateInput(aiPacketPreviewRequestV1Schema, input, "Choose a device and date."),
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot preview data", unexpectedMessage: "Unexpected preview response." });
+    },
+    async verifyAiPacket(input, csrf, signal) {
+      return requestAndParse({ method: "POST", path: AI_PACKETS_VERIFY_ENDPOINT_PATH, parse: parseAiPolicyResponseV1,
+        body: validateInput(verifyAiPacketRequestV1Schema, input, "Choose a fresh preview."),
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot verify preview", unexpectedMessage: "Unexpected policy response." });
+    },
+    getAiRuns(signal) {
+      return requestAndParse({ method: "GET", path: AI_RUNS_ENDPOINT_PATH, parse: parseAiRunsListResponseV1,
+        ...(signal ? { signal } : {}), failurePrefix: "Cannot read history", unexpectedMessage: "Unexpected history response." });
+    },
+    clearAiRuns(csrf, signal) {
+      return requestAndParse({ method: "DELETE", path: AI_RUNS_ENDPOINT_PATH, parse: parseAiRunsClearResponseV1,
+        headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+        failurePrefix: "Cannot clear history", unexpectedMessage: "Unexpected history response." });
+    },
     getAiProviders(signal?: AbortSignal): Promise<AiProvidersResponseV1> {
       return requestAndParse({
         method: "GET",

@@ -11,6 +11,13 @@ Prefix any of these paths with `/demo` to use the synthetic workspace.
 Back and Forward restore the view, date and filters.
 Existing `?view=` bookmarks still work.
 
+## Preview AI data
+
+Open **Settings → AI & MCP → Data**, choose a feature and date, and select **Preview data**.
+You can see the exact JSON locally before using a CLI.
+Try it with invented activity at `/demo/settings`.
+See [AI settings](docs/AI.md) for the defaults, exclusions and history.
+
 ## Find an interval
 
 Choose **Find time** in Day or Reports, or **Agenda** in Week.

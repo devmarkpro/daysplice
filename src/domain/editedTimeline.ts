@@ -975,6 +975,7 @@ function tryMergeWithPrevious(
     next.kind === "active" &&
     prev.app === next.app &&
     (prev.site ?? null) === (next.site ?? null) &&
+    (prev.privateBrowsing === true) === (next.privateBrowsing === true) &&
     (prev.projectId ?? null) === (next.projectId ?? null) &&
     (prev.categoryId ?? null) === (next.categoryId ?? null) &&
     (prev.projectSource ?? "unassigned") === (next.projectSource ?? "unassigned") &&

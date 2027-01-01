@@ -1,0 +1,39 @@
+{
+  "contractVersion": "1.0",
+  "policy": {
+    "policyRevision": 1,
+    "fields": {
+      "appNames": true,
+      "siteDomains": true,
+      "workBlockLabels": true,
+      "projects": true,
+      "categories": true,
+      "clockTimes": true,
+      "windowTitles": false,
+      "minimizedUrlPaths": false,
+      "privateNotes": false,
+      "rulePatterns": false
+    },
+    "featureOverrides": {},
+    "privateBrowsingMode": "private",
+    "exclusions": [
+      {
+        "id": "builtin-pm-1password-app",
+        "targetKind": "app",
+        "pattern": "1Password",
+        "mode": "omit",
+        "builtIn": true
+      },
+      {
+        "id": "custom-bank-domain",
+        "targetKind": "domain",
+        "pattern": "example-bank.test",
+        "mode": "private"
+      }
+    ],
+    "maxPacketBytes": 32768,
+    "rememberedApprovals": [],
+    "updatedAt": "2026-03-09T10:00:00.000Z"
+  },
+  "revokedApprovalsCount": 0
+}

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { backup, DatabaseSync } from "node:sqlite";
+import { createAiStorage } from "./aiStorage.ts";
 import {
   MCP_DEFAULT_PROPOSAL_LIST_LIMIT,
   type AgentProposalDomainV1,
@@ -307,6 +308,23 @@ export const DEFAULT_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
 
       CREATE INDEX IF NOT EXISTS idx_work_blocks_device_time
         ON work_blocks (device_id, start_ms, end_ms);
+    `,
+  },
+  {
+    version: 6,
+    name: "006_ai_policy_and_runs",
+    sql: `
+      CREATE TABLE ai_disclosure_policy (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        policy_revision INTEGER NOT NULL CHECK (policy_revision > 0),
+        policy_json TEXT NOT NULL CHECK (json_valid(policy_json))
+      );
+      CREATE TABLE ai_runs (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        metadata_json TEXT NOT NULL CHECK (json_valid(metadata_json))
+      );
+      CREATE INDEX idx_ai_runs_created ON ai_runs (created_at DESC, id DESC);
     `,
   },
 ];
@@ -1481,6 +1499,27 @@ export async function createSqliteTimelineRepository(
   return {
     schemaVersion,
     lastPreMigrationBackupPath,
+    ...createAiStorage({
+      read() {
+        const row = db.prepare("SELECT policy_json FROM ai_disclosure_policy WHERE singleton = 1").get();
+        return row ? String(row["policy_json"]) : undefined;
+      },
+      save(policy) {
+        db.prepare(`INSERT INTO ai_disclosure_policy VALUES (1, ?, ?)
+          ON CONFLICT(singleton) DO UPDATE SET policy_revision=excluded.policy_revision,
+            policy_json=excluded.policy_json`).run(policy.policyRevision, JSON.stringify(policy));
+      },
+      insert(run) {
+        db.prepare("INSERT INTO ai_runs (id, created_at, metadata_json) VALUES (?, ?, ?)")
+          .run(run.id, run.createdAt, JSON.stringify(run));
+      },
+      recent(limit) {
+        const rows = db.prepare(`SELECT metadata_json, count(*) OVER () AS total
+          FROM ai_runs ORDER BY created_at DESC, id DESC LIMIT ?`).all(limit);
+        return { totalCount: Number(rows[0]?.["total"] ?? 0), rows: rows.map((row) => String(row["metadata_json"])) };
+      },
+      clear: () => Number(db.prepare("DELETE FROM ai_runs").run().changes),
+    }, runTransaction, now),
 
     getState() {
       return {

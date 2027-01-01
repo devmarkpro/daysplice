@@ -1,6 +1,13 @@
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
+import demoRuns from "../../../fixtures/contracts/ai-runs.v1.json";
+import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, revisePolicy,
+  setInspectorPreference, timelineQuery } from "../../shared/aiPolicy.ts";
+import { aiPacketPreviewRequestV1Schema, parseAiRunsListResponseV1, verifyAiPacketRequestV1Schema,
+  type AiPacketPreviewRequestV1 } from "../../contracts/aiPolicy.ts";
 import {
   AI_PROVIDER_IDS,
+  aiProviderPreferenceV1Schema,
+  type AiProviderPreferenceV1,
   AI_RUN_QUEUE_MAX_QUEUED,
   batchAssignRequestV1Schema,
   CONTRACT_VERSION,
@@ -763,8 +770,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       opencode: { ...DEFAULT_AI_PROVIDER_SETTINGS_V1.providers.opencode },
     },
   };
-  let demoAiCheckedModel = "default";
-  let demoAiCheckedEffort: "default" | "low" | "medium" | "high" | "max" = "default";
+  let demoPreference: AiProviderPreferenceV1 = { model: "default", effort: "default" };
   let demoIconCache = {
     cacheVersion: 0,
     entryCount: 9,
@@ -794,6 +800,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return parseAiProvidersResponseV1({
       contractVersion: CONTRACT_VERSION,
       mode: "demo",
+      demoPreference,
       settings: {
         enabled: demoAiSettings.enabled,
         activeProvider: demoAiSettings.activeProvider,
@@ -861,7 +868,64 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     });
   }
 
+  const previews = new AiPacketPreviewStore();
+  let policy = defaultAiPolicy();
+  let runs = parseAiRunsListResponseV1(demoRuns).runs.map((run) => ({
+    ...run, providerId: "demo" as const, providerVersion: "synthetic-1.0", model: "demo-fast",
+  }));
+
+  async function rebuildPreview(query: AiPacketPreviewRequestV1) {
+    const { buildPacketPreview } = await import("../../shared/aiPreview.ts");
+    if (policy.policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
+    const domainQuery = toDomainQuery(timelineQuery(query));
+    if (resolveObservedTimelineRange(domainQuery).rangeDurationMs > MAX_REPORT_RANGE_MS) {
+      throw new DayspliceApiError("Choose a range of up to 336 hours.", 400, "invalid-request");
+    }
+    const { device, reconstructed } = computeDemoTimeline(timelineQuery(query));
+    const basis = query.basis ?? "edited";
+    const deviceId = device.deviceId;
+    const blocks = workBlocks.filter((item) => item.deviceId === deviceId);
+    const timeline = basis === "observed" ? reconstructed : reconstructEditedTimeline({
+      deviceId, observed: reconstructed, workBlocks: blocks,
+      entries: entries.filter((item) => item.deviceId === deviceId),
+      fieldOverrides: fieldOverrides.filter((item) => item.deviceId === deviceId),
+      hiddenSpans: hiddenSpans.filter((item) => item.deviceId === deviceId),
+    });
+    return buildPacketPreview({
+      policy, feature: query.feature, basis, projects, categories, workBlocks: blocks,
+      reportingTimeZone: parsedDemoDataset.reportingTimeZone, rangeStart: timeline.rangeStart,
+      rangeEnd: timeline.rangeEnd, spans: timeline.spans, hiddenStrings: [deviceId, device.hostname],
+    }, "demo", demoPreference.model, Date.now());
+  }
+
   return {
+    async getAiPolicy() { return policyResponse(structuredClone(policy)); },
+    async putAiPolicy(input) {
+      const result = revisePolicy(policy, input, new Date().toISOString());
+      policy = result.policy;
+      return structuredClone(result);
+    },
+    async previewAiPacket(input) {
+      const query = aiPacketPreviewRequestV1Schema.parse(input);
+      const preview = await rebuildPreview(query);
+      previews.register("demo", query, preview);
+      return preview;
+    },
+    async verifyAiPacket(input) {
+      const request = verifyAiPacketRequestV1Schema.parse(input);
+      const receipt = previews.consume("demo", request, Date.now());
+      const preview = await rebuildPreview(receipt.query);
+      receipt.verify(preview, Date.now());
+      const result = setInspectorPreference(policy, preview, request.remember, new Date().toISOString());
+      policy = result.policy;
+      return structuredClone(result);
+    },
+    async getAiRuns() { return { contractVersion: CONTRACT_VERSION, totalCount: runs.length, runs: structuredClone(runs) }; },
+    async clearAiRuns() {
+      const removedCount = runs.length;
+      runs = [];
+      return { contractVersion: CONTRACT_VERSION, removedCount };
+    },
     async getHealth(): Promise<HealthResponseV1> {
       return parseHealthResponseV1({
         contractVersion: CONTRACT_VERSION,
@@ -2905,13 +2969,15 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     },
 
     async updateAiProviderSettings(
-      rawRequest: PatchAiProviderSettingsRequestV1,
+      rawRequest: PatchAiProviderSettingsRequestV1 & { demoPreference?: AiProviderPreferenceV1 },
     ): Promise<AiProvidersResponseV1> {
+      const { demoPreference: selected, ...patch } = rawRequest;
       const request = parseDemoRequest(
         patchAiProviderSettingsRequestV1Schema,
-        rawRequest,
+        patch,
         "Invalid AI provider settings payload.",
       );
+      if (selected) demoPreference = aiProviderPreferenceV1Schema.parse(selected);
       const nextProviders = {
         claude: { ...demoAiSettings.providers.claude },
         codex: { ...demoAiSettings.providers.codex },
@@ -2950,20 +3016,14 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         rawRequest,
         "Invalid AI provider test payload.",
       );
-      if (request.model !== undefined) {
-        demoAiCheckedModel = request.model;
-      }
-      if (request.effort !== undefined) {
-        demoAiCheckedEffort = request.effort;
-      }
       return parseAiProviderTestResponseV1({
         contractVersion: CONTRACT_VERSION,
         ok: true,
         providerId: providerId === "demo" ? "demo" : providerId,
         transport: "demo",
         providerVersion: "synthetic-1.0",
-        model: request.model ?? demoAiCheckedModel,
-        effort: request.effort ?? demoAiCheckedEffort,
+        model: request.model ?? demoPreference.model,
+        effort: request.effort ?? demoPreference.effort,
         latencyMs: 12,
         checkedAt: new Date().toISOString(),
         syntheticPingOnly: true,

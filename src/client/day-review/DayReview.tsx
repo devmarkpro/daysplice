@@ -1613,6 +1613,9 @@ export function DayReview({
           refreshIconCache={review.refreshIconCache}
           clearIconCache={review.clearIconCache}
           loadAiProviders={review.loadAiProviders}
+          aiData={review.aiData}
+          previewDate={review.selectedDate}
+          basis={review.viewBasis}
           updateAiProviderSettings={review.updateAiProviderSettings}
           testAiProvider={review.testAiProvider}
           onDirtyChange={handleSettingsDirtyChange}

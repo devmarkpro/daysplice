@@ -1,4 +1,6 @@
 import type {
+  AiDisclosurePolicyV1, AiPolicyResponseV1, AiPacketPreviewResponseV1, AiRunLedgerRecordV1,
+  AiRunsListResponseV1, PutAiDisclosurePolicyRequestV1,
   AgentProposalRecordV1,
   AgentProposalStatusV1,
   CreateAgentProposalRequestV1,
@@ -465,7 +467,16 @@ export interface CancelAgentProposalCommand {
   readonly tokenId: string;
 }
 
-export interface TimelineStorageRepository {
+export interface AiStorage {
+  getAiPolicy(): AiDisclosurePolicyV1;
+  putAiPolicy(input: PutAiDisclosurePolicyRequestV1): AiPolicyResponseV1;
+  rememberAiPreview(preview: AiPacketPreviewResponseV1, remember: boolean): AiPolicyResponseV1;
+  recordAiRun(run: AiRunLedgerRecordV1): void;
+  listAiRuns(): AiRunsListResponseV1;
+  clearAiRuns(): number;
+}
+
+export interface TimelineStorageRepository extends AiStorage {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
   listOrganization(): OrganizationState;
   listRules(): RulesState;

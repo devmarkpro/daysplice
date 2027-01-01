@@ -1,0 +1,31 @@
+import { parse } from "tldts";
+import {
+  AI_DEFAULT_PACKET_PREVIEW_TTL_MS, CONTRACT_VERSION, parseAiPacketPreviewResponseV1,
+  type AiDisplayProviderIdV1, type AiPacketPreviewResponseV1,
+} from "../contracts/index.ts";
+import { buildAiPacket, type AiPacketInput } from "../domain/aiPacket.ts";
+
+const encoder = new TextEncoder();
+
+function registrableDomain(host: string) {
+  const result = parse(host, { extractHostname: false });
+  // Use ICANN boundaries only. A private hosted subdomain can name an account.
+  return result.isIcann ? result.domain : null;
+}
+
+export async function buildPacketPreview(
+  input: Omit<AiPacketInput, "registrableDomain" | "byteLength">,
+  providerId: AiDisplayProviderIdV1 | null, model: string | null, nowMs: number,
+): Promise<AiPacketPreviewResponseV1> {
+  const result = buildAiPacket({ ...input, registrableDomain, byteLength: (s) => encoder.encode(s).length });
+  const serialized = encoder.encode(JSON.stringify(result.packet));
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", serialized));
+  const packetHash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const rememberedApprovalActive = input.policy.rememberedApprovals.some((a) =>
+    a.feature === input.feature && a.providerId === providerId && a.policyRevision === input.policy.policyRevision);
+  return parseAiPacketPreviewResponseV1({
+    contractVersion: CONTRACT_VERSION, previewId: crypto.randomUUID(), packetHash,
+    expiresAt: new Date(nowMs + AI_DEFAULT_PACKET_PREVIEW_TTL_MS).toISOString(),
+    providerId, model, rememberedApprovalActive, ...result,
+  });
+}

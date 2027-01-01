@@ -107,6 +107,7 @@ export interface ActiveObservedSpan {
   readonly app: string;
   readonly site?: string | undefined;
   readonly url?: string | undefined;
+  readonly privateBrowsing?: boolean | undefined;
   readonly continuesBefore: boolean;
   readonly continuesAfter: boolean;
   readonly sources: readonly ObservedSourceReference[];
@@ -214,6 +215,7 @@ type MutableSpan =
       endMs: number;
       readonly app: string;
       readonly site: string | undefined;
+      readonly privateBrowsing: boolean;
       readonly projectId: string | null | undefined;
       readonly categoryId: string | null | undefined;
       readonly projectSource: "rule" | "unassigned" | undefined;
@@ -709,25 +711,48 @@ function mergeFieldExplanationConditions(
   };
 }
 
+function isPrivateBrowsingBrowserTitle(app: string, title: string): boolean {
+  if (detectBrowserFamilyFromApp(app) === null) {
+    return false;
+  }
+  // Browser chrome adds a badge or suffix. A page discussing incognito mode
+  // should retain its site attribution when the web watcher says it is public.
+  const marker = /(?:^|\s|[([])(?:incognito|inprivate|private browsing|private window)[)\]]?$/i;
+  const parts = title.trim().split(/\s+[-–—|]\s+/);
+  const suffix = parts.pop() ?? "";
+  return marker.test(suffix) || (detectBrowserFamilyFromApp(suffix) !== null && marker.test(parts.at(-1) ?? ""));
+}
+
+interface SliceWebAttributionResult {
+  readonly site?: string;
+  readonly url?: string;
+  readonly privateBrowsing: boolean;
+}
+
 function appendActiveSlice(
   merged: MutableSpan[],
   winningWindow: NormalizedWindowEvent,
-  webAttribution: { readonly site: string; readonly url: string } | undefined,
+  webAttribution: SliceWebAttributionResult | undefined,
   ruleOutcome: RuleEvaluationOutcome | undefined,
   sliceStartMs: number,
   sliceEndMs: number,
   rangeStartMs: number,
   rangeEndMs: number,
 ): void {
+  const privateBrowsing = webAttribution?.privateBrowsing === true;
+  const effectiveWeb =
+    !privateBrowsing && webAttribution?.site !== undefined && webAttribution.url !== undefined
+      ? { site: webAttribution.site, url: webAttribution.url }
+      : undefined;
   const sourceSegment = createSourceSegment(
     winningWindow,
     sliceStartMs,
     sliceEndMs,
     rangeStartMs,
     rangeEndMs,
-    webAttribution,
+    effectiveWeb,
   );
-  const resolvedSite = webAttribution?.site;
+  const resolvedSite = effectiveWeb?.site;
   const resolvedProjectId = ruleOutcome !== undefined ? ruleOutcome.projectId : undefined;
   const resolvedCategoryId = ruleOutcome !== undefined ? ruleOutcome.categoryId : undefined;
   const resolvedProjectSource = ruleOutcome !== undefined ? ruleOutcome.projectSource : undefined;
@@ -741,6 +766,7 @@ function appendActiveSlice(
     prev.kind === "active" &&
     prev.app === winningWindow.app &&
     prev.site === resolvedSite &&
+    prev.privateBrowsing === privateBrowsing &&
     prev.projectId === resolvedProjectId &&
     prev.categoryId === resolvedCategoryId &&
     prev.projectRuleId === resolvedProjectRuleId &&
@@ -771,6 +797,7 @@ function appendActiveSlice(
     endMs: sliceEndMs,
     app: winningWindow.app,
     site: resolvedSite,
+    privateBrowsing,
     projectId: resolvedProjectId,
     categoryId: resolvedCategoryId,
     projectSource: resolvedProjectSource,
@@ -871,7 +898,10 @@ function resolveSliceWebAttribution(
   winningWindow: NormalizedWindowEvent,
   webHeapsByFamily: ReadonlyMap<BrowserFamily, BinaryHeap<NormalizedWebEvent>>,
   sliceStartMs: number,
-): { readonly site: string; readonly url: string } | undefined {
+): SliceWebAttributionResult | undefined {
+  if (isPrivateBrowsingBrowserTitle(winningWindow.app, winningWindow.title)) {
+    return { privateBrowsing: true };
+  }
   if (webHeapsByFamily.size === 0) {
     return undefined;
   }
@@ -885,15 +915,16 @@ function resolveSliceWebAttribution(
   }
   evictExpiredFromHeap(heap, sliceStartMs);
   const winningWeb = heap.peek();
-  if (
-    winningWeb === undefined ||
-    winningWeb.incognito ||
-    winningWeb.site === null ||
-    winningWeb.url === null
-  ) {
+  if (winningWeb === undefined) {
     return undefined;
   }
-  return { site: winningWeb.site, url: winningWeb.url };
+  if (winningWeb.incognito) {
+    return { privateBrowsing: true };
+  }
+  if (winningWeb.site === null || winningWeb.url === null) {
+    return undefined;
+  }
+  return { site: winningWeb.site, url: winningWeb.url, privateBrowsing: false };
 }
 
 function classifyAndAppendSlice(
@@ -926,7 +957,10 @@ function classifyAndAppendSlice(
         ? evaluateCompiledRuleset(compiledRuleset, {
             app: winningWindow.app,
             title: winningWindow.title,
-            ...(webAttribution !== undefined
+            ...(webAttribution !== undefined &&
+            !webAttribution.privateBrowsing &&
+            webAttribution.site !== undefined &&
+            webAttribution.url !== undefined
               ? { site: webAttribution.site, url: webAttribution.url }
               : {}),
           })
@@ -1014,6 +1048,7 @@ function finalizeSpan(span: MutableSpan): ObservedTimelineSpan {
       app: span.app,
       ...(span.site !== undefined ? { site: span.site } : {}),
       ...(uniformUrl !== undefined ? { url: uniformUrl } : {}),
+      ...(span.privateBrowsing ? { privateBrowsing: true } : {}),
       continuesBefore: span.continuesBefore,
       continuesAfter: span.continuesAfter,
       sources: finalizedSources,

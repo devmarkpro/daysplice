@@ -27,6 +27,11 @@ Daysplice runs locally for one person. Keep one npm package with a browser clien
 
 ## Approval and privacy
 
+The server and Demo share the AI disclosure projection and the receipt checks in `src/shared/`.
+The adapter supplies `tldts` for public suffixes and Web Crypto for the SHA-256 digest of the exact serialized packet.
+Keep these runtime dependencies outside the pure domain layer.
+SQLite migration `006_ai_policy_and_runs` stores policy and validated metadata separately from timeline undo history.
+
 Browser mutations and approvals require a separate authenticated UI session. Reject an MCP token on these routes even with a matching Origin. Bind each user confirmation to a single preview, revision and expiry. Only the person can grant tool scopes and sensitive-field access. Captured titles, URLs, notes and rule patterns stay redacted by default. These checks cover browser and MCP boundaries. They cannot isolate another process with full access to the same OS account.
 
 ## Desktop options

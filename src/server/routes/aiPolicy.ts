@@ -1,0 +1,113 @@
+import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  AI_POLICY_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH,
+  AI_RUNS_ENDPOINT_PATH, CONTRACT_VERSION, aiPacketPreviewRequestV1Schema, verifyAiPacketRequestV1Schema,
+  putAiDisclosurePolicyRequestV1Schema, type AiPacketPreviewRequestV1,
+} from "../../contracts/index.ts";
+import { MAX_REPORT_RANGE_MS } from "../../domain/index.ts";
+import { AiPacketPreviewStore, AiPolicyConflict, defaultAiPolicy, policyResponse, timelineQuery } from "../../shared/aiPolicy.ts";
+import { buildPacketPreview } from "../../shared/aiPreview.ts";
+import type { ActivityWatchAdapter } from "../activitywatch/index.ts";
+import type { AiService } from "../ai/index.ts";
+import type { UiSessionManager } from "../auth/index.ts";
+import type { TimelineStorageRepository } from "../storage/index.ts";
+import { readEditedTimelineForQuery, sendInvalidRequest } from "./routeHelpers.ts";
+
+export interface AiPolicyRouteOptions {
+  readonly aiService: AiService;
+  readonly uiSessions: UiSessionManager;
+  readonly activityWatchAdapter: ActivityWatchAdapter;
+  readonly reportingTimeZone: string;
+  readonly maxRangeMs: number;
+  readonly getRepositoryForRead: () => TimelineStorageRepository | null;
+  readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
+  readonly now: () => Date;
+  readonly aiHiddenStrings: readonly string[];
+}
+
+export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRouteOptions) {
+  const previews = new AiPacketPreviewStore();
+  const current = () => options.getRepositoryForRead()?.getAiPolicy() ?? defaultAiPolicy();
+  const now = () => options.now().getTime();
+
+  async function rebuild(query: AiPacketPreviewRequestV1, reply: FastifyReply) {
+    if (current().policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
+    const read = await readEditedTimelineForQuery(timelineQuery(query), reply, {
+      ...options, maxRangeMs: Math.min(options.maxRangeMs, MAX_REPORT_RANGE_MS),
+    });
+    if (!read.ok) return null;
+    const policy = current();
+    if (policy.policyRevision !== query.expectedRevision) throw new AiPolicyConflict("packet-changed");
+    const settings = options.aiService.getAiConfig().settings;
+    const id = settings.activeProvider;
+    const basis = query.basis ?? "edited";
+    const timeline = read[basis];
+    const { projects, categories, workBlocks } = read.deviceState;
+    const preview = await buildPacketPreview({
+      policy, basis, feature: query.feature, reportingTimeZone: options.reportingTimeZone,
+      rangeStart: timeline.rangeStart, rangeEnd: timeline.rangeEnd, spans: timeline.spans,
+      projects, categories, workBlocks,
+      hiddenStrings: [...options.aiHiddenStrings, read.deviceId, read.evidence.device.hostname],
+    }, id, id ? settings.providers[id].model : null, now());
+    const latest = options.aiService.getAiConfig().settings;
+    if (latest.activeProvider !== id || (id && latest.providers[id].model !== preview.model) ||
+      current().policyRevision !== policy.policyRevision ||
+      (options.getRepositoryForRead()?.getState().currentRevision ?? 0) !== read.deviceState.revision) {
+      throw new AiPolicyConflict("packet-changed");
+    }
+    return preview;
+  }
+
+  void app.register(async (api) => {
+    api.addHook("onRequest", async (request, reply) => {
+      if (request.headers.authorization !== undefined) {
+        return reply.code(403).send({ contractVersion: CONTRACT_VERSION, code: "forbidden", message: "Use a UI session." });
+      }
+      if (request.method === "GET" || request.method === "HEAD") {
+        if (!options.uiSessions.getSessionFromRequest(request)) {
+          return reply.code(401).send({ contractVersion: CONTRACT_VERSION, code: "unauthorized", message: "Sign in to Daysplice." });
+        }
+      } else {
+        const auth = options.uiSessions.verifyMutationRequest(request);
+        if (!auth.ok) return reply.code(auth.status).send({ contractVersion: CONTRACT_VERSION, code: auth.code, message: auth.message });
+      }
+    });
+    api.setErrorHandler((error, _request, reply) => {
+      if (!(error instanceof AiPolicyConflict)) throw error;
+      return reply.code(409).send({ contractVersion: CONTRACT_VERSION, code: error.code, message: error.message });
+    });
+    api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));
+    api.put(AI_POLICY_ENDPOINT_PATH, async (request, reply) => {
+      const parsed = putAiDisclosurePolicyRequestV1Schema.safeParse(request.body);
+      if (!parsed.success) return sendInvalidRequest(reply, "Check the fields and exclusions in your AI data settings.");
+      return (await options.getRepositoryForWrite()).putAiPolicy(parsed.data);
+    });
+    api.post(AI_PACKETS_PREVIEW_ENDPOINT_PATH, async (request, reply) => {
+      const parsed = aiPacketPreviewRequestV1Schema.safeParse(request.body);
+      if (!parsed.success) return sendInvalidRequest(reply, "Choose a feature, device and date or range.");
+      const session = options.uiSessions.getSessionFromRequest(request);
+      if (!session) throw new AiPolicyConflict("packet-expired");
+      const preview = await rebuild(parsed.data, reply);
+      if (!preview) return reply;
+      previews.register(session.sessionId, parsed.data, preview);
+      return preview;
+    });
+    api.post(AI_PACKETS_VERIFY_ENDPOINT_PATH, async (request, reply) => {
+      const parsed = verifyAiPacketRequestV1Schema.safeParse(request.body);
+      if (!parsed.success) return sendInvalidRequest(reply, "Check the preview receipt.");
+      const session = options.uiSessions.getSessionFromRequest(request);
+      if (!session) throw new AiPolicyConflict("packet-expired");
+      const binding = previews.consume(session.sessionId, parsed.data, now());
+      const preview = await rebuild(binding.query, reply);
+      if (!preview) return reply;
+      const repo = await options.getRepositoryForWrite();
+      binding.verify(preview, now());
+      return repo.rememberAiPreview(preview, parsed.data.remember);
+    });
+    api.get(AI_RUNS_ENDPOINT_PATH, async () => options.getRepositoryForRead()?.listAiRuns() ??
+      { contractVersion: CONTRACT_VERSION, totalCount: 0, runs: [] });
+    api.delete(AI_RUNS_ENDPOINT_PATH, async () => ({
+      contractVersion: CONTRACT_VERSION, removedCount: options.getRepositoryForRead()?.clearAiRuns() ?? 0,
+    }));
+  });
+}

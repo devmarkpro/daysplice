@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_ICON_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
+  AiPacketPreviewRequestV1, VerifyAiPacketRequestV1, PutAiDisclosurePolicyRequestV1,
   AiDisplayProviderIdV1,
   AiProvidersResponseV1,
   AiProviderTestResponseV1,
@@ -145,6 +146,14 @@ interface MutationCallbacks {
 }
 
 export interface DayReviewController {
+  readonly aiData: {
+    load: DayspliceClient["getAiPolicy"];
+    save: (input: PutAiDisclosurePolicyRequestV1) => ReturnType<DayspliceClient["putAiPolicy"]>;
+    preview: (input: Omit<AiPacketPreviewRequestV1, "deviceId">) => ReturnType<DayspliceClient["previewAiPacket"]>;
+    verify: (input: VerifyAiPacketRequestV1) => ReturnType<DayspliceClient["verifyAiPacket"]>;
+    history: DayspliceClient["getAiRuns"];
+    forget: () => ReturnType<DayspliceClient["clearAiRuns"]>;
+  };
   readonly mode: ReviewMode;
   readonly setMode: (nextMode: ReviewMode) => void;
   readonly rangeView: TimelineRangeView;
@@ -1739,6 +1748,21 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, ensureCsrfToken],
   );
 
+  const preferred = selectedDeviceId ?? preferredDeviceByMode[mode] ?? (mode === "demo" ? "workstation-alpha" : null);
+  const aiData = useMemo<DayReviewController["aiData"]>(() => ({
+    load: (signal) => runWithCsrfRetry(() => activeClient.getAiPolicy(signal), signal),
+    save: (input) => runWithCsrfRetry((csrf) => activeClient.putAiPolicy(input, csrf)),
+    async preview(input) {
+      // Opening Settings stays independent of the watcher. Discover a device only on explicit preview.
+      const deviceId = selectedDeviceId ?? chooseDefaultDeviceId((await activeClient.getDevices()).devices, preferred);
+      if (!deviceId) throw new Error("Connect a device to preview your day.");
+      return runWithCsrfRetry((csrf) => activeClient.previewAiPacket({ ...input, deviceId }, csrf));
+    },
+    verify: (input) => runWithCsrfRetry((csrf) => activeClient.verifyAiPacket(input, csrf)),
+    history: (signal) => runWithCsrfRetry(() => activeClient.getAiRuns(signal), signal),
+    forget: () => runWithCsrfRetry((csrf) => activeClient.clearAiRuns(csrf)),
+  }), [activeClient, preferred, selectedDeviceId, runWithCsrfRetry]);
+
   const previewRules = useCallback(
     (request: PreviewRulesRequestV1, signal?: AbortSignal): Promise<RulesPreviewResponseV1> =>
       runWithCsrfRetry((csrf) => activeClient.previewRules(request, csrf, signal), signal),
@@ -2498,6 +2522,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     refreshIconCache,
     clearIconCache,
     loadAiProviders,
+    aiData,
     updateAiProviderSettings,
     testAiProvider,
     undoLatest,
