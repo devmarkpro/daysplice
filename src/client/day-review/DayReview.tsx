@@ -1635,12 +1635,13 @@ export function DayReview({
     if (!source || !deviceId || !startDate || !endDate) return null;
     const { categoryId, projectId } = review.organizationFilter;
     const scope = { deviceId, basis: review.viewBasis, period: { startDate, endDate, projectId, categoryId } };
-    return <NarrativePanel key={JSON.stringify([scope, source.revision, review.mode])} api={review.aiData} scope={scope}
+    return <NarrativePanel key={JSON.stringify([scope, source.revision, review.mode])} api={review.aiData} scope={scope} evidence={source}
       demo={review.mode === "demo"} onOpen={(target) => {
         if (target.target === "category") {
           review.setCategoryFilter(target.categoryId);
-          review.setDate(target.date);
-          review.setReportPreset("week");
+          // Keep long rollups on their current calendar bounds, including DST days.
+          if (readyRollup) return;
+          review.setReportCustomDates(startDate, endDate);
           review.setRangeView("reports");
           window.location.hash = "breakdown";
         } else if (isLongRangeHorizonView(review.rangeView)) handleDrillDownFromHorizon(target.target, target.date);

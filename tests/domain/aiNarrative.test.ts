@@ -41,7 +41,7 @@ describe("grounded period review", () => {
 
   it("uses signed changes only when both periods have coverage", () => {
     const report = parseRollupSummaryResponseV1(rollup);
-    const complete = { ...report, byDay: report.byDay.map((day) => ({ ...day, coverageState: "complete" as const, unknownMs: 0, incomplete: false })) };
+    const complete = { ...report, byDay: report.byDay.map((day) => ({ ...day, coverageState: "complete" as const, unknownMs: 0, incomplete: false, webIncomplete: false })) };
     const previous = { ...complete, totals: { ...complete.totals, filteredActiveMs: complete.totals.filteredActiveMs + 60_000 } };
     const { packet } = narrativePacket(complete, previous, defaultAiPolicy(), null, (s) => Buffer.byteLength(s), []);
     const metric = packet.facts.find((f) => f.direction === "down");
@@ -49,5 +49,16 @@ describe("grounded period review", () => {
     const unknown = narrativePacket(report, previous, defaultAiPolicy(), null, (s) => Buffer.byteLength(s), []);
     expect(unknown.missingCoverage).toBe(true);
     expect(unknown.packet.facts.some((f) => !!f.direction || f.label === "Focus score")).toBe(false);
+    const webGap = { ...complete, byDay: complete.byDay.map((day) => ({ ...day, webIncomplete: true })) };
+    const limited = narrativePacket(webGap, previous, defaultAiPolicy(), null, (s) => Buffer.byteLength(s), []);
+    expect(limited.missingCoverage).toBe(true);
+    expect(limited.packet.facts.some((f) => !!f.direction)).toBe(false);
+    packet.facts.push({ id: "f900", label: "Focus score", kind: "percent", percent: 75 }, { id: "f901", label: "Distractions", kind: "count", count: 3 });
+    packet.evidence?.[0]?.metricIds.push("f900", "f901");
+    const valid = (text: string) => validateNarrative({ highlights: [{ text, citation: "period" }], suggestions: [] }, packet);
+    expect(valid("Focus score: {f900}.")).toBe(true);
+    expect(valid("Distractions: {f901}.")).toBe(true);
+    expect(valid("Focus score: {f901}.")).toBe(false);
+    expect(valid("Distractions: {f900}.")).toBe(false);
   });
 });

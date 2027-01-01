@@ -20,7 +20,7 @@ export function narrativePacket(report: Rollup, previous: Rollup, policy: AiDisc
   const citations: NarrativeArtifact["citations"] = [];
   const packet: AiPacketV1 = { schemaVersion: 1, feature: "range-review", deviceLabel: "Device A", basis: report.basis,
     reportingTimeZone: report.reportingTimeZone, range: { localDates: startDate === endDate ? [startDate] : [startDate, endDate] }, facts, sessions: [], evidence };
-  const missing = (r: Rollup) => r.byDay.some((d) => d.coverageState !== "complete" || d.incomplete || d.unknownMs > 0);
+  const missing = (r: Rollup) => r.byDay.some((d) => d.coverageState !== "complete" || d.incomplete || d.webIncomplete || d.unknownMs > 0);
   const missingCoverage = missing(report);
   const comparable = !missingCoverage && !missing(previous);
   const duration = (label: string, durationMs: number) => ({ kind: "duration" as const, label, durationMs });
@@ -70,7 +70,7 @@ export function narrativePacket(report: Rollup, previous: Rollup, policy: AiDisc
     }
   } else {
     for (const day of report.byDay) {
-      const known = !day.incomplete && day.coverageState === "complete" && !day.unknownMs;
+      const known = !day.incomplete && !day.webIncomplete && day.coverageState === "complete" && !day.unknownMs;
       add(temporal(`d:${day.localDate}`, known ? day.localDate : `${day.localDate} (unknown coverage)`, day.localDate, "day"),
         [duration("Day active", day.filteredActiveMs), duration("Unknown", day.unknownMs)]);
     }
@@ -82,8 +82,9 @@ export function validateNarrative(output: Narrative, packet: AiPacketV1) {
   return output.suggestions.length <= 3 && [...output.highlights, ...output.suggestions].every((line) => {
     const point = packet.evidence?.find((item) => item.handle === line.citation);
     if (!point || !point.metricIds.some((id) => line.text.includes(`{${id}}`))) return false;
-    if (/\b(focus|distractions?)\b/i.test(line.text) && !packet.facts.some((f) =>
-      (f.label === "Focus score" || f.label === "Distractions") && line.text.includes(`{${f.id}}`))) return false;
+    const cites = (label: string) => packet.facts.some((f) => f.label === label && line.text.includes(`{${f.id}}`));
+    if (/\bfocus\b/i.test(line.text) && !cites("Focus score")) return false;
+    if (/\bdistractions?\b/i.test(line.text) && !cites("Distractions")) return false;
     if (/\b(prior|preceding|previous|more than|less than|rose|fell|change[ds]?|increase[ds]?|decrease[ds]?|declined|grew|compared|up from|down from)\b/i.test(line.text) &&
         !packet.facts.some((f) => f.direction && line.text.includes(`{${f.id}}`))) return false;
     return groundedText(line.text, [], new Set(point.metricIds));

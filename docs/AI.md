@@ -56,8 +56,8 @@ Follow a citation to the day, week or category behind a sentence.
 See [the desktop report](images/narrative-review.webp) and [a year on a phone](images/narrative-review-mobile.webp).
 
 Reviews use the current basis and filters. Daysplice compares the previous period of equal calendar length when both periods have confirmed coverage.
-Missing coverage stays visible. Focus uses the default report settings for periods up to 336 hours with confirmed evidence.
-Longer ranges use weekly totals. Titles, notes, URLs and entry or block labels stay out of narrative packets.
+Missing coverage stays visible, including gaps in website evidence. Focus requires confirmed evidence and a range within both 336 elapsed hours and the configured upstream limit.
+Reviews use daily totals for up to 14 calendar days, even across a fall-back clock change. Longer ranges use weekly totals. Titles, notes, URLs and entry or block labels stay out of narrative packets.
 
 The UI reads saved results at `POST /api/v1/ai/narrative` and sends approved requests to `POST /api/v1/ai/narrative/generate`.
 Regeneration replaces the saved review for that device, range and basis. Clearing history and Timeline Undo keep saved reviews.

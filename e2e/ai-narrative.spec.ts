@@ -28,9 +28,13 @@ for (const [route, width] of [["reports/week/2026-03-09", 1440], ["month/2026-03
       const file = await download;
       expect(await readFile(await file.path(), "utf8")).toBe(copied);
       await assertZeroOverflowAtWidths(page, [width]);
-      const target = panel.locator("li button").last();
+      await panel.locator("summary").first().click();
+      await panel.locator("summary").first().click();
+      await expect(panel.getByRole("button", { name: "Regenerate" })).toBeVisible();
+      const target = route.startsWith("month/") ? panel.locator("li").filter({ hasText: "leading category" }).getByRole("button") : panel.locator("li button").last();
       await target.click();
-      await expect(page).toHaveURL(/\/demo\/(day|week)\/\d{4}-\d\d-\d\d/);
+      if (route.startsWith("month/")) await expect(page).toHaveURL(/\/demo\/month\/2026-03\?.*category=/);
+      else await expect(page).toHaveURL(/\/demo\/(day|week)\/\d{4}-\d\d-\d\d/);
       expect(api).toEqual([]);
     } finally { await server.stop(); }
   });

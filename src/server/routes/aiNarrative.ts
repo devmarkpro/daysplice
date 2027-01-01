@@ -20,6 +20,7 @@ export async function rebuildNarrative(scope: NarrativeScope, expectedRevision: 
     const result = await readRollupForQuery(query, reply, options);
     return "byDay" in result ? result : null;
   }, async (rollup) => {
+    if (rollup.range.durationMs > options.maxRangeMs) return null;
     const { deviceId, basis, period: { projectId, categoryId } } = scope;
     const result = await readReportSummaryForQuery({ deviceId, kind: "half-open-range", start: rollup.range.start, end: rollup.range.end },
       { basis, filter: { projectId, categoryId } }, reply, options);

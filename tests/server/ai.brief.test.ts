@@ -17,7 +17,7 @@ afterEach(() => harness.cleanup());
 const scope = { deviceId: "test-studio", date: "2026-03-09" };
 const key = { deviceId: scope.deviceId, rangeStart: "2026-03-09T00:00:00.000Z", rangeEnd: "2026-03-10T00:00:00.000Z" };
 
-async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative", sqlite = false) {
+async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narrative", sqlite = false, bounded = false) {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();
   const { deviceId } = scope;
@@ -31,7 +31,8 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
   const executablePath = createFakeAiCliExecutable(dataDir, "fake-claude", { provider: "claude", scenario, pidFilePath });
   const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url, logger: true,
     reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: "claude",
-      providers: { claude: { executablePath } } } }, {});
+      providers: { claude: { executablePath } } },
+    ...(bounded ? { activityWatch: { maxRangeMs: 21600000, chunkDurationMs: 21600000 } } : {}) }, {});
   const aiService = createAiService(config, { env: { PATH: "" }, killGraceMs: 100 });
   const app = harness.trackApp(await createApp(config, { aiService, logStream: log.stream, timelineRepository: repo }));
   const origin = scenario === "hang" ? await app.listen({ host: "127.0.0.1", port: 0 }) : "http://127.0.0.1:43110";
@@ -50,6 +51,16 @@ async function setup(scenario: "brief-repair" | "brief-invalid" | "hang" | "narr
   }
   return { dataDir, repo, post, request, log, headers, pidFilePath, executablePath };
 }
+
+it("keeps aggregate review available when the optional focus read exceeds the upstream limit", async () => {
+  const { repo, post } = await setup("narrative", false, true);
+  const period = { startDate: scope.date, endDate: "2026-03-15", categoryId: null, projectId: null };
+  try {
+    const preview = await post(AI_PACKETS_PREVIEW_ENDPOINT_PATH, { deviceId: scope.deviceId, basis: "edited", period, feature: "range-review", expectedRevision: 1 });
+    expect(preview.statusCode, preview.body.slice(0, 120)).toBe(200);
+    expect(parseAiPacketPreviewResponseV1(preview.json()).packet.facts[0]?.durationMs).toBe(1800000);
+  } finally { repo.close(); }
+});
 
 it.each([false, true])("requires the approved period and checks saved reviews after edits (sqlite=%s)", async (sqlite) => {
   const { repo, post, log, executablePath } = await setup("narrative", sqlite);

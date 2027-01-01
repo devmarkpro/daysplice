@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { NarrativeArtifact, NarrativeResponse, NarrativeScope } from "../../contracts/aiNarrative.ts";
 import type { AiPacketPreviewResponseV1 } from "../../contracts/aiPolicy.ts";
 import { missingCoverageNote, narrativeLines, narrativeMarkdown } from "../../domain/aiNarrative.ts";
@@ -9,7 +9,7 @@ import form from "./AiData.module.css";
 import css from "./BriefPanel.module.css";
 
 type Destination = NarrativeArtifact["citations"][number];
-interface Props { scope: NarrativeScope; api: AiDataApi; onOpen: (target: Destination) => void; demo: boolean }
+interface Props { scope: NarrativeScope; evidence: object; api: AiDataApi; onOpen: (target: Destination) => void; demo: boolean }
 
 function ReviewText({ artifact, stale, onOpen }: Pick<Props, "onOpen"> & { artifact: NarrativeArtifact; stale: boolean }) {
   const [status, setStatus] = useState("");
@@ -42,15 +42,23 @@ function ReviewText({ artifact, stale, onOpen }: Pick<Props, "onOpen"> & { artif
   </>;
 }
 
-export function NarrativePanel({ scope, api, onOpen, demo }: Props) {
+export function NarrativePanel({ scope, evidence, api, onOpen, demo }: Props) {
+  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<NarrativeResponse>();
   const [preview, setPreview] = useState<AiPacketPreviewResponseV1>();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  const recheck = useEffectEvent(() => { void run("read"); });
+  useEffect(() => {
+    if (open) recheck();
+    return () => active.current?.abort();
+  }, [open, evidence]);
   async function run(action: "read" | "preview" | "generate") {
-    if (pending) return;
+    if (action === "read") {
+      setPreview(undefined);
+      setResult((previous) => previous ? { ...previous, stale: true } : previous);
+    } else if (pending) return;
     setError("");
     const request = new AbortController();
     active.current = request;
@@ -79,9 +87,7 @@ export function NarrativePanel({ scope, api, onOpen, demo }: Props) {
       }
     }
   }
-  return <details id="narrative" className={css.panel} onToggle={(event) => {
-    if (event.currentTarget.open && !result) void run("read");
-  }}>
+  return <details id="narrative" className={css.panel} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className={css.reviewToggle}>Narrative review</summary>
     <div className={form.panel}>
       <p>{scope.period.startDate} to {scope.period.endDate} · {scope.basis} · {demo ? "Demo provider" : "Your CLI may use a hosted model."}</p>
