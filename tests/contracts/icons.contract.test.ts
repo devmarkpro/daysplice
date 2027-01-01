@@ -78,6 +78,7 @@ describe("icon cache v1 JSON contract fixture (#116)", () => {
       [{ reason: "dns-hijack", count: 1 }],
       [{ reason: "network", count: 0 }],
       [{ reason: "network", count: 6 }],
+      [{ reason: "network", count: 1 }],
       [{ reason: "network", count: 1, domain: "example.org" }],
     ]) {
       expect(() => parseIconCacheStatusResponseV1(withLookups(bad))).toThrow();

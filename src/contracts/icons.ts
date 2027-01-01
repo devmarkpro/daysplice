@@ -57,12 +57,13 @@ export const iconCacheStatusResponseV1Schema = z.strictObject({
       message: "Failed lookups must list each reason once, in priority order.",
     });
   }
+  // An empty list means the service predates reasons; a breakdown it does send must be complete.
   const total = status.failedLookups.reduce((sum, entry) => sum + entry.count, 0);
-  if (total > status.negativeEntryCount) {
+  if (status.failedLookups.length > 0 && total !== status.negativeEntryCount) {
     ctx.addIssue({
       code: "custom",
       path: ["failedLookups"],
-      message: "Failed lookup counts cannot exceed the negative entry count.",
+      message: "Failed lookup counts must add up to the negative entry count.",
     });
   }
 });

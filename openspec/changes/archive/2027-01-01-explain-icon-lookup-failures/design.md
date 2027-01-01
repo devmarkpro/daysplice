@@ -72,7 +72,8 @@ The field defaults to an empty list when it is missing, so a client can still re
 ### Settings wording
 
 The cache card adds one line with the total and the reasons, for example "34 failed lookups: 30 untrusted certificate, 4 not found".
-An untrusted certificate shows a persistent note that names the likely cause and the fix: install the network's root certificate in the system store, restart Daysplice, then choose **Refresh icon cache**.
+An untrusted certificate shows a persistent note that names the most likely cause on a managed network and its fix: install the network's root certificate in the system store, restart Daysplice, then choose **Refresh icon cache**.
+The same reason covers expired and mismatched certificates, so the note frames the root as a condition ("If your organization inspects HTTPS traffic"), and the CLI docs mention the other causes.
 Connection and timeout failures show a shorter note that Daysplice retries within an hour.
 A site without an icon is normal, so `not-found` gets no note.
 

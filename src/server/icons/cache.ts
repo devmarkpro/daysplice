@@ -169,13 +169,16 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
     if (!entry.negative) {
       return positiveTtlMs;
     }
-    if (entry.failureReason === undefined) {
-      return 0;
-    }
-    return isTransientIconLookupFailure(entry.failureReason) ? transientNegativeTtlMs : negativeTtlMs;
+    return entry.failureReason !== undefined && isTransientIconLookupFailure(entry.failureReason)
+      ? transientNegativeTtlMs
+      : negativeTtlMs;
   }
 
   function isEntryLive(entry: IconCacheIndexEntry, nowMs: number): boolean {
+    // Misses written before reasons existed are retried once, even if the clock moved backwards since.
+    if (entry.negative && entry.failureReason === undefined) {
+      return false;
+    }
     return nowMs - entry.fetchedAtMs < entryTtlMs(entry);
   }
 

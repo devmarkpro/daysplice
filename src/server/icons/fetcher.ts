@@ -524,6 +524,9 @@ export function createOnlineIconFetcher(
         return { status: "failed", reason: resolved.reason };
       }
 
+      // Loading the certificate stores on the first lookup is synchronous, so it counts against the deadline.
+      const secureContext = resolved.url.protocol === "https:" ? getTrustedSecureContext() : undefined;
+
       // Re-check live privacy settings after DNS lookup and right before opening socket
       const beforeConnect = checkLookupMayContinue(deadlineMs, shouldContinue);
       if (beforeConnect !== null) {
@@ -535,7 +538,7 @@ export function createOnlineIconFetcher(
         targets: resolved.targets,
         maxBytes,
         remainingMs: deadlineMs - Date.now(),
-        secureContext: resolved.url.protocol === "https:" ? getTrustedSecureContext() : undefined,
+        secureContext,
       });
       if (result.kind === "failed") {
         return { status: "failed", reason: result.reason };

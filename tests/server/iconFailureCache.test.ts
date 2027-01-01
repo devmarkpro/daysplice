@@ -169,3 +169,24 @@ describe("failed icon lookup counts (#135)", () => {
     ]);
   });
 });
+
+describe("older misses after a clock change (#135)", () => {
+  it("retries a miss without a reason even when it looks newer than the current time", async () => {
+    const { fetcher, requestedDomains } = createCountingFetcher(() => failed("not-found"));
+    const { dataDir, service } = createServiceWithClock(fetcher);
+    await service.resolveSiteIcon("legacy.org");
+
+    const indexPath = path.join(dataDir, "icon-cache", "index.json");
+    const index = JSON.parse(fs.readFileSync(indexPath, "utf8")) as { entries: Record<string, unknown>[] };
+    for (const entry of index.entries) {
+      delete entry["failureReason"];
+      entry["fetchedAtMs"] = Date.parse("2030-01-01T00:00:00.000Z");
+    }
+    fs.writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`);
+    expect(service.getStatus()).toMatchObject({ negativeEntryCount: 0, failedLookups: [] });
+
+    requestedDomains.length = 0;
+    await service.resolveSiteIcon("legacy.org");
+    expect(requestedDomains).toEqual(["legacy.org"]);
+  });
+});
