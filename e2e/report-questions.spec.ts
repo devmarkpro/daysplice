@@ -17,6 +17,10 @@ test("choose a report question, reload its filters and compare all sections", as
     await expect(page.locator("#focus")).toBeVisible();
     await expect(page.locator("#insights")).toHaveCount(0);
     await expect(total).toHaveText(duration);
+    await page.getByRole("button", { name: "Selected day", exact: true }).click();
+    await expect(page).toHaveURL(/reports\/day\/2026-03-09#focus$/);
+    await page.getByRole("button", { name: "Selected week", exact: true }).click();
+    await expect(page).toHaveURL(/reports\/week\/2026-03-09#focus$/);
     await page.getByLabel("Filter by project").selectOption("proj-atlas");
     await expect(page).toHaveURL(/project=proj-atlas#focus$/);
     await page.reload();
@@ -52,14 +56,23 @@ test("phone reports and horizons put the chart before secondary metrics", async 
       const y = await chart.evaluate((el) => el.getBoundingClientRect().top);
       expect(y, path).toBeLessThan(780);
       if (path.startsWith("custom")) {
-        const options = page.getByRole("button", { name: "Presets, granularity and export" });
+        const options = page.getByRole("button", { name: "Presets, granularity, export and Reports" });
         await expect(page.getByRole("button", { name: "Export CSV" })).toBeHidden();
         await options.click();
         await expect(page.getByRole("button", { name: "Export CSV" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Open in Reports" })).toBeVisible();
         await options.click();
       }
       expect(await page.getByTestId(`${prefix}-filtered-active-total`).evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(y);
-      expect(await page.getByTestId(`${prefix}-unassigned-total`).evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(y);
+      for (const metric of ["unassigned", "unattributed", "idle", "unknown"]) {
+        const value = page.getByTestId(`${prefix}-${metric}-total`);
+        await expect(value).toBeVisible();
+        expect(await value.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(y);
+        expect(await value.evaluate((el, target) => {
+          const primary = document.querySelector(target);
+          return Boolean(primary && (primary.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+        }, selector)).toBe(true);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   } finally {

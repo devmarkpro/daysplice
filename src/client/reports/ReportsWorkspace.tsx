@@ -1,3 +1,4 @@
+import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
   OrganizationColorV1,
@@ -243,6 +244,7 @@ export function ReportsWorkspace({
   const [chosenDimension, setDimension] = useState<ReportDimension | undefined>(
     initialSnapshot?.dimension,
   );
+  const phone = usePhoneLayout();
   const { section, showing, choose } = useReportSection(initialSnapshot?.section);
   const [displayMode, setDisplayMode] = useState<ReportDisplayMode>(initialSnapshot?.displayMode ?? "chart-and-table");
   const [otherExpanded, setOtherExpanded] = useState(initialSnapshot?.otherExpanded ?? false);
@@ -805,48 +807,7 @@ export function ReportsWorkspace({
               </p>
             </div>
 
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>
-                Unassigned active (missing project or category)
-              </span>
-              <strong className={styles.summaryValue} data-testid="report-unassigned-total">
-                {formatDurationMs(report.totals.unassignedAnyMs)}
-              </strong>
-              <p className={styles.metaText}>
-                Category unassigned {formatDurationMs(report.totals.unassignedCategoryMs)} · Project
-                unassigned {formatDurationMs(report.totals.unassignedProjectMs)}
-              </p>
-            </div>
-
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>Unattributed active</span>
-              <strong className={styles.summaryValue} data-testid="report-unattributed-total">
-                {formatDurationMs(report.totals.unattributedMs)}
-              </strong>
-              <p className={styles.metaText}>Manual entries or spans with no app or website</p>
-            </div>
-
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>Idle</span>
-              <strong className={styles.summaryValue} data-testid="report-idle-total">
-                {formatDurationMs(report.totals.idleMs)}
-              </strong>
-              <p className={styles.metaText}>
-                {report.basis === "edited" && report.totals.hiddenMs > 0
-                  ? `Confirmed idle · Hidden ${formatDurationMs(report.totals.hiddenMs)}`
-                  : "Confirmed idle coverage"}
-              </p>
-            </div>
-
-            <div className={`${styles.summaryCard} ${styles.summaryCardUnknown}`}>
-              <span className={styles.fieldLabel}>Unknown coverage</span>
-              <strong className={styles.summaryValue} data-testid="report-unknown-total">
-                {formatDurationMs(report.totals.unknownMs)}
-              </strong>
-              <p className={styles.metaText}>
-                Missing or unconfirmed watcher data — never merged into active time
-              </p>
-            </div>
+            {!phone && <ReportCoverage report={report} />}
           </section>
 
           <ReportNavigation section={section} onChange={choose} />
@@ -1145,10 +1106,64 @@ export function ReportsWorkspace({
               )}
             </section>
           )}
+          {phone && (
+            <section className={styles.summaryGrid} aria-label="Report coverage details">
+              <ReportCoverage report={report} />
+            </section>
+          )}
         </>
       )}
     </div>
     </ReportPages.Provider>
+  );
+}
+
+function ReportCoverage({ report }: { readonly report: ReportSummaryResponseV1 }) {
+  return (
+    <>
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>
+          Unassigned active (missing project or category)
+        </span>
+        <strong className={styles.summaryValue} data-testid="report-unassigned-total">
+          {formatDurationMs(report.totals.unassignedAnyMs)}
+        </strong>
+        <p className={styles.metaText}>
+          Category unassigned {formatDurationMs(report.totals.unassignedCategoryMs)} · Project
+          unassigned {formatDurationMs(report.totals.unassignedProjectMs)}
+        </p>
+      </div>
+
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>Unattributed active</span>
+        <strong className={styles.summaryValue} data-testid="report-unattributed-total">
+          {formatDurationMs(report.totals.unattributedMs)}
+        </strong>
+        <p className={styles.metaText}>Manual entries or spans with no app or website</p>
+      </div>
+
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>Idle</span>
+        <strong className={styles.summaryValue} data-testid="report-idle-total">
+          {formatDurationMs(report.totals.idleMs)}
+        </strong>
+        <p className={styles.metaText}>
+          {report.basis === "edited" && report.totals.hiddenMs > 0
+            ? `Confirmed idle · Hidden ${formatDurationMs(report.totals.hiddenMs)}`
+            : "Confirmed idle coverage"}
+        </p>
+      </div>
+
+      <div className={`${styles.summaryCard} ${styles.summaryCardUnknown}`}>
+        <span className={styles.fieldLabel}>Unknown coverage</span>
+        <strong className={styles.summaryValue} data-testid="report-unknown-total">
+          {formatDurationMs(report.totals.unknownMs)}
+        </strong>
+        <p className={styles.metaText}>
+          Missing or unconfirmed watcher data is never counted as active time.
+        </p>
+      </div>
+    </>
   );
 }
 

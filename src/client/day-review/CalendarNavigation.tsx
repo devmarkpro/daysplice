@@ -1,23 +1,14 @@
+import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DayReviewIcon } from "./Icons.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import type { TimelineRangeView } from "./useDayReview.ts";
 import styles from "./DayReview.module.css";
 
-const phoneQuery = "(max-width: 760px)";
 export function usePhoneNavigation() {
-  const [phone, setPhone] = useState(() => window.matchMedia?.(phoneQuery).matches ?? false);
+  const phone = usePhoneLayout();
   const [moreOpen, setMoreOpen] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia?.(phoneQuery);
-    if (!media) return;
-    function resize(event: MediaQueryListEvent) {
-      setPhone(event.matches);
-      setMoreOpen(false);
-    }
-    media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
-  }, []);
+  if (!phone && moreOpen) setMoreOpen(false);
   return { phone, moreOpen, setMoreOpen };
 }
 

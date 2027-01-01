@@ -17,7 +17,7 @@ Open `/demo/reports` to explore sample activity without connecting to ActivityWa
 Reports starts with one question at a time.
 Choose a section such as **Focus** or **Tools**, or use **All sections** to compare charts on the same page.
 A link such as `/demo/reports/week/2026-03-09#focus` opens that section directly.
-On a phone, open **Presets, granularity and export** in Custom for shortcuts and CSV downloads.
+On phones, expand the presets and export control in Custom for shortcuts, CSV downloads and eligible Reports ranges.
 
 Use **Day ribbons** to see the order of intervals, **Focus rhythm** to compare the same time across days, or **Compare periods** to see which projects or categories gained or lost recorded time.
 The demo has one week of data, so the comparison offers a three-day example within that week.

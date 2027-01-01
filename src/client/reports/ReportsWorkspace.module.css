@@ -929,8 +929,6 @@
   .summaryCardPrimary .summaryValue { font-size: var(--ds-text-section-size); line-height: var(--ds-text-section-line); }
   .jumpLinks { gap: var(--ds-space-half); padding: var(--ds-space-1); }
   .jumpLinks :is(a, button) { padding-inline: var(--ds-space-2); }
-  .summaryGrid { display: contents; }
-  .summaryGrid > .summaryCard:not(.summaryCardPrimary) { order: 1; }
   .summaryCardPrimary { padding: var(--ds-space-3); }
 }
 @media (max-width: 960px) {

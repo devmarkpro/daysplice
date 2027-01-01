@@ -1,3 +1,4 @@
+import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ROLLUP_MAX_SAFE_YEAR,
@@ -598,6 +599,7 @@ export function HorizonSummaryStrip({
   readonly rollup: RollupSummaryResponseV1;
   readonly extraActiveMeta?: string | null;
 }) {
+  const phone = usePhoneLayout();
   return (
     <section className={styles.summaryGrid} aria-label="Horizon rollup totals">
       <div className={`${styles.summaryCard} ${styles.summaryCardPrimary}`}>
@@ -624,6 +626,14 @@ export function HorizonSummaryStrip({
         </span>
       </div>
 
+      {!phone && <HorizonCoverageMetrics rollup={rollup} />}
+    </section>
+  );
+}
+
+export function HorizonCoverageMetrics({ rollup }: { readonly rollup: RollupSummaryResponseV1 }) {
+  return (
+    <>
       <div className={styles.summaryCard}>
         <span className={styles.summaryLabel}>Unassigned active</span>
         <strong className={styles.summaryValue} data-testid="rollup-unassigned-total">
@@ -663,7 +673,7 @@ export function HorizonSummaryStrip({
             : ""}
         </span>
       </div>
-    </section>
+    </>
   );
 }
 

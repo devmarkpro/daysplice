@@ -171,6 +171,11 @@ test("reports foundation end-to-end: shared filters, Observed vs Edited parity, 
       await expect(page.getByTestId("report-drilldown-panel")).toContainText("Planning call");
       await expect(page).toHaveURL(/#breakdown$/);
 
+      await page.getByRole("button", { name: "Day", exact: true }).click();
+      await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await expect(page.locator("#insights")).toBeVisible();
+      await expect(page.getByTestId("report-drilldown-panel")).toHaveCount(0);
+
       // 6) Max range enforcement (>14 days rejected clearly)
       await page.getByRole("button", { name: "Custom range" }).click();
       await page.getByLabel("Report from").fill("2026-03-01");

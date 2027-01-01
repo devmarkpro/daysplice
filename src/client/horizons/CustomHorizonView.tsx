@@ -341,7 +341,7 @@ export function CustomRangeControlsPanel({
 
       <button type="button" className={`${baseStyles.compactButton} ${styles.optionsToggle}`}
         aria-expanded={optionsOpen} onClick={() => setOptionsOpen(!optionsOpen)}>
-        Presets, granularity and export
+        {showReportsButton ? "Presets, granularity, export and Reports" : "Presets, granularity and export"}
       </button>
       <div className={styles.presetRow}>
         <div className={styles.presetGroup} role="group" aria-label="Custom range presets">
@@ -425,7 +425,7 @@ export function CustomRangeControlsPanel({
       </div>
 
       {model !== null && !model.canOpenInReports && model.dayCount <= CUSTOM_REPORTS_MAX_DAYS && (
-        <p className={baseStyles.metaText} data-testid="custom-reports-limit-note">
+        <p className={`${baseStyles.metaText} ${styles.reportsLimit}`} data-testid="custom-reports-limit-note">
           {model.reportsUnavailableReason}
         </p>
       )}

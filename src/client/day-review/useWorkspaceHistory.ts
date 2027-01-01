@@ -29,7 +29,7 @@ export function useWorkspaceHistory(
   resolvedDate: string | null,
   restore: (route: WorkspaceRoute) => void,
 ) {
-  const current = useRef<{ visit: string; index: number } | null>(null);
+  const current = useRef<{ visit: string; index: number; reports: boolean } | null>(null);
   const restoring = useRef(false);
   const onRestore = useEffectEvent(restore);
   const url = workspaceUrl(route);
@@ -39,7 +39,8 @@ export function useWorkspaceHistory(
     const previous = current.current;
     const push = previous !== null && !restoring.current && previous.visit !== visit;
     const index = (previous?.index ?? window.history.state?.dayspliceIndex ?? 0) + Number(push);
-    const hash = !push && route.rangeView === "reports" ? window.location.hash : "";
+    const reports = route.rangeView === "reports";
+    const hash = reports && (!push || previous?.reports) ? window.location.hash : "";
     const state = { dayspliceIndex: index, anchor: resolvedDate };
     try {
       if (push) window.history.pushState(state, "", url + hash);
@@ -47,7 +48,7 @@ export function useWorkspaceHistory(
     } catch {
       // Embedded clients may provide read-only history. Keep navigation usable in memory.
     }
-    current.current = { visit, index };
+    current.current = { visit, index, reports };
     restoring.current = false;
   }, [url, visit, resolvedDate, route.rangeView]);
 
