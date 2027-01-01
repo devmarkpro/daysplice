@@ -46,7 +46,7 @@ export interface FocusAnalysisSectionProps {
 }
 
 type TransitionFilterKind = "all" | FocusTransitionKind;
-type NumericThresholdKey = "briefSwitchMaxMinutes" | "idleBreakMinMinutes" | "focusRunMinMinutes";
+type NumericThresholdKey = "passThroughMaxSeconds" | "briefSwitchMaxMinutes" | "idleBreakMinMinutes" | "focusRunMinMinutes";
 type BandLabelKey = keyof FocusBandLabels;
 
 const THRESHOLD_FIELDS: readonly {
@@ -55,6 +55,7 @@ const THRESHOLD_FIELDS: readonly {
   readonly min: number;
   readonly max: number;
 }[] = [
+  { key: "passThroughMaxSeconds", label: "Window flicker (< sec, 0 = off)", min: 0, max: 10 },
   { key: "briefSwitchMaxMinutes", label: "Brief switch / distraction (< min)", min: 1, max: 15 },
   { key: "idleBreakMinMinutes", label: "Idle break reset (≥ min)", min: 1, max: 60 },
   { key: "focusRunMinMinutes", label: "Deep focus run (≥ min)", min: 5, max: 120 },
@@ -278,7 +279,11 @@ export function FocusAnalysisSection({
             When were you focused?
           </h2>
           <p className={styles.metaText} data-testid="focus-settings-summary">
-            Bin size: {String(binMinutes)} minutes · {report.reportingTimeZone} · Brief switch &lt;
+            Bin size: {String(binMinutes)} minutes · {report.reportingTimeZone} ·{" "}
+            {focus.settings.passThroughMaxSeconds > 0
+              ? `Flicker <${String(focus.settings.passThroughMaxSeconds)}s · `
+              : "Flicker counted · "}
+            Brief switch &lt;
             {String(focus.settings.briefSwitchMaxMinutes)}m · Idle break ≥
             {String(focus.settings.idleBreakMinMinutes)}m · Deep focus ≥
             {String(focus.settings.focusRunMinMinutes)}m

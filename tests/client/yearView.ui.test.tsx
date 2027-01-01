@@ -189,7 +189,7 @@ describe("Yearly view 4-quarter overview, 12-month stacked trend, calendar-week 
     });
 
     // Reject invalid 4-digit years, jump cleanly to 366-day leap year 2024, then drill into Q1 2024
-    const yearInput = screen.getByLabelText("Jump to year");
+    const yearInput = await screen.findByLabelText("Jump to year");
     for (const bad of ["0001", "2e3", "9999"]) {
       fireEvent.change(yearInput, { target: { value: bad } });
       fireEvent.click(screen.getByRole("button", { name: "Go" }));
@@ -200,9 +200,10 @@ describe("Yearly view 4-quarter overview, 12-month stacked trend, calendar-week 
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("2024");
     });
-    expect(screen.getByTestId("year-leap-chip")).toHaveTextContent("366-day leap year");
+    // The heading follows the route at once; the chip and day cells wait for the 2024 rollup.
+    expect(await screen.findByTestId("year-leap-chip")).toHaveTextContent("366-day leap year");
     expect(
-      screen.getByRole("button", { name: /^Thursday, February 29, 2024:/ }),
+      await screen.findByRole("button", { name: /^Thursday, February 29, 2024:/ }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Open quarter 2024-Q1" }));
@@ -210,7 +211,7 @@ describe("Yearly view 4-quarter overview, 12-month stacked trend, calendar-week 
       expect(window.location.pathname).toBe("/demo/quarter/2024-Q1");
     });
     expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
-    expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
+    expect(await screen.findByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
   });
 
   it("keeps Observed and Edited annual totals strictly separated when manual edits exist", async () => {

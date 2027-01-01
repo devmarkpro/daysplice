@@ -4,7 +4,10 @@ import { parseIsoInstantMs } from "./isoInstant.ts";
 // The adapter parses to millisecond instants and rounds the end separately.
 // Limit tolerance to one unit of that precision, never a polling interval.
 export const WATCHER_SEAM_MS = 1;
-const BROWSER_FALLBACK_MAX_MS = 1000;
+// Captures shorter than this are window flicker: Day groups them and Focus keeps them inside a run.
+export const SUB_SECOND_FLICKER_MS = 1000;
+// A bare browser capture of up to and including the flicker limit is a fallback, not a task.
+const BROWSER_FALLBACK_MAX_MS = SUB_SECOND_FLICKER_MS;
 
 interface ContinuityInput {
   intervals: readonly ReportSourceInterval[];

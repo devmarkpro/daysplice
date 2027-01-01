@@ -2,6 +2,7 @@ import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
 import {
   formatDurationMs,
+  hasMissingCoverage,
   type CategoryHeatmapModel,
   type HeatmapCell,
 } from "../../domain/index.ts";
@@ -95,7 +96,7 @@ export default function EChartsCategoryHeatmap({
         let fillColor = theme.bgInk;
         let markerColor = theme.textPrimary;
         let borderColor = theme.dividerQuiet;
-        const hasUnknown = cell.unknownMs > 0;
+        const hasUnknown = hasMissingCoverage(cell);
 
         if (cell.status === "active" && cell.dominantCategory !== null) {
           const tokenName = colorVarForCategoryColor(
