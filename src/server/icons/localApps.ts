@@ -43,9 +43,8 @@ const MACOS_BUNDLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   teams: ["microsoft-teams"],
   iterm2: ["iterm"],
   "zoom-us": ["zoom-us", "zoom"],
-  // System helpers whose bundle names drop the space that their display names have.
+  // Control Center's bundle name drops the space that its display name has.
   "control-center": ["controlcenter"],
-  "notification-center": ["notificationcenter"],
 };
 
 export function findMacOsAppBundle(appKey: string, searchDirs: readonly string[]): string | null {
