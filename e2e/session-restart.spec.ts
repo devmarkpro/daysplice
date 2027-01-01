@@ -25,6 +25,8 @@ test("a tab that outlives a service restart says so, stops polling and recovers 
   let server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, dataDir });
   try {
     const port = Number(new URL(server.baseUrl).port);
+    // Controlled time lets the test run whole polling periods without waiting for them.
+    await page.clock.install();
     const sessionChecked = page.waitForResponse(
       (response) => response.url().endsWith("/api/v1/session") && response.status() === 200,
     );
@@ -33,6 +35,10 @@ test("a tab that outlives a service restart says so, stops polling and recovers 
     await sessionChecked;
     const notice = page.getByTestId("session-restart-notice");
     await expect(notice).toHaveCount(0);
+    // Control: while the session works, the approvals badge polls every 15 seconds.
+    const polled = page.waitForRequest((request) => request.url().endsWith("/api/v1/edits/proposals"));
+    await page.clock.runFor(15_000);
+    await polled;
 
     await server.stop();
     server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url, dataDir, port });
@@ -53,7 +59,12 @@ test("a tab that outlives a service restart says so, stops polling and recovers 
     for (let index = 0; index < 3; index += 1) {
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     }
-    await page.waitForTimeout(500);
+    // A full minute covers the 15-second approvals poll and the 60-second Autopilot status poll.
+    await page.clock.runFor(61_000);
+    // Requests leave in order, so once this later one is seen, any poll from that minute would be too.
+    const marker = page.waitForRequest((request) => request.url().endsWith("/api/v1/health"));
+    await page.evaluate(() => void fetch("/api/v1/health"));
+    await marker;
     expect(repeated).toEqual([]);
 
     // A save inside a dialog covers the notice, so the dialog explains the failure itself.

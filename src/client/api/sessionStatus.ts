@@ -6,6 +6,9 @@ export interface SessionStatus {
 
 export const SESSION_LOST_MESSAGE = "Daysplice restarted. Reload this tab to continue.";
 
+/** A confirmation check that takes longer than this can't hold a failed save open. */
+export const SESSION_CHECK_TIMEOUT_MS = 5_000;
+
 /**
  * Tracks whether this tab still has a UI session.
  * The service keeps sessions in memory and only issues a new cookie on a top-level page load,
@@ -32,7 +35,7 @@ export function createSessionTracker(checkSession: () => Promise<number>) {
           if (status === 401) markLost();
           return lost;
         },
-        // A failed check means the service is unreachable, which is a different problem.
+        // A failed or timed-out check means the service is unreachable, which is a different problem.
         () => lost,
       )
       .finally(() => {
@@ -55,6 +58,13 @@ export function createSessionTracker(checkSession: () => Promise<number>) {
     status,
     recordSuccess(isSessionCheck: boolean): void {
       if (isSessionCheck) hadSession = true;
+    },
+    /** A desktop or headless host can establish a new session with its bootstrap secret. */
+    recordEstablished(): void {
+      hadSession = true;
+      if (!lost) return;
+      lost = false;
+      for (const listener of [...listeners]) listener();
     },
     /** Resolves true when a failed response shows that this tab's session is gone. */
     async explainFailure(isSessionCheck: boolean, responseStatus: number): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DayReviewIcon } from "./Icons.tsx";
 import styles from "./DayReview.module.css";
 
@@ -14,6 +14,18 @@ export function SessionRestartNotice({
   readonly reload?: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const reloadRef = useRef<HTMLButtonElement>(null);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
+  // The safe choice takes focus, as in the discard dialogs, and focus returns to Reload on cancel.
+  useEffect(() => {
+    if (confirming) {
+      answered.current = true;
+      keepEditingRef.current?.focus();
+    } else if (answered.current) {
+      reloadRef.current?.focus();
+    }
+  }, [confirming]);
   return (
     <div className={styles.sessionNotice} role="alert" data-testid="session-restart-notice">
       <span className={styles.sessionNoticeIcon}>
@@ -33,13 +45,19 @@ export function SessionRestartNotice({
             <button type="button" className={styles.primaryButton} onClick={reload}>
               Reload anyway
             </button>
-            <button type="button" className={styles.secondaryButton} onClick={() => setConfirming(false)}>
+            <button
+              type="button"
+              ref={keepEditingRef}
+              className={styles.secondaryButton}
+              onClick={() => setConfirming(false)}
+            >
               Keep editing
             </button>
           </>
         ) : (
           <button
             type="button"
+            ref={reloadRef}
             className={styles.primaryButton}
             onClick={() => (hasUnsavedChanges() ? setConfirming(true) : reload())}
           >

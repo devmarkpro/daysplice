@@ -22,9 +22,12 @@ describe("session restart notice (#148)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Reloading discards your unsaved changes.");
+    // The safe choice takes focus, and focus returns to Reload when the person keeps editing.
+    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.queryByText(/Reloading discards/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload" })).toHaveFocus();
     expect(reload).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));

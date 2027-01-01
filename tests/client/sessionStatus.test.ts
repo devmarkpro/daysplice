@@ -114,6 +114,44 @@ describe("DayspliceClient after a service restart (#148)", () => {
     expect(seen).toHaveLength(3);
   });
 
+  it("bounds the confirmation check so a stalled service can't hold a save open", async () => {
+    const { seen, transport, restart } = restartingTransport();
+    const client = createDayspliceClient(transport);
+    await client.getSession();
+    restart();
+    await client.getSettings().catch(() => undefined);
+    expect(seen[2]?.path).toBe(SESSION_ENDPOINT_PATH);
+    expect(seen[2]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("lets a host establish a new session with its bootstrap secret after a restart", async () => {
+    const seen: TransportRequest[] = [];
+    let restarted = false;
+    const transport: ClientTransport = {
+      async request(request) {
+        seen.push(request);
+        if (request.method === "POST") {
+          restarted = false;
+          return { status: 200, body: SESSION };
+        }
+        return restarted ? { status: 401, body: UNAUTHORIZED } : { status: 200, body: SESSION };
+      },
+    };
+    const client = createDayspliceClient(transport);
+    const listener = vi.fn();
+    client.sessionStatus?.subscribe(listener);
+    await client.getSession();
+    restarted = true;
+    await expect(client.getSession()).rejects.toThrow(SESSION_LOST_MESSAGE);
+    expect(client.sessionStatus?.isLost()).toBe(true);
+
+    await client.establishSession("synthetic-bootstrap-secret");
+    expect(client.sessionStatus?.isLost()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+    await expect(client.getSession()).resolves.toMatchObject({ authenticated: true });
+    expect(seen.map((request) => request.method)).toEqual(["GET", "GET", "POST", "GET"]);
+  });
+
   it("keeps the server's answer for a stale CSRF token while the session still works", async () => {
     const seen: string[] = [];
     const transport: ClientTransport = {

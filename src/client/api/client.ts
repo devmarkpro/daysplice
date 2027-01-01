@@ -166,7 +166,12 @@ import {
   type UpdateProjectRequestV1,
   type UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
-import { createSessionTracker, SESSION_LOST_MESSAGE, type SessionStatus } from "./sessionStatus.ts";
+import {
+  createSessionTracker,
+  SESSION_CHECK_TIMEOUT_MS,
+  SESSION_LOST_MESSAGE,
+  type SessionStatus,
+} from "./sessionStatus.ts";
 import type { ClientTransport, TransportMethod } from "./transport.ts";
 
 export class DayspliceApiError extends Error {
@@ -477,7 +482,14 @@ function validateInput<T>(schema: z.ZodType<T>, input: T, errorMessage: string):
 
 export function createDayspliceClient(transport: ClientTransport): DayspliceClient {
   const sessionTracker = createSessionTracker(
-    async () => (await transport.request({ method: "GET", path: SESSION_ENDPOINT_PATH })).status,
+    async () =>
+      (
+        await transport.request({
+          method: "GET",
+          path: SESSION_ENDPOINT_PATH,
+          signal: AbortSignal.timeout(SESSION_CHECK_TIMEOUT_MS),
+        })
+      ).status,
   );
 
   async function requestAndParse<T>(params: {
@@ -490,7 +502,8 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     readonly failurePrefix: string;
     readonly unexpectedMessage: string;
   }): Promise<T> {
-    const isSessionCheck = params.path === SESSION_ENDPOINT_PATH;
+    const isSessionCheck = params.path === SESSION_ENDPOINT_PATH && params.method === "GET";
+    const isSessionEstablishment = params.path === SESSION_ENDPOINT_PATH && params.method === "POST";
     // Retry paths refresh the session after a 401; once it is gone, asking again only repeats the 401.
     if (isSessionCheck && sessionTracker.status.isLost()) {
       throw new DayspliceApiError(SESSION_LOST_MESSAGE, 401, "unauthorized");
@@ -514,7 +527,8 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         `${params.failurePrefix} with status ${String(response.status)}.`,
       );
     }
-    sessionTracker.recordSuccess(isSessionCheck);
+    if (isSessionEstablishment) sessionTracker.recordEstablished();
+    else sessionTracker.recordSuccess(isSessionCheck);
 
     try {
       return params.parse(response.body);
