@@ -134,6 +134,85 @@
 .chapter[data-active="false"] .main strong {
   font-size: var(--ds-text-meta-size);
 }
+/* A break between sessions doubles as their divider, so the session after it drops its own line. */
+.gap {
+  scroll-margin-top: 88px;
+}
+.gap + .chapter {
+  border-top-color: transparent;
+}
+.gap:first-child {
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+.gap[data-landed="true"] {
+  outline: var(--ds-selection);
+  outline-offset: -2px;
+}
+.gapSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  width: 100%;
+  min-height: 24px;
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  text-align: left;
+  cursor: pointer;
+}
+.gapSummary:hover,
+.gapSummary[aria-expanded="true"] {
+  background: var(--ds-soft-accent);
+}
+.gapSummary[aria-expanded="true"] {
+  box-shadow: inset var(--ds-indicator-size) 0 var(--ds-accent-apricot);
+}
+.gapSummary:focus-visible {
+  outline-offset: -3px;
+}
+.gapSummary small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  font-weight: 400;
+}
+.gapIcon {
+  display: grid;
+  place-items: center;
+  width: var(--ds-control-height);
+  flex: none;
+}
+.gapLabel {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.gapLabel > span {
+  white-space: nowrap;
+}
+/* The same dashed gap language as the Intervals gap cards, with the Unknown hatch for missing coverage. */
+.gapRule {
+  flex: 1;
+  min-width: var(--ds-space-4);
+  border-top: 1px dashed var(--ds-edge-strong);
+}
+.gap[data-kind="unknown"] .gapRule {
+  height: var(--ds-space-2);
+  border: 1px dashed var(--ds-edge-strong);
+  border-radius: var(--ds-radius-swatch);
+  background: repeating-linear-gradient(
+    120deg,
+    var(--ds-surface-slate) 0 2px,
+    var(--ds-bg-ink) 2px 8px
+  );
+}
+.gap[data-long="true"] .gapSummary {
+  padding-block: var(--ds-space-3);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-body-size);
+}
 .chapter[data-muted="true"],
 .member[data-muted="true"],
 .cell[data-muted="true"] {
@@ -327,9 +406,13 @@
     display: none;
   }
   .summary,
+  .gapSummary,
   .heading {
     gap: var(--ds-space-2);
     padding-inline: var(--ds-space-1);
+  }
+  .gapIcon {
+    width: auto;
   }
   .time {
     width: 8ch;
@@ -465,7 +548,7 @@
   .pageActions label { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .details button, .pageActions input { min-height: var(--ds-touch-target); }
+  .details button, .pageActions input, .gapSummary { min-height: var(--ds-touch-target); }
 }
 .repairBanner {
   display: flex;
