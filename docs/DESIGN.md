@@ -464,6 +464,49 @@ In the Range → Category → Tool Sankey flow (#21), `ReportSankeySection` adds
 - **Legible path highlighting & dense-label readability**: Active-path ribbons render at `0.88` opacity in their category's `--ds-color-*` token while off-path ribbons dim gently to `0.25` and off-path nodes stay readable at `0.7` with `--ds-text-secondary` text (`Other` uses `--ds-edge-strong` with a dashed `--ds-text-primary` border); column 0/1 labels sit on translucent `--ds-bg-ink` badges bounded to column spacing so labels stay `>= 7:1` legible and non-overlapping even at `390px`; canvas height scales dynamically from `--ds-report-sankey-height` with `labelLayout.hideOverlap` for dense expanded flows.
 - **Keyboard controls, semantic flow table & return restoration**: Keyboard path-highlight pills (`All flows`, categories, and tools), eager 2D-canvas fallback auto-revealing `sankey-accessible-table`, inline traced-path `<ReportIntervalsTable />` (zero private titles/URLs/notes), and `Open in Day view` + `← Back to report` restoring `sankeySelectedId` and `sankeyOtherExpanded`.
 
+### Activity graph
+
+[**Graph**](images/report-graph.webp) ([phone](images/report-graph-phone.webp)) answers "How do your tools connect?" for the same range, device, basis and filters as the rest of Reports.
+Apps and sites are circles that grow with active time, so a node's area follows its duration.
+The minimum size only applies after that scale, so it keeps short tools visible without inflating the others.
+A line means at least one direct switch between two tools, and it gets thicker with more switches.
+Idle, unknown, hidden or manual time between two captures breaks the link, using the same continuity rules as day ribbons and Focus.
+A one-millisecond watcher seam keeps it, and a sub-second browser capture beside its own site drops out of the sequence.
+A browser with nothing but those captures keeps its time in the tables but stays out of the graph and never counts as a tool used on its own.
+The graph counts a switch that lands exactly on midnight once for the whole range, while day ribbons leave it out of both days.
+
+- **Shapes and color.**
+  Projects are squares and categories are diamonds, linked to their tools by dashed lines that grow with assigned time.
+  They use their own, smaller size scale, so turning a layer on never resizes the tools.
+  **Color tools by** reuses the category, project and tool colors from the rest of the app, and a tool takes the color with most of its time.
+  The tooltip and inspector list the full mix, so a tool split across categories is never described by color alone.
+  **Group** colors tools that switch mostly with each other, using a fixed order of the category palette.
+- **Selection.**
+  Select a tool, a line, a group or a table row to open the inspector and highlight its neighbors.
+  The category and project rows in a tool's inspector select those nodes, so they are reachable without the canvas.
+  The inspector shows the three largest of each and a **Show all** button for the rest.
+  A project or category on a hidden layer asks you to turn the layer on before it offers a local graph.
+  The local graph keeps the tools one, two or three steps away, and **Show whole graph** returns to the full view.
+  Supporting intervals sit below the graph with **Edit** and **Open in Day view**, and **Back to report** restores the selection, local graph and limits.
+- **Insights.**
+  Each statement cites numbers from the tools and switches tables and selects what it describes.
+  A quick visit is a run shorter than the Focus brief switch threshold between two runs of the same tool.
+  Never call a switch a distraction, because a switch alone doesn't say why it happened.
+- **Limits.**
+  The graph starts with the 50 tools with most time and never draws more than 400.
+  **Minimum switches per line** and **Only linked tools** thin a dense week, and a status line says how many tools, how much time and how many lines the limits hide.
+  The tables, inspector and insights keep describing the whole range, and the selected tool, project or category stays in the graph.
+- **Camera.**
+  Drag to pan, use the zoom buttons or keyboard, and pinch or hold Ctrl or ⌘ with the scroll wheel to zoom.
+  A plain scroll keeps moving the page so a long report never traps the pointer.
+  The layout is deterministic, keeps its proportions and turns a fresh layout so it fills the frame.
+  Changing a limit starts surviving nodes from their previous positions.
+  Moving between a phone and a wider window lays the graph out again for the new shape, matching what that width opens with.
+
+ECharts draws the graph and `d3-force` lays it out, both in a lazily loaded chunk.
+ESLint allows `d3-` imports only in `src/client/reports/graph/activityGraphLayout.ts`.
+Run `npm run test:e2e -- reports-graph` after building to check the keyboard path, scrolling, a stable layout and both themes at 1440, 1024 and 390 px.
+
 In filtered report CSV export (#22), `ReportsWorkspace` pairs an **`Export CSV`** secondary action beside `Chart + table | Table only` backed by pure `src/domain/reportCsv.ts` (`serializeReportCsv`, `escapeCsvTextCell`):
 
 - **Rectangular RFC 4180 UTF-8 export**: Emits UTF-8 BOM + CRLF lines with 21 columns carrying selected `basis`, `reporting_time_zone`, `range_start`, `range_end`, `coverage_state` (flagging truncation, `incompleteRanges`, or `webIncompleteRanges`), `device_id`, `filter_project`, `filter_category`, and only the filtered interval rows (or one explicit `empty` metadata row with `0` duration when empty) so `SUM(duration_ms)` reconciles exactly with `filteredActiveMs` (verified before download; `duration_minutes` is a 2-decimal display convenience).

@@ -561,3 +561,39 @@ export {
 } from "./longRangeRollup.ts";
 export { inspectTime, lookupClock, zoomAround, type InspectionInterval, type InspectionWindow } from "./timeInspection.ts";
 export { attentionQueue, type AttentionItem } from "./attentionQueue.ts";
+export {
+  buildActivityGraph,
+  categoryNodeId,
+  projectNodeId,
+  switchLinkId,
+  toolNodeId,
+  type ActivityGraphAssignmentLink,
+  type ActivityGraphGroup,
+  type ActivityGraphModel,
+  type ActivityGraphNode,
+  type ActivityGraphOrganizationNode,
+  type ActivityGraphQuickVisit,
+  type ActivityGraphShare,
+  type ActivityGraphSwitchLink,
+  type ActivityGraphToolNode,
+  type ActivityGraphTotals,
+  type ActivityGraphTransition,
+  type BuildActivityGraphInput,
+} from "./activityGraph.ts";
+export {
+  ACTIVITY_GRAPH_DEFAULT_MAX_TOOLS,
+  ACTIVITY_GRAPH_MAX_VISIBLE_TOOLS,
+  selectActivityGraphView,
+  type ActivityGraphFocusDepth,
+  type ActivityGraphHiddenSummary,
+  type ActivityGraphView,
+  type ActivityGraphViewOptions,
+} from "./activityGraphView.ts";
+export {
+  deriveActivityGraphInsights,
+  type ActivityGraphHubInsight,
+  type ActivityGraphInsights,
+  type ActivityGraphNeighborCategoryInsight,
+  type ActivityGraphUnlinkedInsight,
+} from "./activityGraphInsights.ts";
+export { detectGraphCommunities, type WeightedGraphEdge } from "./graphCommunities.ts";

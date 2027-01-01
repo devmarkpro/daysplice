@@ -11,7 +11,7 @@ test("choose a report question, reload its filters and compare all sections", as
     const sections = page.getByRole("navigation", { name: "Report sections" });
     const focus = sections.getByRole("link", { name: "Focus", exact: true });
     await expect(page.locator("#insights")).toBeVisible();
-    await expect(page.locator("#focus, #distribution, #patterns, #flow, #treemap, #breakdown")).toHaveCount(0);
+    await expect(page.locator("#focus, #distribution, #patterns, #flow, #treemap, #graph, #breakdown")).toHaveCount(0);
     const total = page.getByTestId("report-filtered-active-total");
     const duration = await total.innerText();
     await focus.press("Enter");
@@ -30,7 +30,7 @@ test("choose a report question, reload its filters and compare all sections", as
     await page.getByRole("button", { name: "Show focus tables" }).press("Enter");
     await expect(page.getByTestId("focus-daily-table")).toBeVisible();
     await sections.getByRole("button", { name: "All sections" }).click();
-    for (const section of ["insights", "narrative", "distribution", "patterns", "focus", "treemap", "flow", "breakdown"]) {
+    for (const section of ["insights", "narrative", "distribution", "patterns", "focus", "treemap", "flow", "graph", "breakdown"]) {
       await expect(page.locator(`#${section}`)).toBeVisible();
     }
     expect(api).toEqual([]);

@@ -141,6 +141,12 @@
   --ds-sankey-node-gap: 10px;
   --ds-sankey-label-max-width: 184px;
   --ds-sankey-label-max-width-narrow: 104px;
+  --ds-report-graph-height: clamp(420px, 68vh, 760px);
+  --ds-report-graph-height-phone: clamp(300px, 54vh, 460px);
+  --ds-graph-inspector-width: 340px;
+  --ds-graph-node-min: 10px;
+  --ds-graph-node-max: 48px;
+  --ds-graph-legend-line: 18px;
   --ds-focus-scale-max-width: 440px;
   --ds-chart-symbol-size: 8px;
   --ds-chart-symbol-size-lg: 9px;
