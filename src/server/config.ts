@@ -40,6 +40,8 @@ import {
 import { isSeaRuntime, readSeaEmbeddedVersion } from "./embeddedClient.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const CONTAINER_BIND_HOSTS = new Set(["0.0.0.0", "::"]);
+const CONTAINER_GATEWAY_HOSTS = new Set(["host.docker.internal", "host.containers.internal"]);
 
 const DEFAULT_AW_BUCKETS_PATH = "/api/0/buckets/";
 const DEFAULT_AW_EVENTS_PATH_TEMPLATE = "/api/0/buckets/{bucketId}/events";
@@ -129,6 +131,7 @@ export interface RollupConfig {
 export interface ServerConfig {
   readonly host: string;
   readonly port: number;
+  readonly containerMode: boolean;
   readonly dataDir: string;
   readonly configPath: string;
   readonly clientDistDir: string;
@@ -139,6 +142,7 @@ export interface ServerConfig {
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens: readonly NormalizedMcpTokenRecord[];
   readonly mcpProposalTtlMs: number;
+  readonly mcpAllowWriteProposals: boolean;
   readonly icons: IconSettingsV1;
   readonly iconOverrides: PartialIconSettingsV1;
   readonly ai: AiServerConfig;
@@ -162,6 +166,7 @@ export type PublicServerConfig = Omit<
 export interface ServerConfigOverrides {
   readonly host?: string;
   readonly port?: number;
+  readonly containerMode?: boolean;
   readonly dataDir?: string;
   readonly clientDistDir?: string;
   readonly serveClient?: boolean;
@@ -171,6 +176,7 @@ export interface ServerConfigOverrides {
   readonly uiBootstrapSecret?: string;
   readonly mcpTokens?: readonly McpTokenConfigOrNormalized[];
   readonly mcpProposalTtlMs?: number;
+  readonly mcpAllowWriteProposals?: boolean;
   readonly icons?: PartialIconSettingsV1;
   readonly ai?: LocalAiConfigFileData;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
@@ -181,16 +187,8 @@ export interface ServerConfigOverrides {
   readonly now?: () => Date;
 }
 
-function findPackageRoot(): string {
-  if (isSeaRuntime()) {
-    return process.cwd();
-  }
-  let current: string;
-  try {
-    current = path.dirname(fileURLToPath(import.meta.url));
-  } catch {
-    return process.cwd();
-  }
+function searchPackageRootFrom(startDir: string): string | null {
+  let current = startDir;
   for (let depth = 0; depth < 6; depth += 1) {
     if (fs.existsSync(path.join(current, "package.json"))) {
       return current;
@@ -200,6 +198,34 @@ function findPackageRoot(): string {
       break;
     }
     current = parent;
+  }
+  return null;
+}
+
+function findPackageRoot(): string {
+  if (isSeaRuntime()) {
+    return process.cwd();
+  }
+  try {
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    const found = searchPackageRootFrom(moduleDir);
+    if (found !== null) {
+      return found;
+    }
+  } catch {
+    // Bundled CJS (e.g. Docker image) has no import.meta.url; fall through to argv[1]
+  }
+  const entryScript = process.argv[1];
+  if (typeof entryScript === "string" && entryScript.length > 0) {
+    try {
+      const entryDir = path.dirname(fs.realpathSync(entryScript));
+      const found = searchPackageRootFrom(entryDir);
+      if (found !== null) {
+        return found;
+      }
+    } catch {
+      // Ignore unresolvable argv[1]
+    }
   }
   return process.cwd();
 }
@@ -260,14 +286,47 @@ export function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOSTS.has(normalizeHost(host));
 }
 
-export function assertLoopbackHost(host: string): string {
+export function isContainerBindHost(host: string): boolean {
+  return CONTAINER_BIND_HOSTS.has(normalizeHost(host));
+}
+
+export function isContainerGatewayHost(host: string): boolean {
+  return CONTAINER_GATEWAY_HOSTS.has(normalizeHost(host));
+}
+
+export function resolveLoopbackProbeHost(host: string): string {
   const normalized = normalizeHost(host);
-  if (!LOOPBACK_HOSTS.has(normalized)) {
-    throw new Error(
-      `Daysplice only binds to loopback hosts (127.0.0.1, localhost, ::1). Received: "${host}".`,
-    );
+  if (normalized === "0.0.0.0") {
+    return "127.0.0.1";
+  }
+  if (normalized === "::") {
+    return "::1";
   }
   return normalized;
+}
+
+export function isContainerModeEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return parseBoolean(env["DAYSPLICE_CONTAINER_MODE"], false);
+}
+
+export function assertLoopbackHost(
+  host: string,
+  options?: { readonly allowContainerBind?: boolean },
+): string {
+  const normalized = normalizeHost(host);
+  if (LOOPBACK_HOSTS.has(normalized)) {
+    return normalized;
+  }
+  if (options?.allowContainerBind === true && CONTAINER_BIND_HOSTS.has(normalized)) {
+    return normalized;
+  }
+  throw new Error(
+    options?.allowContainerBind === true
+      ? `Daysplice in container mode only binds to loopback or container wildcard hosts (127.0.0.1, localhost, ::1, 0.0.0.0, ::). Received: "${host}".`
+      : `Daysplice only binds to loopback hosts (127.0.0.1, localhost, ::1). Received: "${host}".`,
+  );
 }
 
 export function assertValidPort(port: number): number {
@@ -326,7 +385,11 @@ function hasControlCharacters(value: string): boolean {
   return false;
 }
 
-export function assertLoopbackActivityWatchUrl(rawUrl: string): string {
+export function assertLoopbackActivityWatchUrl(
+  rawUrl: string,
+  options?: { readonly allowContainerGateway?: boolean },
+): string {
+  const allowContainerGateway = options?.allowContainerGateway === true;
   const trimmed = rawUrl.trim();
   if (trimmed.length === 0 || hasControlCharacters(trimmed)) {
     throw new Error("Invalid ActivityWatch URL: expected a loopback http:// or https:// URL.");
@@ -351,9 +414,14 @@ export function assertLoopbackActivityWatchUrl(rawUrl: string): string {
     );
   }
 
-  if (!isLoopbackHost(parsed.hostname)) {
+  const allowedHost =
+    isLoopbackHost(parsed.hostname) ||
+    (allowContainerGateway && isContainerGatewayHost(parsed.hostname));
+  if (!allowedHost) {
     throw new Error(
-      `ActivityWatch URL must target a loopback host (127.0.0.1, localhost, ::1). Received hostname: "${parsed.hostname}".`,
+      allowContainerGateway
+        ? `ActivityWatch URL must target a loopback or container host-gateway host (127.0.0.1, localhost, ::1, host.docker.internal, host.containers.internal). Received hostname: "${parsed.hostname}".`
+        : `ActivityWatch URL must target a loopback host (127.0.0.1, localhost, ::1). Received hostname: "${parsed.hostname}".`,
     );
   }
 
@@ -1037,12 +1105,29 @@ export function toPublicServerConfig(config: ServerConfig): PublicServerConfig {
   };
 }
 
+function parseStrictBooleanEnv(raw: string | undefined, envName: string, fallback: boolean): boolean {
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true") {
+    return true;
+  }
+  if (normalized === "false") {
+    return false;
+  }
+  throw new Error(`Invalid ${envName}: expected "true" or "false".`);
+}
+
 export function resolveServerConfig(
   overrides: ServerConfigOverrides = {},
   env: Readonly<Record<string, string | undefined>> = process.env,
   cwd: string = process.cwd(),
 ): ServerConfig {
-  const host = assertLoopbackHost(overrides.host ?? env["DAYSPLICE_HOST"] ?? "127.0.0.1");
+  const containerMode = overrides.containerMode ?? isContainerModeEnabled(env);
+  const host = assertLoopbackHost(overrides.host ?? env["DAYSPLICE_HOST"] ?? "127.0.0.1", {
+    allowContainerBind: containerMode,
+  });
   const port = assertValidPort(overrides.port ?? parsePort(env["DAYSPLICE_PORT"], 43110));
   const dataDir = path.resolve(cwd, overrides.dataDir ?? env["DAYSPLICE_DATA_DIR"] ?? "data");
 
@@ -1075,6 +1160,7 @@ export function resolveServerConfig(
       env["DAYSPLICE_AW_URL"] ??
       localConfig.activityWatchUrl ??
       "http://127.0.0.1:5600",
+    { allowContainerGateway: containerMode },
   );
   const activityWatchApiKey = normalizeOptionalSecret(
     overrides.activityWatchApiKey ??
@@ -1100,6 +1186,13 @@ export function resolveServerConfig(
     MCP_MIN_PROPOSAL_TTL_MS,
     MCP_MAX_PROPOSAL_TTL_MS,
   );
+  const mcpAllowWriteProposals =
+    overrides.mcpAllowWriteProposals ??
+    parseStrictBooleanEnv(
+      env["DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS"],
+      "DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS",
+      false,
+    );
   const iconOverrides = resolvePinnedIconOverrides(overrides.icons, env);
   const icons = applyIconSettingsPrecedence(iconOverrides, localConfig.icons);
   const ai = resolveAiServerConfig(localConfig.ai, overrides.ai);
@@ -1112,6 +1205,7 @@ export function resolveServerConfig(
   const resolved: ServerConfig = {
     host,
     port,
+    containerMode,
     dataDir,
     configPath,
     clientDistDir,
@@ -1122,6 +1216,7 @@ export function resolveServerConfig(
     ...(uiBootstrapSecret !== undefined ? { uiBootstrapSecret } : {}),
     mcpTokens,
     mcpProposalTtlMs,
+    mcpAllowWriteProposals,
     icons,
     iconOverrides,
     ai,

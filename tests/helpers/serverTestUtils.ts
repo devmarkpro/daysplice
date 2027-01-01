@@ -16,35 +16,75 @@ export interface RawHttpResponse {
   readonly body: string;
 }
 
-export function sendRawHttpRequest(options: {
+export interface RawHttpUrlResponse {
+  readonly status: number;
+  readonly headers: http.IncomingHttpHeaders;
+  readonly text: string;
+}
+
+function executeRawHttpRequest(
+  requestOptions: http.RequestOptions,
+  body?: string,
+): Promise<RawHttpUrlResponse> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(requestOptions, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: res.headers,
+          text: Buffer.concat(chunks).toString("utf8"),
+        });
+      });
+    });
+    req.on("error", reject);
+    if (body !== undefined) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+export function rawHttpUrlRequest(
+  urlString: string,
+  options: {
+    readonly method?: string;
+    readonly headers?: Record<string, string>;
+    readonly body?: string;
+  } = {},
+): Promise<RawHttpUrlResponse> {
+  const parsed = new URL(urlString);
+  return executeRawHttpRequest(
+    {
+      hostname: parsed.hostname,
+      port: parsed.port !== "" ? Number(parsed.port) : 80,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: options.method ?? "GET",
+      headers: options.headers ?? {},
+    },
+    options.body,
+  );
+}
+
+export async function sendRawHttpRequest(options: {
   readonly port: number;
   readonly path: string;
   readonly method?: string;
   readonly headers?: Record<string, string>;
 }): Promise<RawHttpResponse> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        host: "127.0.0.1",
-        port: options.port,
-        path: options.path,
-        method: options.method ?? "GET",
-        headers: options.headers,
-      },
-      (res) => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk: string) => {
-          body += chunk;
-        });
-        res.on("end", () => {
-          resolve({ statusCode: res.statusCode ?? 0, headers: res.headers, body });
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end();
+  const response = await executeRawHttpRequest({
+    host: "127.0.0.1",
+    port: options.port,
+    path: options.path,
+    method: options.method ?? "GET",
+    ...(options.headers !== undefined ? { headers: options.headers } : {}),
   });
+  return {
+    statusCode: response.status,
+    headers: response.headers,
+    body: response.text,
+  };
 }
 
 export function createLogCollector(): {

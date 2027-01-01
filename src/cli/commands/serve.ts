@@ -1,14 +1,18 @@
 import process from "node:process";
 import { assertValidReportingTimeZone } from "../../domain/index.ts";
+import { createDayspliceMcpHttpHandler } from "../../mcp/index.ts";
 import {
   assertLoopbackActivityWatchUrl,
   assertLoopbackHost,
+  isContainerModeEnabled,
+  resolveLoopbackProbeHost,
   resolveServerConfig,
   type ServerConfigOverrides,
 } from "../../server/config.ts";
 import { createDayspliceService } from "../../server/service.ts";
 import {
   CliUsageError,
+  formatHostForUrl,
   getBooleanOption,
   getIntOption,
   getStringOption,
@@ -20,6 +24,19 @@ import type { ParsedOptionValue } from "../parser.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
+function parseOptionalMcpTimeoutEnv(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const parsed = Number(raw.trim());
+  if (!Number.isInteger(parsed) || parsed < 500 || parsed > 60_000) {
+    throw new CliUsageError(
+      "Invalid DAYSPLICE_MCP_TIMEOUT_MS: expected an integer from 500 to 60000.",
+    );
+  }
+  return parsed;
+}
+
 export async function runServeCommand(
   options: Readonly<Record<string, ParsedOptionValue>>,
   io: CliIo,
@@ -28,24 +45,27 @@ export async function runServeCommand(
   const openFlag = getBooleanOption(options, "open");
   const demoFlag = getBooleanOption(options, "demo");
   const quiet = getBooleanOption(options, "quiet");
+  const allowMcpWriteProposals = getBooleanOption(options, "allow-mcp-write-proposals");
 
   if (demoFlag && noServeClient) {
     throw new CliUsageError('Option "--demo" cannot be combined with "--no-serve-client".');
   }
 
+  const containerMode = isContainerModeEnabled(io.env);
   const host = nonEmptyString(getStringOption(options, "host"));
   const port = getIntOption(options, "port");
   const awUrl = nonEmptyString(getStringOption(options, "aw-url"));
   const timezone = nonEmptyString(getStringOption(options, "timezone"));
   const proposalTtl = getIntOption(options, "proposal-ttl");
+  const mcpTimeoutMs = parseOptionalMcpTimeoutEnv(io.env["DAYSPLICE_MCP_TIMEOUT_MS"]);
 
   // Validate explicit CLI arguments before touching local data paths or config.json
   try {
     if (host !== undefined) {
-      assertLoopbackHost(host);
+      assertLoopbackHost(host, { allowContainerBind: containerMode });
     }
     if (awUrl !== undefined) {
-      assertLoopbackActivityWatchUrl(awUrl);
+      assertLoopbackActivityWatchUrl(awUrl, { allowContainerGateway: containerMode });
     }
     if (timezone !== undefined) {
       assertValidReportingTimeZone(timezone);
@@ -61,6 +81,7 @@ export async function runServeCommand(
 
   const overrides: ServerConfigOverrides = {
     dataDir,
+    containerMode,
     ...(explicitConfigPath !== undefined ? { localConfigPath: explicitConfigPath } : {}),
     ...(host !== undefined ? { host } : {}),
     ...(port !== undefined ? { port } : {}),
@@ -68,13 +89,20 @@ export async function runServeCommand(
     ...(timezone !== undefined ? { reportingTimeZone: timezone } : {}),
     ...(noServeClient ? { serveClient: false } : {}),
     ...(proposalTtl !== undefined ? { mcpProposalTtlMs: proposalTtl } : {}),
+    ...(allowMcpWriteProposals ? { mcpAllowWriteProposals: true } : {}),
     ...(quiet ? { logger: false } : {}),
   };
 
   const config = resolveServerConfig(overrides, io.env, io.cwd);
-  const service = createDayspliceService(config);
+  const mcpHttpHandler = createDayspliceMcpHttpHandler({
+    serverVersion: config.appVersion,
+    allowWriteProposals: config.mcpAllowWriteProposals,
+    ...(mcpTimeoutMs !== undefined ? { requestTimeoutMs: mcpTimeoutMs } : {}),
+  });
+  const service = createDayspliceService(config, { mcpHttpHandler });
   const address = await service.start();
-  const browserUrl = demoFlag ? `${address.baseUrl}/demo` : address.baseUrl;
+  const browserOrigin = `http://${formatHostForUrl(resolveLoopbackProbeHost(address.host))}:${String(address.port)}`;
+  const browserUrl = demoFlag ? `${browserOrigin}/demo` : browserOrigin;
 
   if (!quiet) {
     const demoNote = demoFlag ? ` (demo: ${browserUrl})` : "";

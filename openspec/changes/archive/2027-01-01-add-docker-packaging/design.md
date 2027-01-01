@@ -1,0 +1,42 @@
+# Design: Lightweight Docker packaging and dual-transport MCP
+
+## Architectural Decisions
+
+### 1. Minimal Alpine runtime without `npm`, `yarn`, `corepack`, or `node_modules`
+- `Dockerfile` uses a three-stage multi-arch build pinned by multi-arch OCI digests matching `.node-version` (`26.15.0`):
+  1. `builder` (`FROM --platform=$BUILDPLATFORM node:26.15.0-alpine@sha256:...`): runs natively on the build host (zero QEMU overhead for JS compilation), executes `npm ci --ignore-scripts`, builds `dist/client` via Vite, bundles `src/cli/main.ts` into a single minified `daysplice.cjs` via `scripts/build-bundle.mjs` (reusing the same strict asset allowlist as SEA packaging: rejecting symlinks, `.map` files, secrets, and personal `data/`/`exports/`), and writes a minimal runtime `package.json` (`name` + `version` only).
+  2. `node-runtime` (`FROM node:26.15.0-alpine@sha256:...`): supplies only the target-architecture `/usr/local/bin/node` binary (`linux/amd64` or `linux/arm64`).
+  3. `runtime` (`FROM alpine:3.25@sha256:...`): copies only `/usr/local/bin/node`, `/usr/lib/libstdc++.so.6`, `/usr/lib/libgcc_s.so.1`, and `/usr/lib/libatomic.so.1` from `node-runtime` plus `/app/daysplice.cjs`, `/app/package.json`, `/app/client/`, and a 2-line `/usr/local/bin/daysplice` exec shim — zero `apk add` network calls (reusing Alpine's bundled `/etc/ssl/certs/ca-certificates.crt` system CA roots alongside `NODE_EXTRA_CA_CERTS` support and Node 26's built-in ICU IANA timezone database for `-e TZ=...`). Runs as non-root user `daysplice` (`10001:10001`) with owner-only `/data` (`0700`) declared as `VOLUME ["/data"]`.
+- `ENTRYPOINT ["/usr/local/bin/node", "/app/daysplice.cjs"]` and `CMD ["serve"]` run Node directly as PID 1 for clean `SIGTERM`/`SIGINT` handling.
+- `HEALTHCHECK` probes `http://127.0.0.1:${DAYSPLICE_PORT:-43110}/api/v1/health` with `/usr/local/bin/node` (no `curl`/`wget` needed, stays healthy even before ActivityWatch starts or in `/demo` mode).
+
+### 2. Container-mode networking without weakening native loopback guarantees
+- Native defaults remain untouched: `assertLoopbackHost` and `assertLoopbackActivityWatchUrl` reject everything except `127.0.0.1`, `localhost`, and `::1` unless explicit container mode (`DAYSPLICE_CONTAINER_MODE=true`) is enabled.
+- When `DAYSPLICE_CONTAINER_MODE=true`:
+  - `assertLoopbackHost` also permits `0.0.0.0` and `::` (never arbitrary IPs/hostnames) so Docker bridge port publishing (`-p 127.0.0.1:43110:43110`) can reach Fastify inside the container namespace.
+  - `assertLoopbackActivityWatchUrl` also permits `host.docker.internal` and `host.containers.internal` (still enforcing `http:`/`https:`, no embedded credentials, no query/fragment, and no path traversal).
+  - Network isolation when binding a container wildcard address (`0.0.0.0` / `::`) relies on loopback-only host port publishing (`-p 127.0.0.1:43110:43110`) or explicit `DAYSPLICE_HOST=127.0.0.1` under `--network=host`. Fastify's `onRequest` `Host` validation and `enforceApiPolicy` `Origin` validation remain **strictly loopback-only** (`isLoopbackHost`: `127.0.0.1`, `localhost`, `::1`) to protect against DNS rebinding and cross-origin browser requests (header checks alone do not replace loopback-only port publishing because raw TCP clients can forge `Host`).
+- **ActivityWatch DNS-rebinding Host compatibility**: both `aw-server` (Python) and `aw-server-rust` validate the incoming `Host` header against `localhost` / `127.0.0.1` / `::1` when bound to loopback. Because the Fetch API forbids overriding `Host`, `src/server/activitywatch/adapter.ts` uses `node:http`/`node:https` exclusively for container host-gateway aliases (`host.docker.internal`, `host.containers.internal`) to connect over TCP to the gateway host while sending `Host: 127.0.0.1:<port>` (with TLS SNI `servername` preserved for `https:`), enforcing the exact same GET-only, no-redirect, timeout, `AbortSignal`, status mapping, and 10 MiB response-cap invariants. `eslint.config.mjs` permits `node:http`/`node:https` strictly in `src/server/activitywatch/adapter.ts` (matching `src/server/icons/fetcher.ts`).
+- Wildcard bind hosts (`0.0.0.0`, `::`) resolve to loopback (`127.0.0.1`, `::1`) via `resolveLoopbackProbeHost` for `daysplice status`, internal `/mcp` callbacks, and `--open`.
+- `findPackageRoot()` (in `src/server/config.ts`) and `readPackageVersion()` (in `src/mcp/config.ts`) check the directory of `process.argv[1]` before `process.cwd()` so bundled `daysplice.cjs` resolves `/app/package.json` from any working directory.
+
+### 3. Dual MCP transport preserving strict layer boundaries
+- **Stdio MCP**: unchanged `daysplice mcp serve`, callable natively or inside Docker via `docker exec -i daysplice daysplice mcp serve --token-file /data/<client>.token` (or with container `DAYSPLICE_MCP_TOKEN`).
+- **Streamable HTTP MCP (`POST /mcp`)**:
+  - `src/mcp/http.ts` builds a stateless Web Standard handler using `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js` (`WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator: undefined`, `enableJsonResponse: true`, `maxRequestBodySize: 262_144`). Using the Web Standard transport avoids pulling Express or Hono into the single-file bundle and eliminates in-memory session state.
+  - Every `POST /mcp` request creates a short-lived `McpServer` + `DayspliceMcpApiClient` calling loopback `/api/v1/mcp/*` with the caller's verified Bearer token, then closes cleanly in `finally`. Thus every scope check, default redaction rule, 256 KiB payload cap, expiry/revocation check, and UI-only approval rule is guaranteed identical to stdio MCP.
+  - `src/server/app.ts` accepts an optional pure Web Standard `mcpHttpHandler` via `CreateAppOptions`, keeping `@modelcontextprotocol/*` strictly in `src/mcp/` and Fastify/SQLite strictly in `src/server/`. `src/cli/commands/serve.ts` wires them together so CLI `daysplice serve`, SEA binaries, and Docker containers all expose `/mcp`.
+  - Security on `/mcp`: inherits global loopback `Host` and `Cache-Control: no-store`; enforces `Sec-Fetch-Site` (`same-origin`/`none`), loopback-only `Origin` (when present), rejects `dsp_auto_*` trigger tokens (`403`), rejects non-`POST` methods with `405` + `Allow: POST` (never falling through to SPA HTML or issuing UI session cookies), verifies Bearer MCP tokens via `mcpTokens.verifyRequest` before delegating (`401` with `WWW-Authenticate: Bearer` or `403` on forged scope headers), caps request bodies at `256 KiB`, defaults to read-only (`allowWriteProposals: false`), and enables write-proposal tools only when `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true` / `--allow-mcp-write-proposals` is set (still requiring matching token scopes and UI approval).
+
+### 4. Consistent tagging and extendable multi-registry publishing (`.github/workflows/publish-docker.yml`)
+- Standalone workflow `.github/workflows/publish-docker.yml` (plus `workflow_call` support) keeps Docker publishing decoupled from `.github/workflows/release-binaries.yml` and upcoming npm/Homebrew publishing workflows so a future release orchestrator can compose all publishers cleanly.
+- Tagging policy:
+  - `push` to `main` → `nightly`, `sha-<short>` (never moves `latest`).
+  - `push` of stable `vX.Y.Z` tag (verified against `package.json` `version`) → `X.Y.Z`, `X.Y`, `latest`.
+  - `push` of prerelease `vX.Y.Z-<pre>` tag (verified against `package.json` `version`) → `X.Y.Z-<pre>` (never moves `latest`).
+  - `pull_request` → builds single-arch image (`load: true`) and runs `npm run verify:docker` without pushing.
+- Dual registry publishing: single multi-arch build (`linux/amd64`, `linux/arm64`) pushes to `ghcr.io/devmarkpro/daysplice` automatically via `GITHUB_TOKEN` (`packages: write` only on publish job) and also pushes to `docker.io/devmarkpro/daysplice` whenever `secrets.DOCKERHUB_TOKEN` is configured (with `vars.DOCKERHUB_USERNAME` defaulting to `devmarkpro`), attaching SBOM and provenance attestations and using full 40-char SHA-pinned GitHub Actions.
+
+### 5. Tradeoffs and non-goals
+- Bring-your-own local AI CLIs (`claude`, `codex`, `agy`, `opencode`) are not bundled into the lightweight container image; Demo AI works out of the box at `/demo`, and users wanting live BYO AI CLIs in Docker must mount a Linux CLI binary + credentials or extend the image.
+- On Linux hosts, Docker bridge containers cannot reach a loopback-only host ActivityWatch unless the user runs `--network=host -e DAYSPLICE_AW_URL=http://127.0.0.1:5600` (documented clearly alongside the macOS/Windows one-liner).

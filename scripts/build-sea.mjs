@@ -1,16 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { builtinModules } from "node:module";
 import path from "node:path";
 import process from "node:process";
-import { build as viteBuild } from "vite";
 import {
   getContentTypeForAssetPath,
   SEA_CLIENT_ASSET_PREFIX,
   SEA_CLIENT_MANIFEST_ASSET_KEY,
   SEA_METADATA_ASSET_KEY,
 } from "../src/server/embeddedClient.ts";
+import {
+  bundleCliEntrypoint,
+  collectValidatedClientAssets,
+  readAppVersion,
+} from "./lib/packaging.mjs";
 
 const REPO_ROOT = process.cwd();
 const CLIENT_DIST_DIR = path.join(REPO_ROOT, "dist", "client");
@@ -21,169 +24,6 @@ const MANIFEST_PATH = path.join(SEA_OUT_DIR, "client-manifest.json");
 const SEA_CONFIG_PATH = path.join(SEA_OUT_DIR, "sea-config.json");
 const BINARY_NAME = process.platform === "win32" ? "daysplice.exe" : "daysplice";
 const OUTPUT_BINARY_PATH = path.join(SEA_OUT_DIR, BINARY_NAME);
-
-function compareCodePoints(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function readAppVersion() {
-  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
-  if (typeof pkg.version !== "string" || pkg.version.trim().length === 0) {
-    throw new Error("package.json is missing a valid version string.");
-  }
-  return pkg.version.trim();
-}
-
-function assertSafeClientRoot(rootDir) {
-  const rootStat = fs.lstatSync(rootDir);
-  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
-    throw new Error(`Client dist root "${rootDir}" must be a real non-symlink directory.`);
-  }
-  const realRepo = fs.realpathSync(REPO_ROOT);
-  const realRoot = fs.realpathSync(rootDir);
-  const rel = path.relative(realRepo, realRoot);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`Client dist root "${rootDir}" must resolve inside repository root.`);
-  }
-}
-
-const PROHIBITED_ASSET_SEGMENTS = new Set(["data", "exports", "backups", ".git", "node_modules"]);
-const PROHIBITED_ASSET_FILENAMES = new Set(["config.json", "package.json", "package-lock.json"]);
-const ALLOWED_WEB_ASSET_EXTENSIONS = new Set([
-  ".html",
-  ".js",
-  ".mjs",
-  ".css",
-  ".svg",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".ico",
-  ".woff2",
-  ".woff",
-]);
-
-function assertAllowedWebAssetEntry(relPosix, fileName) {
-  const lowerName = fileName.toLowerCase();
-  const segments = relPosix.split("/").map((s) => s.toLowerCase());
-  for (const seg of segments) {
-    if (PROHIBITED_ASSET_SEGMENTS.has(seg)) {
-      throw new Error(
-        `Refusing to embed prohibited directory/segment "${relPosix}" into SEA client manifest.`,
-      );
-    }
-  }
-  if (
-    PROHIBITED_ASSET_FILENAMES.has(lowerName) ||
-    lowerName.includes(".sqlite") ||
-    lowerName.endsWith(".db") ||
-    lowerName.endsWith(".token") ||
-    lowerName.endsWith(".key") ||
-    lowerName.endsWith(".pem") ||
-    lowerName.endsWith(".env") ||
-    lowerName.endsWith(".csv")
-  ) {
-    throw new Error(`Refusing to embed prohibited/secret file "${relPosix}" into SEA client manifest.`);
-  }
-  const ext = path.posix.extname(lowerName);
-  if (!ALLOWED_WEB_ASSET_EXTENSIONS.has(ext)) {
-    throw new Error(
-      `Refusing to embed unexpected file type "${relPosix}" (extension "${ext || "(none)"}") into SEA client manifest.`,
-    );
-  }
-  const isTopLevelAllowed =
-    relPosix === "index.html" || lowerName.startsWith("favicon.") || relPosix.startsWith("assets/");
-  if (!isTopLevelAllowed) {
-    throw new Error(
-      `Refusing to embed unexpected path "${relPosix}" outside index.html, favicon.*, or assets/ into SEA client manifest.`,
-    );
-  }
-}
-
-function collectClientAssets(rootDir) {
-  const indexPath = path.join(rootDir, "index.html");
-  if (!fs.existsSync(indexPath)) {
-    throw new Error(
-      `Built client assets not found at "${indexPath}". Run "npm run build:client" first.`,
-    );
-  }
-  assertSafeClientRoot(rootDir);
-
-  const collected = [];
-  const walk = (currentDir, relPosixDir) => {
-    const entries = fs
-      .readdirSync(currentDir, { withFileTypes: true })
-      .sort((a, b) => compareCodePoints(a.name, b.name));
-
-    for (const entry of entries) {
-      const fullPath = path.join(currentDir, entry.name);
-      const stat = fs.lstatSync(fullPath);
-      if (stat.isSymbolicLink()) {
-        throw new Error(`Refusing to embed symbolic link inside dist/client: "${fullPath}".`);
-      }
-      if (entry.name.startsWith(".") || entry.name.toLowerCase().endsWith(".map")) {
-        continue;
-      }
-
-      const relPosix = relPosixDir.length > 0 ? `${relPosixDir}/${entry.name}` : entry.name;
-      if (stat.isDirectory()) {
-        if (PROHIBITED_ASSET_SEGMENTS.has(entry.name.toLowerCase())) {
-          throw new Error(
-            `Refusing to embed prohibited directory "${relPosix}" into SEA client manifest.`,
-          );
-        }
-        walk(fullPath, relPosix);
-      } else if (stat.isFile()) {
-        assertAllowedWebAssetEntry(relPosix, entry.name);
-        collected.push({
-          webPath: `/${relPosix}`,
-          assetKey: `${SEA_CLIENT_ASSET_PREFIX}${relPosix}`,
-          diskPath: fullPath,
-          contentType: getContentTypeForAssetPath(`/${relPosix}`),
-          byteLength: stat.size,
-        });
-      } else {
-        throw new Error(`Refusing to embed non-regular file inside dist/client: "${fullPath}".`);
-      }
-    }
-  };
-
-  walk(rootDir, "");
-  collected.sort((a, b) => compareCodePoints(a.webPath, b.webPath));
-  return collected;
-}
-
-async function bundleCliEntrypoint() {
-  const builtins = new Set();
-  for (const mod of builtinModules) {
-    const bare = mod.startsWith("node:") ? mod.slice(5) : mod;
-    builtins.add(bare);
-    builtins.add(`node:${bare}`);
-  }
-
-  await viteBuild({
-    configFile: false,
-    logLevel: "warn",
-    resolve: { conditions: ["node"] },
-    ssr: { noExternal: true },
-    build: {
-      ssr: path.join(REPO_ROOT, "src", "cli", "main.ts"),
-      outDir: SEA_OUT_DIR,
-      emptyOutDir: true,
-      target: "node26",
-      minify: true,
-      rolldownOptions: {
-        external: (id) => builtins.has(id) || id.startsWith("node:"),
-        output: {
-          format: "cjs",
-          codeSplitting: false,
-          entryFileNames: "daysplice.cjs",
-        },
-      },
-    },
-  });
-}
 
 function sha256File(filePath) {
   const hash = createHash("sha256");
@@ -204,13 +44,17 @@ function sha256File(filePath) {
 }
 
 async function main() {
-  const version = readAppVersion();
+  const version = readAppVersion(REPO_ROOT);
 
   process.stdout.write(`Bundling Daysplice v${version} CLI/server/MCP entrypoint for Node SEA...\n`);
-  await bundleCliEntrypoint();
+  await bundleCliEntrypoint(REPO_ROOT, SEA_OUT_DIR);
 
   // Scan dist/client right before building the SEA manifest so sizes match exact embedded bytes
-  const assets = collectClientAssets(CLIENT_DIST_DIR);
+  const assets = collectValidatedClientAssets(
+    REPO_ROOT,
+    CLIENT_DIST_DIR,
+    "SEA client manifest",
+  );
 
   const metadata = { version };
   fs.writeFileSync(METADATA_PATH, `${JSON.stringify(metadata, null, 2)}\n`, "utf8");
@@ -221,12 +65,13 @@ async function main() {
     [SEA_CLIENT_MANIFEST_ASSET_KEY]: MANIFEST_PATH,
   };
   for (const asset of assets) {
+    const assetKey = `${SEA_CLIENT_ASSET_PREFIX}${asset.relPosix}`;
     manifestAssets[asset.webPath] = {
-      assetKey: asset.assetKey,
-      contentType: asset.contentType,
+      assetKey,
+      contentType: getContentTypeForAssetPath(asset.webPath),
       byteLength: asset.byteLength,
     };
-    seaAssets[asset.assetKey] = asset.diskPath;
+    seaAssets[assetKey] = asset.diskPath;
   }
 
   const manifest = {
@@ -254,7 +99,9 @@ async function main() {
   });
 
   if (process.platform === "darwin") {
-    process.stdout.write("Applying macOS ad-hoc code signature (/usr/bin/codesign --sign - --force)...\n");
+    process.stdout.write(
+      "Applying macOS ad-hoc code signature (/usr/bin/codesign --sign - --force)...\n",
+    );
     execFileSync("/usr/bin/codesign", ["--sign", "-", "--force", OUTPUT_BINARY_PATH], {
       stdio: "inherit",
     });

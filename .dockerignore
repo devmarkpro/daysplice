@@ -1,0 +1,44 @@
+# VCS, agent tooling, and IDE files
+.git
+.github
+.agents
+.claude
+.omp
+.playwright-mcp
+.DS_Store
+CLAUDE.local.md
+
+# Build outputs and caches
+node_modules
+dist
+coverage
+playwright-report
+test-results
+__pycache__
+*.py[cod]
+
+# Personal data, databases, logs, and secrets (never enter build context)
+data
+exports
+*.sqlite*
+*.db*
+*.log
+.env*
+*.token
+*.key
+*.pem
+
+# Tests, docs, and specs not needed to compile the production bundle
+docs
+e2e
+tests
+openspec
+*.md
+compose.yaml
+Dockerfile
+.coderabbit.yaml
+playwright.config.ts
+vitest.config.ts
+eslint.config.mjs
+skills-lock.json
+opencode.json

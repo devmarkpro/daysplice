@@ -1,6 +1,6 @@
 # Daysplice local MCP server (read-only & UI-approved edit proposals)
 
-Daysplice ships a standalone local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server over **stdio** so a local AI assistant can answer time-tracking questions using the exact same ActivityWatch evidence, Observed and Edited totals, projects, categories, assignment rules, and report breakdowns shown in the web UI, and—only when explicitly enabled by the user—preview and queue edit proposals for human approval in the Daysplice UI.
+Daysplice exposes a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server over **both stdio** (`daysplice mcp serve` / `docker exec -i daysplice daysplice mcp serve`) and **loopback-only stateless Streamable HTTP** (`POST http://127.0.0.1:43110/mcp` when running `daysplice serve`, SEA, or Docker) so local AI assistants can answer time-tracking questions using the exact same ActivityWatch evidence, Observed and Edited totals, projects, categories, assignment rules, and report breakdowns shown in the web UI, and, only when explicitly enabled by the user, preview and queue edit proposals for human approval in the Daysplice UI.
 
 ## Security and privacy model
 
@@ -105,6 +105,32 @@ Start the local Daysplice Fastify service using `daysplice serve` (which shares 
 ```
 
 Pass `--allow-write-proposals` only if you want UI-approved proposal tools enabled alongside matching server token scopes. The standalone `node dist/mcp/mcp/main.js` (`npm run mcp`) entrypoint remains supported with `DAYSPLICE_URL` and `DAYSPLICE_MCP_TOKEN_FILE`.
+
+### Alternative: Connect over loopback Streamable HTTP (`POST /mcp`)
+
+When running `daysplice serve` (including the standalone SEA binary and Docker image), Daysplice also serves the exact same tool registry as a stateless Streamable HTTP MCP endpoint at `http://127.0.0.1:43110/mcp`:
+
+- Authenticate with `Authorization: Bearer <scoped-mcp-token>` (same registered tokens, scopes, redaction, 256 KiB cap, and UI-only approval rules as stdio).
+- Enforces strictly loopback `Host`, `Sec-Fetch-Site`/same-origin `Origin`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `256 KiB` request body limit, rejects autopilot trigger tokens (`403`), and returns `405` (`Allow: POST`) for `GET`/`DELETE` without ever serving HTML or issuing a UI session cookie.
+- Defaults to read-only (13 read tools). Start `daysplice serve --allow-mcp-write-proposals` (or `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true`) to enable write-proposal tools alongside matching token scopes.
+
+Configure HTTP MCP clients via an owner-only (`chmod 600`) config file using environment-variable substitution rather than passing plaintext Bearer tokens on the command line (so secrets never appear in process lists or shell history):
+
+```json
+{
+  "mcpServers": {
+    "daysplice": {
+      "type": "http",
+      "url": "http://127.0.0.1:43110/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DAYSPLICE_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+See [docs/DOCKER.md](DOCKER.md#connect-mcp-clients-stdio-and-streamable-http) for Docker `docker exec -i` stdio and Streamable HTTP examples.
 
 ### MCP process environment variables
 

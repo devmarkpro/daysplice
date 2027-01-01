@@ -574,22 +574,10 @@ export default tseslint.config(
       ],
     },
   },
-  // Allow fetch strictly inside the single ActivityWatch adapter
+  // Allow fetch and node:http/node:https strictly inside the single ActivityWatch adapter
+  // (container host-gateway loopback Host rewrite) and the lookup-pinned bounded icon fetcher
   {
-    files: ["src/server/activitywatch/adapter.ts"],
-    rules: {
-      "no-restricted-globals": [
-        "error",
-        { name: "window", message: "DOM globals are forbidden in server modules." },
-        { name: "document", message: "DOM globals are forbidden in server modules." },
-        { name: "localStorage", message: "Browser storage is forbidden in server modules." },
-      ],
-      "no-restricted-syntax": "off",
-    },
-  },
-  // Allow lookup-pinned node:https/node:http strictly inside the bounded icon fetcher
-  {
-    files: ["src/server/icons/fetcher.ts"],
+    files: ["src/server/activitywatch/adapter.ts", "src/server/icons/fetcher.ts"],
     rules: {
       "no-restricted-globals": [
         "error",

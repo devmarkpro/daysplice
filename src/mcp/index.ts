@@ -12,6 +12,12 @@ export {
   type McpServerConfigOverrides,
 } from "./config.ts";
 export {
+  createDayspliceMcpHttpHandler,
+  type CreateDayspliceMcpHttpHandlerOptions,
+  type DayspliceMcpHttpHandler,
+  type DayspliceMcpHttpRequestContext,
+} from "./http.ts";
+export {
   createDayspliceMcpServer,
   type CreateDayspliceMcpServerOptions,
 } from "./server.ts";

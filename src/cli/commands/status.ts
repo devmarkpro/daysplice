@@ -2,6 +2,8 @@ import { CONTRACT_VERSION } from "../../contracts/index.ts";
 import { createActivityWatchAdapter } from "../../server/activitywatch/index.ts";
 import {
   assertLoopbackActivityWatchUrl,
+  isContainerModeEnabled,
+  resolveLoopbackProbeHost,
   resolveServerConfig,
   toPublicServerConfig,
   type ActivityWatchAdapterConfig,
@@ -30,6 +32,7 @@ export async function runStatusCommand(
   const timeoutMs = getIntOption(options, "timeout") ?? DEFAULT_STATUS_TIMEOUT_MS;
 
   // Validate explicit CLI URLs before reading any local config files
+  const containerMode = isContainerModeEnabled(io.env);
   const explicitUrl = nonEmptyString(getStringOption(options, "url"));
   const explicitAwUrl = nonEmptyString(getStringOption(options, "aw-url"));
   try {
@@ -37,7 +40,7 @@ export async function runStatusCommand(
       assertCliLoopbackUrl(explicitUrl, "Daysplice service URL");
     }
     if (explicitAwUrl !== undefined) {
-      assertLoopbackActivityWatchUrl(explicitAwUrl);
+      assertLoopbackActivityWatchUrl(explicitAwUrl, { allowContainerGateway: containerMode });
     }
   } catch (error: unknown) {
     throw new CliUsageError(error instanceof Error ? error.message : String(error));
@@ -65,7 +68,8 @@ export async function runStatusCommand(
     const pub = toPublicServerConfig(resolved);
     reportingTimeZone = pub.reportingTimeZone;
     mcpTokenCount = pub.mcpTokenCount;
-    defaultServiceUrl = `http://${formatHostForUrl(pub.host)}:${String(pub.port)}`;
+    const probeHost = resolveLoopbackProbeHost(pub.host);
+    defaultServiceUrl = `http://${formatHostForUrl(probeHost)}:${String(pub.port)}`;
     defaultAwUrl = pub.activityWatchUrl;
     awApiKey = resolved.activityWatchApiKey;
     awAdapterConfig = resolved.activityWatch;
@@ -82,6 +86,7 @@ export async function runStatusCommand(
     );
     awUrl = assertLoopbackActivityWatchUrl(
       explicitAwUrl ?? nonEmptyString(io.env["DAYSPLICE_AW_URL"]) ?? defaultAwUrl,
+      { allowContainerGateway: containerMode },
     );
   } catch (error: unknown) {
     throw new CliUsageError(error instanceof Error ? error.message : String(error));
@@ -109,6 +114,7 @@ export async function runStatusCommand(
         const adapter = createActivityWatchAdapter({
           activityWatchUrl: awUrl,
           ...(awApiKey !== undefined ? { activityWatchApiKey: awApiKey } : {}),
+          allowContainerGateway: containerMode,
           reportingTimeZone: reportingTimeZone ?? "UTC",
           adapterConfig: effectiveAdapterConfig,
         });

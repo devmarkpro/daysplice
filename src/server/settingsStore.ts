@@ -112,7 +112,7 @@ export function createFileSettingsStore(
             icons: mergedIcons as PartialIconSettingsV1,
           };
         },
-        { platform: options.platform },
+        { platform: options.platform, allowContainerGateway: config.containerMode },
       );
 
       current = {

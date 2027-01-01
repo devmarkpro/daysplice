@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runAutopilotSchema } from "../../contracts/autopilot.ts";
+import { isContainerModeEnabled } from "../../server/config.ts";
 import { updateLocalConfigFile } from "../../server/configStore.ts";
 import { CliUsageError, getBooleanOption, getStringOption, resolveCommandDataPaths, sanitizeTerminalText, type CliIo } from "../context.ts";
 import { triggerAutopilot } from "../httpClient.ts";
@@ -19,7 +20,11 @@ export async function runAutopilotCommand(handler: `ai.autopilot.${"run" | "stat
     const triggerTokenSha256 = createHash("sha256").update(token).digest("hex");
     writeOwnerOnlyTokenFile(file, token, io);
     try {
-      updateLocalConfigFile(inspected.configPath, (c) => ({ ...c, ai: { ...c.ai, autopilot: { ...c.ai?.autopilot, triggerTokenSha256 } } }), io);
+      updateLocalConfigFile(
+        inspected.configPath,
+        (c) => ({ ...c, ai: { ...c.ai, autopilot: { ...c.ai?.autopilot, triggerTokenSha256 } } }),
+        { platform: io.platform, allowContainerGateway: isContainerModeEnabled(io.env) },
+      );
     } catch (error) { unlinkSync(file); throw error; }
     io.writeStdout(json ? `${JSON.stringify({ registered: true, file })}\n` : `Registered trigger file: ${sanitizeTerminalText(file)}\n`);
     return 0;

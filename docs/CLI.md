@@ -93,7 +93,8 @@ daysplice serve --host 127.0.0.1 --port 43110 --aw-url http://127.0.0.1:5600 --t
 daysplice serve --no-serve-client --quiet
 ```
 
-- Enforces loopback-only bind hosts (`127.0.0.1`, `localhost`, `::1`).
+- Enforces loopback-only bind hosts (`127.0.0.1`, `localhost`, `::1`; wildcard `0.0.0.0`/`::` allowed only when `DAYSPLICE_CONTAINER_MODE=true` inside a container, while HTTP `Host`/`Origin` checks stay strictly loopback).
+- Serves the stateless loopback Streamable HTTP MCP endpoint at `POST /mcp` (read-only by default; pass `--allow-mcp-write-proposals` or `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS=true` to opt into UI-approved write proposals).
 - Launches `--open` via OS-native non-shell commands (`open`, `xdg-open`, `%SystemRoot%\System32\rundll32.exe`).
 - Handles `SIGINT` / `SIGTERM` with graceful shutdown.
 

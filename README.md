@@ -2,7 +2,7 @@
 
 **Shape your time.** Daysplice is a local-first web app for reviewing ActivityWatch history, editing your day and week, and exploring how your time divides across projects and categories.
 
-[Roadmap](docs/ROADMAP.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Bring-your-own AI](docs/AI.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
+[Roadmap](docs/ROADMAP.md) · [Docker](docs/DOCKER.md) · [Design principles](docs/DESIGN.md) · [Technology decisions](docs/STACK.md) · [CLI & completions](docs/CLI.md) · [Local MCP server](docs/MCP.md) · [Bring-your-own AI](docs/AI.md) · [Desktop portability](docs/DESKTOP-PORTABILITY.md) · [Issues](https://github.com/devmarkpro/daysplice/issues) · [Milestones](https://github.com/devmarkpro/daysplice/milestones)
 
 ## Workspace links
 
@@ -131,6 +131,22 @@ Choose **Lagoon** for the previous teal or keep your saved color.
 Pick the surface tone, accent color and day spacing you prefer.
 The browser remembers these settings locally.
 
+## Run with Docker
+
+Start the Web UI, API, SQLite storage, and dual-transport MCP server (`http://127.0.0.1:43110/mcp` and `docker exec -i` stdio) in one container (~62 MB compressed, multi-arch `linux/amd64` and `linux/arm64`):
+
+```sh
+docker run -d --name daysplice \
+  -p 127.0.0.1:43110:43110 \
+  --add-host=host.docker.internal:host-gateway \
+  -v daysplice-data:/data \
+  -e TZ=Europe/Amsterdam \
+  --restart unless-stopped \
+  devmarkpro/daysplice:latest
+```
+
+Also published at `ghcr.io/devmarkpro/daysplice` (`latest` for stable releases, `nightly` for `main`, and semver tags per release). See [docs/DOCKER.md](docs/DOCKER.md) for Linux `--network=host`, [compose.yaml](compose.yaml), and stdio/HTTP MCP client setup.
+
 ## Start here
 
 Requires Node.js 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) and npm 11 (`11.21.3`).
@@ -194,7 +210,8 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1` only). |
+| `DAYSPLICE_HOST` | `127.0.0.1` | Loopback bind host (`127.0.0.1`, `localhost`, or `::1`; `0.0.0.0` / `::` permitted only when `DAYSPLICE_CONTAINER_MODE=true`). |
+| `DAYSPLICE_CONTAINER_MODE` | `false` | Explicit container opt-in (set in the Docker image) enabling container wildcard bind (`0.0.0.0`/`::`) and ActivityWatch host-gateway aliases (`host.docker.internal`, `host.containers.internal`) while keeping HTTP `Host` and `Origin` checks strictly loopback. |
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
 | `DAYSPLICE_DATA_DIR` | `./data` in a source checkout; OS app data dir in standalone `daysplice` CLI | Injectable local data directory path (also checked for optional owner-only `config.json`). |
@@ -204,7 +221,7 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_MCP_TOKEN_FILE` | None | Recommended owner-only (`0600` on POSIX) token file path read by the stdio MCP server (`npm run mcp`). |
 | `DAYSPLICE_URL` | `http://127.0.0.1:43110` | Loopback Daysplice Fastify origin targeted by `daysplice status` and the stdio MCP server (`npm run mcp`). |
 | `DAYSPLICE_MCP_TIMEOUT_MS` | `10000` (10s) | Request timeout for loopback Fastify calls made by the stdio MCP server (`500`–`60000` ms). |
-| `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` | `false` | Optional stdio MCP opt-in (`true`) enabling entry, project, category, and rule-revision proposal tools (still requires server `write:entries`/`write:organization`/`write:rules` token scopes and human UI approval). |
+| `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` | `false` | Optional MCP opt-in (`true`) enabling entry, project, category, Work Block, and rule-revision proposal tools on stdio `daysplice mcp serve` and Streamable HTTP `POST /mcp` (still requires server `write:entries`/`write:organization`/`write:rules` token scopes and human UI approval). |
 | `DAYSPLICE_MCP_PROPOSAL_TTL_MS` | `600000` (10m) | Expiry TTL for pending MCP edit proposals on Fastify (`10000`–`3600000` ms). |
 | `DAYSPLICE_CLIENT_DIST_DIR` | `./dist/client` | Injectable built client directory served in single-process mode. |
 | `DAYSPLICE_TIMEZONE` | Machine IANA timezone | Reporting timezone returned in service contracts. |
