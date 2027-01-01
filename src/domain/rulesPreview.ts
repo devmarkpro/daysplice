@@ -21,9 +21,13 @@ import {
 } from "./reconstruct.ts";
 
 import {
+  addCalendarDays,
+  formatLocalDateInTimeZone,
   getLocalDayRange,
+  getLocalDayStartMs,
   isValidIsoDate,
 } from "./timeZone.ts";
+import { compareLexicographically } from "./isoInstant.ts";
 import { getLocalWeekRange } from "./weeklyTimeline.ts";
 
 export const MAX_RULES_PREVIEW_RANGE_DAYS = 14;
@@ -194,4 +198,43 @@ export function previewAssignmentRuleset(input: {
     afterObservedActiveSpans: afterObserved.spans.filter((span) => span.kind === "active"),
     ...(input.maxExamples !== undefined ? { maxExamples: input.maxExamples } : {}),
   });
+}
+
+/**
+ * Chooses the day a rule preview starts on. A range view is usually anchored to its first day, which
+ * may have no activity, so prefer the reviewed day when it has some and otherwise the latest day that does.
+ */
+export function chooseRulesPreviewDate(reviewDate: string, datesWithActivity: readonly string[]): string {
+  if (datesWithActivity.length === 0 || datesWithActivity.includes(reviewDate)) {
+    return reviewDate;
+  }
+  return datesWithActivity.reduce((latest, date) => (date > latest ? date : latest));
+}
+
+/** Local dates whose daily totals include active time, in the order given. */
+export function listDatesWithActiveTotals(
+  byDay: readonly { readonly localDate: string; readonly totalActiveMs: number }[],
+): readonly string[] {
+  return byDay.filter((day) => day.totalActiveMs > 0).map((day) => day.localDate);
+}
+
+/**
+ * Local dates touched by active or manual time, in order. A span that runs past midnight counts for
+ * every day it covers.
+ */
+export function listLocalDatesWithActivity(
+  spans: readonly { readonly kind: string; readonly start: string; readonly end: string }[],
+  zone: string,
+): readonly string[] {
+  const dates = new Set<string>();
+  for (const span of spans) {
+    if (span.kind !== "active" && span.kind !== "manual-entry") continue;
+    const endMs = Date.parse(span.end);
+    let date = formatLocalDateInTimeZone(Date.parse(span.start), zone);
+    while (getLocalDayStartMs(date, zone) < endMs) {
+      dates.add(date);
+      date = addCalendarDays(date, 1);
+    }
+  }
+  return [...dates].sort(compareLexicographically);
 }

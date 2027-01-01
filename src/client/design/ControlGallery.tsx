@@ -43,6 +43,17 @@ function GalleryIndex() {
           <button type="button" disabled>Unavailable</button>
         </div>
       </section>
+      <section>
+        <h2>Disclosure</h2>
+        <details>
+          <summary>Writing preferences</summary>
+          <p>Every details element shares this chevron, focus ring and touch-size target.</p>
+        </details>
+        <details open>
+          <summary>Before and after</summary>
+          <p>The chevron points down while the content is open.</p>
+        </details>
+      </section>
       <h2>Try a workspace</h2>
       <p>Open the actual timeline, forms and reports with invented activity. Reload to reset edits.</p>
       <ul>

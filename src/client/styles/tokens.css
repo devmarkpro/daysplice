@@ -98,6 +98,10 @@
   --ds-swatch-dot-size: 14px;
   --ds-icon-size: 18px;
   --ds-icon-size-compact: 18px;
+  /* Em-based so the disclosure chevron scales with its summary text. */
+  --ds-disclosure-chevron-size: 0.45em;
+  --ds-disclosure-chevron-inset: 0.15em;
+  --ds-disclosure-chevron-stroke: 2px;
   --ds-icon-tile-pad: 5px;
   --ds-icon-plate: #dce0ea;
   --ds-icon-plate-border: rgb(255 255 255 / 14%);

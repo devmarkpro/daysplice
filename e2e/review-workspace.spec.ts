@@ -72,10 +72,15 @@ test("day map jumps into the list and direct editing preserves position and priv
     await page.getByRole("group", { name: "Jump to time" }).getByRole("button").last().press("Enter");
     await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     const edit = button(page, "Edit captured interval at 09:00");
-    await button(page, "Jump to 09:30").press("Enter");
+    const firstSlice = button(page, "Jump to 08:00");
+    // The strip starts on a whole step before the first capture, so a keyboard jump lands on that capture.
+    await firstSlice.press("Enter");
+    await expect(page.locator(":focus")).toHaveAccessibleName(/08:30/);
+    // 09:30 sits three quarters of the way into the 08:00-10:00 slice.
+    const slice = await firstSlice.boundingBox();
+    await firstSlice.click({ position: { x: (slice?.width ?? 0) * 0.75, y: 8 } });
     await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
     await expect(edit).toBeInViewport();
-    await button(page, "Jump to 09:30").click({ position: { x: 4, y: 8 } });
     await expect(page.locator('[data-landed="true"]')).toContainText("Code Studio");
     await expect(page.locator('[data-landed="true"]')).toHaveCSS("outline-style", "solid");
     const before = await viewport.boundingBox();

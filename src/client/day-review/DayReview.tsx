@@ -21,6 +21,9 @@ import type {
   SourceAnchorV1,
 } from "../../contracts/index.ts";
 import {
+  chooseRulesPreviewDate,
+  listDatesWithActiveTotals,
+  listLocalDatesWithActivity,
   computeFilteredActiveDurationMs,
   formatDurationMs,
   formatShortLocalDateLabel,
@@ -174,6 +177,20 @@ function resolveReportingTimeZone(review: ReturnType<typeof useDayReview>): stri
     return review.health.data.reportingTimeZone;
   }
   return null;
+}
+
+/** Local dates in the loaded range with active or manual time, used to start a rule preview on a useful day. */
+function resolveDatesWithActivity(review: ReturnType<typeof useDayReview>, zone: string | null): readonly string[] {
+  if (review.rangeView === "reports") {
+    return review.reportSummary?.status === "ready" ? listDatesWithActiveTotals(review.reportSummary.data.byDay) : [];
+  }
+  if (isLongRangeHorizonView(review.rangeView)) {
+    return review.rollupSummary?.status === "ready" ? listDatesWithActiveTotals(review.rollupSummary.data.byDay) : [];
+  }
+  if (review.rangeView === "week" && review.weekTimeline?.status === "ready" && zone !== null) {
+    return listLocalDatesWithActivity(review.weekTimeline.data.edited.spans, zone);
+  }
+  return [];
 }
 
 function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError | null {
@@ -1407,7 +1424,7 @@ export function DayReview({
         key={review.mode}
         aiData={review.aiData}
         deviceId={rulesPanelDeviceId}
-        selectedDate={review.selectedDate}
+        selectedDate={chooseRulesPreviewDate(review.selectedDate, resolveDatesWithActivity(review, reportingTimeZone))}
         reportingTimeZone={reportingTimeZone}
         projects={catalogProjects}
         categories={catalogCategories}

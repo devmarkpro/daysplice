@@ -126,6 +126,8 @@ main.container {
 .toolButton:enabled:hover,
 .quickEdit:hover,
 .help summary:hover { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); }
+/* A toolbar button with its own info icon, so it opts out of the shared disclosure chevron. */
+.help summary::before { content: none; }
 
 .demoPill,
 .designLink {
@@ -946,6 +948,12 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   min-width: 0;
 }
 
+/* Header actions keep their own width on the right, like Done in Projects & categories. */
+.editorHeader > .editorActions {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
 .editorTitle {
   margin: 0;
   font-family: var(--ds-font-serif);
@@ -1710,6 +1718,14 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   font-weight: 600;
   cursor: pointer;
   transition: opacity var(--ds-transition-fast), background-color var(--ds-transition-fast);
+}
+
+/* An icon centers on the label with a gap, matching the primary buttons. */
+.secondaryButton:has(> .icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
 }
 
 .primaryButton {
@@ -2991,7 +3007,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .panelHeader:has(.colorControl) .help {order:-1;}
   .panelHeader:has(.colorControl) .viewControls {order:-2;}
   .colorControl {font-size:var(--ds-text-compact-size);}
-  .help summary { font-size: 0; gap: 0; width: var(--ds-space-8); }
+  .help summary { font-size: 0; gap: 0; width: var(--ds-touch-target); }
   .dayMap { margin-block: var(--ds-space-1); }
   .dayMap button:nth-of-type(even) span { visibility: hidden; }
   .filterBar { padding-inline: var(--ds-space-3); gap: var(--ds-space-2); }
