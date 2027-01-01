@@ -31,6 +31,8 @@ Open the **design showcase** at [`/design` in development](http://127.0.0.1:5173
 
 In development, `/design/controls` previews the shared Daybreak controls with your saved appearance.
 The gallery works with the client alone (`npm run dev:client`) and makes no service requests.
+Try [a fragmented day](http://127.0.0.1:5173/design/controls?sample=fragmented) to inspect 3,000 invented captures, then open Week or Reports with the same data.
+Reload to reset the edits, or choose the example name to return to the gallery.
 
 ## Review your time
 
@@ -163,7 +165,10 @@ npm run spec -- list  # Inspect active OpenSpec changes
 
 ### Continuous integration and visual baseline
 
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch. It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`). CI sets `DAYSPLICE_VISUAL=1` to compare [six reference images](docs/DESIGN.md#compare-and-update-reference-images). Native runs skip the pixel comparisons because fonts differ across systems.
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci --ignore-scripts`, `check:spec`, `typecheck`, `lint`, `test`, `build`, and `test:e2e` on pushes to `main`, on pull requests, and on manual dispatch.
+It runs without a live ActivityWatch server (`DAYSPLICE_AW_URL=http://127.0.0.1:1`).
+CI sets `DAYSPLICE_VISUAL=1` to compare [six showcase images and two working Day images](docs/DESIGN.md#compare-and-update-reference-images).
+Native runs skip the pixel comparisons because fonts differ across systems.
 
 - Runner: `ubuntu-24.04`
 - Container: `mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199` (multi-arch Linux `amd64`/`arm64` with Chromium and Noble fonts preinstalled)

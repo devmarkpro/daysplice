@@ -28,6 +28,7 @@ export function useWorkspaceHistory(
   route: WorkspaceRoute,
   resolvedDate: string | null,
   restore: (route: WorkspaceRoute) => void,
+  enabled = true,
 ) {
   const current = useRef<{ visit: string; index: number; reports: boolean } | null>(null);
   const restoring = useRef(false);
@@ -36,6 +37,7 @@ export function useWorkspaceHistory(
   const visit = `${url.split("?")[0]}:${route.device ?? ""}`;
 
   useLayoutEffect(() => {
+    if (!enabled) return;
     const previous = current.current;
     const push = previous !== null && !restoring.current && previous.visit !== visit;
     const index = (previous?.index ?? window.history.state?.dayspliceIndex ?? 0) + Number(push);
@@ -50,9 +52,10 @@ export function useWorkspaceHistory(
     }
     current.current = { visit, index, reports };
     restoring.current = false;
-  }, [url, visit, resolvedDate, route.rangeView]);
+  }, [enabled, url, visit, resolvedDate, route.rangeView]);
 
   useEffect(() => {
+    if (!enabled) return;
     function go(event: PopStateEvent) {
       const index = event.state?.dayspliceIndex;
       const previous = current.current;
@@ -84,5 +87,5 @@ export function useWorkspaceHistory(
     }
     window.addEventListener("popstate", go);
     return () => window.removeEventListener("popstate", go);
-  }, []);
+  }, [enabled]);
 }

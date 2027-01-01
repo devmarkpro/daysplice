@@ -136,6 +136,13 @@ main.container {
   font-size: var(--ds-text-meta-size);
   font-weight: 550;
 }
+.designLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--ds-phone-nav-target);
+  max-width: 22ch;
+  text-underline-offset: var(--ds-space-1);
+}
 
 .modeSwitch { composes: control from "../ui/SegmentedControl.module.css"; }
 

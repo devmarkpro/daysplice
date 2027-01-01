@@ -57,6 +57,8 @@ function createDevUiSessionPlugin(apiBaseUrl: string, uiBootstrapSecret: string)
 
         if (
           req.method !== "GET" ||
+          pathname === "/design/controls" ||
+          pathname === "/design/controls/" ||
           pathname === "/api" ||
           pathname.startsWith("/api/") ||
           pathname.startsWith("/@") ||
