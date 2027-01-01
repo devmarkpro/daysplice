@@ -17,6 +17,7 @@ import {
   parseUiAgentProposalsResponseV1,
   parseUiSessionResponseV1,
   type ActivityReadStateV1,
+  type BatchAssignRequestV1,
   type CorrectCapturedSpanRequestV1,
   type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
@@ -1505,6 +1506,178 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
         hiddenSpan: null,
         fieldOverride: plan.resultOverride,
         affectedEntryIds: [],
+        affectedHiddenSpanIds: [],
+        pushUndo: true,
+      });
+    },
+
+    async batchAssign(request: BatchAssignRequestV1): Promise<EditMutationResponseV1> {
+      assertExpectedRevision(request.expectedRevision);
+      const entryUpdates = request.entryUpdates ?? [];
+      if (request.ranges.length === 0 && entryUpdates.length === 0) {
+        throw new DayspliceApiError(
+          "Batch assignment requires at least one range or entry update.",
+          400,
+          "invalid-request",
+        );
+      }
+      if (request.ranges.length > 200 || entryUpdates.length > 200) {
+        throw new DayspliceApiError(
+          "Batch assignment exceeds the 200-item safety limit.",
+          400,
+          "invalid-request",
+        );
+      }
+      const totalAnchors = request.ranges.reduce(
+        (sum, range) => sum + (range.sourceAnchors?.length ?? 0),
+        0,
+      );
+      if (totalAnchors > 1024) {
+        throw new DayspliceApiError(
+          "Batch assignment supports at most 1024 total source anchors across all ranges.",
+          400,
+          "invalid-request",
+        );
+      }
+
+      // Validate all ranges and entries before applying any mutations.
+      const normalizedRanges = request.ranges.map((range) => {
+        const startIso = toUtcIso(range.start);
+        const endIso = toUtcIso(range.end);
+        if (Date.parse(endIso) <= Date.parse(startIso)) {
+          throw new DayspliceApiError("Range end must be after start.", 400, "invalid-request");
+        }
+        if (range.project === undefined && range.category === undefined) {
+          throw new DayspliceApiError(
+            "At least one field action (project or category) must be specified per range.",
+            400,
+            "invalid-request",
+          );
+        }
+        if (range.project?.mode === "manual") {
+          assertValidDemoProjectId(range.project.value);
+        }
+        if (range.category?.mode === "manual") {
+          assertValidDemoCategoryId(range.category.value);
+        }
+        return {
+          startIso,
+          endIso,
+          project: range.project,
+          category: range.category,
+          sourceAnchors: (range.sourceAnchors ?? []).map((a) => ({
+            bucketId: a.bucketId,
+            eventId: a.eventId,
+            originalStart: toUtcIso(a.originalStart),
+            originalEnd: toUtcIso(a.originalEnd),
+          })),
+        };
+      });
+
+      const updateById = new Map<string, (typeof entryUpdates)[number]>();
+      for (const item of entryUpdates) {
+        if (updateById.has(item.entryId)) {
+          throw new DayspliceApiError(
+            `Duplicate entryId "${item.entryId}" in batch assignment.`,
+            400,
+            "invalid-request",
+          );
+        }
+        if (item.projectId === undefined && item.categoryId === undefined) {
+          throw new DayspliceApiError(
+            "At least one field (projectId or categoryId) must be specified per entry update.",
+            400,
+            "invalid-request",
+          );
+        }
+        const existing = entries.find(
+          (entry) => entry.id === item.entryId && entry.deviceId === request.deviceId,
+        );
+        if (existing === undefined) {
+          throw new DayspliceApiError("Saved entry was not found on this device.", 404, "not-found");
+        }
+        if (item.projectId !== undefined) {
+          assertValidDemoProjectId(item.projectId);
+        }
+        if (item.categoryId !== undefined) {
+          assertValidDemoCategoryId(item.categoryId);
+        }
+        updateById.set(item.entryId, item);
+      }
+
+      const nowIso = nextDemoNowIso();
+      let workingDeviceOverrides = fieldOverrides.filter(
+        (item) => item.deviceId === request.deviceId,
+      );
+      let lastResultOverride: (typeof fieldOverrides)[number] | null = null;
+
+      for (const range of normalizedRanges) {
+        const plan = planSpanFieldOverrideMutation({
+          deviceId: request.deviceId,
+          startIso: range.startIso,
+          endIso: range.endIso,
+          ...(range.project !== undefined ? { project: range.project } : {}),
+          ...(range.category !== undefined ? { category: range.category } : {}),
+          sourceAnchors: range.sourceAnchors,
+          existingDeviceOverrides: workingDeviceOverrides,
+          nowIso,
+          createId: () => nextId("demo-ovr"),
+        });
+        const removedIds = new Set(plan.removed.map((item) => item.id));
+        workingDeviceOverrides = [
+          ...workingDeviceOverrides.filter((item) => !removedIds.has(item.id)),
+          ...plan.upserted,
+        ];
+        if (plan.resultOverride !== null) {
+          lastResultOverride = plan.resultOverride;
+        }
+      }
+
+      const nextOverrides = [
+        ...fieldOverrides.filter((item) => item.deviceId !== request.deviceId),
+        ...workingDeviceOverrides,
+      ];
+
+      const affectedEntryIds: string[] = [];
+      let firstUpdatedEntry: (typeof entries)[number] | null = null;
+      const nextEntries = entries.map((entry) => {
+        const patch = updateById.get(entry.id);
+        if (patch === undefined) {
+          return entry;
+        }
+        const nextProjectId =
+          patch.projectId !== undefined ? patch.projectId : (entry.projectId ?? null);
+        const nextCategoryId =
+          patch.categoryId !== undefined ? patch.categoryId : (entry.categoryId ?? null);
+        if (
+          nextProjectId === (entry.projectId ?? null) &&
+          nextCategoryId === (entry.categoryId ?? null)
+        ) {
+          return entry;
+        }
+        const updated = {
+          ...entry,
+          projectId: nextProjectId,
+          categoryId: nextCategoryId,
+          updatedAt: nowIso,
+        };
+        affectedEntryIds.push(updated.id);
+        if (firstUpdatedEntry === null) {
+          firstUpdatedEntry = updated;
+        }
+        return updated;
+      });
+
+      return recordDemoCommit({
+        operation: "batch-assign",
+        deviceId: request.deviceId,
+        nextEntries,
+        nextHidden: hiddenSpans,
+        nextFieldOverrides: nextOverrides,
+        entry: firstUpdatedEntry,
+        hiddenSpan: null,
+        fieldOverride: lastResultOverride,
+        affectedEntryIds,
         affectedHiddenSpanIds: [],
         pushUndo: true,
       });

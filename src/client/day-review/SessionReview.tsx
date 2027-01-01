@@ -1,7 +1,8 @@
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import type { CategoryV1, EditedTimelineSpanV1 } from "../../contracts/index.ts";
+import type { CategoryV1, EditedTimelineSpanV1, ProjectV1 } from "../../contracts/index.ts";
 import {
+  collapseSubSecondFlickers,
   formatDurationMs,
   formatLocalDateTimePreview,
   formatLocalTimeInTimeZone,
@@ -11,6 +12,7 @@ import {
   hasActiveOrganizationFilter,
   isWatcherSeam,
   matchesOrganizationFilter,
+  planRangeSelection,
   reviewLabel,
   reviewSessions,
   reviewWeek,
@@ -19,6 +21,7 @@ import {
   type TimelineOrganizationFilter,
   type WeeklyTimelineSliceResult,
 } from "../../domain/index.ts";
+import { BatchAssignControls } from "./BatchAssignControls.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
@@ -31,10 +34,13 @@ interface SharedProps {
   spans: readonly EditedTimelineSpanV1[];
   zone: string;
   filter: TimelineOrganizationFilter;
+  projects: readonly ProjectV1[];
   categories: readonly CategoryV1[];
+  basis: "observed" | "edited";
   colorBy: "tool" | "category";
   handlers: TimelineCardEditHandlers | undefined;
   onInspect: (target: SelectedIntervalRef) => void;
+  onSwitchToEdited?: (() => void) | undefined;
 }
 type Group = ReturnType<typeof reviewSessions>[number];
 function tone(span: EditedTimelineSpan, props: SharedProps) {
@@ -54,16 +60,99 @@ function memberTime({ span, localDate }: ReviewMember, zone: string) {
 }
 
 const pageSize = 16;
+
+function MemberRow({
+  item,
+  originals,
+  props,
+}: {
+  item: ReviewMember;
+  originals: ReadonlyMap<string, EditedTimelineSpanV1>;
+  props: SharedProps;
+}) {
+  const { zone, handlers, onInspect } = props;
+  const { span, selectionKey, localDate } = item;
+  const original = originals.get(item.continuationGroupId);
+  const entry =
+    span.kind === "manual-entry"
+      ? handlers?.savedEntries.find((e) => e.id === span.entryId)
+      : undefined;
+  const label = reviewLabel(span);
+  const range = memberTime(item, zone);
+  return (
+    <div
+      className={css.member}
+      role="group"
+      aria-label={`${label} ${range}`}
+      data-muted={!matchesOrganizationFilter(span, props.filter)}
+    >
+      <span className={css.memberLabel}>
+        <strong>{label}</strong>
+        <small>
+          {range} · {formatDurationMs(span.durationMs)}
+        </small>
+      </span>
+      {handlers && (entry || original?.kind === "active") && (
+        <button
+          type="button"
+          data-edit-start={span.start}
+          data-edit-entry={entry?.id}
+          data-edit-date={localDate}
+          data-edit-scope="sessions"
+          disabled={handlers.isMutating}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            if (entry)
+              handlers.onEditEntry(event.currentTarget, entry, { hideNoteUntilRevealed: true });
+            else if (original?.kind === "active")
+              handlers.onCorrectCaptured(event.currentTarget, {
+                originLabel: `Captured ${label}`,
+                suggestedLabel: label,
+                anchorStart: original.start,
+                anchorEnd: original.end,
+                sourceAnchors: toMinimalSourceAnchors(original.sources),
+                projectId: original.projectId ?? null,
+                categoryId: original.categoryId ?? null,
+              });
+          }}
+        >
+          Edit
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() =>
+          onInspect({ localDate, selectionKey, continuationGroupId: item.continuationGroupId })
+        }
+      >
+        Inspect
+      </button>
+    </div>
+  );
+}
+
 function Members({ members, props }: { members: readonly ReviewMember[]; props: SharedProps }) {
   const [offset, setOffset] = useState(0);
-  const { spans, zone, handlers, onInspect } = props;
+  const [expandedFlickers, setExpandedFlickers] = useState<ReadonlySet<string>>(() => new Set());
+  const { spans } = props;
   const originals = useMemo(
     () => new Map(spans.map((span) => [getTimelineSpanSelectionKey(span), span])),
     [spans],
   );
-  const visible = members.filter((item) => !isWatcherSeam(item.span));
+  const visible = useMemo(() => members.filter((item) => !isWatcherSeam(item.span)), [members]);
+  const items = useMemo(() => collapseSubSecondFlickers(visible), [visible]);
   const seams = members.length - visible.length;
-  const first = Math.min(offset, Math.floor(Math.max(0, visible.length - 1) / pageSize) * pageSize);
+  const first = Math.min(offset, Math.floor(Math.max(0, items.length - 1) / pageSize) * pageSize);
+
+  const toggleFlicker = (key: string) => {
+    setExpandedFlickers((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   return (
     <div className={css.details} role="region" aria-label="Interval details">
       {seams > 0 && (
@@ -72,10 +161,10 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
           for raw evidence.
         </p>
       )}
-      {visible.length > pageSize && (
+      {items.length > pageSize && (
         <div className={css.pagination}>
           <span aria-live="polite">
-            {first + 1}–{Math.min(visible.length, first + pageSize)} of {visible.length}
+            {first + 1}–{Math.min(items.length, first + pageSize)} of {items.length}
           </span>
           <button
             type="button"
@@ -88,78 +177,88 @@ function Members({ members, props }: { members: readonly ReviewMember[]; props: 
           </button>
           <button
             type="button"
-            aria-disabled={first + pageSize >= visible.length}
+            aria-disabled={first + pageSize >= items.length}
             onClick={() => {
-              if (first + pageSize < visible.length) setOffset(first + pageSize);
+              if (first + pageSize < items.length) setOffset(first + pageSize);
             }}
           >
             Next
           </button>
         </div>
       )}
-      {visible.slice(first, first + pageSize).map((item) => {
-        const { span, selectionKey, localDate } = item;
-        const original = originals.get(item.continuationGroupId);
-        const entry =
-          span.kind === "manual-entry"
-            ? handlers?.savedEntries.find((e) => e.id === span.entryId)
-            : undefined;
-        const label = reviewLabel(span);
-        const range = memberTime(item, zone);
+      {items.slice(first, first + pageSize).map((entry) => {
+        if (entry.kind === "single") {
+          const item = entry.member;
+          return (
+            <MemberRow
+              key={`${item.selectionKey}:${item.span.start}`}
+              item={item}
+              originals={originals}
+              props={props}
+            />
+          );
+        }
+        const isFlickerOpen = expandedFlickers.has(entry.key);
+        const topLabels = entry.distinctLabels.slice(0, 3);
+        const extraLabels = entry.distinctLabels.length - topLabels.length;
         return (
-          <div
-            className={css.member}
-            key={`${selectionKey}:${span.start}`}
-            role="group"
-            aria-label={`${label} ${range}`}
-            data-muted={!matchesOrganizationFilter(span, props.filter)}
-          >
-            <span className={css.memberLabel}>
-              <strong>{label}</strong>
-              <small>
-                {range} · {formatDurationMs(span.durationMs)}
-              </small>
-            </span>
-            {handlers && (entry || original?.kind === "active") && (
+          <div className={css.flickerGroup} key={entry.key} data-testid="session-flicker-group">
+            <div className={css.flickerRow}>
+              <span className={css.memberLabel}>
+                <strong>{String(entry.members.length)} quick switches (&lt;1s each)</strong>
+                <small>
+                  {topLabels.join(", ")}
+                  {extraLabels > 0 ? ` +${String(extraLabels)} more` : ""} ·{" "}
+                  {formatDurationMs(entry.totalDurationMs)}
+                </small>
+              </span>
               <button
                 type="button"
-                data-edit-start={span.start}
-                data-edit-entry={entry?.id}
-                data-edit-date={localDate}
-                data-edit-scope="sessions"
-                disabled={handlers.isMutating}
-                aria-haspopup="dialog"
-                onClick={(event) => {
-                  if (entry)
-                    handlers.onEditEntry(event.currentTarget, entry, { hideNoteUntilRevealed: true });
-                  else if (original?.kind === "active")
-                    handlers.onCorrectCaptured(event.currentTarget, {
-                      originLabel: `Captured ${label}`,
-                      suggestedLabel: label,
-                      anchorStart: original.start,
-                      anchorEnd: original.end,
-                      sourceAnchors: toMinimalSourceAnchors(original.sources),
-                      projectId: original.projectId ?? null,
-                      categoryId: original.categoryId ?? null,
-                    });
-                }}
+                aria-expanded={isFlickerOpen}
+                onClick={() => toggleFlicker(entry.key)}
               >
-                Edit
+                {isFlickerOpen ? "Hide switches" : `Show ${String(entry.members.length)}`}
               </button>
+            </div>
+            {isFlickerOpen && (
+              <div className={css.flickerChildren}>
+                {entry.members.map((child) => (
+                  <MemberRow
+                    key={`${child.selectionKey}:${child.span.start}`}
+                    item={child}
+                    originals={originals}
+                    props={props}
+                  />
+                ))}
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() =>
-                onInspect({ localDate, selectionKey, continuationGroupId: item.continuationGroupId })
-              }
-            >
-              Inspect
-            </button>
           </div>
         );
       })}
     </div>
   );
+}
+
+function formatSummaryAssignment(
+  plan: ReturnType<typeof planRangeSelection> | null,
+  projects: readonly ProjectV1[],
+  categories: readonly CategoryV1[],
+): string | null {
+  if (plan === null) return null;
+  const parts: string[] = [];
+  if (plan.projectSummary.state === "uniform" && plan.projectSummary.uniformValue !== null) {
+    const project = projects.find((item) => item.id === plan.projectSummary.uniformValue);
+    if (project !== undefined) parts.push(project.name);
+  } else if (plan.projectSummary.state === "mixed") {
+    parts.push("Mixed projects");
+  }
+  if (plan.categorySummary.state === "uniform" && plan.categorySummary.uniformValue !== null) {
+    const category = categories.find((item) => item.id === plan.categorySummary.uniformValue);
+    if (category !== undefined) parts.push(category.name);
+  } else if (plan.categorySummary.state === "mixed") {
+    parts.push("Mixed categories");
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 function Chapter({
@@ -173,6 +272,38 @@ function Chapter({
   open: boolean;
   toggle: () => void;
 }) {
+  const active = group.totals.active > 0;
+  const [entryOverrides, setEntryOverrides] = useState<Readonly<Record<string, boolean>>>({});
+  const baseSessionPlan = useMemo(
+    () =>
+      active
+        ? planRangeSelection({
+            spans: group.members.map((item) => item.span),
+            contextSpans: props.spans,
+          })
+        : null,
+    [active, group.members, props.spans],
+  );
+  const includedEntryIds = useMemo(() => {
+    if (baseSessionPlan === null) return new Set<string>();
+    const ids = new Set<string>();
+    for (const entry of baseSessionPlan.entries) {
+      const checked = entryOverrides[entry.entryId] ?? !entry.extendsBeyondBounds;
+      if (checked) ids.add(entry.entryId);
+    }
+    return ids;
+  }, [baseSessionPlan, entryOverrides]);
+  const sessionPlan = useMemo(
+    () =>
+      active
+        ? planRangeSelection({
+            spans: group.members.map((item) => item.span),
+            contextSpans: props.spans,
+            includedEntryIds,
+          })
+        : null,
+    [active, group.members, props.spans, includedEntryIds],
+  );
   const first = group.members.find((item) => !isWatcherSeam(item.span)) ?? group.members[0];
   const last = group.members.at(-1);
   if (!first || !last) return null;
@@ -180,7 +311,6 @@ function Chapter({
   const primary = ranked[0]?.span ?? first.span;
   const title = reviewLabel(primary);
   const category = props.categories.find((item) => item.id === getSpanOrganization(primary).categoryId);
-  const active = group.totals.active > 0;
   const icon =
     primary.kind === "active" ? toolIdentity(title, !!primary.site).icon : active ? "manual" : "clock";
   const filtered = hasActiveOrganizationFilter(props.filter);
@@ -192,6 +322,7 @@ function Chapter({
     isRangeEnd: true,
     rangeEndIso: props.spans.at(-1)?.end ?? last.span.end,
   });
+  const assignmentSummary = formatSummaryAssignment(sessionPlan, props.projects, props.categories);
   return (
     <li
       data-story-end={group.first + group.members.length}
@@ -217,6 +348,7 @@ function Chapter({
               {group.captures
                 ? `${group.captures} ${group.captures === 1 ? "capture" : "captures"}`
                 : "Saved entry"}
+              {assignmentSummary !== null ? ` · ${assignmentSummary}` : ""}
               {group.totals.unknown > 0 ? ` · ${formatDurationMs(group.totals.unknown)} unknown` : ""}
             </small>
           )}
@@ -243,6 +375,37 @@ function Chapter({
         </span>
         <DayReviewIcon name={open ? "up" : "down"} />
       </button>
+      {open && active && sessionPlan !== null && (
+        <div className={css.sessionBatch}>
+          <BatchAssignControls
+            heading="Assign session"
+            scopeLabel={`${label} session (${startLabel}–${endLabel})`}
+            variant="inline"
+            plan={sessionPlan}
+            contextSpans={props.spans}
+            projects={props.projects}
+            categories={props.categories}
+            isMutating={props.handlers?.isMutating ?? false}
+            includedEntryIds={includedEntryIds}
+            showEntryOptIn={sessionPlan.entries.some((entry) => entry.extendsBeyondBounds)}
+            boundsLabel="day"
+            reportingTimeZone={props.zone}
+            localDate={first.localDate}
+            readOnly={props.basis === "observed" || props.handlers === undefined}
+            onSwitchToEdited={props.onSwitchToEdited}
+            testId="session-batch-assign"
+            onToggleEntryId={(entryId) => {
+              const targetEntry = baseSessionPlan?.entries.find((item) => item.entryId === entryId);
+              if (targetEntry === undefined) return;
+              setEntryOverrides((current) => {
+                const prev = current[entryId] ?? !targetEntry.extendsBeyondBounds;
+                return { ...current, [entryId]: !prev };
+              });
+            }}
+            onApply={(submission) => props.handlers?.onBatchAssign(submission)}
+          />
+        </div>
+      )}
       {open && <Members members={group.members} props={props} />}
     </li>
   );
@@ -319,7 +482,49 @@ export function WeekOverview(props: WeekProps) {
   const grid = useMemo(() => reviewWeek(week, basis, filter), [week, basis, filter]);
   const [full, setFull] = useState(false);
   const [key, setKey] = useState<string | null>(null);
+  const [entryToggleByCell, setEntryToggleByCell] = useState<
+    Readonly<Record<string, Readonly<Record<string, boolean>>>>
+  >({});
   const active = grid.cells.find((cell) => cell.key === key);
+  const activeDaySpans = useMemo(() => {
+    if (active === undefined) return undefined;
+    const day = week.days.find((item) => item.localDate === active.date);
+    if (day === undefined) return undefined;
+    return (basis === "edited" ? day.editedSpans : day.observedSpans).map((item) => item.span);
+  }, [active, week.days, basis]);
+  const baseSlotPlan = useMemo(
+    () =>
+      active !== undefined
+        ? planRangeSelection({
+            spans: active.members.map((item) => item.span),
+            ...(activeDaySpans !== undefined ? { contextSpans: activeDaySpans } : {}),
+            clipRanges: active.ranges,
+          })
+        : null,
+    [active, activeDaySpans],
+  );
+  const slotIncludedEntryIds = useMemo(() => {
+    if (active === undefined || baseSlotPlan === null) return new Set<string>();
+    const overrides = entryToggleByCell[active.key] ?? {};
+    const ids = new Set<string>();
+    for (const entry of baseSlotPlan.entries) {
+      const checked = overrides[entry.entryId] ?? !entry.extendsBeyondBounds;
+      if (checked) ids.add(entry.entryId);
+    }
+    return ids;
+  }, [active, baseSlotPlan, entryToggleByCell]);
+  const slotPlan = useMemo(
+    () =>
+      active !== undefined
+        ? planRangeSelection({
+            spans: active.members.map((item) => item.span),
+            ...(activeDaySpans !== undefined ? { contextSpans: activeDaySpans } : {}),
+            clipRanges: active.ranges,
+            includedEntryIds: slotIncludedEntryIds,
+          })
+        : null,
+    [active, activeDaySpans, slotIncludedEntryIds],
+  );
   const ranked = (cell: (typeof grid.cells)[number]) =>
     props.colorBy === "category" ? cell.categories : cell.tools;
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -368,8 +573,46 @@ export function WeekOverview(props: WeekProps) {
       </div>
       <p>
         {formatDurationMs(active.totals.active)} active · {formatDurationMs(active.totals.idle)} idle ·{" "}
-        {formatDurationMs(active.totals.unknown)} unknown. Edits apply to the full interval.
+        {formatDurationMs(active.totals.unknown)} unknown. Individual edits below apply to the full
+        interval.
       </p>
+      {slotPlan !== null && (slotPlan.activeRuns.length > 0 || slotPlan.entries.length > 0) && (
+        <div className={css.slotBatch}>
+          <BatchAssignControls
+            heading="Assign this half hour"
+            scopeLabel={`${formatShortLocalDateLabel(active.date, zone)} ${active.range}`}
+            variant="inline"
+            plan={slotPlan}
+            {...(activeDaySpans !== undefined ? { contextSpans: activeDaySpans } : {})}
+            projects={props.projects}
+            categories={props.categories}
+            isMutating={props.handlers?.isMutating ?? false}
+            includedEntryIds={slotIncludedEntryIds}
+            showEntryOptIn={true}
+            reportingTimeZone={zone}
+            localDate={active.date}
+            readOnly={basis === "observed" || props.handlers === undefined}
+            onSwitchToEdited={props.onSwitchToEdited}
+            testId="week-slot-batch-assign"
+            onToggleEntryId={(entryId) => {
+              const targetEntry = baseSlotPlan?.entries.find((item) => item.entryId === entryId);
+              if (targetEntry === undefined) return;
+              setEntryToggleByCell((current) => {
+                const cellMap = current[active.key] ?? {};
+                const prev = cellMap[entryId] ?? !targetEntry.extendsBeyondBounds;
+                return {
+                  ...current,
+                  [active.key]: {
+                    ...cellMap,
+                    [entryId]: !prev,
+                  },
+                };
+              });
+            }}
+            onApply={(submission) => props.handlers?.onBatchAssign(submission)}
+          />
+        </div>
+      )}
       <Members members={active.members} props={props} />
     </div>
   );

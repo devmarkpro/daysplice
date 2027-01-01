@@ -2,6 +2,7 @@ import type { z } from "zod";
 import {
   apiErrorResponseV1Schema,
   approveAgentProposalRequestV1Schema,
+  batchAssignRequestV1Schema,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
   createManualEntryRequestV1Schema,
@@ -11,6 +12,7 @@ import {
   DEVICE_ACTIVITY_ENDPOINT_PATH,
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
+  EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
@@ -65,6 +67,7 @@ import {
   type ApiErrorCodeV1,
   type ApproveAgentProposalRequestV1,
   type ApproveAgentProposalResponseV1,
+  type BatchAssignRequestV1,
   type CorrectCapturedSpanRequestV1,
   type CreateCategoryRequestV1,
   type CreateManualEntryRequestV1,
@@ -244,6 +247,11 @@ export interface DayspliceClient {
   deleteSpanFieldOverride(
     overrideId: string,
     request: DeleteSpanFieldOverrideRequestV1,
+    csrfToken: string,
+    signal?: AbortSignal,
+  ): Promise<EditMutationResponseV1>;
+  batchAssign(
+    request: BatchAssignRequestV1,
     csrfToken: string,
     signal?: AbortSignal,
   ): Promise<EditMutationResponseV1>;
@@ -833,6 +841,22 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         schema: setSpanFieldOverrideRequestV1Schema,
         input: request,
         invalidMessage: "Invalid field override payload.",
+        csrfToken,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+    },
+
+    batchAssign(
+      request: BatchAssignRequestV1,
+      csrfToken: string,
+      signal?: AbortSignal,
+    ): Promise<EditMutationResponseV1> {
+      return runEditMutation({
+        method: "POST",
+        path: EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
+        schema: batchAssignRequestV1Schema,
+        input: request,
+        invalidMessage: "Invalid batch assignment payload.",
         csrfToken,
         ...(signal !== undefined ? { signal } : {}),
       });

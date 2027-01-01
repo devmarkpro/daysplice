@@ -32,6 +32,7 @@ import {
   type SpanFieldOverride,
 } from "../../domain/index.ts";
 import {
+  executeBatchAssign,
   executeCorrectCapturedSpan,
   executeCreateCategory,
   executeCreateEntry,
@@ -1454,6 +1455,8 @@ export async function createSqliteTimelineRepository(
       runTransaction(() =>
         executeDeleteSpanFieldOverride(backend, overrideId, command, now().toISOString()),
       ),
+    batchAssign: (command) =>
+      runTransaction(() => executeBatchAssign(backend, command, now().toISOString())),
     replaceRules: (command) =>
       runTransaction(() => executeReplaceRules(backend, command, now().toISOString())),
     undoLatest: (command) =>

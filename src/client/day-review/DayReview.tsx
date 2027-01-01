@@ -1166,6 +1166,18 @@ export function DayReview({
               }),
             );
           },
+          onBatchAssign: (params) => {
+            void runDirectAction("Batch assign intervals", () =>
+              review.batchAssign(
+                {
+                  deviceId: readyTimeline.device.deviceId,
+                  ranges: [...params.ranges],
+                  entryUpdates: [...(params.entryUpdates ?? [])],
+                },
+                params.successMessage,
+              ),
+            );
+          },
           onCommitGesture: (target, preview) => {
             const movedOutOfDay = preview.crossesMidnightBefore || preview.crossesMidnightAfter;
             commitGestureMutation({
@@ -1577,8 +1589,18 @@ export function DayReview({
     const activeSpans =
       review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans;
 
-    const groupedProps = { spans: activeSpans, zone:readyTimeline.reportingTimeZone, filter:review.organizationFilter,
-      categories:catalogCategories, colorBy, handlers:editHandlers, onInspect:inspectMember };
+    const groupedProps = {
+      spans: activeSpans,
+      zone: readyTimeline.reportingTimeZone,
+      filter: review.organizationFilter,
+      projects: catalogProjects,
+      categories: catalogCategories,
+      basis: review.viewBasis,
+      colorBy,
+      handlers: editHandlers,
+      onInspect: inspectMember,
+      onSwitchToEdited: () => review.setViewBasis("edited"),
+    };
     const groupKey = `${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`;
     const showEmptyState =
       (readyTimeline.state === "empty" && activeSpans.length === 0) ||

@@ -217,6 +217,27 @@ export interface DeleteSpanFieldOverrideCommand {
   readonly expectedRevision?: number;
 }
 
+export interface BatchAssignRangeCommandItem {
+  readonly start: string;
+  readonly end: string;
+  readonly project?: FieldOverrideActionV1;
+  readonly category?: FieldOverrideActionV1;
+  readonly sourceAnchors?: readonly SourceAnchor[];
+}
+
+export interface BatchAssignEntryUpdateCommandItem {
+  readonly entryId: string;
+  readonly projectId?: string | null;
+  readonly categoryId?: string | null;
+}
+
+export interface BatchAssignCommand {
+  readonly deviceId: string;
+  readonly ranges: readonly BatchAssignRangeCommandItem[];
+  readonly entryUpdates?: readonly BatchAssignEntryUpdateCommandItem[];
+  readonly expectedRevision?: number;
+}
+
 export interface ReplaceRulesCommand {
   readonly rules: readonly AssignmentRuleDraftInput[];
   readonly expectedRevision?: number;
@@ -353,6 +374,7 @@ export interface TimelineStorageRepository {
     overrideId: string,
     command?: DeleteSpanFieldOverrideCommand,
   ): RepositoryMutationResult;
+  batchAssign(command: BatchAssignCommand): RepositoryMutationResult;
   replaceRules(command: ReplaceRulesCommand): RepositoryMutationResult;
   undoLatest(command?: UndoRevisionCommand): RepositoryMutationResult;
   createAgentProposal(command: CreateAgentProposalCommand): AgentProposalRecordV1;

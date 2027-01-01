@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import {
   approveAgentProposalRequestV1Schema,
+  batchAssignRequestV1Schema,
   CONTRACT_VERSION,
   correctCapturedSpanRequestV1Schema,
   createCategoryRequestV1Schema,
@@ -9,6 +10,7 @@ import {
   createProjectRequestV1Schema,
   deleteManualEntryRequestV1Schema,
   deleteSpanFieldOverrideRequestV1Schema,
+  EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
   EDIT_CATEGORIES_ENDPOINT_PATH,
   EDIT_CORRECT_ENDPOINT_PATH,
   EDIT_ENTRIES_ENDPOINT_PATH,
@@ -695,6 +697,40 @@ export function registerEditRoutes(app: FastifyInstance, options: EditRouteOptio
             ...(data.project !== undefined ? { project: data.project } : {}),
             ...(data.category !== undefined ? { category: data.category } : {}),
             ...(data.sourceAnchors !== undefined ? { sourceAnchors: data.sourceAnchors } : {}),
+            ...(data.expectedRevision !== undefined
+              ? { expectedRevision: data.expectedRevision }
+              : {}),
+          }),
+        request.body,
+      ),
+    );
+
+    mutationApp.post(EDIT_BATCH_ASSIGN_ENDPOINT_PATH, (request, reply) =>
+      runValidatedMutation(
+        options,
+        reply,
+        batchAssignRequestV1Schema,
+        "Invalid batch assignment payload.",
+        200,
+        (repo, data) =>
+          repo.batchAssign({
+            deviceId: data.deviceId,
+            ranges: data.ranges.map((range) => ({
+              start: range.start,
+              end: range.end,
+              ...(range.project !== undefined ? { project: range.project } : {}),
+              ...(range.category !== undefined ? { category: range.category } : {}),
+              ...(range.sourceAnchors !== undefined ? { sourceAnchors: range.sourceAnchors } : {}),
+            })),
+            ...(data.entryUpdates.length > 0
+              ? {
+                  entryUpdates: data.entryUpdates.map((item) => ({
+                    entryId: item.entryId,
+                    ...(item.projectId !== undefined ? { projectId: item.projectId } : {}),
+                    ...(item.categoryId !== undefined ? { categoryId: item.categoryId } : {}),
+                  })),
+                }
+              : {}),
             ...(data.expectedRevision !== undefined
               ? { expectedRevision: data.expectedRevision }
               : {}),

@@ -3,6 +3,7 @@ import type {
   ApiErrorCodeV1,
   ApproveAgentProposalRequestV1,
   ApproveAgentProposalResponseV1,
+  BatchAssignRequestV1,
   CategoryV1,
   CorrectCapturedSpanRequestV1,
   CreateCategoryRequestV1,
@@ -210,6 +211,10 @@ export interface DayReviewController {
     request: Omit<SetSpanFieldOverrideRequestV1, "expectedRevision">,
   ) => Promise<boolean>;
   readonly deleteSpanFieldOverride: (overrideId: string) => Promise<boolean>;
+  readonly batchAssign: (
+    request: Omit<BatchAssignRequestV1, "expectedRevision">,
+    successMessage?: string,
+  ) => Promise<boolean>;
   readonly rulesRefreshVersion: number;
   readonly loadRules: (signal?: AbortSignal) => Promise<RulesResponseV1>;
   readonly previewRules: (
@@ -1386,6 +1391,26 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient, runMutation],
   );
 
+  const batchAssign = useCallback(
+    (
+      request: Omit<BatchAssignRequestV1, "expectedRevision">,
+      successMessage = "Updated assignments in Edited view.",
+    ) =>
+      runMutation(
+        (csrf, expectedRevision) =>
+          activeClient.batchAssign(
+            {
+              ...request,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+            },
+            csrf,
+          ),
+        successMessage,
+        "Could not save batch assignments. Please retry.",
+      ),
+    [activeClient, runMutation],
+  );
+
   // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
   // a newly created project or category), preserving archived IDs and __unassigned__.
   const latestCatalogData =
@@ -1850,6 +1875,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     updateCategory,
     setSpanFieldOverride,
     deleteSpanFieldOverride,
+    batchAssign,
     rulesRefreshVersion: mutationRefresh,
     loadRules,
     previewRules,

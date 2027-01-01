@@ -286,6 +286,22 @@ describe("session review", () => {
     expect(focus.scoredActiveMs).toBe(1799999);
     expect(focus.longestFocusRun?.durationMs).toBe(1799999);
     expect(focus.totalDistractions).toBe(0);
+
+    // Bulk-assigning project + category across a session containing 1ms bare-browser flickers
+    // must keep browser fallbacks suppressed so Focus scores stay accurate (#88).
+    const assignedSession = report([
+      { ...interval(0, 600000, "reading.test", true), projectId: "proj-atlas", categoryId: "cat-development" },
+      { ...interval(600000, 600001, "Browser"), projectId: "proj-atlas", categoryId: "cat-development" },
+      { ...interval(600001, 1800000, "reading.test", true), projectId: "proj-atlas", categoryId: "cat-development" },
+    ]);
+    const assignedFocus = computeFocusAnalysis({
+      ...assignedSession,
+      settings: { contextBasis: "app-or-site" },
+    });
+    expect(assignedFocus.totalContextChanges).toBe(0);
+    expect(assignedFocus.totalDistractions).toBe(0);
+    expect(assignedFocus.longestFocusRun?.durationMs).toBe(1799999);
+    expect(dayRibbons(assignedSession, "tool")[0]?.switches).toBe(0);
   });
   it("distinguishes a new site, watcher seam, actual break and incomplete evidence", () => {
     const data = report([

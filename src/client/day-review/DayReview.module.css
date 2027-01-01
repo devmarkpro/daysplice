@@ -3080,3 +3080,53 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .navigation button .icon { display: block; }
   .navigation button:is([aria-pressed="true"], [aria-current="true"])::after { bottom: auto; top: 0; }
 }
+
+/* Batch multi-select checkboxes on Day Intervals (#88) */
+.timelineRow[data-selectable="true"] {
+  grid-template-columns: var(--ds-ruler-width) minmax(0, 1fr) auto;
+}
+.rowSelectCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ds-row-size);
+  padding-inline: 2px;
+}
+.rowSelectCheckbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--ds-accent-apricot);
+}
+.rowSelectCheckbox:focus-visible {
+  outline: 2px solid var(--ds-accent-apricot);
+  outline-offset: 2px;
+}
+.timelineRow[data-batch-selected="true"] > :is(.cardShell, .gapCard) {
+  box-shadow: inset 0 0 0 2px var(--ds-accent-apricot);
+  background-color: var(--ds-soft-accent);
+}
+@media (max-width: 640px) {
+  .timelineRow[data-selectable="true"] {
+    grid-template-columns: var(--ds-ruler-width-compact) minmax(0, 1fr) auto;
+  }
+}
+@media (max-width: 360px) {
+  .timelineRow[data-selectable="true"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .timelineRow[data-selectable="true"] .rulerTick {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .timelineRow[data-selectable="true"] > :is(.cardShell, .gapCard) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .timelineRow[data-selectable="true"] .rowSelectCell {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}

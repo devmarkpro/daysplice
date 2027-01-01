@@ -14,6 +14,7 @@ import {
 } from "./intervalVectors.ts";
 import {
   categoryV1Schema,
+  fieldOverrideActionV1Schema,
   projectV1Schema,
   spanFieldOverrideV1Schema,
 } from "./organization.ts";
@@ -33,6 +34,7 @@ export const EDIT_ENTRIES_MERGE_ENDPOINT_PATH = "/api/v1/edits/entries/merge" as
 export const EDIT_HIDE_ENDPOINT_PATH = "/api/v1/edits/hide" as const;
 export const EDIT_CORRECT_ENDPOINT_PATH = "/api/v1/edits/correct" as const;
 export const EDIT_RESTORE_ENDPOINT_PATH = "/api/v1/edits/restore" as const;
+export const EDIT_BATCH_ASSIGN_ENDPOINT_PATH = "/api/v1/edits/batch-assign" as const;
 export const EDIT_UNDO_ENDPOINT_PATH = "/api/v1/edits/undo" as const;
 export const EDIT_REVISIONS_ENDPOINT_PATH = "/api/v1/edits/revisions" as const;
 
@@ -341,6 +343,80 @@ export const mergeEntriesRequestV1Schema = z
     }
   });
 
+export const batchAssignRangeRequestV1Schema = z
+  .strictObject({
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    project: fieldOverrideActionV1Schema.optional(),
+    category: fieldOverrideActionV1Schema.optional(),
+    sourceAnchors: z.array(sourceAnchorRequestV1Schema).max(64).optional(),
+  })
+  .superRefine((req, ctx) => {
+    validateHalfOpenPair(req.start, req.end, ctx);
+    if (req.project === undefined && req.category === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one field action (project or category) must be specified per range.",
+        path: ["project"],
+      });
+    }
+  });
+
+export const batchAssignEntryUpdateRequestV1Schema = z
+  .strictObject({
+    entryId: z.string().min(1).max(128),
+    projectId: z.string().min(1).max(128).nullable().optional(),
+    categoryId: z.string().min(1).max(128).nullable().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if (req.projectId === undefined && req.categoryId === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one field (projectId or categoryId) must be specified per entry update.",
+        path: ["projectId"],
+      });
+    }
+  });
+
+export const batchAssignRequestV1Schema = z
+  .strictObject({
+    deviceId: z.string().min(1).max(256),
+    ranges: z.array(batchAssignRangeRequestV1Schema).max(200).default([]),
+    entryUpdates: z.array(batchAssignEntryUpdateRequestV1Schema).max(200).default([]),
+    expectedRevision: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((req, ctx) => {
+    if (req.ranges.length === 0 && req.entryUpdates.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Batch assignment requires at least one range or entry update.",
+        path: ["ranges"],
+      });
+    }
+    const seenIds = new Set<string>();
+    for (const [idx, item] of req.entryUpdates.entries()) {
+      if (seenIds.has(item.entryId)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Duplicate entryId "${item.entryId}" in batch assignment.`,
+          path: ["entryUpdates", idx, "entryId"],
+        });
+      }
+      seenIds.add(item.entryId);
+    }
+    const totalAnchors = req.ranges.reduce(
+      (sum, item) => sum + (item.sourceAnchors?.length ?? 0),
+      0,
+    );
+    if (totalAnchors > 1024) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Batch assignment supports at most 1024 total source anchors across all ranges.",
+        path: ["ranges"],
+      });
+    }
+  });
+
 export const undoRevisionRequestV1Schema = z.strictObject({
   expectedRevision: z.number().int().nonnegative().optional(),
 });
@@ -360,6 +436,7 @@ export const editOperationV1Schema = z.enum([
   "update-category",
   "set-field-override",
   "delete-field-override",
+  "batch-assign",
   "replace-rules",
   "undo",
 ]);
@@ -612,6 +689,9 @@ export type CorrectCapturedSpanRequestV1 = z.infer<typeof correctCapturedSpanReq
 export type RestoreCorrectionRequestV1 = z.infer<typeof restoreCorrectionRequestV1Schema>;
 export type SplitEntryRequestV1 = z.infer<typeof splitEntryRequestV1Schema>;
 export type MergeEntriesRequestV1 = z.infer<typeof mergeEntriesRequestV1Schema>;
+export type BatchAssignRangeRequestV1 = z.infer<typeof batchAssignRangeRequestV1Schema>;
+export type BatchAssignEntryUpdateRequestV1 = z.infer<typeof batchAssignEntryUpdateRequestV1Schema>;
+export type BatchAssignRequestV1 = z.infer<typeof batchAssignRequestV1Schema>;
 export type UndoRevisionRequestV1 = z.infer<typeof undoRevisionRequestV1Schema>;
 export type EditOperationV1 = z.infer<typeof editOperationV1Schema>;
 export type EditActorKindV1 = z.infer<typeof editActorKindV1Schema>;
