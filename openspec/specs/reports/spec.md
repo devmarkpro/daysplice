@@ -24,7 +24,7 @@ The Reports workspace SHALL pair tree-shaken ECharts visualization with a keyboa
 The Reports workspace SHALL display a category distribution donut ring centered on the filtered active total and active basis alongside a ranked interactive legend showing exact durations, shares computed before rounding, stable category color tokens, expandable Other grouping for dense category lists, and an accessible table fallback.
 
 #### Scenario: Rendering category distribution and ranked legend totals
-- **WHEN** a person opens `Reports` with categorized and unassigned intervals
+- **WHEN** a person chooses `Distribution` or `All sections` in `Reports` with categorized and unassigned intervals
 - **THEN** the donut ring displays the centered `filteredActiveMs` total and basis while the ranked legend lists each category's stable color swatch, exact duration, and rounded share summing to `filteredActiveMs`
 
 #### Scenario: Expanding dense categories from Other and drilling into supporting intervals
@@ -87,7 +87,7 @@ The Reports workspace SHALL render a full-width nested category-to-tool treemap 
 The Reports workspace SHALL render a full-width interactive Sankey diagram tracing filtered active time from the selected range through categories to apps, foreground websites, unattributed manual entries, and expandable grouped flows, conserving all totals without double counting, reconciling with the category treemap, highlighting any selected path while keeping other flows legible, and providing drill-down and a semantic flow table.
 
 #### Scenario: Tracing range → category → tool flows with unattributed, repeated-app, and grouped flows reconciling to the treemap
-- **WHEN** a person opens `Reports` with categorized websites, the same app used across multiple categories, manual entries without an app (`Unattributed`), and dense small tools
+- **WHEN** a person chooses `Time flow` or `All sections` in `Reports` with categorized websites, the same app used across multiple categories, manual entries without an app (`Unattributed`), and dense small tools
 - **THEN** the Sankey diagram displays `range → category → tool` flows using each category's stable color token with exact durations and shares, repeated apps merge into one tool node with distinct category links without double counting, `Unattributed` and expandable `Other (N tools)` flows stay visible, and every category and tool total reconciles exactly with the Category Treemap
 
 #### Scenario: Highlighting a single path legibly, inspecting supporting intervals, handling dense labels/empty states, and restoring state from Day view
@@ -140,3 +140,14 @@ Reports SHALL distinguish an attribution boundary from a tool switch and avoid p
 - **WHEN** two scored captures are separated by a one-millisecond Unknown span outside incomplete coverage
 - **THEN** focus and ribbon switches treat the captures as adjacent but the gap remains Unknown and contributes no active or scored time
 - **AND** a longer Unknown span or an incomplete read breaks continuity
+
+### Requirement: Explore one report question at a time
+Reports SHALL initially show day ribbons without mounting unrelated visualizations, support all existing section fragments and allow deliberate comparison of all sections.
+
+#### Scenario: Choose a question or compare sections
+- **WHEN** a person opens Reports and chooses Focus or All sections
+- **THEN** the default contains only time insights, Focus replaces it with focus analysis, and All sections makes the full set of charts and tables available together
+
+#### Scenario: Resume a specific question
+- **WHEN** a person opens a section fragment, changes a filter and reloads
+- **THEN** the selected section and filters survive without changing the active time calculation or losing keyboard access to its table

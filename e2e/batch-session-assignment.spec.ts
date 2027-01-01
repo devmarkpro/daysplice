@@ -68,6 +68,7 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
 
       // Capture baseline Focus transitions before assigning the session containing the 500ms bare-browser flicker
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Focus", exact: true }).click();
       const focusSection = page.getByTestId("focus-analysis-section");
       await expect(focusSection).toBeVisible();
       const baselineFocusText = await focusSection.innerText();
@@ -100,6 +101,7 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
 
       // Check Reports Focus view: 500ms bare-browser flicker does NOT inflate transitions or regress score
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Focus", exact: true }).click();
       await expect(page.getByTestId("focus-overall-score")).toBeVisible();
       await expect(focusSection).not.toContainText("unless assigned");
       const assignedScore = await page.getByTestId("focus-overall-score").textContent();

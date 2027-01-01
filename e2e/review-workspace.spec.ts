@@ -611,6 +611,7 @@ for (const [table, canvas] of [
       await page.setViewportSize({ width: 390, height: 844 });
       await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
       await page.goto(`${server.baseUrl}/demo?view=reports`);
+      await page.getByRole("link", { name: "Focus", exact: true }).click();
       await button(page, "Show focus tables").click();
       const bin = page.getByTestId(table).getByRole("button").first();
       const chart = page.getByTestId(canvas);
@@ -806,7 +807,8 @@ test("phone navigation opens reports and tools at the top from deep in Day", asy
     }
     await button(page, "Reports").click();
     await expect(page.getByRole("heading", { level: 1, name: /Reports/ })).toBeInViewport();
-    await page.getByLabel("Report sections").getByRole("link", { name: "Breakdown" }).click();
+    await button(page, "All sections").click();
+    await page.locator("#breakdown").scrollIntoViewIfNeeded();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
     await button(page, "More").click();
     await button(page, "Rules").click();

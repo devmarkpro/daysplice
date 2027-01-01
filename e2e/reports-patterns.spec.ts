@@ -39,6 +39,7 @@ test("category distribution ring and weekly category heatmap end-to-end: donut r
       ]);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("button", { name: "All sections", exact: true }).click();
       const ws = page.getByTestId("reports-workspace");
 
       // 1) Category distribution ring: canvas + centered 2h total + ranked legend

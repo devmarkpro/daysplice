@@ -102,7 +102,7 @@ function createSankeyTransport(options?: { readonly empty?: boolean }) {
 
 describe("ReportSankeySection UI (#21)", () => {
   it("auto-reveals semantic flow table on canvas fallback, traces repeated-app & Unattributed & expandable Other flows matching the treemap, and restores path + Other state on Back to report", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#all");
     render(<App client={createDayspliceClient(createSankeyTransport())} />);
 
     const sankeySection = await screen.findByRole("region", {
@@ -187,7 +187,7 @@ describe("ReportSankeySection UI (#21)", () => {
   });
 
   it("renders explicit empty state for ranges without active flows", async () => {
-    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha");
+    window.history.replaceState(null, "", "/?view=reports&date=2026-03-09&device=workstation-alpha#all");
     render(<App client={createDayspliceClient(createSankeyTransport({ empty: true }))} />);
 
     const sankeySection = await screen.findByRole("region", {

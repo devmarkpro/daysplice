@@ -1,4 +1,5 @@
-import { lazy, Suspense, useId, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
+import { lazy, Suspense, useId, useMemo, useState, type CSSProperties } from "react";
 import type {
   OrganizationColorV1,
   ReportSourceIntervalV1,
@@ -21,6 +22,7 @@ import {
   type ReportRangePreset,
 } from "../../domain/index.ts";
 import { downloadTextBlobFile } from "../shared/downloadBlob.ts";
+import { ReportNavigation, useReportSection, type ReportSection } from "./ReportNavigation.tsx";
 import { ReportInsights, type InsightSelection } from "./ReportInsights.tsx";
 import type { DayspliceClient } from "../api/index.ts";
 import type { AsyncResource } from "../day-review/useDayReview.ts";
@@ -66,6 +68,7 @@ export type ReportDrilldownSelection =
     };
 
 export interface ReportUiSnapshot {
+  readonly section?: ReportSection;
   readonly insight?: InsightSelection;
   readonly pages?: Readonly<Record<string, number>>;
   readonly displayMode?: ReportDisplayMode;
@@ -118,7 +121,7 @@ interface DimensionTableRow {
 const DIMENSION_QUESTIONS: Readonly<Record<ReportDimension, { readonly title: string; readonly subtitle: string }>> = {
   categories: {
     title: "Where did active time go by category?",
-    subtitle: "Includes Unassigned active time explicitly; Unknown coverage is tracked separately above.",
+    subtitle: "Includes Unassigned active time explicitly; Unknown coverage is shown separately in coverage.",
   },
   projects: {
     title: "Which projects received active time?",
@@ -220,17 +223,6 @@ function buildOrgDimensionRows(
   });
 }
 
-function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
-  // Filter changes replace the current URL. Keep jumps in that same history
-  // entry so Back cannot restore older filters without updating the report.
-  event.preventDefault();
-  window.history.replaceState(window.history.state, "", event.currentTarget.href);
-  document.getElementById(event.currentTarget.hash.slice(1))?.scrollIntoView();
-}
-
 export function ReportsWorkspace({
   loadReportSummary,
   reportResource,
@@ -252,6 +244,8 @@ export function ReportsWorkspace({
   const [chosenDimension, setDimension] = useState<ReportDimension | undefined>(
     initialSnapshot?.dimension,
   );
+  const phone = usePhoneLayout();
+  const { section, showing, choose } = useReportSection(initialSnapshot?.section);
   const [displayMode, setDisplayMode] = useState<ReportDisplayMode>(initialSnapshot?.displayMode ?? "chart-and-table");
   const [otherExpanded, setOtherExpanded] = useState(initialSnapshot?.otherExpanded ?? false);
   const [ringOtherExpanded, setRingOtherExpanded] = useState(
@@ -618,6 +612,7 @@ export function ReportsWorkspace({
 
   function openIntervalWithSnapshot(interval: ReportSourceIntervalV1): void {
     onOpenIntervalInDayView(interval, {
+      section,
       insight,
       pages,
       displayMode,
@@ -812,61 +807,12 @@ export function ReportsWorkspace({
               </p>
             </div>
 
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>
-                Unassigned active (missing project or category)
-              </span>
-              <strong className={styles.summaryValue} data-testid="report-unassigned-total">
-                {formatDurationMs(report.totals.unassignedAnyMs)}
-              </strong>
-              <p className={styles.metaText}>
-                Category unassigned {formatDurationMs(report.totals.unassignedCategoryMs)} · Project
-                unassigned {formatDurationMs(report.totals.unassignedProjectMs)}
-              </p>
-            </div>
-
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>Unattributed active</span>
-              <strong className={styles.summaryValue} data-testid="report-unattributed-total">
-                {formatDurationMs(report.totals.unattributedMs)}
-              </strong>
-              <p className={styles.metaText}>Manual entries or spans with no app or website</p>
-            </div>
-
-            <div className={styles.summaryCard}>
-              <span className={styles.fieldLabel}>Idle</span>
-              <strong className={styles.summaryValue} data-testid="report-idle-total">
-                {formatDurationMs(report.totals.idleMs)}
-              </strong>
-              <p className={styles.metaText}>
-                {report.basis === "edited" && report.totals.hiddenMs > 0
-                  ? `Confirmed idle · Hidden ${formatDurationMs(report.totals.hiddenMs)}`
-                  : "Confirmed idle coverage"}
-              </p>
-            </div>
-
-            <div className={`${styles.summaryCard} ${styles.summaryCardUnknown}`}>
-              <span className={styles.fieldLabel}>Unknown coverage</span>
-              <strong className={styles.summaryValue} data-testid="report-unknown-total">
-                {formatDurationMs(report.totals.unknownMs)}
-              </strong>
-              <p className={styles.metaText}>
-                Missing or unconfirmed watcher data — never merged into active time
-              </p>
-            </div>
+            {!phone && <ReportCoverage report={report} />}
           </section>
 
-          <nav className={styles.jumpLinks} aria-label="Report sections">
-            <a onClick={jumpToSection} href="#insights">Insights</a>
-            <a onClick={jumpToSection} href="#distribution">Distribution</a>
-            <a onClick={jumpToSection} href="#patterns">Weekly pattern</a>
-            <a onClick={jumpToSection} href="#focus">Focus</a>
-            <a onClick={jumpToSection} href="#treemap">Tools</a>
-            <a onClick={jumpToSection} href="#flow">Time flow</a>
-            <a onClick={jumpToSection} href="#breakdown">Breakdown</a>
-          </nav>
+          <ReportNavigation section={section} onChange={choose} />
 
-          {focus && <ReportInsights
+          {showing("insights") && focus && <ReportInsights
             report={report} focus={focus} selection={insight}
             change={(patch) => setInsight((state) => ({ ...state, ...patch }))}
             showChart={displayMode === "chart-and-table"} load={loadReportSummary} onRefresh={onRetry} onChangeDates={onChangeCustomDates}
@@ -874,9 +820,13 @@ export function ReportsWorkspace({
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />}
 
-          <CategoryDistributionRing
+          {showing("distribution") && <CategoryDistributionRing
             report={report}
             showChart={displayMode === "chart-and-table"}
+            onExploreTools={unclassified ? () => {
+              handleSwitchDimension("attribution");
+              choose("breakdown");
+            } : undefined}
             otherExpanded={ringOtherExpanded}
             selectedCategoryKey={
               activeDrilldown?.kind === "category" ? activeDrilldown.key : null
@@ -890,9 +840,9 @@ export function ReportsWorkspace({
                   : { kind: "category", key, categoryId, label },
               );
             }}
-          />
+          />}
 
-          <WeeklyCategoryHeatmap
+          {showing("patterns") && <WeeklyCategoryHeatmap
             report={report}
             showChart={displayMode === "chart-and-table"}
             projectMap={projectMap}
@@ -902,9 +852,9 @@ export function ReportsWorkspace({
             onChangeBinMinutes={handleChangeSharedBinMinutes}
             onChangeSelectedCellKey={setHeatmapSelectedCellKey}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
-          />
+          />}
 
-          {focus && <FocusAnalysisSection
+          {showing("focus") && focus && <FocusAnalysisSection
             focus={focus}
             report={report}
             showChart={displayMode === "chart-and-table"}
@@ -920,7 +870,7 @@ export function ReportsWorkspace({
             onOpenIntervalInDayView={openIntervalWithSnapshot}
           />}
 
-          <CategoryTreemapSection
+          {showing("treemap") && <CategoryTreemapSection
             report={report}
             showChart={displayMode === "chart-and-table"}
             projectMap={projectMap}
@@ -930,9 +880,9 @@ export function ReportsWorkspace({
             onChangeFocusedCategory={setTreemapCategoryFilter}
             onChangeSelectedTileKey={setTreemapSelectedTileKey}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
-          />
+          />}
 
-          <ReportSankeySection
+          {showing("flow") && <ReportSankeySection
             report={report}
             preset={preset}
             showChart={displayMode === "chart-and-table"}
@@ -943,9 +893,9 @@ export function ReportsWorkspace({
             onChangeSelectedId={setSankeySelectedId}
             onChangeOtherExpanded={setSankeyOtherExpanded}
             onOpenIntervalInDayView={openIntervalWithSnapshot}
-          />
+          />}
 
-          <section className={styles.sectionPanel} id="breakdown" aria-labelledby={breakdownHeadingId}>
+          {showing("breakdown") && <section className={styles.sectionPanel} id="breakdown" aria-labelledby={breakdownHeadingId}>
             <div className={styles.sectionHeader}>
               <div>
                 <h2 id={breakdownHeadingId} className={styles.sectionTitle}>
@@ -1110,9 +1060,9 @@ export function ReportsWorkspace({
                 </div>
               </>
             )}
-          </section>
+          </section>}
 
-          {activeDrilldown !== null && (
+          {(showing("breakdown") || (section === "distribution" && activeDrilldown?.kind === "category")) && activeDrilldown !== null && (
             <section
               className={styles.drilldownPanel}
               aria-labelledby={drilldownHeadingId}
@@ -1156,10 +1106,64 @@ export function ReportsWorkspace({
               )}
             </section>
           )}
+          {phone && (
+            <section className={styles.summaryGrid} aria-label="Report coverage details">
+              <ReportCoverage report={report} />
+            </section>
+          )}
         </>
       )}
     </div>
     </ReportPages.Provider>
+  );
+}
+
+function ReportCoverage({ report }: { readonly report: ReportSummaryResponseV1 }) {
+  return (
+    <>
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>
+          Unassigned active (missing project or category)
+        </span>
+        <strong className={styles.summaryValue} data-testid="report-unassigned-total">
+          {formatDurationMs(report.totals.unassignedAnyMs)}
+        </strong>
+        <p className={styles.metaText}>
+          Category unassigned {formatDurationMs(report.totals.unassignedCategoryMs)} · Project
+          unassigned {formatDurationMs(report.totals.unassignedProjectMs)}
+        </p>
+      </div>
+
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>Unattributed active</span>
+        <strong className={styles.summaryValue} data-testid="report-unattributed-total">
+          {formatDurationMs(report.totals.unattributedMs)}
+        </strong>
+        <p className={styles.metaText}>Manual entries or spans with no app or website</p>
+      </div>
+
+      <div className={styles.summaryCard}>
+        <span className={styles.fieldLabel}>Idle</span>
+        <strong className={styles.summaryValue} data-testid="report-idle-total">
+          {formatDurationMs(report.totals.idleMs)}
+        </strong>
+        <p className={styles.metaText}>
+          {report.basis === "edited" && report.totals.hiddenMs > 0
+            ? `Confirmed idle · Hidden ${formatDurationMs(report.totals.hiddenMs)}`
+            : "Confirmed idle coverage"}
+        </p>
+      </div>
+
+      <div className={`${styles.summaryCard} ${styles.summaryCardUnknown}`}>
+        <span className={styles.fieldLabel}>Unknown coverage</span>
+        <strong className={styles.summaryValue} data-testid="report-unknown-total">
+          {formatDurationMs(report.totals.unknownMs)}
+        </strong>
+        <p className={styles.metaText}>
+          Missing or unconfirmed watcher data is never counted as active time.
+        </p>
+      </div>
+    </>
   );
 }
 

@@ -898,7 +898,12 @@
   border-radius: var(--ds-radius-panel);
   box-shadow: var(--ds-shadow-panel);
 }
-.jumpLinks a {
+.jumpLinks :is(a, button) {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-radius: var(--ds-radius-block);
   padding: var(--ds-space-2) var(--ds-space-3);
   color: var(--ds-text-secondary);
@@ -906,7 +911,26 @@
   font-size: var(--ds-text-meta-size);
   font-weight: 600;
 }
-.jumpLinks a:hover, .jumpLinks a:focus-visible { background: var(--ds-soft-accent); color: var(--ds-accent-apricot); }
+.jumpLinks button { margin-left: auto; }
+.jumpLinks :is(a, button):is(:hover, :focus-visible, [aria-current], [aria-pressed="true"]) {
+  background: var(--ds-soft-accent);
+  color: var(--ds-accent-apricot);
+}
+.jumpLinks :is([aria-current], [aria-pressed="true"]) {
+  box-shadow: inset 0 calc(-1 * var(--ds-indicator-size)) var(--ds-accent-apricot);
+}
+@media (max-width: 760px) {
+  .reportsWorkspace, .controlsPanel, .controlsTopRow { gap: var(--ds-space-2); }
+  .controlsPanel { padding: var(--ds-space-2) var(--ds-space-3); }
+  .controlsPanel .modeSwitch button { padding-inline: var(--ds-space-2); }
+  .summaryCardPrimary { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .summaryCardPrimary .summaryLabelRow { justify-content: flex-start; align-items: center; }
+  .summaryCardPrimary .metaText { grid-column: 1 / -1; }
+  .summaryCardPrimary .summaryValue { font-size: var(--ds-text-section-size); line-height: var(--ds-text-section-line); }
+  .jumpLinks { gap: var(--ds-space-half); padding: var(--ds-space-1); }
+  .jumpLinks :is(a, button) { padding-inline: var(--ds-space-2); }
+  .summaryCardPrimary { padding: var(--ds-space-3); }
+}
 @media (max-width: 960px) {
   .jumpLinks { position: static; }
   .sectionPanel { padding: var(--ds-space-3); scroll-margin-top: var(--ds-space-3); }

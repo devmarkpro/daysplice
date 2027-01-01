@@ -14,6 +14,7 @@ export interface CategoryDistributionRingProps {
   readonly report: ReportSummaryResponseV1;
   readonly showChart: boolean;
   readonly otherExpanded: boolean;
+  readonly onExploreTools: (() => void) | undefined;
   readonly selectedCategoryKey: string | null;
   readonly onChangeOtherExpanded: (expanded: boolean) => void;
   readonly onSelectCategory: (categoryId: string | null, label: string, key: string) => void;
@@ -24,6 +25,7 @@ export function CategoryDistributionRing({
   showChart,
   otherExpanded,
   selectedCategoryKey,
+  onExploreTools,
   onChangeOtherExpanded,
   onSelectCategory,
 }: CategoryDistributionRingProps) {
@@ -66,10 +68,16 @@ export function CategoryDistributionRing({
           <p className={styles.metaText}>
             Category distribution across {totalLabel} of {basisLabel.toLowerCase()} active time.
             Percentages are computed from exact milliseconds before rounding; Unknown coverage is
-            tracked separately above.
+            shown separately in coverage.
           </p>
         </div>
 
+        {onExploreTools && (
+          <div className={styles.controlsGroup}>
+            <span className={styles.metaText}>No categories assigned in this selection.</span>
+            <button type="button" className={styles.secondaryButton} onClick={onExploreTools}>View apps and sites</button>
+          </div>
+        )}
         {canToggleOther && (
           <button
             type="button"

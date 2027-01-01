@@ -127,3 +127,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.optionsToggle.optionsToggle { display: none; }
+@media (max-width: 760px) {
+  .optionsToggle.optionsToggle { display: inline-flex; align-self: flex-start; }
+  .optionsToggle[aria-expanded="false"] ~ :is(.presetRow, .adaptiveRow, .reportsLimit) { display: none; }
+}

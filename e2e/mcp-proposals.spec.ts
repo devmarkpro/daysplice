@@ -481,6 +481,7 @@ test("end-to-end MCP rule revision preview parity, scope warning, manual overrid
     await page.getByRole("button", { name: "Week", exact: true }).click();
     await expect(page.getByTestId("week-edited-active-total")).toHaveText("2h");
     await page.getByRole("button", { name: "Reports", exact: true }).click();
+    await page.getByRole("link", { name: "Breakdown", exact: true }).click();
     await expect(page.getByTestId("report-filtered-active-total")).toContainText("2h");
     await expect(page.getByTestId("report-breakdown-table")).toContainText("Development");
     await page.getByRole("button", { name: "Day", exact: true }).click();

@@ -1,3 +1,5 @@
+import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
+import { HorizonCoverageMetrics } from "./HorizonRollupShared.tsx";
 import { useMemo, useState } from "react";
 import type {
   RollupGranularityV1,
@@ -84,6 +86,7 @@ export function HorizonRollupFoundation({
     readonly value: CustomTableTab;
   } | null>(null);
 
+  const phone = usePhoneLayout();
   const rollup = rollupResource?.status === "ready" ? rollupResource.data : null;
   const isPending =
     (rollupResource === null || rollupResource.status === "loading") && customRangeError === null;
@@ -237,6 +240,11 @@ export function HorizonRollupFoundation({
           onOpenMonth={onOpenMonth}
           onOpenQuarter={onOpenQuarter}
         />
+      )}
+      {phone && rollup && (
+        <section className={styles.summaryGrid} aria-label="Range coverage details">
+          <HorizonCoverageMetrics rollup={rollup} />
+        </section>
       )}
     </div>
   );

@@ -179,7 +179,7 @@ describe("ReportsWorkspace shared filters, distinct uncertainty totals, dense Ot
     window.history.replaceState(
       null,
       "",
-      "/?view=reports&date=2026-03-09&device=workstation-alpha",
+      "/?view=reports&date=2026-03-09&device=workstation-alpha#breakdown",
     );
     const mock = createReportsMockTransport({ failFirstReportOnce: true });
     render(<App client={createDayspliceClient(mock.transport)} />);

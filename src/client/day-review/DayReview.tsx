@@ -608,6 +608,7 @@ export function DayReview({
       }
     }
     if (nextView === "reports") {
+      setRestoredReportSnapshot(null);
       setReportReturnContext(null);
       setHorizonReturnContext(null);
     } else if (isLongRangeHorizonView(nextView)) {

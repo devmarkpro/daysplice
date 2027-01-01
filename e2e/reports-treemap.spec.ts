@@ -65,6 +65,7 @@ test("category app and site treemap end-to-end: nested tiles, repeated app acros
       expect(entryRes.status()).toBe(201);
 
       await page.getByRole("button", { name: "Reports", exact: true }).click();
+      await page.getByRole("link", { name: "Tools", exact: true }).click();
       const tmSection = page.getByRole("region", { name: "Which tools dominated each category?" });
       await expect(tmSection).toBeVisible();
 

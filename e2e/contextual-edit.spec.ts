@@ -151,6 +151,7 @@ test("phone transition cards describe the switch and why it counted", async ({ p
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${server.baseUrl}/demo/reports/week/2026-03-09`);
+    await page.getByRole("link", { name: "Focus", exact: true }).click();
     const row = page.getByTestId("focus-transitions-table").locator("tbody tr").first();
     await expect(row).toBeVisible();
     const labels = await row
@@ -172,6 +173,7 @@ for (const detail of ["Breakdown", "Breakdown after moving the start", "Previous
       await page.goto(`${server.baseUrl}/demo/reports/custom/2026-03-12/2026-03-14`);
       const breakdown = detail.startsWith("Breakdown");
       if (breakdown) {
+        await button(page, "All sections").click();
         await button(page, "Thu, Mar 12").first().click();
         await page
           .getByRole("row")

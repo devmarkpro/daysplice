@@ -917,3 +917,8 @@
     filter: none;
   }
 }
+
+@media (max-width: 760px) {
+  .workspace { gap: var(--ds-space-3); }
+  .summaryCardPrimary { padding: var(--ds-space-3); }
+}
