@@ -56,13 +56,18 @@ function hasLiteralMeasurement(text: string) {
 export type GroundingIssue = "fact" | "prose" | "measurement" | "citation" | "distraction" | "blocker" | "assignment" | "rule" | "bounds";
 
 function nameInWord(word: string) {
-  return word.replace(/^[('"“]|[.,;!)'"”]$/gu, "");
+  let start = 0;
+  let end = word.length;
+  while (start < end && "('’\"“‘".includes(word.charAt(start))) start++;
+  while (end > start && ".,;:!?)'’\"”".includes(word.charAt(end - 1))) end--;
+  return word.slice(start, end).toLowerCase().replace(/['’]s$/u, "");
 }
 
 // A disclosed name like iTerm2 or studio.example is not a measurement or a URL.
 // Match the whole name so a URL, path or unrelated subdomain cannot borrow its evidence.
 function maskCitedNames(text: string, disclosed: string[]) {
-  const names = new Set(disclosed.filter((name) => /^(?:[a-z]{2,}\d+|(?:[a-z0-9-]+\.)+[a-z]{2,})$/i.test(name)));
+  const names = new Set(disclosed.filter((name) => /^(?:[a-z]{2,}\d+|(?:[a-z0-9-]+\.)+[a-z]{2,})$/i.test(name))
+    .map((name) => name.toLowerCase()));
   if (!names.size) return text;
   return text.replace(/\S+/gu, (word) => names.has(nameInWord(word)) ? " " : word);
 }

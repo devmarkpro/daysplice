@@ -53,6 +53,7 @@ it("combines both fields without filling an excluded gap and caps a DST sample a
 it.each([
   { provider: "claude", sqlite: false }, { provider: "claude", sqlite: true },
   { provider: "codex", sqlite: false }, { provider: "codex", sqlite: true },
+  { provider: "agy", sqlite: false }, { provider: "opencode", sqlite: false },
 ] as const)("checks the $provider rule schema, dry run, manual work and Undo (sqlite=$sqlite)", async ({ provider, sqlite }) => {
   const dataDir = harness.createTempDir();
   const repo = sqlite ? await createSqliteTimelineRepository({ dataDir }) : createInMemoryTimelineRepository();

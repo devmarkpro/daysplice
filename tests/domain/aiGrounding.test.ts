@@ -73,8 +73,11 @@ describe("daily brief evidence and formatting", () => {
     const text = "Used iTerm2 for {f4} and checked studio.example.";
     expect(validateBrief(answer(text), source)).toEqual([]);
     expect(validateBrief(answer(text), packet)).toBeNull();
+    for (const cited of ["Studio.example: review", "Checked (studio.example).", "Checked iTerm2's settings.", "Used ITERM2."]) {
+      expect(validateBrief(answer(cited), source), cited).toEqual([]);
+    }
     for (const invalid of ["iTerm3", "iTerm2 for 12h", "studio.example/path", "unrelated.studio.example", "https://studio.example",
-      "[Open](studio.example)", "studio.example and {f999}"]) {
+      "[Open](studio.example)", "studio.example and {f999}", "(https://Studio.example).", "studio.example:8080"]) {
       expect(validateBrief(answer(invalid), source), invalid).toBeNull();
     }
   });
