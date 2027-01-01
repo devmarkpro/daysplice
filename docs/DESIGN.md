@@ -496,6 +496,7 @@ The graph counts a switch that lands exactly on midnight once for the whole rang
   A plain scroll keeps moving the page so a long report never traps the pointer.
   The layout is deterministic, keeps its proportions and turns a fresh layout so it fills the frame.
   Changing a limit starts surviving nodes from their previous positions.
+  Moving between a phone and a wider window lays the graph out again for the new shape, matching what that width opens with.
 
 ECharts draws the graph and `d3-force` lays it out, both in a lazily loaded chunk.
 ESLint allows `d3-` imports only in `src/client/reports/graph/activityGraphLayout.ts`.

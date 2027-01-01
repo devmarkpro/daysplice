@@ -43,11 +43,12 @@ export interface EChartsActivityGraphProps {
 
 interface StoredLayout {
   readonly key: string;
+  readonly aspect: number;
   readonly positions: Map<string, GraphPoint>;
 }
 
 /**
- * Keeps the last layout and recomputes it only when the visible nodes, links or sizes change.
+ * Keeps the last layout and recomputes it only when the visible nodes, links, sizes or frame shape change.
  * Surviving nodes start where they were, so changing a limit keeps the person's bearings.
  * Layout lives in this lazily loaded module so the force simulation only loads with the graph.
  */
@@ -62,14 +63,17 @@ function useGraphLayout(
   if (layout !== null && layout.key === key) {
     return layout.positions;
   }
+  // Positions shaped for another frame would stay squeezed, so a new frame shape starts a fresh layout.
+  // That matches opening the graph at the new width, because a fresh layout is deterministic.
+  const seed = layout !== null && layout.aspect === aspect ? layout.positions : new Map<string, GraphPoint>();
   // Storing information from the previous render: React re-renders right away with the new layout.
   const positions = computeActivityGraphLayout(
     nodes.map((node) => ({ id: node.id, radius: node.size / 2 })),
     links,
-    layout?.positions ?? new Map(),
+    seed,
     aspect,
   );
-  setLayout({ key, positions });
+  setLayout({ key, aspect, positions });
   return positions;
 }
 

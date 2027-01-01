@@ -170,6 +170,31 @@ test.describe("Reports graph (#123)", () => {
     }
   });
 
+  test("narrowing the window to a phone draws the layout a phone opens with", async ({ page }) => {
+    const server = await startBuiltLoopbackServer();
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const canvasOf = (section: Locator) => section.getByTestId("report-graph-canvas");
+      const phoneCanvas = canvasOf(await openDemoGraph(page, server.baseUrl));
+      await phoneCanvas.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      const openedOnPhone = await stableScreenshot(phoneCanvas);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.reload();
+      const canvas = canvasOf(page.getByRole("region", { name: SECTION }));
+      await expect(canvas.locator("canvas").first()).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await canvas.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+
+      await expect.poll(async () => (await stableScreenshot(canvas)).equals(openedOnPhone)).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("a dense week starts with the longest tools, states what it hides and keeps a custom accent", async ({ page }) => {
     const fake = await denseToolWeek();
     try {
