@@ -41,6 +41,13 @@ describe("development workload examples", () => {
     expect((await sample.getEditedTimeline({ ...monday, localDate: "2026-03-11" })).observed.spans).toHaveLength(0);
   });
 
+  it("keeps all quarter-second switches and their two minutes of active time", async () => {
+    const day = await createWorkloadClient("switches").getEditedTimeline(monday);
+    expect(day.observed.spans).toHaveLength(480);
+    expect(day.edited.spans.at(-1)?.durationMs).toBe(250);
+    expect(day.edited.totals.activeMs).toBe(120_000);
+  });
+
   it("reports a partial window read only on the affected day across views", async () => {
     const client = createWorkloadClient("partial");
     const day = await client.getEditedTimeline(monday);

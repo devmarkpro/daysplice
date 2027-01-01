@@ -160,7 +160,10 @@ Choose the initial scale once so an edit or refresh cannot switch views under th
   Start another session at the next capture after 45 minutes, never split a single capture just to fit the limit.
   Idle, substantive missing time, hidden spans and saved entries stay separate.
 - The strip follows the leading tool or category of each group. Expand a group for session-level Project and Category batch assignment and the underlying activity, 16 items at a time.
-  Consecutive sub-second captures (`>= 3` items under a second each) collapse visually into one expandable quick-switches row without dropping or hiding raw evidence.
+  Three or more consecutive sub-second captures share a [quick switches summary](images/quick-switches.webp).
+  Show tools, time bounds and active duration before expansion, then eight switches with millisecond times per page.
+  Use the page number to jump to a later capture in Day or Week.
+  Paging only changes what you see, never the assignment scope.
   **Assign session** writes atomic Edited field overrides across the session's active runs (preserving mixed fields via **Keep mixed** or **Only unassigned**, plus **Reset to auto**).
   Individual **Edit** still targets a single member, never a session envelope.
   **Inspect** opens **Intervals** with that member selected for evidence, movement and resizing.
@@ -173,6 +176,11 @@ Choose the initial scale once so an edit or refresh cannot switch views under th
 - Project and category changes alone use assignment overrides (single or atomic batch). A different label, note or timing still creates a correction.
   Saving a reverted capture makes no change.
   Exact interval details keep fractional seconds. A positive duration below a second reads as **<1s**.
+
+Try the [Day example](images/quick-switches-day.webp) at `/design/controls?sample=switches` in development.
+The 480 captures last two minutes in total.
+Open page 60 and check that the final row starts at 09:01:59.750.
+Compare it with `/design/controls?sample=session`, where the same number of four-second captures takes 32 minutes.
 
 ### Interpreting reports
 
