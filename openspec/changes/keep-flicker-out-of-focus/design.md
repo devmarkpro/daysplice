@@ -45,7 +45,7 @@ Cell status, tooltips and tables keep the exact Unknown time, so a bin with only
 It leaves out seams and then needs at least one second of other Unknown time, the same limit that defines flicker.
 On real captures a few gaps of a few milliseconds remain after the seams, and they would otherwise still hatch whole hours.
 
-The daily summary uses the same rule, so a day with only seams and sub-second gaps reads as complete instead of partial.
+The daily summary marks a day partial only when one of its cells misses coverage or an incomplete range touches it, so a day with only seams and sub-second gaps reads as complete, and the day and its cells always agree.
 Day and range totals still report the exact Unknown time.
 
 Focus continuity stays stricter on purpose: an Unknown gap of a few milliseconds that isn't a watcher seam still starts a fresh session.

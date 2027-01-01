@@ -590,6 +590,20 @@ describe("Unknown hatching ignores watcher seams (#144)", () => {
     });
     expect(focus.cells.find((cell) => cell.cellKey === "2026-03-09:9")?.seamUnknownMs).toBe(1);
     expect(focus.daily[0]?.observationState).toBe("complete");
+
+    // Jitter spread over several hours never adds up to a partial day when no hour misses coverage.
+    const { focus: jitterDay } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("dj1", "2026-03-09T09:00:00.000Z", "2026-03-09T10:00:00.000Z", "Code Studio"),
+        winEvt("dj2", "2026-03-09T10:00:00.600Z", "2026-03-09T11:00:00.000Z", "Code Studio"),
+        winEvt("dj3", "2026-03-09T11:00:00.600Z", "2026-03-09T12:00:00.000Z", "Code Studio"),
+      ],
+      idleEvents: [afkEvt("dja", "2026-03-09T09:00:00.000Z", "2026-03-09T12:00:00.000Z")],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    expect(jitterDay.cells.filter((cell) => cell.unknownMs > 0)).toHaveLength(2);
+    expect(jitterDay.daily[0]?.observationState).toBe("complete");
   });
 
   it("counts a seam at a bin boundary in the bin where it sits", () => {

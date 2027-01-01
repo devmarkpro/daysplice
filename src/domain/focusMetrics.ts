@@ -436,36 +436,37 @@ function absorbPassThroughRuns(
     const last = group.at(-1) ?? first;
     const before = result.at(-1);
     const after = queue[index];
-    const joinsBefore = before !== undefined && before.scored && linked(before, first);
-    const joinsAfter = after !== undefined && after.scored && linked(last, after);
-    if (groupMs >= passThroughMs || (!joinsBefore && !joinsAfter)) {
-      result.push(...group);
-      continue;
-    }
+    const fitsThreshold = groupMs < passThroughMs;
+    const absorbingBefore = fitsThreshold && before?.scored === true && linked(before, first) ? before : undefined;
+    const absorbingAfter = fitsThreshold && after?.scored === true && linked(last, after) ? after : undefined;
 
-    if (joinsBefore) {
-      for (const visit of group) appendVisit(before, visit);
-      if (joinsAfter && after.contextKey === before.contextKey) {
-        if (after.firstLabel !== before.lastLabel) extraSameContextSwitches += 1;
-        appendVisit(before, after);
-        before.lastLabel = after.lastLabel;
+    if (absorbingBefore !== undefined) {
+      for (const visit of group) appendVisit(absorbingBefore, visit);
+      if (absorbingAfter !== undefined && absorbingAfter.contextKey === absorbingBefore.contextKey) {
+        if (absorbingAfter.firstLabel !== absorbingBefore.lastLabel) extraSameContextSwitches += 1;
+        appendVisit(absorbingBefore, absorbingAfter);
+        absorbingBefore.lastLabel = absorbingAfter.lastLabel;
         index += 1;
       }
       continue;
     }
 
-    if (after === undefined) break;
-    // The stretch opens with flicker, so the first real run takes it over from the start.
-    const scoredVisits = group.filter((visit) => visit.scored);
-    queue[index] = {
-      ...after,
-      localDate: first.localDate,
-      start: first.start,
-      startMs: first.startMs,
-      firstLinkId: first.firstLinkId,
-      activeMs: after.activeMs + scoredVisits.reduce((sum, visit) => sum + visit.activeMs, 0),
-      intervalIds: [...scoredVisits.flatMap((visit) => visit.intervalIds), ...after.intervalIds],
-    };
+    if (absorbingAfter !== undefined) {
+      // The stretch opens with flicker, so the first real run takes it over from the start.
+      const scoredVisits = group.filter((visit) => visit.scored);
+      queue[index] = {
+        ...absorbingAfter,
+        localDate: first.localDate,
+        start: first.start,
+        startMs: first.startMs,
+        firstLinkId: first.firstLinkId,
+        activeMs: absorbingAfter.activeMs + scoredVisits.reduce((sum, visit) => sum + visit.activeMs, 0),
+        intervalIds: [...scoredVisits.flatMap((visit) => visit.intervalIds), ...absorbingAfter.intervalIds],
+      };
+      continue;
+    }
+
+    result.push(...group);
   }
   return { runs: result, extraSameContextSwitches };
 }
@@ -1138,11 +1139,8 @@ export function computeFocusAnalysis(input: {
     }
   }
 
-  const missingUnknownMsByDay = new Map<string, number>();
-  for (const span of input.coverageSpans ?? []) {
-    if (span.kind !== "unknown" || seams.get(span.start) === span.end) continue;
-    missingUnknownMsByDay.set(span.localDate, (missingUnknownMsByDay.get(span.localDate) ?? 0) + span.durationMs);
-  }
+  // A day is partial for the same reason a cell is hatched, so the two views always agree.
+  const datesMissingCoverage = new Set(cells.filter(hasMissingCoverage).map((cell) => cell.localDate));
 
   const daily: FocusDailySummary[] = input.byDay.map((dayRow) => {
     const localDate = dayRow.localDate;
@@ -1155,9 +1153,9 @@ export function computeFocusAnalysis(input: {
       Math.min(dayRange.endMs, rangeEndMs),
       parsedIncompleteRanges,
     );
-    // Watcher seams and sub-second timing gaps don't make a day partial, as in the heatmap.
-    const dayMissingMs = input.coverageSpans === undefined ? dayRow.unknownMs : (missingUnknownMsByDay.get(localDate) ?? 0);
-    const dayHasUnknown = hasMissingCoverage({ unknownMs: dayMissingMs, seamUnknownMs: 0 }) || dayHasIncomplete;
+    const dayMissesCoverage =
+      input.coverageSpans === undefined ? dayRow.unknownMs > 0 : datesMissingCoverage.has(localDate);
+    const dayHasUnknown = dayMissesCoverage || dayHasIncomplete;
 
     const observationState: FocusDayObservationState =
       dayRow.filteredActiveMs === 0
