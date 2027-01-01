@@ -56,6 +56,11 @@ Custom executable paths and extra allowlisted model IDs can **only** be declared
 
 ## CLI diagnostics and setup
 
+If Codex reports that your account does not support the default model, check `codex debug models`.
+In **Settings → AI & MCP → Providers**, select a model listed for your account, such as `gpt-6.2-astra`, and choose **Test connection**.
+Save the choice once the test succeeds.
+Daysplice never switches models automatically after a failed test.
+
 ```sh
 # Static capability check (paths, versions, required non-interactive flags; zero network/model calls)
 daysplice ai doctor
@@ -82,4 +87,4 @@ daysplice ai setup --provider claude --enable --yes --json
 | `output-too-large` | Subprocess exceeded the `1 MiB` stdout cap. |
 | `invalid-output` | Output was not valid JSON or failed strict Zod schema validation. |
 | `policy-violation` | Provider attempted an unexpected tool invocation during a read-only structured run; output discarded. |
-| `provider-error` | Subprocess exited with an unclassified non-zero error. |
+| `provider-error` | The CLI failed. If Codex rejects the selected model, choose one your account supports. |

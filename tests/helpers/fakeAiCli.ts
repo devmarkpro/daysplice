@@ -14,6 +14,7 @@ export type FakeAiCliScenario =
   | "tool-use-event"
   | "unsupported-flag"
   | "auth-error"
+  | "unsupported-model"
   | "rate-limit";
 
 export interface FakeAiCliConfig {
@@ -264,6 +265,16 @@ function emitProviderToolUse() {
   }
 
   switch (CFG.scenario) {
+    case "unsupported-model": {
+      if (findArgValue("-m") === "gpt-6.2-astra") {
+        emitProviderSuccess({ ok: true });
+        break;
+      }
+      const message = "The selected model is not supported when using this account. " + CFG.secretSentinel;
+      process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message } }) + "\\n");
+      process.exitCode = 1;
+      break;
+    }
     case "ok":
     case "slow":
       emitProviderSuccess({ ok: true });

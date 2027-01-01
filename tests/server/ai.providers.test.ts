@@ -121,6 +121,24 @@ describe("local AI CLI provider adapters across all 4 CLIs and all 10 error clas
     },
   );
 
+  it("explains account-specific Codex model rejection and honors the next explicit choice", async () => {
+    const dir = makeTempDir("daysplice-codex-model-");
+    const exe = createFakeAiCliExecutable(dir, "codex", {
+      provider: "codex", scenario: "unsupported-model", secretStderrSentinel: "private-provider-detail",
+    });
+    const service = createAiService(resolveServerConfig({ dataDir: dir,
+      ai: { providers: { codex: { executablePath: exe } } } }, {}), { env: { PATH: "" } });
+    try {
+      const failed = await service.testProvider("codex");
+      expect(failed.error?.guidance).toContain("codex debug models");
+      expect(failed.error?.retryable).toBe(false);
+      expect(JSON.stringify(failed)).not.toContain("private-provider-detail");
+      const passed = await service.testProvider("codex", { model: "gpt-6.2-astra", effort: "low" });
+      expect(passed.ok).toBe(true);
+      expect(service.getAiConfig().settings.providers.codex.model).toBe("default");
+    } finally { service.shutdown(); }
+  });
+
   it("maps every single one of the 10 error classes cleanly and redacts raw stderr", async () => {
     const observedCodes = new Set<AiRunErrorCodeV1>();
     const secretSentinel = "SUPER_PRIVATE_STDERR_LEAK_XYZ";

@@ -163,6 +163,9 @@ export const codexAiProvider: AiProvider = {
     }
 
     if (sawTurnFailed) {
+      if (errorMessages.some((message) => /\bmodel\b.{0,100}\bnot supported\b.{0,100}\baccount\b/i.test(message))) {
+        return { ok: false, errorCode: "provider-error", modelUnavailable: true };
+      }
       return {
         ok: false,
         errorCode: classifyErrorText([...errorMessages, result.stderrForClassification].join("\n")),

@@ -455,28 +455,21 @@ export function createAiService(
             );
           }
 
-          if (rawResult.exitCode !== 0) {
-            // Check whether provider output itself reports a more specific error (e.g., policy-violation or JSON error)
-            const parsedAttempt = provider.parseOutput(rawResult);
-            if (!parsedAttempt.ok && parsedAttempt.errorCode === "policy-violation") {
-              return makeErrorResult(
-                createAiRunError("policy-violation", provider.id),
-                doctorReport.status.version,
-              );
-            }
-            const classified = provider.classifyFailure(rawResult);
+          const parsed = provider.parseOutput(rawResult);
+          if (provider.id === "codex" && !parsed.ok && parsed.modelUnavailable) {
             return makeErrorResult(
-              createAiRunError(classified, provider.id),
+              createAiRunError("provider-error", provider.id, {
+                message: "Your Codex account does not support the selected model.",
+                guidance: "Check `codex debug models`, choose an available model in Settings → AI & MCP → Providers, then test the connection again.",
+                retryable: false,
+              }),
               doctorReport.status.version,
             );
           }
-
-          const parsed = provider.parseOutput(rawResult);
-          if (!parsed.ok) {
-            return makeErrorResult(
-              createAiRunError(parsed.errorCode, provider.id),
-              doctorReport.status.version,
-            );
+          if (!parsed.ok || rawResult.exitCode !== 0) {
+            const code = !parsed.ok && (rawResult.exitCode === 0 || parsed.errorCode === "policy-violation")
+              ? parsed.errorCode : provider.classifyFailure(rawResult);
+            return makeErrorResult(createAiRunError(code, provider.id), doctorReport.status.version);
           }
 
           const validated = request.outputSchema.safeParse(parsed.data);

@@ -18,7 +18,7 @@ export interface AiProviderInvocationInput {
 
 export type AiProviderParsedOutput =
   | { readonly ok: true; readonly data: unknown }
-  | { readonly ok: false; readonly errorCode: AiRunErrorCodeV1 };
+  | { readonly ok: false; readonly errorCode: AiRunErrorCodeV1; readonly modelUnavailable?: boolean };
 
 /**
  * Extensible local AI provider adapter contract.

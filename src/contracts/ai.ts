@@ -94,7 +94,7 @@ export const DEFAULT_AI_PROVIDER_CATALOG_V1: Readonly<
     id: "codex",
     label: "OpenAI Codex",
     defaultExecutableName: "codex",
-    allowedModels: ["default", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "o4-mini"],
+    allowedModels: ["default", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "o4-mini"],
     allowedEfforts: ["default", "low", "medium", "high", "max"],
   },
   agy: {
