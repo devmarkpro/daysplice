@@ -32,8 +32,86 @@ const RESERVED_OR_PRIVATE_TLDS: ReadonlySet<string> = new Set([
   "alt",
 ]);
 
+/**
+ * Curated allowlist of well-known IANA public TLDs (standard gTLDs + country-code
+ * ccTLDs) so internal corporate hostnames using custom/unrecognized suffixes
+ * (e.g. `wiki.acme`, `git.mycorp`, `db.prod`) are strictly rejected without
+ * ever leaking to an external icon provider.
+ */
+const KNOWN_PUBLIC_TLDS: ReadonlySet<string> = new Set([
+  // Classic & widely used public gTLDs
+  "com", "org", "net", "edu", "gov", "mil", "int",
+  "info", "biz", "name", "pro", "coop", "museum", "aero", "jobs", "mobi", "tel", "travel",
+  "app", "dev", "page", "new", "how", "soy", "foo", "zip", "mov", "nexus", "phd", "prof",
+  "cloud", "design", "tools", "tech", "site", "online", "web", "wiki", "docs", "news",
+  "xyz", "top", "club", "vip", "icu", "fun", "one", "link", "click", "help", "guide",
+  "rest", "run", "build", "codes", "code", "software", "systems", "studio", "digital",
+  "agency", "work", "works", "team", "chat", "email", "mail", "blog", "media", "video",
+  "music", "live", "stream", "tv", "fm", "am", "space", "world", "earth", "global",
+  "store", "shop", "market", "finance", "bank", "money", "pay", "fund", "capital",
+  "health", "care", "clinic", "law", "legal", "art", "gallery", "photo", "photos",
+  "science", "academy", "school", "university", "press", "pub", "social", "community",
+  "network", "solutions", "services", "support", "center", "zone", "today", "life",
+  "cool", "plus", "guru", "expert", "ninja", "rocks", "wtf", "fyi", "ooo", "bot",
+  "engineering", "technology", "computer", "data", "security", "hosting", "domains",
+  "company", "ventures", "partners", "group", "holdings", "consulting", "management",
+  "marketing", "events", "careers", "foundation", "institute", "charity", "ngo",
+  // Standard IANA ccTLDs (ISO 3166-1 alpha-2 + eu/uk)
+  "ac", "ad", "ae", "af", "ag", "ai", "al", "ao", "aq", "ar", "as", "at", "au", "aw", "ax", "az",
+  "ba", "bb", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bm", "bn", "bo", "br", "bs", "bt", "bw", "by", "bz",
+  "ca", "cc", "cd", "cf", "cg", "ch", "ci", "ck", "cl", "cm", "cn", "co", "cr", "cu", "cv", "cw", "cx", "cy", "cz",
+  "de", "dj", "dk", "dm", "do", "dz",
+  "ec", "ee", "eg", "er", "es", "et", "eu",
+  "fi", "fj", "fk", "fo", "fr",
+  "ga", "gd", "ge", "gf", "gg", "gh", "gi", "gl", "gm", "gn", "gp", "gq", "gr", "gs", "gt", "gu", "gw", "gy",
+  "hk", "hm", "hn", "hr", "ht", "hu",
+  "id", "ie", "il", "im", "in", "io", "iq", "ir", "is", "it",
+  "je", "jm", "jo", "jp",
+  "ke", "kg", "kh", "ki", "km", "kn", "kp", "kr", "kw", "ky", "kz",
+  "la", "lb", "lc", "li", "lk", "lr", "ls", "lt", "lu", "lv", "ly",
+  "ma", "mc", "md", "me", "mg", "mh", "mk", "ml", "mm", "mn", "mo", "mp", "mq", "mr", "ms", "mt", "mu", "mv", "mw", "mx", "my", "mz",
+  "na", "nc", "ne", "nf", "ng", "ni", "nl", "no", "np", "nr", "nu", "nz",
+  "om",
+  "pa", "pe", "pf", "pg", "ph", "pk", "pl", "pm", "pn", "pr", "ps", "pt", "pw", "py",
+  "qa",
+  "re", "ro", "rs", "ru", "rw",
+  "sa", "sb", "sc", "sd", "se", "sg", "sh", "si", "sk", "sl", "sm", "sn", "so", "sr", "ss", "st", "su", "sv", "sx", "sy", "sz",
+  "tc", "td", "tf", "tg", "th", "tj", "tk", "tl", "tm", "tn", "to", "tr", "tt", "tw", "tz",
+  "ua", "ug", "uk", "us", "uy", "uz",
+  "va", "vc", "ve", "vg", "vi", "vn", "vu",
+  "wf", "ws",
+  "ye", "yt",
+  "za", "zm", "zw",
+]);
+
+/** Common two-label public suffixes that require at least one registrable label before them (e.g. `bbc.co.uk`, not bare `co.uk`). */
+const MULTI_LABEL_PUBLIC_SUFFIXES: ReadonlySet<string> = new Set([
+  "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk",
+  "com.au", "net.au", "org.au", "edu.au", "gov.au",
+  "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
+  "com.br", "org.br", "net.br", "gov.br", "edu.br",
+  "co.nz", "net.nz", "org.nz", "govt.nz",
+  "co.in", "net.in", "org.in", "ac.in", "gov.in",
+  "com.sg", "org.sg", "edu.sg", "gov.sg",
+  "com.hk", "org.hk", "edu.hk", "gov.hk",
+  "com.tw", "org.tw", "edu.tw", "gov.tw",
+  "com.mx", "org.mx", "gob.mx", "edu.mx",
+  "co.kr", "or.kr", "go.kr", "ac.kr",
+  "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
+  "co.za", "org.za", "gov.za", "ac.za",
+  "co.il", "org.il", "ac.il", "gov.il",
+  "com.tr", "org.tr", "gov.tr", "edu.tr",
+  "com.ar", "org.ar", "gob.ar",
+  "com.pl", "net.pl", "org.pl", "gov.pl",
+  "com.ua", "org.ua", "gov.ua",
+  "co.id", "or.id", "ac.id", "go.id",
+  "com.my", "org.my", "gov.my",
+  "com.ph", "org.ph", "gov.ph",
+  "com.vn", "org.vn", "gov.vn",
+  "co.th", "or.th", "ac.th", "go.th",
+]);
+
 const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const PUBLIC_TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9](?:[a-z0-9-]{0,57}[a-z0-9])?)$/;
 const DISALLOWED_HOST_CHARS_RE = /[\s/:?#@%\\[\]<>'"`]/;
 
 function hasControlChars(value: string): boolean {
@@ -78,17 +156,23 @@ export function normalizePublicIconHost(rawHost: string): string | null {
   }
 
   const tld = labels[labels.length - 1];
-  if (tld === undefined || !PUBLIC_TLD_RE.test(tld) || RESERVED_OR_PRIVATE_TLDS.has(tld)) {
+  if (tld === undefined || RESERVED_OR_PRIVATE_TLDS.has(tld) || !KNOWN_PUBLIC_TLDS.has(tld)) {
+    return null;
+  }
+
+  const sld = labels[labels.length - 2];
+  if (sld === undefined) {
+    return null;
+  }
+
+  // Reject bare two-label public suffixes like `co.uk` or `com.au` without a registrable label
+  const lastTwo = `${sld}.${tld}`;
+  if (MULTI_LABEL_PUBLIC_SUFFIXES.has(lastTwo) && labels.length < 3) {
     return null;
   }
 
   // Reject reserved example second-level domains (RFC 2606)
-  const sld = labels[labels.length - 2];
-  if (
-    labels.length >= 2 &&
-    sld === "example" &&
-    (tld === "com" || tld === "net" || tld === "org")
-  ) {
+  if (sld === "example" && (tld === "com" || tld === "net" || tld === "org")) {
     return null;
   }
 
@@ -101,7 +185,8 @@ export function isEligiblePublicIconHost(rawHost: string): boolean {
 
 /**
  * Normalizes an application name into a safe filesystem/URL slug without path
- * separators or traversal characters. Returns null for empty or unusable inputs.
+ * separators or traversal characters. Applies the 96-char limit before trimming
+ * edge hyphens so repeated normalization is strictly idempotent.
  */
 export function normalizeAppIconKey(rawApp: string): string | null {
   const trimmed = rawApp.trim().toLowerCase();
@@ -112,8 +197,9 @@ export function normalizeAppIconKey(rawApp: string): string | null {
   const withoutExt = trimmed.replace(/\.(?:app|exe)$/i, "");
   const slug = withoutExt
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 96);
+    .replace(/^-+/, "")
+    .slice(0, 96)
+    .replace(/^-+|-+$/g, "");
   return slug.length > 0 ? slug : null;
 }
 

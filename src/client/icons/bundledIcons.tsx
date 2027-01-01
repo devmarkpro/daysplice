@@ -201,24 +201,12 @@ export function renderBundledToolIcon(
       style={{ color: spec.toneVar }}
       data-bundled-icon={bundledKey}
     >
-      <rect
-        x="1.5"
-        y="1.5"
-        width="21"
-        height="21"
-        rx="5.5"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="currentColor"
-        strokeOpacity="0.28"
-        strokeWidth="1.2"
-      />
       {spec.paths.map((d) => (
         <path
           key={d}
           d={d}
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

@@ -1,15 +1,15 @@
 import { Buffer } from "node:buffer";
 import http from "node:http";
 
-/** Valid 1x1 blue PNG (67 bytes) */
+/** Valid spec-compliant 1x1 teal PNG (#2b7a78, 70 bytes, valid zlib + CRC-32) */
 export const SYNTHETIC_PNG_V1 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEfQHzbpFsPDAAAAAElFTkSuQmCC",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQrqr4DwAEDgIdOBKBqQAAAABJRU5ErkJggg==",
   "base64",
 );
 
-/** Valid 1x1 coral PNG (67 bytes, visually and byte-wise distinct from V1) */
+/** Valid spec-compliant 1x1 coral PNG (#ea580c, 70 bytes, valid zlib + CRC-32, distinct from V1) */
 export const SYNTHETIC_PNG_V2 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGN4FcHzHwAFzAJOHAlaRQAAAABJRU5ErkJggg==",
   "base64",
 );
 
@@ -30,6 +30,7 @@ export interface FakeIconResponse {
   readonly location?: string;
   readonly body?: Buffer | string;
   readonly abortBodyMidStream?: boolean;
+  readonly waitUntil?: Promise<void>;
 }
 
 export interface FakeIconUpstream {
@@ -60,23 +61,30 @@ export async function startFakeIconUpstream(
     requests.push({ provider, domain, path: rawUrl });
 
     const reply = handler(provider, domain, rawUrl);
-    const status = reply.status ?? 200;
-    const headers: Record<string, string> = {};
-    if (reply.contentType !== undefined) {
-      headers["Content-Type"] = reply.contentType;
-    }
-    if (reply.location !== undefined) {
-      headers["Location"] = reply.location;
-    }
-    if (reply.abortBodyMidStream === true) {
-      headers["Content-Length"] = "1024";
+    const sendReply = () => {
+      const status = reply.status ?? 200;
+      const headers: Record<string, string> = {};
+      if (reply.contentType !== undefined) {
+        headers["Content-Type"] = reply.contentType;
+      }
+      if (reply.location !== undefined) {
+        headers["Location"] = reply.location;
+      }
+      if (reply.abortBodyMidStream === true) {
+        headers["Content-Length"] = "1024";
+        res.writeHead(status, headers);
+        res.write(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        res.destroy();
+        return;
+      }
       res.writeHead(status, headers);
-      res.write(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-      res.destroy();
-      return;
+      res.end(reply.body ?? Buffer.alloc(0));
+    };
+    if (reply.waitUntil !== undefined) {
+      void reply.waitUntil.then(sendReply, sendReply);
+    } else {
+      sendReply();
     }
-    res.writeHead(status, headers);
-    res.end(reply.body ?? Buffer.alloc(0));
   });
 
   await new Promise<void>((resolve) => {

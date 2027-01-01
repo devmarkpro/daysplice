@@ -1857,13 +1857,15 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       | { readonly ok: true; readonly response: SettingsResponseV1 }
       | { readonly ok: false; readonly message: string }
     > => {
-      const mutationSeq = ++iconSyncSeqRef.current;
+      const startSeq = ++iconSyncSeqRef.current;
       setIsMutating(true);
       try {
         const response = await runWithCsrfRetry((csrf) =>
           activeClient.updateSettings(request, csrf),
         );
-        if (iconSyncSeqRef.current === mutationSeq) {
+        if (iconSyncSeqRef.current === startSeq) {
+          // Bump again on settle so any status read that overlapped this mutation is rejected
+          iconSyncSeqRef.current += 1;
           setIconRuntimeState((prev) => ({
             client: activeClient,
             settings: { ...response.settings.icons },
@@ -1910,13 +1912,16 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       | { readonly ok: true; readonly response: IconCacheRefreshResponseV1 }
       | { readonly ok: false; readonly message: string }
     > => {
-      const mutationSeq = ++iconSyncSeqRef.current;
+      const startSeq = ++iconSyncSeqRef.current;
       setIsMutating(true);
       try {
         const response = await runWithCsrfRetry((csrf) =>
           activeClient.refreshIconCache(request, csrf),
         );
-        syncIconsFromStatus(response.status, mutationSeq);
+        if (iconSyncSeqRef.current === startSeq) {
+          const settleSeq = ++iconSyncSeqRef.current;
+          syncIconsFromStatus(response.status, settleSeq);
+        }
         announce("Refreshed icon cache.");
         return { ok: true, response };
       } catch (error: unknown) {
@@ -1934,11 +1939,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       | { readonly ok: true; readonly response: IconCacheClearResponseV1 }
       | { readonly ok: false; readonly message: string }
     > => {
-      const mutationSeq = ++iconSyncSeqRef.current;
+      const startSeq = ++iconSyncSeqRef.current;
       setIsMutating(true);
       try {
         const response = await runWithCsrfRetry((csrf) => activeClient.clearIconCache(csrf));
-        syncIconsFromStatus(response.status, mutationSeq);
+        if (iconSyncSeqRef.current === startSeq) {
+          const settleSeq = ++iconSyncSeqRef.current;
+          syncIconsFromStatus(response.status, settleSeq);
+        }
         announce("Cleared local icon cache.");
         return { ok: true, response };
       } catch (error: unknown) {

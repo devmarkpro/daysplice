@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CURATED_APP_ICON_DOMAINS,
   detectAllowedRasterIconMime,
   formatIconCacheBytes,
   isAllowedRasterContentType,
@@ -16,7 +17,13 @@ describe("pure icon domain privacy, SSRF, and raster policy (#116)", () => {
     expect(normalizePublicIconHost("GitHub.com")).toBe("github.com");
     expect(normalizePublicIconHost("docs.figma.com.")).toBe("docs.figma.com");
     expect(normalizePublicIconHost("linear.app")).toBe("linear.app");
+    expect(normalizePublicIconHost("bbc.co.uk")).toBe("bbc.co.uk");
     expect(isEligiblePublicIconHost("github.com")).toBe(true);
+
+    // Every curated app domain must pass public-host eligibility
+    for (const [appKey, domain] of Object.entries(CURATED_APP_ICON_DOMAINS)) {
+      expect(isEligiblePublicIconHost(domain), `curated ${appKey} -> ${domain}`).toBe(true);
+    }
 
     for (const blocked of [
       "",
@@ -26,6 +33,11 @@ describe("pure icon domain privacy, SSRF, and raster policy (#116)", () => {
       "intranet",
       "nas.local",
       "wiki.internal",
+      "wiki.acme",
+      "git.mycorp",
+      "db.prod",
+      "co.uk",
+      "com.au",
       "portal.corp",
       "printer.lan",
       "box.home",
@@ -107,6 +119,11 @@ describe("pure icon domain privacy, SSRF, and raster policy (#116)", () => {
     expect(normalizeAppIconKey("  VS Code  ")).toBe("vs-code");
     expect(normalizeAppIconKey("../../etc/passwd")).toBe("etc-passwd");
     expect(normalizeAppIconKey("   ")).toBeNull();
+    // Truncating at 96 chars must never leave a trailing separator; repeated normalization stays idempotent
+    const longName = `${"a".repeat(95)} b.app`;
+    const once = normalizeAppIconKey(longName);
+    expect(once).toBe("a".repeat(95));
+    expect(normalizeAppIconKey(once ?? "")).toBe(once);
 
     expect(lookupCuratedAppIconDomain("Visual Studio Code")).toBe("code.visualstudio.com");
     expect(lookupCuratedAppIconDomain("Slack.app")).toBe("slack.com");

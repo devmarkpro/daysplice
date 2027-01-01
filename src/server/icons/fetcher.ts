@@ -18,8 +18,17 @@ export interface FetchedIconPayload {
   readonly mimeType: AllowedRasterIconMime;
 }
 
+export interface FetchSiteIconOptions {
+  /** Re-evaluated after DNS lookup and before every provider connection and redirect hop. */
+  readonly shouldContinue?: () => boolean;
+}
+
 export interface OnlineIconFetcher {
-  fetchSiteIcon(domain: string, source: IconSourceV1): Promise<FetchedIconPayload | null>;
+  fetchSiteIcon(
+    domain: string,
+    source: IconSourceV1,
+    options?: FetchSiteIconOptions,
+  ): Promise<FetchedIconPayload | null>;
 }
 
 export interface OnlineIconFetcherOptions {
@@ -245,13 +254,15 @@ function executePinnedRequest(params: {
         : (rawLocation ?? null);
 
       if (status >= 300 && status < 400) {
-        res.resume();
+        req.destroy();
+        res.destroy();
         finish({ status, contentType, location, body: null });
         return;
       }
 
       if (status !== 200 || !isAllowedRasterContentType(contentType)) {
-        res.resume();
+        req.destroy();
+        res.destroy();
         finish({ status, contentType, location, body: null });
         return;
       }
@@ -377,13 +388,25 @@ export function createOnlineIconFetcher(
     return targets !== null ? { url: parsed, targets } : null;
   }
 
-  async function fetchSingleCandidate(initialUrl: string): Promise<FetchedIconPayload | null> {
-    const deadlineMs = Date.now() + timeoutMs;
+  async function fetchSingleCandidate(
+    initialUrl: string,
+    deadlineMs: number,
+    shouldContinue?: () => boolean,
+  ): Promise<FetchedIconPayload | null> {
     let currentUrl = initialUrl;
 
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
+      if (Date.now() >= deadlineMs || (shouldContinue !== undefined && !shouldContinue())) {
+        return null;
+      }
+
       const resolved = await resolveSafeOutboundTarget(currentUrl, deadlineMs);
       if (resolved === null) {
+        return null;
+      }
+
+      // Re-check live privacy settings after DNS lookup and right before opening socket
+      if (Date.now() >= deadlineMs || (shouldContinue !== undefined && !shouldContinue())) {
         return null;
       }
 
@@ -428,15 +451,25 @@ export function createOnlineIconFetcher(
     async fetchSiteIcon(
       rawDomain: string,
       source: IconSourceV1,
+      fetchOptions?: FetchSiteIconOptions,
     ): Promise<FetchedIconPayload | null> {
       const domain = normalizePublicIconHost(rawDomain);
       if (domain === null) {
         return null;
       }
 
+      const sharedDeadlineMs = Date.now() + timeoutMs;
+      const shouldContinue = fetchOptions?.shouldContinue;
+
       for (const provider of getProviderOrder(source)) {
+        if (
+          Date.now() >= sharedDeadlineMs ||
+          (shouldContinue !== undefined && !shouldContinue())
+        ) {
+          return null;
+        }
         const url = builders[provider](domain);
-        const result = await fetchSingleCandidate(url);
+        const result = await fetchSingleCandidate(url, sharedDeadlineMs, shouldContinue);
         if (result !== null) {
           return result;
         }

@@ -65,16 +65,22 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
   const inFlight = new Map<string, Promise<ResolvedIconResult>>();
   let clearGeneration = 0;
 
+  function isOnlineFetchAllowedNow(): boolean {
+    const latest = options.settingsStore.getSettings().icons;
+    return latest.enabled && latest.fetchOnline;
+  }
+
   function deduplicate(
     dedupeKey: string,
-    work: (opGeneration: number) => Promise<ResolvedIconResult>,
+    work: (opGeneration: number, persistedClearGen: number) => Promise<ResolvedIconResult>,
   ): Promise<ResolvedIconResult> {
     const existing = inFlight.get(dedupeKey);
     if (existing !== undefined) {
       return existing;
     }
     const opGeneration = clearGeneration;
-    const promise = work(opGeneration).finally(() => {
+    const persistedClearGen = cache.getClearGeneration();
+    const promise = work(opGeneration, persistedClearGen).finally(() => {
       if (inFlight.get(dedupeKey) === promise) {
         inFlight.delete(dedupeKey);
       }
@@ -118,46 +124,56 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
       return { status: "ineligible" };
     }
 
-    return deduplicate(`site:${domain}:${bypassCache ? "bypass" : "cached"}`, async (opGen) => {
-      const existingCached = await cache.get("site", domain);
-      if (!bypassCache) {
-        if (existingCached.status === "hit") {
-          return { status: "hit", bytes: existingCached.bytes, mimeType: existingCached.mimeType };
+    return deduplicate(
+      `site:${domain}:${bypassCache ? "bypass" : "cached"}`,
+      async (opGen, persistedClearGen) => {
+        const existingCached = await cache.get("site", domain);
+        if (!bypassCache) {
+          if (existingCached.status === "hit") {
+            return { status: "hit", bytes: existingCached.bytes, mimeType: existingCached.mimeType };
+          }
+          if (existingCached.status === "negative") {
+            return { status: "miss" };
+          }
         }
-        if (existingCached.status === "negative") {
+
+        // Re-read current privacy settings right before any outbound lookup
+        const currentSettings = options.settingsStore.getSettings().icons;
+        if (!currentSettings.enabled) {
+          return { status: "disabled" };
+        }
+        if (!currentSettings.fetchOnline) {
           return { status: "miss" };
         }
-      }
 
-      // Re-read current privacy settings right before any outbound lookup
-      const currentSettings = options.settingsStore.getSettings().icons;
-      if (!currentSettings.enabled) {
-        return { status: "disabled" };
-      }
-      if (!currentSettings.fetchOnline) {
-        return { status: "miss" };
-      }
+        const fetched = await fetcher.fetchSiteIcon(domain, currentSettings.source, {
+          shouldContinue: isOnlineFetchAllowedNow,
+        });
+        if (fetched !== null) {
+          if (opGen === clearGeneration) {
+            await cache.putPositive({
+              kind: "site",
+              key: domain,
+              bytes: fetched.bytes,
+              mimeType: fetched.mimeType,
+              origin: "online",
+              expectedClearGeneration: persistedClearGen,
+            });
+          }
+          return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
+        }
 
-      const fetched = await fetcher.fetchSiteIcon(domain, currentSettings.source);
-      if (fetched !== null) {
+        // Under the disk lock, preserve any valid positive entry (from an earlier cache hit or concurrent refresh)
+        // and abort if a local or cross-process clear incremented clearGeneration
         if (opGen === clearGeneration) {
-          await cache.putPositive({
-            kind: "site",
-            key: domain,
-            bytes: fetched.bytes,
-            mimeType: fetched.mimeType,
-            origin: "online",
+          await cache.putNegative("site", domain, {
+            expectedClearGeneration: persistedClearGen,
+            preserveExistingPositive: true,
           });
         }
-        return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
-      }
-
-      // Preserve an existing valid cached icon on failed refresh; only negative-cache genuine misses
-      if (opGen === clearGeneration && !(bypassCache && existingCached.status === "hit")) {
-        await cache.putNegative("site", domain);
-      }
-      return { status: "miss" };
-    });
+        return { status: "miss" };
+      },
+    );
   }
 
   async function resolveAppIconInternal(
@@ -174,69 +190,81 @@ export function createIconService(options: CreateIconServiceOptions): IconServic
       return { status: "ineligible" };
     }
 
-    return deduplicate(`app:${appKey}:${bypassCache ? "bypass" : "cached"}`, async (opGen) => {
-      const existingCached = await cache.get("app", appKey);
-      if (!bypassCache) {
-        if (existingCached.status === "hit") {
-          return { status: "hit", bytes: existingCached.bytes, mimeType: existingCached.mimeType };
+    return deduplicate(
+      `app:${appKey}:${bypassCache ? "bypass" : "cached"}`,
+      async (opGen, persistedClearGen) => {
+        const existingCached = await cache.get("app", appKey);
+        if (!bypassCache) {
+          if (existingCached.status === "hit") {
+            return { status: "hit", bytes: existingCached.bytes, mimeType: existingCached.mimeType };
+          }
+          if (existingCached.status === "negative") {
+            return { status: "miss" };
+          }
         }
-        if (existingCached.status === "negative") {
+
+        // 1. Zero-network local OS app bundle icon extraction
+        const localIcon = await localAppExtractor(appKey);
+        if (localIcon !== null) {
+          if (opGen === clearGeneration) {
+            await cache.putPositive({
+              kind: "app",
+              key: appKey,
+              bytes: localIcon.bytes,
+              mimeType: localIcon.mimeType,
+              origin: "local-os",
+              expectedClearGeneration: persistedClearGen,
+            });
+          }
+          return { status: "hit", bytes: localIcon.bytes, mimeType: localIcon.mimeType };
+        }
+
+        // 2. Re-read current privacy settings right before configurable curated online lookup
+        const currentSettings = options.settingsStore.getSettings().icons;
+        if (!currentSettings.enabled) {
+          return { status: "disabled" };
+        }
+        if (!currentSettings.fetchOnline) {
           return { status: "miss" };
         }
-      }
 
-      // 1. Zero-network local OS app bundle icon extraction
-      const localIcon = await localAppExtractor(appKey);
-      if (localIcon !== null) {
+        const curatedDomain = lookupCuratedAppIconDomain(appKey);
+        if (curatedDomain === null) {
+          if (opGen === clearGeneration) {
+            await cache.putNegative("app", appKey, {
+              expectedClearGeneration: persistedClearGen,
+              preserveExistingPositive: true,
+            });
+          }
+          return { status: "miss" };
+        }
+
+        const fetched = await fetcher.fetchSiteIcon(curatedDomain, currentSettings.source, {
+          shouldContinue: isOnlineFetchAllowedNow,
+        });
+        if (fetched !== null) {
+          if (opGen === clearGeneration) {
+            await cache.putPositive({
+              kind: "app",
+              key: appKey,
+              bytes: fetched.bytes,
+              mimeType: fetched.mimeType,
+              origin: "online",
+              expectedClearGeneration: persistedClearGen,
+            });
+          }
+          return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
+        }
+
         if (opGen === clearGeneration) {
-          await cache.putPositive({
-            kind: "app",
-            key: appKey,
-            bytes: localIcon.bytes,
-            mimeType: localIcon.mimeType,
-            origin: "local-os",
+          await cache.putNegative("app", appKey, {
+            expectedClearGeneration: persistedClearGen,
+            preserveExistingPositive: true,
           });
         }
-        return { status: "hit", bytes: localIcon.bytes, mimeType: localIcon.mimeType };
-      }
-
-      // 2. Re-read current privacy settings right before configurable curated online lookup
-      const currentSettings = options.settingsStore.getSettings().icons;
-      if (!currentSettings.enabled) {
-        return { status: "disabled" };
-      }
-      if (!currentSettings.fetchOnline) {
         return { status: "miss" };
-      }
-
-      const curatedDomain = lookupCuratedAppIconDomain(appKey);
-      if (curatedDomain === null) {
-        if (opGen === clearGeneration && !(bypassCache && existingCached.status === "hit")) {
-          await cache.putNegative("app", appKey);
-        }
-        return { status: "miss" };
-      }
-
-      const fetched = await fetcher.fetchSiteIcon(curatedDomain, currentSettings.source);
-      if (fetched !== null) {
-        if (opGen === clearGeneration) {
-          await cache.putPositive({
-            kind: "app",
-            key: appKey,
-            bytes: fetched.bytes,
-            mimeType: fetched.mimeType,
-            origin: "online",
-          });
-        }
-        return { status: "hit", bytes: fetched.bytes, mimeType: fetched.mimeType };
-      }
-
-      // Preserve an existing valid cached icon on failed refresh; only negative-cache genuine misses
-      if (opGen === clearGeneration && !(bypassCache && existingCached.status === "hit")) {
-        await cache.putNegative("app", appKey);
-      }
-      return { status: "miss" };
-    });
+      },
+    );
   }
 
   return {

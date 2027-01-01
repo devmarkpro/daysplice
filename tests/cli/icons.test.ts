@@ -188,4 +188,31 @@ describe("CLI daysplice icons status|refresh|clear (#116)", () => {
       await upstream.close();
     }
   });
+
+  it("resolves relative --config paths using io.cwd consistently across status, refresh, and clear", async () => {
+    const workDir = createTempDir();
+    const dataDir = path.join(workDir, "data");
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(workDir, "custom-config.json"),
+      JSON.stringify({ icons: { fetchOnline: false, source: "google" } }, null, 2),
+      { mode: 0o600 },
+    );
+
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runCli(
+      ["icons", "status", "--data-dir", dataDir, "--config", "custom-config.json", "--json"],
+      {
+        cwd: workDir,
+        writeStdout: (text) => stdout.push(text),
+        writeStderr: (text) => stderr.push(text),
+        env: {},
+      },
+    );
+    expect(code, stderr.join("")).toBe(0);
+    const status = parseIconCacheStatusResponseV1(JSON.parse(stdout.join("")));
+    expect(status.fetchOnline).toBe(false);
+    expect(status.source).toBe("google");
+  });
 });

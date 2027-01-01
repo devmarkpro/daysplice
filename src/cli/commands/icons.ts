@@ -38,6 +38,7 @@ function createCliIconService(
       serveClient: false,
     },
     envWithConfig,
+    io.cwd,
   );
   const settingsStore = createFileSettingsStore(serverConfig);
   const testUpstream = resolveLoopbackTestIconUpstreamUrl(

@@ -43,6 +43,7 @@ type IconCacheIndexEntry = z.infer<typeof iconCacheIndexEntrySchema>;
 const iconCacheIndexSchema = z.strictObject({
   version: z.literal(1),
   cacheVersion: z.number().int().min(0),
+  clearGeneration: z.number().int().min(0).default(0),
   lastRefreshedAt: z.iso.datetime().nullable(),
   entries: z.array(iconCacheIndexEntrySchema),
 });
@@ -50,6 +51,7 @@ const iconCacheIndexSchema = z.strictObject({
 interface IconCacheIndexData {
   version: 1;
   cacheVersion: number;
+  clearGeneration: number;
   lastRefreshedAt: string | null;
   entries: IconCacheIndexEntry[];
 }
@@ -77,6 +79,7 @@ export interface IconCacheStats {
 
 export interface IconDiskCache {
   readonly cacheDir: string;
+  getClearGeneration(): number;
   get(kind: IconCacheEntryKind, key: string): Promise<IconCacheLookupResult>;
   putPositive(params: {
     readonly kind: IconCacheEntryKind;
@@ -84,8 +87,16 @@ export interface IconDiskCache {
     readonly bytes: Uint8Array;
     readonly mimeType: AllowedRasterIconMime;
     readonly origin: IconCacheEntryOrigin;
-  }): Promise<void>;
-  putNegative(kind: IconCacheEntryKind, key: string): Promise<void>;
+    readonly expectedClearGeneration?: number;
+  }): Promise<boolean>;
+  putNegative(
+    kind: IconCacheEntryKind,
+    key: string,
+    options?: {
+      readonly expectedClearGeneration?: number;
+      readonly preserveExistingPositive?: boolean;
+    },
+  ): Promise<boolean>;
   deleteEntry(kind: IconCacheEntryKind, key: string): Promise<boolean>;
   listEntries(): readonly { readonly kind: IconCacheEntryKind; readonly key: string }[];
   markRefreshed(): Promise<IconCacheStats>;
@@ -103,10 +114,15 @@ export interface IconDiskCacheOptions {
   readonly platform?: NodeJS.Platform;
 }
 
-function createEmptyIndex(cacheVersion = 0, lastRefreshedAt: string | null = null): IconCacheIndexData {
+function createEmptyIndex(
+  cacheVersion = 0,
+  lastRefreshedAt: string | null = null,
+  clearGeneration = 0,
+): IconCacheIndexData {
   return {
     version: 1,
     cacheVersion,
+    clearGeneration,
     lastRefreshedAt,
     entries: [],
   };
@@ -161,6 +177,7 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
       return {
         version: 1,
         cacheVersion: parsed.data.cacheVersion,
+        clearGeneration: parsed.data.clearGeneration,
         lastRefreshedAt: parsed.data.lastRefreshedAt,
         entries: [...parsed.data.entries],
       };
@@ -417,6 +434,10 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
   return {
     cacheDir,
 
+    getClearGeneration(): number {
+      return syncIfChanged().clearGeneration;
+    },
+
     async get(kind: IconCacheEntryKind, key: string): Promise<IconCacheLookupResult> {
       const index = syncIfChanged();
       const nowMs = now().getTime();
@@ -449,7 +470,7 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
       };
     },
 
-    async putPositive(params): Promise<void> {
+    async putPositive(params): Promise<boolean> {
       const verifiedMime = detectAllowedRasterIconMime(params.bytes);
       if (verifiedMime === null) {
         throw new Error("Refused to cache non-raster or oversized icon payload.");
@@ -457,10 +478,16 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
       const sha256 = createHash("sha256").update(params.bytes).digest("hex");
       const nowMs = now().getTime();
 
-      await withConfigFileLockAsync(
+      return withConfigFileLockAsync(
         indexPath,
         () => {
           const index = loadIndexFromDisk();
+          if (
+            params.expectedClearGeneration !== undefined &&
+            index.clearGeneration !== params.expectedClearGeneration
+          ) {
+            return false;
+          }
           mergeRecentAccess(index);
           writeBlobAtomically(sha256, params.bytes);
 
@@ -491,19 +518,34 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
           for (const evicted of evictedShas) {
             unlinkBlobIfUnreferenced(evicted, index.entries);
           }
+          return true;
         },
         { platform },
       );
     },
 
-    async putNegative(kind: IconCacheEntryKind, key: string): Promise<void> {
+    async putNegative(kind: IconCacheEntryKind, key: string, putOptions): Promise<boolean> {
       const nowMs = now().getTime();
-      await withConfigFileLockAsync(
+      return withConfigFileLockAsync(
         indexPath,
         () => {
           const index = loadIndexFromDisk();
-          mergeRecentAccess(index);
+          if (
+            putOptions?.expectedClearGeneration !== undefined &&
+            index.clearGeneration !== putOptions.expectedClearGeneration
+          ) {
+            return false;
+          }
           const prev = index.entries.find((item) => item.kind === kind && item.key === key);
+          if (
+            putOptions?.preserveExistingPositive === true &&
+            prev !== undefined &&
+            !prev.negative &&
+            nowMs - prev.fetchedAtMs < positiveTtlMs
+          ) {
+            return false;
+          }
+          mergeRecentAccess(index);
           const filtered = index.entries.filter((item) => !(item.kind === kind && item.key === key));
           filtered.push({
             kind,
@@ -526,6 +568,7 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
           for (const evicted of evictedShas) {
             unlinkBlobIfUnreferenced(evicted, index.entries);
           }
+          return true;
         },
         { platform },
       );
@@ -580,7 +623,11 @@ export function createIconDiskCache(options: IconDiskCacheOptions): IconDiskCach
           const index = loadIndexFromDisk();
           const removedCount = index.entries.filter((e) => !e.negative).length;
           const oldShas = index.entries.map((e) => e.sha256);
-          const nextIndex = createEmptyIndex(index.cacheVersion + 1, index.lastRefreshedAt);
+          const nextIndex = createEmptyIndex(
+            index.cacheVersion + 1,
+            index.lastRefreshedAt,
+            index.clearGeneration + 1,
+          );
           persistIndexLocked(nextIndex);
           for (const sha of oldShas) {
             unlinkBlobIfUnreferenced(sha, []);

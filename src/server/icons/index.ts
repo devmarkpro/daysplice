@@ -11,6 +11,7 @@ export {
   createOnlineIconFetcher,
   resolveLoopbackTestIconUpstreamUrl,
   type FetchedIconPayload,
+  type FetchSiteIconOptions,
   type OnlineIconFetcher,
   type OnlineIconFetcherOptions,
 } from "./fetcher.ts";

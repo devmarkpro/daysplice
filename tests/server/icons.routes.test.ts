@@ -142,6 +142,9 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
         "printer.lan",
         "nas.local",
         "portal.corp",
+        "wiki.acme",
+        "git.mycorp",
+        "co.uk",
         "docs.example.test",
         "hiddenservice.onion",
         "mesh.alt",
@@ -578,14 +581,89 @@ describe("Icon privacy/SSRF fetcher, disk cache, and loopback routes (#116)", ()
     const stillWorking = await delayedService.resolveSiteIcon("github.com");
     expect(stillWorking.status).toBe("hit");
 
-    // Start delayed fetch, clear cache while in-flight, release delayed fetch -> cache stays EMPTY!
+    // Start delayed fetch, run an INDEPENDENT CLI `daysplice icons clear` while in-flight,
+    // release delayed fetch -> cross-process persisted clearGeneration keeps cache EMPTY!
     const inflightPromise = delayedService.resolveSiteIcon("delayed.org");
     await new Promise((r) => setTimeout(r, 10));
-    await delayedService.clear();
+    const cliClearCode = await runCli(["icons", "clear", "--data-dir", dataDir3], {
+      writeStdout: () => undefined,
+      writeStderr: () => undefined,
+      env: {},
+    });
+    expect(cliClearCode).toBe(0);
     expect(delayedService.getStatus().entryCount).toBe(0);
     (releaseDelayed as (() => void) | null)?.();
     await inflightPromise;
     expect(delayedService.getStatus().entryCount).toBe(0);
+
+    // 3b. Concurrent normal lookup miss must NOT overwrite a bypass refresh that succeeded in between
+    const dataDirRace = harness.createTempDir();
+    const cfgRace = resolveServerConfig({ dataDir: dataDirRace, serveClient: false }, {});
+    const storeRace = createFileSettingsStore(cfgRace);
+    let releaseSlowMiss: (() => void) | null = null;
+    let callNum = 0;
+    const raceService = createIconService({
+      dataDir: dataDirRace,
+      settingsStore: storeRace,
+      localAppExtractor: async () => null,
+      fetcher: {
+        async fetchSiteIcon() {
+          callNum += 1;
+          if (callNum === 1) {
+            await new Promise<void>((resolve) => {
+              releaseSlowMiss = resolve;
+            });
+            return null; // Older normal lookup fails
+          }
+          return { bytes: SYNTHETIC_PNG_V2, mimeType: "image/png" }; // Bypass refresh succeeds
+        },
+      },
+    });
+    const slowNormal = raceService.resolveSiteIcon("race-example.org");
+    await new Promise((r) => setTimeout(r, 10));
+    const fastRefresh = await raceService.refresh({ scope: "site", domain: "race-example.org" });
+    expect(fastRefresh.refreshedCount).toBe(1);
+    (releaseSlowMiss as (() => void) | null)?.();
+    await slowNormal;
+    const afterRace = await raceService.resolveSiteIcon("race-example.org");
+    expect(afterRace.status).toBe("hit");
+
+    // 3c. Disabling icons.fetchOnline while first provider is pending halts fallback to second provider
+    const dataDirMid = harness.createTempDir();
+    let releaseFirstProvider: (() => void) | null = null;
+    const firstProviderPending = new Promise<void>((resolve) => {
+      releaseFirstProvider = resolve;
+    });
+    const midUpstream = await startFakeIconUpstream((provider) => {
+      if (provider === "ddg") {
+        return { status: 502, waitUntil: firstProviderPending };
+      }
+      return { status: 200, contentType: "image/png", body: SYNTHETIC_PNG_V1 };
+    });
+    try {
+      const cfgMid = resolveServerConfig({ dataDir: dataDirMid, serveClient: false }, {});
+      const storeMid = createFileSettingsStore(cfgMid);
+      const midService = createIconService({
+        dataDir: dataDirMid,
+        settingsStore: storeMid,
+        localAppExtractor: async () => null,
+        fetcher: createOnlineIconFetcher({
+          allowInsecureLoopbackForTest: true,
+          providerUrlBuilders: {
+            duckduckgo: (d) => `${midUpstream.url}/ddg/${encodeURIComponent(d)}`,
+            google: (d) => `${midUpstream.url}/google/${encodeURIComponent(d)}`,
+          },
+        }),
+      });
+      const pendingLookup = midService.resolveSiteIcon("midflight.org");
+      await new Promise((r) => setTimeout(r, 25));
+      await storeMid.updateSettings({ icons: { fetchOnline: false } });
+      (releaseFirstProvider as (() => void) | null)?.();
+      expect((await pendingLookup).status).toBe("miss");
+      expect(midUpstream.requests.map((r) => r.provider)).toEqual(["ddg"]);
+    } finally {
+      await midUpstream.close();
+    }
 
     // 4. Running `daysplice serve` immediately stops outbound fetches after CLI `daysplice config set icons.fetchOnline false` without restart
     const dataDir4 = harness.createTempDir();
