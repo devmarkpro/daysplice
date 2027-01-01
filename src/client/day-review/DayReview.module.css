@@ -3217,3 +3217,52 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .toolbar { padding-block: var(--ds-space-2); }
   .toolbar > .modeSwitch { order: 1; margin: 0; }
 }
+
+/* Sticks to the top so a person scrolled deep into a day still sees why saving stopped. */
+.sessionNotice {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--ds-space-3);
+  row-gap: var(--ds-space-2);
+  margin-block: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border: 1px solid var(--ds-divider-quiet);
+  border-left: var(--ds-indicator-size) solid var(--ds-status-error);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-surface-slate);
+  box-shadow: var(--ds-shadow-panel);
+  color: var(--ds-text-primary);
+}
+/* Sits on the heading line rather than the middle of the block, which grows when the text wraps. */
+.sessionNoticeIcon {
+  display: inline-flex;
+  align-self: start;
+  padding-top: var(--ds-space-half);
+  color: var(--ds-status-error);
+}
+.sessionNoticeText {
+  display: grid;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+}
+.sessionNoticeText strong {
+  font-size: var(--ds-text-body-size);
+}
+.sessionNoticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+@media (max-width: 620px) {
+  .sessionNotice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .sessionNoticeActions {
+    grid-column: 2;
+  }
+}

@@ -18,6 +18,8 @@ export interface StartBuiltServerOptions {
   readonly iconUpstreamUrl?: string;
   readonly disableLocalAppIcons?: boolean;
   readonly pathEnv?: string;
+  /** Reuse a port to restart the service under an open tab; 0 picks a free one. */
+  readonly port?: number;
 }
 
 export function startBuiltLoopbackServer(
@@ -54,7 +56,7 @@ export function startBuiltLoopbackServer(
   );
 
   env["DAYSPLICE_HOST"] = "127.0.0.1";
-  env["DAYSPLICE_PORT"] = "0";
+  env["DAYSPLICE_PORT"] = String(options.port ?? 0);
   env["DAYSPLICE_TIMEZONE"] = options.reportingTimeZone ?? "UTC";
   env["DAYSPLICE_AW_URL"] = options.activityWatchUrl ?? "http://127.0.0.1:1";
   env["DAYSPLICE_ICON_TEST_UPSTREAM_URL"] = options.iconUpstreamUrl ?? "http://127.0.0.1:1";
