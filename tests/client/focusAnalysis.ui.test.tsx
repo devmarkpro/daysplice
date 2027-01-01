@@ -126,6 +126,16 @@ describe("FocusAnalysisSection UI (#19)", () => {
       "Deep focus ≥15m",
     );
 
+    // Window flicker is listed with the other thresholds and can be turned off (#144).
+    expect(within(focusSection).getByTestId("focus-settings-summary").textContent).toContain("Flicker <1s");
+    expect(defsPanel.textContent).toContain("Window flicker");
+    const flickerInput = within(defsPanel).getByLabelText("Window flicker (< sec, 0 = off)") as HTMLInputElement;
+    fireEvent.change(flickerInput, { target: { value: "0" } });
+    fireEvent.blur(flickerInput);
+    expect(within(focusSection).getByTestId("focus-settings-summary").textContent).toContain("Flicker counted");
+    fireEvent.change(flickerInput, { target: { value: "1" } });
+    fireEvent.blur(flickerInput);
+
     // Tag Research as user-defined Distraction -> the 09:50 Research transition shifts from context-change to distraction!
     fireEvent.change(within(defsPanel).getByLabelText("Focus role for Research"), {
       target: { value: "distraction" },

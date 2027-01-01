@@ -1,6 +1,6 @@
 import { useChartPalette } from "../appearance/appearance.ts";
 import { useEffect } from "react";
-import { formatDurationMs, type FocusAnalysisModel, type FocusHeatmapCell } from "../../domain/index.ts";
+import { formatDurationMs, hasMissingCoverage, type FocusAnalysisModel, type FocusHeatmapCell } from "../../domain/index.ts";
 import {
   buildHeatmapTooltipShell,
   buildSharedHeatmapOption,
@@ -90,7 +90,7 @@ export default function EChartsFocusHeatmap({
         let fillColor = theme.bgInk;
         let markerColor = theme.textPrimary;
         let borderColor = theme.dividerQuiet;
-        const hasUnknown = cell.unknownMs > 0;
+        const hasUnknown = hasMissingCoverage(cell);
         const totalTransitions = cell.contextChanges + cell.distractions;
 
         if (cell.status === "active" && cell.focusScore !== null) {

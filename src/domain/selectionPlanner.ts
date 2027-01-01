@@ -5,14 +5,13 @@ import {
   type FieldOverrideAction,
 } from "./organization.ts";
 import type { ActiveObservedSpan, ObservedSourceReference } from "./reconstruct.ts";
-import { WATCHER_SEAM_MS } from "./reviewContinuity.ts";
+import { SUB_SECOND_FLICKER_MS, WATCHER_SEAM_MS } from "./reviewContinuity.ts";
 import { isWatcherSeam, reviewLabel, type ReviewMember } from "./reviewSessions.ts";
 
 export const BATCH_ASSIGN_MAX_RANGES = 200;
 export const BATCH_ASSIGN_MAX_ENTRY_UPDATES = 200;
 export const BATCH_ASSIGN_MAX_TOTAL_ANCHORS = 1024;
 export const MAX_PLANNED_SOURCE_ANCHORS = 64;
-export const SUB_SECOND_FLICKER_MS = 1000;
 export const MIN_COLLAPSIBLE_FLICKER_RUN = 3;
 
 export interface EvidenceFingerprint {
