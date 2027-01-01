@@ -31,7 +31,7 @@
   transition: background-color var(--ds-transition-fast);
 }
 
-.control button:enabled:hover { color: var(--ds-text-primary); background: var(--ds-divider-quiet); }
+.control button:where(:enabled):hover { color: var(--ds-text-primary); background: var(--ds-divider-quiet); }
 .control button:disabled { cursor: default; opacity: 0.55; }
 .control button:is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--ds-surface-slate);

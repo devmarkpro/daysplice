@@ -735,6 +735,8 @@ test("phone basis, filters and keyboard selection carry across Daybreak views", 
         await expect(choice).toHaveCSS("outline-style", "solid");
         const selected = await choice.evaluate((el) => getComputedStyle(el).color);
         expect(selected).toBe(await page.getByTestId("demo-badge").evaluate((el) => getComputedStyle(el).color));
+        await choice.hover();
+        await expect(choice).toHaveCSS("color", selected);
       };
       await select(/^Timeline view$/, "Observed");
       await expect(page.getByRole("button", { name: /Observed active time/ })).toContainText(
