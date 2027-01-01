@@ -8,22 +8,28 @@ A run shorter than the brief-switch threshold counts as a distraction, and deep 
 
 ## Decisions
 
-### Absorb pass-through runs after merging
+### Absorb pass-through groups after merging
 
-After runs are built, a run shorter than the pass-through threshold that links directly to the previous run (touching or across a watcher seam) joins that run.
-When the run after it links too and has the same context as the previous one, it joins as well, so A, flicker, A becomes one run.
-A pass-through run at the start of a linked stretch joins the run after it instead.
-Working on runs rather than single intervals means a flicker split into two slices by a title change is judged by its whole length.
+Runs are built as before, and captures that aren't scored, such as unassigned apps in Category grouping, now form their own unscored stretches instead of being dropped.
+A pass-through group is a set of linked runs or unscored stretches that are each shorter than the threshold and together still shorter than it.
+A group joins the scored run right before it when it links directly to that run (touching or across a watcher seam).
+When the run after it links too and has the same context, it joins as well, so A, flicker, A becomes one run and the tool switch across it still counts as a same-context switch.
+A group at the start of a linked stretch joins the run after it instead.
+Judging the group by its total means a flicker split by a title change, or two windows fighting over focus for several seconds, is never hidden.
 
-The absorbing run keeps its context, role and first interval, and gains the flicker's time, so scored time is unchanged.
-Continuity between runs is checked from each run's first interval, which is the same as today when nothing is absorbed.
-Only direct links count, so a flicker next to an idle break or Unknown gap still stands on its own.
+Scored visits in a group add their time to the run, so scored time is unchanged.
+Unscored visits only link the runs around them and add no scored time, which keeps the "of X active time scored" line honest.
+Unscored stretches that aren't absorbed become barriers, as before.
+Continuity between runs is checked from each run's first and last capture of any kind.
+Only direct links count, so absorption never bridges an idle break or an Unknown gap.
+
+A visit to a category tagged as Distraction is never treated as flicker, because the existing rule counts such a visit whatever its length.
 
 The browser fallback rule for bare browser captures of up to one second stays as it is.
-It removes those captures from scoring entirely, and this rule handles every other kind of flicker.
+It removes those captures from analysis entirely, and this rule handles every other kind of flicker.
 
 Filtering short intervals out before building runs was the alternative.
-It would drop their time from the scored total and change the "of X active time scored" line for no real reason.
+It would drop their time from the scored total and couldn't tell one flicker from a long chain of them.
 
 ### Default of one second
 
@@ -34,10 +40,16 @@ It reuses `SUB_SECOND_FLICKER_MS`, the limit that already collapses flicker grou
 ### Seam-aware Unknown in bins
 
 Each bin also records how much of its Unknown time is watcher seams.
-A shared domain helper, `hasMissingCoverage`, decides whether a cell is missing coverage, and the cell status and the hatch use it.
+A shared domain helper, `hasMissingCoverage`, decides whether a cell is missing coverage, and the hatch uses it.
+Cell status, tooltips and tables keep the exact Unknown time, so a bin with only a sub-second gap still has its row and tooltip.
 It leaves out seams and then needs at least one second of other Unknown time, the same limit that defines flicker.
 On real captures a few gaps of a few milliseconds remain after the seams, and they would otherwise still hatch whole hours.
-Tooltips and tables still show the exact `unknownMs`, so nothing is hidden.
+
+The daily summary uses the same rule, so a day with only seams and sub-second gaps reads as complete instead of partial.
+Day and range totals still report the exact Unknown time.
+
+Focus continuity stays stricter on purpose: an Unknown gap of a few milliseconds that isn't a watcher seam still starts a fresh session.
+That rule comes from `reviewContinuity`, which Day sessions and the activity graph share, and changing it belongs with those views rather than in a display fix.
 
 Leaving out only the seams was the first attempt.
 It cleared most cells, but the remaining millisecond gaps still hatched a handful of busy hours on real captures.

@@ -12,10 +12,11 @@ Issue #144 collects both.
 
 ## What Changes
 
-- Treat a visit shorter than a new pass-through threshold (default 1 second, 0 to 10 seconds, 0 turns it off) as part of the run it interrupts: no distraction, no context change and no broken run.
+- Treat flicker shorter than a new pass-through threshold (default 1 second, 0 to 10 seconds, 0 turns it off) as part of the run it interrupts: no distraction, no context change and no broken run.
+  This includes sub-second visits to unassigned apps, while a longer chain of short visits and visits to Distraction categories still count.
 - Show the threshold with the other thresholds under **Labels, thresholds & examples**, with a worked example.
-- Hatch a heatmap cell, and call it Unknown, only when it has at least one second of Unknown time other than watcher seams, in the focus and category heatmaps alike.
-  Tooltips and tables keep the exact Unknown time.
+- Hatch a heatmap cell only when it has at least one second of Unknown time other than watcher seams, in the focus and category heatmaps alike, and use the same rule for a day's partial state.
+  Tooltips, tables and totals keep the exact Unknown time.
 
 ## Capabilities
 
@@ -32,3 +33,4 @@ None.
 Domain focus analysis and heatmap binning, plus the Reports threshold editor and heatmap rendering.
 Observed and Edited totals, Unknown totals, CSV and saved edits don't change.
 Focus scores, distraction counts and deep focus runs change on real captures, which is the point, and MCP focus results change with them because they use the same domain function.
+Daily Brief packets include distraction starts, so a saved brief for a day with flicker will show as out of date until it is regenerated.

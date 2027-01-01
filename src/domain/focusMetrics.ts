@@ -1,9 +1,9 @@
-import {reviewContinuity} from "./reviewContinuity.ts";
+import { reviewContinuity, SUB_SECOND_FLICKER_MS } from "./reviewContinuity.ts";
 import { formatDurationMs, formatShortLocalDateLabel } from "./format.ts";
 import { compareLexicographically, parseIsoInstantMs } from "./isoInstant.ts";
-import { SUB_SECOND_FLICKER_MS } from "./selectionPlanner.ts";
 import type { Category, Project } from "./organization.ts";
 import {
+  hasMissingCoverage,
   partitionReportRangeIntoTimeBins,
   type HeatmapBinMinutes,
   type HeatmapCellStatus,
@@ -363,6 +363,8 @@ interface ParsedSpan {
 }
 
 interface MutableRun {
+  /** False for a stretch of captures that focus analysis doesn't score, such as unassigned apps. */
+  readonly scored: boolean;
   readonly contextKey: string;
   readonly contextLabel: string;
   readonly categoryId: string | null;
@@ -374,57 +376,98 @@ interface MutableRun {
   end: string;
   endMs: number;
   activeMs: number;
+  readonly firstLabel: string;
   lastLabel: string;
   readonly intervalIds: string[];
   readonly primaryIntervalId: string;
+  /** First and last captures of any kind in the run, used to test links between runs. */
+  readonly firstLinkId: string;
+  lastLinkId: string;
 }
 
 /**
- * Folds window flicker into the run it interrupts. A run shorter than `passThroughMs` that links
- * directly to the run before it joins that run, and a following run with the same context joins
- * too, so A, flicker, A stays one run. Flicker at the start of a linked stretch joins the run after
- * it. Only direct links count, so flicker never bridges an idle break or an Unknown gap.
+ * Folds window flicker into the run it interrupts. A group of linked visits that are each shorter
+ * than `passThroughMs`, and together still shorter than it, joins the scored run right before it,
+ * and a following run with the same context joins too, so A, flicker, A stays one run. A group at
+ * the start of a linked stretch joins the run after it. Only direct links count, so flicker never
+ * bridges an idle break or an Unknown gap. Unscored flicker only links the runs around it and adds
+ * no scored time. Visits to a category tagged as Distraction still count whatever their length.
  */
 function absorbPassThroughRuns(
   runs: readonly MutableRun[],
   passThroughMs: number,
   linked: (earlier: MutableRun, later: MutableRun) => boolean,
-): MutableRun[] {
+): { readonly runs: MutableRun[]; readonly extraSameContextSwitches: number } {
   if (passThroughMs <= 0) {
-    return [...runs];
+    return { runs: [...runs], extraSameContextSwitches: 0 };
   }
+  const isFlicker = (run: MutableRun) =>
+    run.activeMs < passThroughMs && !(run.scored && run.role === "distraction");
+  const appendVisit = (target: MutableRun, visit: MutableRun) => {
+    target.end = visit.end;
+    target.endMs = visit.endMs;
+    target.lastLinkId = visit.lastLinkId;
+    if (visit.scored) {
+      target.activeMs += visit.activeMs;
+      target.intervalIds.push(...visit.intervalIds);
+    }
+  };
+
+  const queue = [...runs];
   const result: MutableRun[] = [];
-  const leadingFlicker = new Set<MutableRun>();
-  for (const run of runs) {
-    const last = result.at(-1);
-    const isPassThrough = run.activeMs < passThroughMs;
-    if (last === undefined || !linked(last, run)) {
-      result.push(run);
-      if (isPassThrough) leadingFlicker.add(run);
+  let extraSameContextSwitches = 0;
+  let index = 0;
+  while (index < queue.length) {
+    const first = queue[index];
+    if (first === undefined) break;
+    if (!isFlicker(first)) {
+      result.push(first);
+      index += 1;
       continue;
     }
-    if (leadingFlicker.has(last) && !isPassThrough) {
-      // The stretch opened with flicker, so the first real run takes it over from the start.
-      result[result.length - 1] = {
-        ...run,
-        localDate: last.localDate,
-        start: last.start,
-        startMs: last.startMs,
-        activeMs: last.activeMs + run.activeMs,
-        intervalIds: [...last.intervalIds, ...run.intervalIds],
-      };
+
+    const group = [first];
+    let groupMs = first.activeMs;
+    for (let next = queue[index + 1]; next !== undefined && isFlicker(next) && linked(group.at(-1) ?? first, next); next = queue[index + group.length]) {
+      group.push(next);
+      groupMs += next.activeMs;
+    }
+    index += group.length;
+    const last = group.at(-1) ?? first;
+    const before = result.at(-1);
+    const after = queue[index];
+    const joinsBefore = before !== undefined && before.scored && linked(before, first);
+    const joinsAfter = after !== undefined && after.scored && linked(last, after);
+    if (groupMs >= passThroughMs || (!joinsBefore && !joinsAfter)) {
+      result.push(...group);
       continue;
     }
-    if (isPassThrough || last.contextKey === run.contextKey) {
-      last.end = run.end;
-      last.endMs = run.endMs;
-      last.activeMs += run.activeMs;
-      last.intervalIds.push(...run.intervalIds);
+
+    if (joinsBefore) {
+      for (const visit of group) appendVisit(before, visit);
+      if (joinsAfter && after.contextKey === before.contextKey) {
+        if (after.firstLabel !== before.lastLabel) extraSameContextSwitches += 1;
+        appendVisit(before, after);
+        before.lastLabel = after.lastLabel;
+        index += 1;
+      }
       continue;
     }
-    result.push(run);
+
+    if (after === undefined) break;
+    // The stretch opens with flicker, so the first real run takes it over from the start.
+    const scoredVisits = group.filter((visit) => visit.scored);
+    queue[index] = {
+      ...after,
+      localDate: first.localDate,
+      start: first.start,
+      startMs: first.startMs,
+      firstLinkId: first.firstLinkId,
+      activeMs: after.activeMs + scoredVisits.reduce((sum, visit) => sum + visit.activeMs, 0),
+      intervalIds: [...scoredVisits.flatMap((visit) => visit.intervalIds), ...after.intervalIds],
+    };
   }
-  return result;
+  return { runs: result, extraSameContextSwitches };
 }
 
 function buildContextDescriptor(
@@ -700,16 +743,24 @@ export function computeFocusAnalysis(input: {
       totalDistractionTaggedMs += durationMs;
     }
 
-    if (!scorable(item.interval)) {
-      if(!fallback.has(item.id)) barriers.push(item);
+    if (fallback.has(item.id)) continue;
+    const isScored = scorable(item.interval);
+    const prev = linkedRuns[linkedRuns.length - 1];
+    const linksToPrev = prev !== undefined && previous.get(item.id)?.id === prev.lastLinkId;
+    if (prev !== undefined && linksToPrev && !isScored && !prev.scored) {
+      // Unscored captures only matter as a stretch that either links two runs or separates them.
+      prev.activeMs += durationMs;
+      prev.end = item.interval.end;
+      prev.endMs = item.endMs;
+      prev.lastLinkId = item.id;
       continue;
     }
-    const prev = linkedRuns[linkedRuns.length - 1];
-    if (prev !== undefined && previous.get(item.id)?.id === prev.intervalIds.at(-1) && prev.contextKey === item.contextKey) {
+    if (prev !== undefined && linksToPrev && isScored && prev.scored && prev.contextKey === item.contextKey) {
       prev.activeMs += durationMs;
       prev.end = item.interval.end;
       prev.endMs = item.endMs;
       prev.intervalIds.push(item.id);
+      prev.lastLinkId = item.id;
       if (prev.lastLabel !== item.interval.label) {
         sameContextSwitchCount += 1;
         prev.lastLabel = item.interval.label;
@@ -718,6 +769,7 @@ export function computeFocusAnalysis(input: {
     }
 
     linkedRuns.push({
+      scored: isScored,
       contextKey: item.contextKey,
       contextLabel: item.contextLabel,
       categoryId: item.interval.categoryId,
@@ -729,17 +781,25 @@ export function computeFocusAnalysis(input: {
       end: item.interval.end,
       endMs: item.endMs,
       activeMs:durationMs,
+      firstLabel: item.interval.label,
       lastLabel: item.interval.label,
-      intervalIds: [item.id],
+      intervalIds: isScored ? [item.id] : [],
       primaryIntervalId: item.id,
+      firstLinkId: item.id,
+      lastLinkId: item.id,
     });
   }
 
-  const mutableRuns = absorbPassThroughRuns(
+  const absorbed = absorbPassThroughRuns(
     linkedRuns,
     settings.passThroughMaxSeconds * 1000,
-    (earlier, later) => previous.get(later.intervalIds[0] ?? "")?.id === earlier.intervalIds.at(-1),
+    (earlier, later) => previous.get(later.firstLinkId)?.id === earlier.lastLinkId,
   );
+  sameContextSwitchCount += absorbed.extraSameContextSwitches;
+  const mutableRuns = absorbed.runs.filter((run) => run.scored);
+  for (const run of absorbed.runs) {
+    if (!run.scored) barriers.push({ startMs: run.startMs, endMs: run.endMs });
+  }
 
   const runs: FocusContextRun[] = mutableRuns.map((run, idx) => ({
     id: `run-${String(idx)}`,
@@ -780,7 +840,7 @@ export function computeFocusAnalysis(input: {
     const prevM = mutableRuns[idx - 1];
     const currM = mutableRuns[idx];
     if (!prevM || !currM) return false;
-    return previous.get(currM.intervalIds[0] ?? "")?.id === prevM.intervalIds.at(-1) || isContinuousGap(prevM.endMs, currM.startMs);
+    return previous.get(currM.firstLinkId)?.id === prevM.lastLinkId || isContinuousGap(prevM.endMs, currM.startMs);
   });
 
   // Precompute per-context sorted run positions and the nearest forward barrier (either a session
@@ -1078,6 +1138,12 @@ export function computeFocusAnalysis(input: {
     }
   }
 
+  const missingUnknownMsByDay = new Map<string, number>();
+  for (const span of input.coverageSpans ?? []) {
+    if (span.kind !== "unknown" || seams.get(span.start) === span.end) continue;
+    missingUnknownMsByDay.set(span.localDate, (missingUnknownMsByDay.get(span.localDate) ?? 0) + span.durationMs);
+  }
+
   const daily: FocusDailySummary[] = input.byDay.map((dayRow) => {
     const localDate = dayRow.localDate;
     const dayRange = getLocalDayRange(localDate, input.reportingTimeZone);
@@ -1089,7 +1155,9 @@ export function computeFocusAnalysis(input: {
       Math.min(dayRange.endMs, rangeEndMs),
       parsedIncompleteRanges,
     );
-    const dayHasUnknown = dayRow.unknownMs > 0 || dayHasIncomplete;
+    // Watcher seams and sub-second timing gaps don't make a day partial, as in the heatmap.
+    const dayMissingMs = input.coverageSpans === undefined ? dayRow.unknownMs : (missingUnknownMsByDay.get(localDate) ?? 0);
+    const dayHasUnknown = hasMissingCoverage({ unknownMs: dayMissingMs, seamUnknownMs: 0 }) || dayHasIncomplete;
 
     const observationState: FocusDayObservationState =
       dayRow.filteredActiveMs === 0

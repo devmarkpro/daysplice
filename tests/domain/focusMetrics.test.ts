@@ -421,6 +421,92 @@ describe("pass-through visits in focus analysis (#144)", () => {
     expect(focus.runs[0]?.end).toBe("2026-03-09T09:30:00.300Z");
   });
 
+  it("keeps a run whole when the flicker is an unassigned app that isn't scored", () => {
+    const events = [
+      winEvt("fu1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:12:00.000Z", "Code Studio"),
+      winEvt("fu2", "2026-03-09T09:12:00.000Z", "2026-03-09T09:12:00.500Z", "Finder"),
+      winEvt("fu3", "2026-03-09T09:12:00.500Z", "2026-03-09T09:24:00.500Z", "Code Studio"),
+    ];
+    const focus = linkedDay(events);
+    expect(focus.deepFocusRuns).toHaveLength(1);
+    // The unscored visit links the two halves but adds no scored time.
+    expect(focus.deepFocusRuns[0]?.durationMs).toBe(24 * 60_000);
+    expect(focus.deepFocusRuns[0]?.intervalIds).toHaveLength(2);
+    expect(focus.deepFocusRuns[0]?.intervalIds.some((id) => id.includes("Finder"))).toBe(false);
+    expect(linkedDay(events, { passThroughMaxSeconds: 0 }).deepFocusRuns).toHaveLength(0);
+  });
+
+  it("leaves a long chain of short visits to normal counting", () => {
+    const chain = (visitMs: number, visits: number) => {
+      const events = [winEvt("fc0", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z", "Code Studio")];
+      let cursor = Date.parse("2026-03-09T09:10:00.000Z");
+      for (let index = 0; index < visits; index += 1) {
+        const app = index % 2 === 0 ? "Docs Reader" : "Video Call";
+        events.push(winEvt(`fc${String(index + 1)}`, new Date(cursor).toISOString(), new Date(cursor + visitMs).toISOString(), app));
+        cursor += visitMs;
+      }
+      events.push(winEvt("fcz", new Date(cursor).toISOString(), "2026-03-09T09:30:00.000Z", "Code Studio"));
+      return linkedDay(events);
+    };
+    // Two 400 ms visits add up to under a second, so they stay inside the run.
+    expect(chain(400, 2).totalDistractions).toBe(0);
+    expect(chain(400, 2).deepFocusRuns).toHaveLength(1);
+    // Four 600 ms visits add up to 2.4 seconds, so they count like any other brief visits.
+    expect(chain(600, 4).totalDistractions).toBeGreaterThan(0);
+    expect(chain(600, 4).deepFocusRuns).toHaveLength(0);
+  });
+
+  it("still counts a sub-second visit to a category tagged as Distraction", () => {
+    const focus = linkedDay([
+      winEvt("fd1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:12:00.000Z", "Code Studio"),
+      winEvt("fd2", "2026-03-09T09:12:00.000Z", "2026-03-09T09:12:00.500Z", "Video Call"),
+      winEvt("fd3", "2026-03-09T09:12:00.500Z", "2026-03-09T09:24:00.500Z", "Code Studio"),
+    ], { categoryRoles: { "cat-meeting": "distraction" } });
+    expect(focus.totalDistractions).toBe(1);
+    expect(focus.transitions[0]?.reason).toBe("distraction-category");
+  });
+
+  it("counts the tool switch across an absorbed flicker as a same-context switch", () => {
+    const focus = linkedDay([
+      winEvt("fw1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:12:00.000Z", "Code Studio"),
+      winEvt("fw2", "2026-03-09T09:12:00.000Z", "2026-03-09T09:12:00.500Z", "Video Call"),
+      winEvt("fw3", "2026-03-09T09:12:00.500Z", "2026-03-09T09:24:00.500Z", "Terminal"),
+    ]);
+    expect(focus.sameContextSwitchCount).toBe(1);
+  });
+
+  it("links flicker across a one-millisecond watcher seam", () => {
+    const focus = linkedDay([
+      winEvt("fm1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:10:00.000Z", "Code Studio"),
+      winEvt("fm2", "2026-03-09T09:10:00.001Z", "2026-03-09T09:10:00.501Z", "Video Call"),
+      winEvt("fm3", "2026-03-09T09:10:00.501Z", "2026-03-09T09:20:00.000Z", "Docs Reader"),
+    ]);
+    expect(focus.totalDistractions).toBe(0);
+    expect(focus.totalContextChanges).toBe(1);
+  });
+
+  it("handles flicker at the very start and end of the range", () => {
+    const { focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("fr1", "2026-03-09T00:00:00.000Z", "2026-03-09T00:00:00.400Z", "Video Call"),
+        winEvt("fr2", "2026-03-09T00:00:00.400Z", "2026-03-09T00:20:00.000Z", "Code Studio"),
+        winEvt("fr3", "2026-03-09T23:40:00.000Z", "2026-03-09T23:59:59.600Z", "Docs Reader"),
+        winEvt("fr4", "2026-03-09T23:59:59.600Z", "2026-03-10T00:00:00.000Z", "Video Call"),
+      ],
+      idleEvents: [
+        afkEvt("fra1", "2026-03-09T00:00:00.000Z", "2026-03-09T00:20:00.000Z"),
+        afkEvt("fra2", "2026-03-09T23:40:00.000Z", "2026-03-10T00:00:00.000Z"),
+      ],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    expect(focus.transitions).toEqual([]);
+    expect(focus.runs.map((run) => [run.contextLabel, run.start, run.end])).toEqual([
+      ["Development", "2026-03-09T00:00:00.000Z", "2026-03-09T00:20:00.000Z"],
+      ["Research", "2026-03-09T23:40:00.000Z", "2026-03-10T00:00:00.000Z"],
+    ]);
+  });
+
   it("judges a flicker split by a title change by its whole length", () => {
     const split = (secondEnd: string) =>
       linkedDay([
@@ -490,6 +576,20 @@ describe("Unknown hatching ignores watcher seams (#144)", () => {
     const oneSecond = jitter("2026-03-09T09:30:01.000Z");
     expect(oneSecond && hasMissingCoverage(oneSecond)).toBe(true);
     expect(hasMissingCoverage({ unknownMs: 1500, seamUnknownMs: 600 })).toBe(false);
+  });
+
+  it("keeps a day with only watcher seams complete in the daily summary", () => {
+    const { focus } = runFocusCase({
+      query: utcMar9,
+      windowEvents: [
+        winEvt("ds1", "2026-03-09T09:00:00.000Z", "2026-03-09T09:20:00.000Z", "Code Studio"),
+        winEvt("ds2", "2026-03-09T09:20:00.001Z", "2026-03-09T09:40:00.000Z", "Terminal"),
+      ],
+      idleEvents: [afkEvt("dsa", "2026-03-09T09:00:00.000Z", "2026-03-09T09:40:00.000Z")],
+      rules: STANDARD_TEST_CATEGORY_RULES,
+    });
+    expect(focus.cells.find((cell) => cell.cellKey === "2026-03-09:9")?.seamUnknownMs).toBe(1);
+    expect(focus.daily[0]?.observationState).toBe("complete");
   });
 
   it("counts a seam at a bin boundary in the bin where it sits", () => {

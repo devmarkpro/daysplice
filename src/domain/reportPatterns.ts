@@ -8,7 +8,7 @@ import {
   type ReportDailyRow,
   type ReportSourceInterval,
 } from "./reports.ts";
-import { watcherSeams } from "./reviewContinuity.ts";
+import { SUB_SECOND_FLICKER_MS, watcherSeams } from "./reviewContinuity.ts";
 import { getLocalDayRange, getZonedDateTimeParts } from "./timeZone.ts";
 
 export type HeatmapBinMinutes = 30 | 60;
@@ -220,22 +220,19 @@ interface MutableBinAccum<TInterval extends PartitionableInterval> {
 }
 
 /**
+ * Whether a heatmap cell or day is missing watcher coverage. One-millisecond watcher seams and other
+ * sub-second gaps come from timing between captures, so they stay in `unknownMs` for exact totals
+ * but don't get the Unknown hatch.
+ */
+export function hasMissingCoverage(cell: { readonly unknownMs: number; readonly seamUnknownMs: number }): boolean {
+  return cell.unknownMs - cell.seamUnknownMs >= SUB_SECOND_FLICKER_MS;
+}
+
+/**
  * Single shared pure time-bin partitioner used by both the Weekly Category Heatmap and the Focus
  * Heatmap. Steps each local day in 15-minute elapsed sub-chunks so standard, partial-range,
  * 23h spring-forward, 25h fall-back, and 30m DST transitions conserve every millisecond.
  */
-// Matches the sub-second flicker limit: shorter Unknown time between captures is timing jitter.
-const MIN_MISSING_COVERAGE_MS = 1000;
-
-/**
- * Whether a heatmap cell is missing watcher coverage. One-millisecond watcher seams and other
- * sub-second gaps come from timing between captures, so they stay in `unknownMs` for exact totals
- * but don't mark the cell as Unknown.
- */
-export function hasMissingCoverage(cell: { readonly unknownMs: number; readonly seamUnknownMs: number }): boolean {
-  return cell.unknownMs - cell.seamUnknownMs >= MIN_MISSING_COVERAGE_MS;
-}
-
 export function partitionReportRangeIntoTimeBins<TInterval extends PartitionableInterval>(input: {
   readonly reportingTimeZone: string;
   readonly rangeStartMs: number;
@@ -385,7 +382,7 @@ export function partitionReportRangeIntoTimeBins<TInterval extends Partitionable
       const status: HeatmapCellStatus =
         acc.activeMs > 0
           ? "active"
-          : hasMissingCoverage(acc)
+          : acc.unknownMs > 0
             ? "unknown"
             : acc.idleMs > 0
               ? "idle"
@@ -444,6 +441,7 @@ export function computeCategoryHeatmap(input: {
   readonly byDay: readonly ReportDailyRow[];
   readonly intervals: readonly ReportSourceInterval[];
   readonly coverageSpans?: readonly ReportCoverageSpan[];
+  readonly incompleteRanges?: readonly { readonly start: string; readonly end: string }[];
   readonly categories: readonly Category[];
   readonly binMinutes: HeatmapBinMinutes;
 }): CategoryHeatmapModel {
@@ -463,6 +461,7 @@ export function computeCategoryHeatmap(input: {
       categoryId: interval.categoryId,
     })),
     ...(input.coverageSpans !== undefined ? { coverageSpans: input.coverageSpans } : {}),
+    ...(input.incompleteRanges !== undefined ? { incompleteRanges: input.incompleteRanges } : {}),
     binMinutes: input.binMinutes,
   });
 
@@ -518,7 +517,7 @@ export function computeCategoryHeatmap(input: {
     const dominantCategory = cellCategories[0] ?? null;
     const fillRatio =
       bin.binDurationMs > 0
-        ? Math.min(1, (bin.activeMs > 0 ? bin.activeMs : bin.unknownMs - bin.seamUnknownMs) / bin.binDurationMs)
+        ? Math.min(1, (bin.activeMs > 0 ? bin.activeMs : bin.unknownMs) / bin.binDurationMs)
         : 0;
 
     const cell: HeatmapCell = {

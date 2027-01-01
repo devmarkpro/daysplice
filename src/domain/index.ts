@@ -483,13 +483,13 @@ export {
   type SerializeRollupCsvInput,
   type SerializedRollupCsv,
 } from "./customView.ts";
+export { SUB_SECOND_FLICKER_MS } from "./reviewContinuity.ts";
 export {
   BATCH_ASSIGN_MAX_ENTRY_UPDATES,
   BATCH_ASSIGN_MAX_RANGES,
   BATCH_ASSIGN_MAX_TOTAL_ANCHORS,
   MAX_PLANNED_SOURCE_ANCHORS,
   MIN_COLLAPSIBLE_FLICKER_RUN,
-  SUB_SECOND_FLICKER_MS,
   buildBatchAssignPlan,
   collapseSubSecondFlickers,
   collectMinimalSourceAnchors,
