@@ -177,6 +177,10 @@ describe("batch session & multi-interval UI controls (#88)", () => {
     expect((categorySelect as HTMLSelectElement).value).toBe("__keep__");
     expect((applyBtn as HTMLButtonElement).disabled).toBe(true);
 
+    // Selecting Unassigned ("") on a mixed field hides the Only unassigned checkbox (never pins unassigned to manual null)
+    fireEvent.change(projectSelect, { target: { value: "" } });
+    expect(screen.queryByLabelText(/Only unassigned projects/)).toBeNull();
+
     // Pick Project = Orbit AND check "Only unassigned projects" -> leaves Atlas capture untouched!
     fireEvent.change(projectSelect, { target: { value: "proj-orbit" } });
     const onlyUnassigned = screen.getByLabelText(/Only unassigned projects \(1 of 2\)/);
@@ -439,5 +443,62 @@ describe("batch session & multi-interval UI controls (#88)", () => {
       />,
     );
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  });
+
+  it("keeps midnight-crossing saved entries opt-in inside DaySessions", () => {
+    const overnightSpan: EditedTimelineSpanV1 = {
+      kind: "manual-entry",
+      entryId: "entry-midnight",
+      entryKind: "manual",
+      label: "Overnight deploy",
+      note: "",
+      start: "2026-03-09T00:00:00.000Z",
+      end: "2026-03-09T00:30:00.000Z",
+      durationMs: 30 * 60_000,
+      originalStart: "2026-03-08T23:30:00.000Z",
+      originalEnd: "2026-03-09T00:30:00.000Z",
+      continuesBefore: true,
+      continuesAfter: false,
+      projectId: null,
+      categoryId: null,
+      hiddenSpanId: null,
+      sourceAnchors: [],
+      sourceStatus: "none",
+    };
+    const onBatchAssign = vi.fn();
+
+    render(
+      <DaySessions
+        spans={[overnightSpan]}
+        date="2026-03-09"
+        zone="UTC"
+        filter={EMPTY_ORGANIZATION_FILTER}
+        projects={PROJECTS}
+        categories={CATEGORIES}
+        basis="edited"
+        colorBy="tool"
+        handlers={makeStubHandlers(onBatchAssign)}
+        anchor={overnightSpan.start}
+        onAnchor={vi.fn()}
+        onInspect={vi.fn()}
+        scrollRef={{ current: null }}
+        onScrollPosition={vi.fn()}
+      />,
+    );
+
+    const optIn = screen.getByLabelText(/Include saved entry Overnight deploy/);
+    expect((optIn as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/extends beyond day/)).toBeTruthy();
+
+    // Opting in reveals the Project/Category dropdowns and submits entryUpdates on Apply
+    fireEvent.click(optIn);
+    fireEvent.change(screen.getByLabelText(/Batch category for Overnight deploy/), {
+      target: { value: "cat-development" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onBatchAssign).toHaveBeenCalledTimes(1);
+    expect(onBatchAssign.mock.calls[0]?.[0]?.entryUpdates).toEqual([
+      { entryId: "entry-midnight", categoryId: "cat-development" },
+    ]);
   });
 });

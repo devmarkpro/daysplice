@@ -1,0 +1,44 @@
+{
+  "contractVersion": "1.0",
+  "revision": 4,
+  "operation": "batch-assign",
+  "entry": {
+    "id": "entry-sprint-001",
+    "deviceId": "workstation-alpha",
+    "kind": "manual",
+    "label": "Sprint review",
+    "note": "",
+    "start": "2026-03-09T14:00:00.000Z",
+    "end": "2026-03-09T14:30:00.000Z",
+    "projectId": "proj-atlas",
+    "categoryId": "cat-meeting",
+    "hiddenSpanId": null,
+    "sourceAnchors": [],
+    "createdAt": "2026-03-09T15:00:00.000Z",
+    "updatedAt": "2026-03-09T15:05:00.000Z"
+  },
+  "hiddenSpan": null,
+  "fieldOverride": {
+    "id": "ovr-batch-001",
+    "deviceId": "workstation-alpha",
+    "start": "2026-03-09T13:00:00.000Z",
+    "end": "2026-03-09T13:45:00.000Z",
+    "projectOverridden": true,
+    "projectId": "proj-atlas",
+    "categoryOverridden": true,
+    "categoryId": "cat-development",
+    "sourceAnchors": [
+      {
+        "bucketId": "aw-watcher-window_workstation-alpha",
+        "eventId": "win:1",
+        "originalStart": "2026-03-09T13:00:00.000Z",
+        "originalEnd": "2026-03-09T13:45:00.000Z"
+      }
+    ],
+    "createdAt": "2026-03-09T15:05:00.000Z",
+    "updatedAt": "2026-03-09T15:05:00.000Z"
+  },
+  "affectedEntryIds": ["entry-sprint-001"],
+  "affectedHiddenSpanIds": [],
+  "canUndo": true
+}

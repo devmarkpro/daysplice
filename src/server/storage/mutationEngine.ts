@@ -4,6 +4,7 @@ import {
   assertValidHalfOpenInterval,
   BATCH_ASSIGN_MAX_ENTRY_UPDATES,
   BATCH_ASSIGN_MAX_RANGES,
+  BATCH_ASSIGN_MAX_TOTAL_ANCHORS,
   checkMergeCompatibility,
   materializeAssignmentRules,
   parseIsoInstantMs,
@@ -1237,6 +1238,15 @@ export function executeBatchAssign(
   if (entryUpdates.length > BATCH_ASSIGN_MAX_ENTRY_UPDATES) {
     throw new RangeError(
       `Batch assignment supports at most ${String(BATCH_ASSIGN_MAX_ENTRY_UPDATES)} entry updates per request.`,
+    );
+  }
+  const totalAnchors = command.ranges.reduce(
+    (sum, item) => sum + (item.sourceAnchors?.length ?? 0),
+    0,
+  );
+  if (totalAnchors > BATCH_ASSIGN_MAX_TOTAL_ANCHORS) {
+    throw new RangeError(
+      `Batch assignment supports at most ${String(BATCH_ASSIGN_MAX_TOTAL_ANCHORS)} total source anchors per request.`,
     );
   }
 

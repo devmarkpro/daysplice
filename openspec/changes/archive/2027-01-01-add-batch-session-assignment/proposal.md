@@ -13,7 +13,7 @@ This change delivers **Phase 0 + Phase 1** of the **Captured Work Blocks** archi
   - Merge contiguous selected active spans across 1ms watcher seams into minimal half-open `[start, end)` override ranges.
   - Partition mixed selections transparently into active capture runs, unchanged idle/unknown/hidden spans, and overlapping saved entries.
   - Compute field assignment summaries (`uniform` / `mixed` / `unassigned`) and plan **Keep mixed**, **Set for all**, **Only unassigned**, and **Reset to automatic** actions.
-  - Compute deterministic evidence fingerprints (`count`, `activeMs`, `digest`) replacing the 64-item `sourceAnchors` cap.
+  - Compute deterministic privacy-safe evidence fingerprints (`count`, `activeMs`, `digest`) over all source events (used for UI draft tracking in #88 and ready to persist on Captured Work Blocks in #89, while #88 field-override writes continue carrying bounded `sourceAnchors` capped at 64 per range and 1024 per batch).
 - **Atomic batch assignment contract, storage, and API (`POST /api/v1/edits/batch-assign`)**:
   - Zod v1 request schema (`batchAssignRequestV1Schema`, bounded to `<= 200` ranges and `<= 200` entry updates) and authenticated UI session + CSRF + `expectedRevision` endpoint.
   - Single-revision `executeBatchAssign` in `src/server/storage/mutationEngine.ts` updating `fieldOverrides` and optional `entries` atomically in SQLite, in-memory, and Demo backends so one Undo reverses the entire action.

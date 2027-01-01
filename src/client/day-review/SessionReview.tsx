@@ -273,7 +273,8 @@ function Chapter({
   toggle: () => void;
 }) {
   const active = group.totals.active > 0;
-  const sessionPlan = useMemo(
+  const [entryOverrides, setEntryOverrides] = useState<Readonly<Record<string, boolean>>>({});
+  const baseSessionPlan = useMemo(
     () =>
       active
         ? planRangeSelection({
@@ -283,9 +284,25 @@ function Chapter({
         : null,
     [active, group.members, props.spans],
   );
-  const includedEntryIds = useMemo(
-    () => new Set((sessionPlan?.entries ?? []).map((entry) => entry.entryId)),
-    [sessionPlan],
+  const includedEntryIds = useMemo(() => {
+    if (baseSessionPlan === null) return new Set<string>();
+    const ids = new Set<string>();
+    for (const entry of baseSessionPlan.entries) {
+      const checked = entryOverrides[entry.entryId] ?? !entry.extendsBeyondBounds;
+      if (checked) ids.add(entry.entryId);
+    }
+    return ids;
+  }, [baseSessionPlan, entryOverrides]);
+  const sessionPlan = useMemo(
+    () =>
+      active
+        ? planRangeSelection({
+            spans: group.members.map((item) => item.span),
+            contextSpans: props.spans,
+            includedEntryIds,
+          })
+        : null,
+    [active, group.members, props.spans, includedEntryIds],
   );
   const first = group.members.find((item) => !isWatcherSeam(item.span)) ?? group.members[0];
   const last = group.members.at(-1);
@@ -370,9 +387,21 @@ function Chapter({
             categories={props.categories}
             isMutating={props.handlers?.isMutating ?? false}
             includedEntryIds={includedEntryIds}
+            showEntryOptIn={sessionPlan.entries.some((entry) => entry.extendsBeyondBounds)}
+            boundsLabel="day"
+            reportingTimeZone={props.zone}
+            localDate={first.localDate}
             readOnly={props.basis === "observed" || props.handlers === undefined}
             onSwitchToEdited={props.onSwitchToEdited}
             testId="session-batch-assign"
+            onToggleEntryId={(entryId) => {
+              const targetEntry = baseSessionPlan?.entries.find((item) => item.entryId === entryId);
+              if (targetEntry === undefined) return;
+              setEntryOverrides((current) => {
+                const prev = current[entryId] ?? !targetEntry.extendsBeyondBounds;
+                return { ...current, [entryId]: !prev };
+              });
+            }}
             onApply={(submission) => props.handlers?.onBatchAssign(submission)}
           />
         </div>

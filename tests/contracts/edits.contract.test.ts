@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  batchAssignRequestV1Schema,
   CONTRACT_VERSION,
   correctCapturedSpanRequestV1Schema,
   createManualEntryRequestV1Schema,
@@ -207,6 +208,140 @@ describe("editing and UI session v1 JSON contract fixtures", () => {
     expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(mergeFixture)))).toEqual(
       mergeFixture,
     );
+
+    // Batch assignment contract fixture & strict request validation (#88)
+    const batchFixture = parseEditMutationResponseV1(
+      readFixture("edit-batch-assign-mutation.v1.json").json,
+    );
+    expect(batchFixture.operation).toBe("batch-assign");
+    expect(batchFixture.affectedEntryIds).toEqual(["entry-sprint-001"]);
+    expect(batchFixture.fieldOverride?.id).toBe("ovr-batch-001");
+    expect(parseEditMutationResponseV1(JSON.parse(JSON.stringify(batchFixture)))).toEqual(
+      batchFixture,
+    );
+
+    const validBatchReq = batchAssignRequestV1Schema.parse({
+      deviceId: "workstation-alpha",
+      ranges: [
+        {
+          start: "2026-03-09T13:00:00.000Z",
+          end: "2026-03-09T13:45:00.000Z",
+          project: { mode: "manual", value: "proj-atlas" },
+          category: { mode: "automatic" },
+        },
+      ],
+      entryUpdates: [{ entryId: "entry-1", projectId: "proj-atlas" }],
+      expectedRevision: 3,
+    });
+    expect(validBatchReq.ranges).toHaveLength(1);
+    expect(validBatchReq.entryUpdates).toHaveLength(1);
+
+    // Reject empty batch
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [],
+        entryUpdates: [],
+      }),
+    ).toThrow(/at least one range or entry update/i);
+
+    // Reject duplicate entryId
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [],
+        entryUpdates: [
+          { entryId: "entry-dup", projectId: "proj-atlas" },
+          { entryId: "entry-dup", categoryId: "cat-development" },
+        ],
+      }),
+    ).toThrow(/Duplicate entryId/i);
+
+    // Reject range missing both project and category actions
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [{ start: "2026-03-09T13:00:00.000Z", end: "2026-03-09T13:15:00.000Z" }],
+      }),
+    ).toThrow(/At least one field action/i);
+
+    // Reject entry update missing both projectId and categoryId
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        entryUpdates: [{ entryId: "entry-1" }],
+      }),
+    ).toThrow(/At least one field/i);
+
+    // Reject range with end <= start
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [
+          {
+            start: "2026-03-09T13:15:00.000Z",
+            end: "2026-03-09T13:15:00.000Z",
+            category: { mode: "manual", value: "cat-development" },
+          },
+        ],
+      }),
+    ).toThrow();
+
+    // Reject >200 ranges and >200 entryUpdates
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: Array.from({ length: 201 }, (_, i) => ({
+          start: new Date(Date.parse("2026-03-09T09:00:00.000Z") + i * 1000).toISOString(),
+          end: new Date(Date.parse("2026-03-09T09:00:00.000Z") + (i + 1) * 1000).toISOString(),
+          category: { mode: "automatic" },
+        })),
+      }),
+    ).toThrow();
+
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        entryUpdates: Array.from({ length: 201 }, (_, i) => ({
+          entryId: `entry-${String(i)}`,
+          projectId: null,
+        })),
+      }),
+    ).toThrow();
+
+    // Reject >64 sourceAnchors on one range and >1024 total sourceAnchors across ranges
+    const makeAnchors = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        bucketId: "b-win",
+        eventId: `ev-${String(i)}`,
+        originalStart: "2026-03-09T09:00:00.000Z",
+        originalEnd: "2026-03-09T09:01:00.000Z",
+      }));
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: [
+          {
+            start: "2026-03-09T09:00:00.000Z",
+            end: "2026-03-09T10:00:00.000Z",
+            category: { mode: "automatic" },
+            sourceAnchors: makeAnchors(65),
+          },
+        ],
+      }),
+    ).toThrow();
+
+    expect(() =>
+      batchAssignRequestV1Schema.parse({
+        deviceId: "workstation-alpha",
+        ranges: Array.from({ length: 17 }, (_, i) => ({
+          start: new Date(Date.parse("2026-03-09T09:00:00.000Z") + i * 60_000).toISOString(),
+          end: new Date(Date.parse("2026-03-09T09:00:00.000Z") + (i + 1) * 60_000).toISOString(),
+          category: { mode: "automatic" },
+          sourceAnchors: makeAnchors(64),
+        })),
+      }),
+    ).toThrow(/1024 total source anchors/i);
 
     // Additive optional audit actor provenance on RevisionSummaryV1 (#24)
     const withActor = parseRevisionsResponseV1({

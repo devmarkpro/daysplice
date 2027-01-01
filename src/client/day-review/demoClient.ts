@@ -1528,6 +1528,17 @@ export function createDemoClient({ sampleRules = false } = {}): DayspliceClient 
           "invalid-request",
         );
       }
+      const totalAnchors = request.ranges.reduce(
+        (sum, range) => sum + (range.sourceAnchors?.length ?? 0),
+        0,
+      );
+      if (totalAnchors > 1024) {
+        throw new DayspliceApiError(
+          "Batch assignment supports at most 1024 total source anchors across all ranges.",
+          400,
+          "invalid-request",
+        );
+      }
 
       // Validate all ranges and entries before applying any mutations.
       const normalizedRanges = request.ranges.map((range) => {

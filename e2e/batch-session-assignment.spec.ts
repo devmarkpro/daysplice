@@ -65,6 +65,13 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
     const server = await startBuiltLoopbackServer({ activityWatchUrl: fake.url });
     try {
       await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+
+      // Capture baseline Focus transitions before assigning the session containing the 500ms bare-browser flicker
+      await page.getByRole("button", { name: "Reports", exact: true }).click();
+      const focusSection = page.getByTestId("focus-analysis-section");
+      await expect(focusSection).toBeVisible();
+      const baselineFocusText = await focusSection.innerText();
+      await page.getByRole("button", { name: "Day", exact: true }).click();
       await page.getByRole("button", { name: "Sessions", exact: true }).click();
 
       const activeBefore = await page.getByTestId("edited-active-total").textContent();
@@ -91,10 +98,13 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
       await expect(dayRegion).toContainText("Development");
       await expect(batchPanel.getByRole("button", { name: "Reset to auto" })).toBeVisible();
 
-      // Check Reports Focus view: 500ms bare-browser flicker does NOT inflate transitions or lower score
+      // Check Reports Focus view: 500ms bare-browser flicker does NOT inflate transitions or regress score
       await page.getByRole("button", { name: "Reports", exact: true }).click();
       await expect(page.getByTestId("focus-overall-score")).toBeVisible();
-      await expect(page.getByTestId("focus-analysis-section")).not.toContainText("unless assigned");
+      await expect(focusSection).not.toContainText("unless assigned");
+      const assignedScore = await page.getByTestId("focus-overall-score").textContent();
+      expect(assignedScore).toContain("100/100");
+      expect(baselineFocusText).not.toContain("Google Chrome");
 
       // Back to Day Sessions: Observed is read-only with Switch to Edited cue (chapter stays open via anchor!)
       await page.getByRole("button", { name: "Day", exact: true }).click();
@@ -106,15 +116,19 @@ test("live server: batch-assigns a multi-capture session with collapsed flickers
       }
       const readOnlyBar = dayRegion.getByTestId("session-batch-assign");
       await expect(readOnlyBar).toContainText("Observed view is read-only");
+      await expect(page.getByTestId("observed-active-total")).toHaveText(activeBefore ?? "");
+      await expect(firstChapterBtn).not.toContainText("Development");
       await readOnlyBar.getByRole("button", { name: "Switch to Edited" }).click();
       await expect(page.getByRole("button", { name: "Edited", exact: true })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
 
-      // Single Undo restores all captures cleanly in one step
+      // Single Undo restores all captures cleanly in one step (Development and Reset to auto disappear!)
       await page.getByRole("button", { name: "Undo last edit" }).click();
       await expect(page.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+      await expect(firstChapterBtn).not.toContainText("Development");
+      await expect(batchPanel.getByRole("button", { name: "Reset to auto" })).toHaveCount(0);
     } finally {
       await server.stop();
     }
@@ -175,10 +189,15 @@ test("demo mode (zero /api network): Day Sessions, Week Overview slot drawer, Da
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // Clear selection and undo in one step
+    // Verify Observed totals stayed identical, then Undo in one step and verify Reset to auto clears
+    await expect(page.getByTestId("observed-active-total")).toHaveText("6h 20m");
+    await page.getByRole("button", { name: "Undo last edit" }).click();
+    await expect(page.getByRole("button", { name: "Undo last edit" })).toBeDisabled();
+    await expect(stickyBar.getByRole("button", { name: "Reset to auto" })).toHaveCount(0);
+
+    // Clear selection
     await stickyBar.getByRole("button", { name: "Clear", exact: true }).click();
     await expect(stickyBar).toHaveCount(0);
-    await page.getByRole("button", { name: "Undo last edit" }).click();
 
     // 2. Day Sessions bulk assign + responsive check
     await page.getByRole("button", { name: "Sessions", exact: true }).click();

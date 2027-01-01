@@ -404,6 +404,17 @@ export const batchAssignRequestV1Schema = z
       }
       seenIds.add(item.entryId);
     }
+    const totalAnchors = req.ranges.reduce(
+      (sum, item) => sum + (item.sourceAnchors?.length ?? 0),
+      0,
+    );
+    if (totalAnchors > 1024) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Batch assignment supports at most 1024 total source anchors across all ranges.",
+        path: ["ranges"],
+      });
+    }
   });
 
 export const undoRevisionRequestV1Schema = z.strictObject({

@@ -18,9 +18,9 @@ Given any set of selected spans (`EditedTimelineSpan[]`) and optional clip bound
    - `uniformValue: string | null`, `unassignedCount`, `totalCount`, and top breakdown entries.
 3. `buildBatchAssignRequest(plan, intent)`:
    - For each field (`project` / `category`), supports `"keep"` (omitted), `"set-all"` (`{ mode: "manual", value }`), `"only-unassigned"` (applies `{ mode: "manual", value }` ONLY to merged runs of currently unassigned active captures — never mutating already-assigned captures, with UI explaining that current rule matches stay fixed via range bounds), and `"reset-automatic"` (`{ mode: "automatic" }`).
-   - Optionally includes `entryUpdates` for selected/opted-in saved entries (with `"reset-automatic"` resetting entry field to `null` only if user explicitly opts in, otherwise keeping entry fields on explicit manual choices).
+   - Optionally includes `entryUpdates` for selected/opted-in saved entries (`"reset-automatic"` applies `{ mode: "automatic" }` to captured active runs only and leaves saved entries untouched, since saved entries are not rule-evaluated).
 4. `computeEvidenceFingerprint(spans)`:
-   - Deterministic `{ captureCount, activeMs, firstStart, lastEnd, digest }` over active source events (FNV-1a 64-bit hex digest of sorted `bucketId\0eventId\0originalStart\0originalEnd`), replacing the 64-anchor cap without copying private titles or URLs.
+   - Deterministic `{ captureCount, activeMs, firstStart, lastEnd, digest }` over active source events (FNV-1a 64-bit hex digest of sorted `bucketId\0eventId\0originalStart\0originalEnd`), without copying private titles or URLs. Used for deterministic UI draft tracking in #88 and prepared for persistent block evidence checks in #89; #88 field-override requests keep bounded `sourceAnchors` (`<= 64` per range and `<= 1024` total across a batch).
 
 ## Atomic Batch Endpoint (`POST /api/v1/edits/batch-assign`)
 

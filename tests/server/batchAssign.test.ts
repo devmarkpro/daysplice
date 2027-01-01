@@ -133,6 +133,54 @@ describe("atomic batch session & multi-interval assignment storage + API (#88)",
       projectId: projA.id,
       categoryOverridden: false,
     });
+
+    // Cross-device entry rejection + zero partial writes on mid-batch validation failure in SQLite
+    const otherDevEntry = reopened.createEntry({
+      deviceId: "dev-other",
+      label: "Other laptop meeting",
+      start: "2026-03-09T12:00:00.000Z",
+      end: "2026-03-09T12:30:00.000Z",
+    }).entry;
+    if (!otherDevEntry) throw new Error("Expected cross-device entry");
+    const revBeforeFail = reopened.getState().currentRevision;
+
+    expect(() =>
+      reopened.batchAssign({
+        deviceId: "dev-1",
+        ranges: [
+          {
+            start: "2026-03-09T15:00:00.000Z",
+            end: "2026-03-09T15:30:00.000Z",
+            project: { mode: "manual", value: projB.id },
+          },
+        ],
+        entryUpdates: [{ entryId: otherDevEntry.id, projectId: projB.id }],
+      }),
+    ).toThrow(/not found on device/i);
+    expect(reopened.getState().currentRevision).toBe(revBeforeFail);
+    expect(reopened.listDeviceState("dev-1").fieldOverrides).toHaveLength(1);
+    expect(reopened.listDeviceState("dev-other").entries[0]?.projectId ?? null).toBeNull();
+
+    // Valid range #1 followed by unknown project on range #2 -> zero partial writes
+    expect(() =>
+      reopened.batchAssign({
+        deviceId: "dev-1",
+        ranges: [
+          {
+            start: "2026-03-09T15:00:00.000Z",
+            end: "2026-03-09T15:30:00.000Z",
+            project: { mode: "manual", value: projB.id },
+          },
+          {
+            start: "2026-03-09T16:00:00.000Z",
+            end: "2026-03-09T16:30:00.000Z",
+            project: { mode: "manual", value: "proj-does-not-exist" },
+          },
+        ],
+      }),
+    ).toThrow();
+    expect(reopened.getState().currentRevision).toBe(revBeforeFail);
+    expect(reopened.listDeviceState("dev-1").fieldOverrides).toHaveLength(1);
   });
 
   it("enforces UI session auth, CSRF, stale revision rejection, and Observed immutability on POST /api/v1/edits/batch-assign", async () => {
@@ -217,7 +265,14 @@ describe("atomic batch session & multi-interval assignment storage + API (#88)",
       expect(staleRes.statusCode).toBe(409);
       expect(repo.listDeviceState("workstation-alpha").fieldOverrides).toHaveLength(0);
 
-      // Valid batch assignment applies cleanly and keeps Observed untouched
+      // Capture baseline idle & unknown totals before batch assignment
+      const baselineRes = await app.inject({
+        method: "GET",
+        url: `${EDITED_TIMELINE_ENDPOINT_PATH}?deviceId=workstation-alpha&date=2026-03-09`,
+      });
+      const baseline = parseEditedTimelineResponseV1(baselineRes.json());
+
+      // Valid batch assignment across two runs applies cleanly and keeps Observed + idle/unknown untouched
       const okRes = await app.inject({
         method: "POST",
         url: EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
@@ -228,6 +283,12 @@ describe("atomic batch session & multi-interval assignment storage + API (#88)",
           ranges: [
             {
               start: "2026-03-09T13:00:00.000Z",
+              end: "2026-03-09T14:30:00.000Z",
+              project: { mode: "manual", value: proj.id },
+              category: { mode: "manual", value: "cat-research" },
+            },
+            {
+              start: "2026-03-09T14:30:00.000Z",
               end: "2026-03-09T16:00:00.000Z",
               project: { mode: "manual", value: proj.id },
               category: { mode: "manual", value: "cat-research" },
@@ -253,9 +314,42 @@ describe("atomic batch session & multi-interval assignment storage + API (#88)",
       expect(editedActive.length).toBeGreaterThan(0);
       expect(editedActive.every((s) => s.projectId === proj.id && s.categoryId === "cat-research")).toBe(true);
       expect(timeline.edited.totals.manualEntryMs).toBe(0);
+      expect(timeline.edited.totals.idleMs).toBe(baseline.edited.totals.idleMs);
+      expect(timeline.edited.totals.unknownMs).toBe(baseline.edited.totals.unknownMs);
+      expect(timeline.observed.totals).toEqual(baseline.observed.totals);
       expect(timeline.observed.spans.every((s) => s.kind !== "active" || s.projectId !== proj.id)).toBe(true);
 
-      // Single undo reverses cleanly
+      // Batch reset to automatic via { mode: "automatic" } clears overrides cleanly in one revision
+      const resetRes = await app.inject({
+        method: "POST",
+        url: EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
+        headers: { ...baseHeaders, cookie: cookieHeader, "x-daysplice-csrf": csrfToken },
+        payload: {
+          deviceId: "workstation-alpha",
+          expectedRevision: repo.getState().currentRevision,
+          ranges: [
+            {
+              start: "2026-03-09T13:00:00.000Z",
+              end: "2026-03-09T16:00:00.000Z",
+              project: { mode: "automatic" },
+              category: { mode: "automatic" },
+            },
+          ],
+        },
+      });
+      expect(resetRes.statusCode).toBe(200);
+      expect(repo.listDeviceState("workstation-alpha").fieldOverrides).toHaveLength(0);
+
+      // Single undo reverses reset (restores prior batch overrides), second undo clears back to baseline
+      const undoResetRes = await app.inject({
+        method: "POST",
+        url: EDIT_UNDO_ENDPOINT_PATH,
+        headers: { ...baseHeaders, cookie: cookieHeader, "x-daysplice-csrf": csrfToken },
+        payload: {},
+      });
+      expect(undoResetRes.statusCode).toBe(200);
+      expect(repo.listDeviceState("workstation-alpha").fieldOverrides.length).toBeGreaterThan(0);
+
       const undoRes = await app.inject({
         method: "POST",
         url: EDIT_UNDO_ENDPOINT_PATH,

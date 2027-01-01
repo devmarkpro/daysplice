@@ -10,6 +10,7 @@ import { isWatcherSeam, reviewLabel, type ReviewMember } from "./reviewSessions.
 
 export const BATCH_ASSIGN_MAX_RANGES = 200;
 export const BATCH_ASSIGN_MAX_ENTRY_UPDATES = 200;
+export const BATCH_ASSIGN_MAX_TOTAL_ANCHORS = 1024;
 export const MAX_PLANNED_SOURCE_ANCHORS = 64;
 export const SUB_SECOND_FLICKER_MS = 1000;
 export const MIN_COLLAPSIBLE_FLICKER_RUN = 3;
@@ -626,9 +627,28 @@ export function buildBatchAssignPlan(input: {
     }
   }
 
-  const ranges = [...rangeMap.values()].sort(
+  const sortedRanges = [...rangeMap.values()].sort(
     (a, b) => parseIsoInstantMs(a.start) - parseIsoInstantMs(b.start),
   );
+  const totalAnchors = sortedRanges.reduce((sum, item) => sum + item.sourceAnchors.length, 0);
+  const perRangeAnchorCap =
+    totalAnchors > BATCH_ASSIGN_MAX_TOTAL_ANCHORS && sortedRanges.length > 0
+      ? Math.max(1, Math.floor(BATCH_ASSIGN_MAX_TOTAL_ANCHORS / sortedRanges.length))
+      : MAX_PLANNED_SOURCE_ANCHORS;
+  const ranges: PlannedBatchOverrideRange[] =
+    totalAnchors > BATCH_ASSIGN_MAX_TOTAL_ANCHORS
+      ? sortedRanges.map((item) => {
+          if (item.sourceAnchors.length <= perRangeAnchorCap) {
+            return item;
+          }
+          const lastAnchor = item.sourceAnchors[item.sourceAnchors.length - 1];
+          const trimmed =
+            perRangeAnchorCap === 1 || lastAnchor === undefined
+              ? item.sourceAnchors.slice(0, perRangeAnchorCap)
+              : [...item.sourceAnchors.slice(0, perRangeAnchorCap - 1), lastAnchor];
+          return { ...item, sourceAnchors: trimmed };
+        })
+      : sortedRanges;
 
   const entryUpdates: PlannedBatchEntryUpdate[] = [];
   const includeIds = input.includeEntryIds ?? new Set<string>();

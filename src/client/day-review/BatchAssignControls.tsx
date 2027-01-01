@@ -37,6 +37,7 @@ export interface BatchAssignControlsProps {
   readonly isMutating: boolean;
   readonly includedEntryIds: ReadonlySet<string>;
   readonly showEntryOptIn?: boolean;
+  readonly boundsLabel?: string;
   readonly onToggleEntryId?: ((entryId: string) => void) | undefined;
   readonly reportingTimeZone?: string;
   readonly localDate?: string;
@@ -151,6 +152,7 @@ export function BatchAssignControls({
   isMutating,
   includedEntryIds,
   showEntryOptIn = false,
+  boundsLabel = "slot",
   onToggleEntryId,
   reportingTimeZone,
   localDate,
@@ -244,6 +246,7 @@ export function BatchAssignControls({
 
   const showProjectScopeToggle =
     plan.projectSummary.state === "mixed" &&
+    currentProjectSelect !== "" &&
     currentProjectSelect !== KEEP_SENTINEL &&
     currentProjectSelect !== AUTO_SENTINEL &&
     plan.projectSummary.unassignedCount > 0 &&
@@ -251,6 +254,7 @@ export function BatchAssignControls({
 
   const showCategoryScopeToggle =
     plan.categorySummary.state === "mixed" &&
+    currentCategorySelect !== "" &&
     currentCategorySelect !== KEEP_SENTINEL &&
     currentCategorySelect !== AUTO_SENTINEL &&
     plan.categorySummary.unassignedCount > 0 &&
@@ -362,7 +366,9 @@ export function BatchAssignControls({
                   updateDraft({
                     projectSelect: event.target.value,
                     projectOnlyUnassigned:
-                      event.target.value === KEEP_SENTINEL || event.target.value === AUTO_SENTINEL
+                      event.target.value === "" ||
+                      event.target.value === KEEP_SENTINEL ||
+                      event.target.value === AUTO_SENTINEL
                         ? false
                         : currentProjectOnlyUnassigned,
                   })
@@ -399,7 +405,9 @@ export function BatchAssignControls({
                   updateDraft({
                     categorySelect: event.target.value,
                     categoryOnlyUnassigned:
-                      event.target.value === KEEP_SENTINEL || event.target.value === AUTO_SENTINEL
+                      event.target.value === "" ||
+                      event.target.value === KEEP_SENTINEL ||
+                      event.target.value === AUTO_SENTINEL
                         ? false
                         : currentCategoryOnlyUnassigned,
                   })
@@ -544,7 +552,7 @@ export function BatchAssignControls({
                   Include saved entry <strong>{entry.label}</strong>{" "}
                   <span className={css.checkboxMeta}>
                     ({boundsText}
-                    {entry.extendsBeyondBounds ? " · extends beyond slot" : ""})
+                    {entry.extendsBeyondBounds ? ` · extends beyond ${boundsLabel}` : ""})
                   </span>
                 </span>
               </label>

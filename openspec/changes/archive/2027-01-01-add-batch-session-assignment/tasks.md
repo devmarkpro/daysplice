@@ -1,6 +1,6 @@
 # Tasks: Add atomic batch session and multi-interval Project/Category assignment (#88)
 
-- [x] 1. Pure domain continuity fix, selection planner, and evidence fingerprints (`src/domain/reviewContinuity.ts`, `src/domain/selectionPlanner.ts`, `src/domain/index.ts`, `tests/domain/selectionPlanner.test.ts`, `tests/domain/reviewContinuity.test.ts`)
+- [x] 1. Pure domain continuity fix, selection planner, and evidence fingerprints (`src/domain/reviewContinuity.ts`, `src/domain/selectionPlanner.ts`, `src/domain/index.ts`, `tests/domain/selectionPlanner.test.ts`, `tests/domain/reviewSessions.test.ts`)
   - [x] 1.1 Update `browserFallbacks` in `src/domain/reviewContinuity.ts` so `<= 1000ms` bare-browser flickers adjacent to their own site stay excluded regardless of project/category assignment, and add regression tests.
   - [x] 1.2 Implement `planRangeSelection`, `buildBatchAssignPlan`, `collapseSubSecondFlickers`, and `computeEvidenceFingerprint` in `src/domain/selectionPlanner.ts`, export from `src/domain/index.ts`, and add unit tests covering seam merging, mixed fields (`Keep mixed`, `Set for all`, `Only unassigned`, `Reset to automatic`), slot clipping, unchanged idle/unknown spans, and >150-source fingerprints.
 - [x] 2. Atomic batch assignment contract, storage engine, API route, and client transport (`src/contracts/edits.ts`, `src/contracts/index.ts`, `src/server/storage/repository.ts`, `src/server/storage/mutationEngine.ts`, `src/server/storage/sqliteRepository.ts`, `src/server/storage/inMemoryRepository.ts`, `src/server/routes/edits.ts`, `src/client/api/client.ts`, `src/client/day-review/demoClient.ts`, `src/client/day-review/useDayReview.ts`)
@@ -11,7 +11,7 @@
   - [x] 3.1 Add session-level mixed-aware Project/Category quick-assign controls and collapsible sub-second flicker summaries to Day Sessions (`SessionReview.tsx`).
   - [x] 3.2 Add slot-clipped batch assignment (with opt-in overlapping entries and read-only Observed guard) to Week Overview 30-minute drawers (`SessionReview.tsx`).
   - [x] 3.3 Add multi-select checkboxes, Shift-click range selection, keyboard support, and a sticky batch plan bar to Day Intervals (`TimelineCardList.tsx` + `DayReview.tsx`).
-- [ ] 4. Verification, screenshots, documentation, review, and archive
+- [x] 4. Verification, screenshots, documentation, review, and archive
   - [x] 4.1 Add React UI tests (`tests/client/batchSessionAssignment.ui.test.tsx`) and Playwright E2E tests (`e2e/batch-session-assignment.spec.ts`) covering Day Sessions, Week Overview, Day Intervals Shift-click multi-select, mixed sessions, collapsed flickers, Observed immutability, single-step Undo, Demo zero-network, and `1440px`/`1024px`/`390px`/`195px` layouts.
   - [x] 4.2 Capture and visually inspect synthetic screenshots across Day Sessions, Week Overview drawer, and Day Intervals multi-select in light/dark/custom-accent desktop and phone widths.
-  - [ ] 4.3 Update `docs/DESIGN.md`, run full `npm run check`, complete independent Air + local CodeRabbit reviews, address validated findings, archive `add-batch-session-assignment`, and re-run `npm run check`.
+  - [x] 4.3 Update `docs/DESIGN.md`, run full `npm run check`, complete independent Air + local CodeRabbit reviews, address validated findings, archive `add-batch-session-assignment`, and re-run `npm run check`.

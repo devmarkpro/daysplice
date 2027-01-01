@@ -293,4 +293,86 @@ describe("selection planner, evidence fingerprints, and sub-second flicker colla
     expect(plan.activeRuns[0]).toMatchObject({ start: iso(0), end: iso(30 * 60_000) });
     expect(plan.activeRuns[1]).toMatchObject({ start: iso(60 * 60_000), end: iso(90 * 60_000) });
   });
+
+  it("handles midnight-crossing entries, spring-forward DST skipped slots, and caps total batch anchors at 1024", () => {
+    // Midnight-crossing saved entry (continuesBefore = true -> extendsBeyondBounds = true)
+    const midnightEntry: EditedTimelineSpan = {
+      kind: "manual-entry",
+      entryId: "entry-overnight",
+      entryKind: "manual",
+      label: "Late release",
+      note: "",
+      start: "2026-03-09T00:00:00.000Z",
+      end: "2026-03-09T00:45:00.000Z",
+      durationMs: 45 * 60_000,
+      originalStart: "2026-03-08T23:30:00.000Z",
+      originalEnd: "2026-03-09T00:45:00.000Z",
+      continuesBefore: true,
+      continuesAfter: false,
+      projectId: null,
+      categoryId: null,
+      hiddenSpanId: null,
+      sourceAnchors: [],
+      sourceStatus: "none",
+    };
+    const midnightPlan = planRangeSelection({ spans: [midnightEntry] });
+    expect(midnightPlan.entries).toHaveLength(1);
+    expect(midnightPlan.entries[0]?.extendsBeyondBounds).toBe(true);
+    expect(midnightPlan.entries[0]?.start).toBe("2026-03-08T23:30:00.000Z");
+
+    // Spring-forward DST (2026-03-08 America/New_York skips 02:00–03:00 -> empty clipRanges yields 0 runs;
+    // adjacent 01:30–02:00 EST [06:30–07:00Z] clips cleanly right up to the 07:00Z jump to 03:00 EDT)
+    const dstSpan: EditedTimelineSpan = {
+      kind: "active",
+      start: "2026-03-08T06:00:00.000Z",
+      end: "2026-03-08T08:00:00.000Z",
+      durationMs: 120 * 60_000,
+      app: "Studio",
+      continuesBefore: false,
+      continuesAfter: false,
+      sources: [],
+      projectId: null,
+      categoryId: null,
+      projectSource: "unassigned",
+      categorySource: "unassigned",
+    };
+    const skippedSlot = planRangeSelection({ spans: [dstSpan], clipRanges: [] });
+    expect(skippedSlot.activeRuns).toEqual([]);
+    expect(skippedSlot.activeMs).toBe(0);
+
+    const preJumpSlot = planRangeSelection({
+      spans: [dstSpan],
+      clipRanges: [
+        {
+          startMs: Date.parse("2026-03-08T06:30:00.000Z"),
+          endMs: Date.parse("2026-03-08T07:00:00.000Z"),
+        },
+      ],
+    });
+    expect(preJumpSlot.activeRuns).toHaveLength(1);
+    expect(preJumpSlot.activeMs).toBe(30 * 60_000);
+
+    // Total sourceAnchors across 20 dense runs stays strictly <= 1024
+    const denseRuns: EditedTimelineSpan[] = [];
+    for (let runIdx = 0; runIdx < 20; runIdx += 1) {
+      const runBase = runIdx * 120_000; // 2m apart -> 20 distinct runs
+      for (let ev = 0; ev < 64; ev += 1) {
+        denseRuns.push(
+          makeActive(runBase + ev * 500, runBase + (ev + 1) * 500, {
+            eventId: `run-${String(runIdx)}-ev-${String(ev)}`,
+          }),
+        );
+      }
+    }
+    const densePlan = planRangeSelection({ spans: denseRuns });
+    expect(densePlan.activeRuns).toHaveLength(20);
+    const batch = buildBatchAssignPlan({
+      plan: densePlan,
+      project: { mode: "set-all", value: "proj-atlas" },
+      category: { mode: "keep" },
+    });
+    const totalAnchors = batch.ranges.reduce((sum, r) => sum + r.sourceAnchors.length, 0);
+    expect(totalAnchors).toBeLessThanOrEqual(1024);
+    expect(totalAnchors).toBeGreaterThan(0);
+  });
 });
