@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AutoCommand, AutopilotResponse } from "../../contracts/autopilot.ts";
 import { DEFAULT_ICON_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
@@ -181,6 +181,8 @@ export interface DayReviewController {
   readonly setCategoryFilter: (categoryId: string | null) => void;
   readonly clearOrganizationFilters: () => void;
   readonly health: AsyncResource<HealthResponseV1>;
+  /** True once the local service no longer knows this tab's session, so only a reload can bring it back. */
+  readonly sessionLost: boolean;
   readonly devices: AsyncResource<DevicesResponseV1>;
   readonly timeline: AsyncResource<EditedTimelineResponseV1> | null;
   readonly weekTimeline: AsyncResource<EditedTimelineResponseV1> | null;
@@ -501,6 +503,16 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   const [statusAnnouncement, setStatusAnnouncement] = useState<StatusAnnouncement | null>(null);
 
   const activeClient = mode === "demo" ? demoClient : options.liveClient;
+  const sessionStatus = activeClient.sessionStatus;
+  const subscribeSessionStatus = useCallback(
+    (listener: () => void) => sessionStatus?.subscribe(listener) ?? (() => undefined),
+    [sessionStatus],
+  );
+  const sessionLost = useSyncExternalStore(
+    subscribeSessionStatus,
+    () => sessionStatus?.isLost() ?? false,
+    () => false,
+  );
   const loadEditorDay = useCallback<DayspliceClient["getEditedTimeline"]>(
     (query, signal) => activeClient.getEditedTimeline(query, signal), [activeClient],
   );
@@ -1785,12 +1797,13 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }, [activeClient, runWithCsrfRetry, announce]);
   useEffect(() => {
     const controller = new AbortController();
-    if (health.status !== "ready") return;
+    // A lost session only comes back with a reload, so the status poll would repeat the same 401.
+    if (health.status !== "ready" || sessionLost) return;
     const refresh = () => { if (!autoWrite.current) void autopilot({ action: "status" }, controller.signal).catch(() => undefined); };
     refresh();
     const interval = mode === "live" ? setInterval(refresh, 60000) : undefined;
     return () => { controller.abort(); clearInterval(interval); };
-  }, [autopilot, mutationRefresh, mode, health.status]);
+  }, [autopilot, mutationRefresh, mode, health.status, sessionLost]);
   const aiActions = useMemo<Omit<DayReviewController["aiData"], "autoStatus">>(() => ({
     demo: mode === "demo", autopilot,
     async autoDevice() {
@@ -2189,6 +2202,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     const revalidateOnFocus = (): void => {
       if (
         controller.signal.aborted ||
+        activeClient.sessionStatus?.isLost() === true ||
         iconRevalidatingRef.current ||
         (typeof document !== "undefined" && document.visibilityState === "hidden")
       ) {
@@ -2521,6 +2535,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setCategoryFilter,
     clearOrganizationFilters,
     health,
+    sessionLost,
     devices,
     timeline,
     weekTimeline,

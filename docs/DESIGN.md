@@ -422,6 +422,8 @@ These capture the first viewport so moving the first activity below the fold is 
 3. **Keep detail close.** Select a block to inspect its sources, category, rule and changes in place. Collapse private titles by default. Allow an exact date/time edit even for tiny entries.
 4. **Respect narrow screens.** Prioritize the day and active selection. Keep the week usable by scrolling dates with fixed time labels. Replace crowded chart labels with a linked, sorted list. Keep filter access and the back action visible.
 5. **Handle uncertainty honestly.** Distinguish loading, empty, offline, partial coverage and failed save. Keep edits visible on failure and offer a retry. Honor reduced motion.
+   When the local service restarts under an open tab, a sticky notice at the top of the workspace says so and offers **Reload**, because only a page load issues a new session.
+   It warns before discarding unsaved entry or settings changes, every failed request inside a dialog gives the same explanation, and polling that needs the session stops.
 
 ## Reports
 

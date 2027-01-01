@@ -9,6 +9,7 @@ import { useReportEdit } from "./useReportEdit.ts";
 import {DaySessions, WeekOverview} from "./SessionReview.tsx";
 import { DayMap } from "./DayMap.tsx";
 import { TimeInspector } from "./TimeInspector.tsx";
+import { SessionRestartNotice } from "./SessionRestartNotice.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -1099,13 +1100,15 @@ export function DayReview({
   ]);
 
   const displayedPendingProposalCount = review.mode === "live" ? pendingProposalCount : 0;
+  const { sessionLost } = review;
   const loadAgentProposalsFn = review.loadAgentProposals;
   const badgeRequestSeqRef = useRef(0);
 
   // Keep the live Agent approvals badge updated in Live mode once service health is ready,
   // serializing updates by request sequence so older responses never overwrite newer counts.
   useEffect(() => {
-    if (review.mode !== "live" || review.health.status !== "ready") {
+    // A lost session only comes back with a reload, so polling would just repeat the same 401.
+    if (review.mode !== "live" || review.health.status !== "ready" || sessionLost) {
       return;
     }
     let activeController: AbortController | null = null;
@@ -1138,7 +1141,7 @@ export function DayReview({
       window.clearInterval(intervalId);
       window.removeEventListener("focus", refreshBadge);
     };
-  }, [review.mode, review.health.status, review.rulesRefreshVersion, loadAgentProposalsFn]);
+  }, [review.mode, review.health.status, review.rulesRefreshVersion, loadAgentProposalsFn, sessionLost]);
 
   function openEditor(
     session: EntryEditorSession,
@@ -2258,6 +2261,9 @@ export function DayReview({
         </div>
       </header>
       <main className={styles.container}>
+        {sessionLost && (
+          <SessionRestartNotice hasUnsavedChanges={() => dirtyDraft.current || settingsDirtyRef.current} />
+        )}
         {pendingSettingsLeave !== null && (
           <DiscardDialog
             message="Your unsaved settings changes will be lost. Saved preferences will stay in place."

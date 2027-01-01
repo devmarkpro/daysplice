@@ -166,6 +166,7 @@ import {
   type UpdateProjectRequestV1,
   type UpdateWorkBlockRequestV1,
 } from "../../contracts/index.ts";
+import { createSessionTracker, SESSION_LOST_MESSAGE, type SessionStatus } from "./sessionStatus.ts";
 import type { ClientTransport, TransportMethod } from "./transport.ts";
 
 export class DayspliceApiError extends Error {
@@ -211,6 +212,8 @@ export type RollupSummaryQuery = (
 };
 
 export interface DayspliceClient {
+  /** Present on clients backed by the local service; a demo client never loses its session. */
+  readonly sessionStatus?: SessionStatus;
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
   autopilot(command: AutoCommand, csrf: string, signal?: AbortSignal): Promise<AutopilotResponse>;
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
@@ -473,6 +476,10 @@ function validateInput<T>(schema: z.ZodType<T>, input: T, errorMessage: string):
 }
 
 export function createDayspliceClient(transport: ClientTransport): DayspliceClient {
+  const sessionTracker = createSessionTracker(
+    async () => (await transport.request({ method: "GET", path: SESSION_ENDPOINT_PATH })).status,
+  );
+
   async function requestAndParse<T>(params: {
     readonly method: TransportMethod;
     readonly path: string;
@@ -483,6 +490,11 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     readonly failurePrefix: string;
     readonly unexpectedMessage: string;
   }): Promise<T> {
+    const isSessionCheck = params.path === SESSION_ENDPOINT_PATH;
+    // Retry paths refresh the session after a 401; once it is gone, asking again only repeats the 401.
+    if (isSessionCheck && sessionTracker.status.isLost()) {
+      throw new DayspliceApiError(SESSION_LOST_MESSAGE, 401, "unauthorized");
+    }
     const response = await transport.request({
       method: params.method,
       path: params.path,
@@ -492,12 +504,17 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
     });
 
     if (response.status < 200 || response.status >= 300) {
+      // Every surface gets the same explanation, including dialogs that cover the page notice.
+      if (await sessionTracker.explainFailure(isSessionCheck, response.status)) {
+        throw new DayspliceApiError(SESSION_LOST_MESSAGE, response.status, "unauthorized");
+      }
       throw toApiError(
         response.body,
         response.status,
         `${params.failurePrefix} with status ${String(response.status)}.`,
       );
     }
+    sessionTracker.recordSuccess(isSessionCheck);
 
     try {
       return params.parse(response.body);
@@ -543,6 +560,7 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
   }
 
   return {
+    sessionStatus: sessionTracker.status,
     getHealth(signal?: AbortSignal): Promise<HealthResponseV1> {
       return requestAndParse({
         method: "GET",
