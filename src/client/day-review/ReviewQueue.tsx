@@ -5,6 +5,7 @@ import {
 } from "../../domain/index.ts";
 import { EvidencePager, useEvidencePage } from "./EvidencePager.tsx";
 import { DayReviewIcon } from "./Icons.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
 import type { AgendaDay, AgendaItem, AgendaSource } from "./timeAgenda.ts";
 import shared from "./DayReview.module.css";
 import session from "./SessionReview.module.css";
@@ -38,7 +39,24 @@ function Evidence({ source, close, item }: QueueProps & { readonly item: AgendaI
   return (
     <li>
       <div className={css.identity}>
-        <strong>{item.label}</strong>
+        <strong className={css.itemHeading}>
+          {item.kind === "active" ? (
+            <ToolIcon label={item.label} kind={item.site ? "site" : "app"} size="compact" />
+          ) : (
+            <DayReviewIcon
+              name={
+                item.kind === "manual-entry"
+                  ? "manual"
+                  : item.kind === "idle"
+                    ? "idle"
+                    : item.kind === "hidden"
+                      ? "hidden"
+                      : "unknown"
+              }
+            />
+          )}
+          {item.label}
+        </strong>
         {active && <span>{project ?? "No project"} · {category ?? "No category"}</span>}
         <span>{source.week && `${formatShortLocalDateLabel(date, zone)} · `}{clock(start)} – {clock(end)} · {duration(durationMs)}</span>
       </div>

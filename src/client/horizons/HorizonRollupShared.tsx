@@ -1,5 +1,6 @@
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
+import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ROLLUP_MAX_SAFE_YEAR,
@@ -989,24 +990,46 @@ export function HorizonBreakdownSection({
                 </tr>
               </thead>
               <tbody>
-                {groupedAttributions.map((entry) =>
-                  entry.isOther ? (
-                    <tr key={entry.key}>
-                      <td>
-                        <button
-                          type="button"
-                          className={styles.compactButton}
-                          aria-expanded={false}
-                          onClick={() => setExpandedOtherScope(scope)}
-                        >
-                          Expand {entry.label}
-                        </button>
-                      </td>
-                      <td className={styles.numericCell}>{formatDurationMs(entry.durationMs)}</td>
-                      <td className={styles.numericCell}>{String(entry.percent)}%</td>
-                      <td className={styles.numericCell}>—</td>
-                    </tr>
-                  ) : (
+                {groupedAttributions.map((entry) => {
+                  if (entry.isOther) {
+                    const visibleKeys = new Set(
+                      groupedAttributions
+                        .filter((item) => !item.isOther && item.item !== null)
+                        .map((item) => item.key),
+                    );
+                    const hiddenStackItems: ToolIconStackItem[] = rollup.byAttribution
+                      .filter(
+                        (row) => !visibleKeys.has(row.key) && row.kind !== "unattributed",
+                      )
+                      .map((row) => ({
+                        key: row.key,
+                        label: row.label,
+                        kind: row.kind === "site" ? "site" : "app",
+                      }));
+                    return (
+                      <tr key={entry.key}>
+                        <td>
+                          <span className={styles.nameCell}>
+                            {hiddenStackItems.length > 0 && (
+                              <ToolIconStack items={hiddenStackItems} />
+                            )}
+                            <button
+                              type="button"
+                              className={styles.compactButton}
+                              aria-expanded={false}
+                              onClick={() => setExpandedOtherScope(scope)}
+                            >
+                              Expand {entry.label}
+                            </button>
+                          </span>
+                        </td>
+                        <td className={styles.numericCell}>{formatDurationMs(entry.durationMs)}</td>
+                        <td className={styles.numericCell}>{String(entry.percent)}%</td>
+                        <td className={styles.numericCell}>—</td>
+                      </tr>
+                    );
+                  }
+                  return (
                     <tr key={entry.key}>
                       <td>
                         <span className={styles.nameCell}>
@@ -1033,8 +1056,8 @@ export function HorizonBreakdownSection({
                         {entry.item !== null ? String(entry.item.activeDays) : "—"}
                       </td>
                     </tr>
-                  ),
-                )}
+                  );
+                })}
                 {otherRowsExpanded && rollup.byAttribution.length > 11 && (
                   <tr>
                     <td colSpan={4}>

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { IconsProvider } from "../../src/client/icons/IconsContext.tsx";
 import { ToolIcon } from "../../src/client/ui/ToolIcon.tsx";
+import { ToolIconStack } from "../../src/client/ui/ToolIconStack.tsx";
 import { DEFAULT_ICON_SETTINGS_V1 } from "../../src/contracts/index.ts";
 
 afterEach(() => {
@@ -151,5 +152,69 @@ describe("<ToolIcon> accessibility, isolation, cache-busting, and fallbacks (#11
       expect(safeRoot.querySelector("svg")).not.toBeNull();
       expect(safeRoot.querySelector("svg[data-bundled-icon]")).toBeNull();
     }
+  });
+
+  it("renders <ToolIconStack> capped at 5 fanned cards with +N overflow pill, zero <img> in Demo, and hides when icons.enabled is false", () => {
+    const items = [
+      { key: "app:Slack", label: "Slack", kind: "app" as const },
+      { key: "app:Safari", label: "Safari", kind: "app" as const },
+      { key: "site:github.com", label: "github.com", kind: "site" as const },
+      { key: "app:Figma", label: "Figma", kind: "app" as const },
+      { key: "app:Visual Studio Code", label: "Visual Studio Code", kind: "app" as const },
+      { key: "site:linear.app", label: "linear.app", kind: "site" as const },
+      { key: "site:notion.so", label: "notion.so", kind: "site" as const },
+    ];
+
+    const { rerender } = render(
+      <IconsProvider
+        value={{
+          mode: "live",
+          settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+          cacheVersion: 1,
+          loaded: true,
+        }}
+      >
+        <ToolIconStack items={items} />
+      </IconsProvider>,
+    );
+
+    const stack = screen.getByTestId("tool-icon-stack");
+    expect(stack.getAttribute("aria-hidden")).toBe("true");
+    expect(stack.querySelectorAll('[data-testid="tool-icon"]')).toHaveLength(5);
+    expect(screen.getByTestId("tool-icon-stack-overflow").textContent).toBe("+2");
+    expect(stack.querySelectorAll("img")).toHaveLength(5);
+
+    // Demo mode keeps 5 bundled icon cards with zero network <img> tags
+    rerender(
+      <IconsProvider
+        value={{
+          mode: "demo",
+          settings: { ...DEFAULT_ICON_SETTINGS_V1 },
+          cacheVersion: 0,
+          loaded: true,
+        }}
+      >
+        <ToolIconStack items={items} />
+      </IconsProvider>,
+    );
+    const demoStack = screen.getByTestId("tool-icon-stack");
+    expect(demoStack.querySelectorAll('[data-testid="tool-icon"]')).toHaveLength(5);
+    expect(demoStack.querySelectorAll("img")).toHaveLength(0);
+    expect(screen.getByTestId("tool-icon-stack-overflow").textContent).toBe("+2");
+
+    // Turning icons.enabled off hides the decorative stack cleanly
+    rerender(
+      <IconsProvider
+        value={{
+          mode: "live",
+          settings: { enabled: false, fetchOnline: false, source: "auto" },
+          cacheVersion: 0,
+          loaded: true,
+        }}
+      >
+        <ToolIconStack items={items} />
+      </IconsProvider>,
+    );
+    expect(screen.queryByTestId("tool-icon-stack")).toBeNull();
   });
 });

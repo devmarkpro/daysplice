@@ -1,0 +1,108 @@
+.stack {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-block: var(--ds-space-half);
+  padding-inline-end: var(--ds-space-1);
+}
+
+.card {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--ds-stack-card-size);
+  height: var(--ds-stack-card-size);
+  flex: none;
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-surface-slate);
+  border: 1px solid var(--ds-divider-quiet);
+  box-shadow:
+    0 0 0 2px var(--ds-stack-cutout, var(--ds-surface-slate)),
+    var(--ds-stack-card-shadow);
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--card-tone, var(--ds-text-secondary));
+  --ds-icon-tile-pad: var(--ds-space-half);
+  --ds-icon-size: var(--ds-stack-card-glyph);
+  transition:
+    margin-inline-start var(--ds-transition-fast),
+    transform var(--ds-transition-fast);
+}
+
+.card:has([data-raster="fallback"]) {
+  background: color-mix(in srgb, var(--card-tone, var(--ds-edge-strong)) 16%, var(--ds-surface-slate));
+}
+
+.card + .card {
+  margin-inline-start: var(--ds-stack-overlap);
+}
+
+.card + .overflow {
+  margin-inline-start: var(--ds-space-1);
+}
+
+/* Subtle fanned card-deck angles (like a small hand of cards) with highest-ranked tool on top. */
+.card[data-slot="0"] {
+  z-index: 6;
+  transform: rotate(calc(-3deg * var(--ds-stack-tilt, 1)));
+}
+
+.card[data-slot="1"] {
+  z-index: 5;
+  transform: rotate(calc(-1deg * var(--ds-stack-tilt, 1)));
+}
+
+.card[data-slot="2"] {
+  z-index: 4;
+  transform: rotate(calc(1deg * var(--ds-stack-tilt, 1)));
+}
+
+.card[data-slot="3"] {
+  z-index: 3;
+  transform: rotate(calc(3deg * var(--ds-stack-tilt, 1)));
+}
+
+.card[data-slot="4"] {
+  z-index: 2;
+  transform: rotate(calc(5deg * var(--ds-stack-tilt, 1)));
+}
+
+.stack:hover .card + .card {
+  margin-inline-start: var(--ds-stack-overlap-hover);
+}
+
+.stack:hover .card {
+  transform: rotate(0deg);
+}
+
+.overflow {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ds-stack-card-size);
+  height: var(--ds-stack-card-size);
+  padding-inline: var(--ds-space-tight);
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-bg-ink);
+  border: 1px solid var(--ds-divider-quiet);
+  box-shadow:
+    0 0 0 2px var(--ds-stack-cutout, var(--ds-surface-slate)),
+    var(--ds-stack-card-shadow);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-compact-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: margin-inline-start var(--ds-transition-fast);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .overflow {
+    transition: none;
+  }
+}

@@ -15,6 +15,8 @@ import {
 } from "../../domain/index.ts";
 import { colorVarForCategoryColor, isCanvas2dAvailable } from "./echartsTheme.ts";
 import { formatAttributionKindBadge, ReportIntervalsTable } from "./ReportIntervalsTable.tsx";
+import { ToolIcon } from "../ui/ToolIcon.tsx";
+import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import styles from "./ReportsWorkspace.module.css";
 
 const LazyEChartsCategoryTreemap = lazy(() => import("./EChartsCategoryTreemap.tsx"));
@@ -487,10 +489,32 @@ export function CategoryTreemapSection({
                         {cat.visibleChildren.map((tile) => {
                           const isSelected = selectedTileKey === tile.tileKey;
                           if (tile.isOther) {
+                            const visibleLeafKeys = new Set(
+                              cat.visibleChildren
+                                .filter((child) => !child.isOther)
+                                .map((child) => child.tileKey),
+                            );
+                            const groupedStackItems: ToolIconStackItem[] = cat.allChildren
+                              .filter(
+                                (child) =>
+                                  !visibleLeafKeys.has(child.tileKey) &&
+                                  (child.attributionKind === "site" ||
+                                    child.attributionKind === "app"),
+                              )
+                              .map((child) => ({
+                                key: child.tileKey,
+                                label: child.label,
+                                kind: child.attributionKind === "site" ? "site" : "app",
+                              }));
                             return (
                               <tr key={tile.tileKey} data-selected={isSelected}>
                                 <td className={`${styles.treemapChildCell} ${styles.wrapCell}`}>
-                                  {tile.label}
+                                  <span className={styles.labelCell}>
+                                    {groupedStackItems.length > 0 && (
+                                      <ToolIconStack items={groupedStackItems} />
+                                    )}
+                                    <span>{tile.label}</span>
+                                  </span>
                                 </td>
                                 <td>
                                   <span className={styles.kindTag}>Grouped</span>
@@ -526,7 +550,17 @@ export function CategoryTreemapSection({
                           return (
                             <tr key={tile.tileKey} data-selected={isSelected}>
                               <td className={`${styles.treemapChildCell} ${styles.wrapCell}`}>
-                                <span>{tile.label}</span>
+                                <span className={styles.labelCell}>
+                                  {(tile.attributionKind === "site" ||
+                                    tile.attributionKind === "app") && (
+                                    <ToolIcon
+                                      label={tile.label}
+                                      kind={tile.attributionKind}
+                                      size="compact"
+                                    />
+                                  )}
+                                  <span>{tile.label}</span>
+                                </span>
                                 {tile.viaApps.length > 0 && (
                                   <div className={styles.metaText}>
                                     via {tile.viaApps.join(", ")}

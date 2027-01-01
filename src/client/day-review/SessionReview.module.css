@@ -58,6 +58,9 @@
 .date:hover,
 .cell:hover {
   background: var(--ds-soft-accent);
+  --ds-stack-cutout: var(--ds-soft-accent);
+  --ds-stack-overlap: var(--ds-stack-overlap-hover);
+  --ds-stack-tilt: 0;
 }
 .summary[aria-expanded="true"] {
   box-shadow: inset var(--ds-indicator-size) 0 var(--ds-accent-apricot);
@@ -105,10 +108,16 @@
 .main strong {
   font-size: var(--ds-text-body-size);
 }
+.mixRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3);
+  margin-top: var(--ds-space-2);
+}
 .mix {
   display: flex;
   height: 4px;
-  margin-top: 8px;
   width: min(220px, 100%);
   background: var(--ds-divider-quiet);
   overflow: hidden;
@@ -129,6 +138,7 @@
 .member[data-muted="true"],
 .cell[data-muted="true"] {
   background: var(--ds-bg-ink);
+  --ds-stack-cutout: var(--ds-bg-ink);
   color: var(--ds-text-secondary);
 }
 .details {
@@ -365,14 +375,25 @@
 }
 .flickerRow {
   background: var(--ds-soft-accent);
+  --ds-stack-cutout: var(--ds-soft-accent);
   margin-inline: calc(-1 * var(--ds-space-2));
   border-radius: inherit;
+}
+.flickerRow:hover {
+  --ds-stack-overlap: var(--ds-stack-overlap-hover);
+  --ds-stack-tilt: 0;
 }
 .switchSummary {
   display: grid;
   gap: var(--ds-space-1);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.switchHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
 }
 .switchSummary span, .pagination {
   font-size: var(--ds-text-meta-size);
