@@ -245,6 +245,13 @@ Keep the exact time fields, quick adjustments and keyboard controls available as
 Alt and the arrow keys move the block, Alt with either bracket adjusts the start and Alt with minus or equals adjusts the end.
 Enter applies a keyboard change and Escape cancels it.
 
+## Saved views
+
+Show Saved views next to the active filters and in Organize, without adding a row to an unfiltered first visit.
+Use the common dialog and keep the return range and basis when opening a view.
+Automatic views require at least ten minutes over two local dates, ranked by duration on the complete Edited partition.
+Only persist manual choices and filter IDs, never the underlying timeline.
+
 ## Assignment suggestions
 
 Keep suggested assignments and rules inside Rules. Sort assignments by eligible time and use checkboxes to review a selection.

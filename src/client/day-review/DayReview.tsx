@@ -1,3 +1,4 @@
+import { SavedViews } from "./SavedViews.tsx";
 import { AutopilotTab } from "../ai/AutopilotTab.tsx";
 import { isToolView } from "./workspaceRoute.ts";
 import { OrganizationCreation, type CreateOrganization } from "./OrganizationPicker.tsx";
@@ -1803,6 +1804,14 @@ export function DayReview({
       }} />;
   }
 
+  const savedViews = review.selectedDeviceId && reportingTimeZone && <SavedViews
+    key={`${review.mode}:${review.selectedDeviceId}`} review={review} deviceId={review.selectedDeviceId} zone={reportingTimeZone}
+    apply={(value) => guardSettingsLeave(() => {
+      review.setProjectFilter(value.projectId);
+      review.setCategoryFilter(value.categoryId);
+      if (review.rangeView === "organize") switchRangeView(lastNonSettingsView);
+    })} />;
+
   function renderMainContent() {
     if (review.rangeView === "organize") {
       return <div className={styles.organizeHome}>
@@ -1812,7 +1821,7 @@ export function DayReview({
         <aside className={styles.organizeLibrary} aria-label="Organization tools">
           <h2>Manual tools</h2>
           <p>Manage projects, categories and rules here, even with Autopilot off.</p>
-          <div className={styles.mastheadTools}>{manualTools}</div>
+          <div className={styles.mastheadTools}>{manualTools}{savedViews}</div>
           {review.devices.status === "loading" && <p role="status">Looking for devices…</p>}
           {review.devices.status === "ready" && !rulesPanelDeviceId && <p>Connect a device to preview rules.</p>}
           {review.devices.status === "error" && !activeError && <div role="alert">
@@ -2847,6 +2856,7 @@ export function DayReview({
             )}
             {!isTool && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
+                savedViews={savedViews}
                 collapsed={!showFilters}
                 projects={catalogProjects}
                 categories={catalogCategories}
