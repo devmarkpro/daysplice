@@ -26,12 +26,49 @@ afterEach(() => {
   }
 });
 
-describe("documentation link check", () => {
-  it("accepts relative links to existing files and headings", () => {
-    const result = checkTree({
+// Each case is a tree whose links all resolve on GitHub, so the checker must accept it.
+const validTrees: [name: string, files: Record<string, string>][] = [
+  [
+    "relative links to existing files and headings",
+    {
       "README.md": "See [the guide](docs/guide.md#find-an-interval) and [below](#try-it).\n\n## Try it\n",
       "docs/guide.md": "# Guide\n\n## Find an interval\n",
-    });
+    },
+  ],
+  [
+    "underscores from code in a heading anchor",
+    {
+      "README.md": "See [the variable](#daysplice_aw_url) and [the draft note](#draft-entries).\n\n## `DAYSPLICE_AW_URL`\n\n## _Draft_ entries\n",
+    },
+  ],
+  [
+    "numbered repeated headings",
+    { "README.md": "Jump to [the second setup](#setup-1).\n\n## Setup\n\n## Setup\n" },
+  ],
+  [
+    "reserved suffixes for repeated headings",
+    { "README.md": "Jump to [the third one](#setup-1-1).\n\n## Setup\n\n## Setup\n\n## Setup-1\n" },
+  ],
+  [
+    "Setext headings and literal HTML anchors",
+    { "README.md": "See [setup](#setup) and [details](#setup.details).\n\nSetup\n-----\n\n<a id=\"setup.details\"></a>\n" },
+  ],
+  [
+    "links inside multi-backtick code spans and fences with trailing text",
+    { "README.md": "Example: ``[x](missing-inline.md)``\n\n~~~md\n~~~ not a closing fence\n[y](missing-fenced.md)\n~~~\n" },
+  ],
+  [
+    "links inside code and in archived OpenSpec changes",
+    {
+      "README.md": "Example: `[x](missing-inline.md)`\n\n```md\n[y](missing-fenced.md)\n```\n",
+      "openspec/changes/archive/2026-01-01-old/proposal.md": "[z](missing-archived.md)\n",
+    },
+  ],
+];
+
+describe("documentation link check", () => {
+  it.each(validTrees)("accepts %s", (_name, files) => {
+    const result = checkTree(files);
 
     expect(result.output).toContain("Documentation links resolve.");
     expect(result.status).toBe(0);
@@ -54,42 +91,6 @@ describe("documentation link check", () => {
     expect(result.output).toContain("missing anchor #old-heading in docs/guide.md");
   });
 
-  it("keeps underscores from code in a heading anchor, as GitHub does", () => {
-    const result = checkTree({
-      "README.md": "See [the variable](#daysplice_aw_url) and [the draft note](#draft-entries).\n\n## `DAYSPLICE_AW_URL`\n\n## _Draft_ entries\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
-  });
-
-  it("numbers repeated headings, as GitHub does", () => {
-    const result = checkTree({
-      "README.md": "Jump to [the second setup](#setup-1).\n\n## Setup\n\n## Setup\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
-  });
-
-  it("reserves generated suffixes for repeated headings, as GitHub does", () => {
-    const result = checkTree({
-      "README.md": "Jump to [the third one](#setup-1-1).\n\n## Setup\n\n## Setup\n\n## Setup-1\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
-  });
-
-  it("finds Setext headings and keeps explicit HTML anchors literal", () => {
-    const result = checkTree({
-      "README.md": "See [setup](#setup) and [details](#setup.details).\n\nSetup\n-----\n\n<a id=\"setup.details\"></a>\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
-  });
-
   it("reads angle-bracket destinations and reference definitions with a title", () => {
     const result = checkTree({
       "README.md": "See [the guide](<docs/guide.md>) and [the old page][old].\n\n[old]: docs/old.md \"Old page\"\n",
@@ -99,24 +100,5 @@ describe("documentation link check", () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain("README.md -> docs/old.md (missing file docs/old.md)");
     expect(result.output).not.toContain("docs/guide.md (missing");
-  });
-
-  it("ignores links inside multi-backtick code spans and fences with trailing text", () => {
-    const result = checkTree({
-      "README.md": "Example: ``[x](missing-inline.md)``\n\n~~~md\n~~~ not a closing fence\n[y](missing-fenced.md)\n~~~\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
-  });
-
-  it("ignores links inside code and in archived OpenSpec changes", () => {
-    const result = checkTree({
-      "README.md": "Example: `[x](missing-inline.md)`\n\n```md\n[y](missing-fenced.md)\n```\n",
-      "openspec/changes/archive/2026-01-01-old/proposal.md": "[z](missing-archived.md)\n",
-    });
-
-    expect(result.output).toContain("Documentation links resolve.");
-    expect(result.status).toBe(0);
   });
 });
