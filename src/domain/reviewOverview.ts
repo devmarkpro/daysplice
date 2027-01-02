@@ -102,6 +102,9 @@ export function dayOverview<T extends Interval>(spans: readonly T[], zone: strin
   return {
     segments,
     ticks,
+    /** The strip's own bounds, widened to whole clock steps around the first and last interval. */
+    startMs: start,
+    endMs: start + extent,
     indexAt(fraction: number) {
       const index = segments.findIndex((segment) => segment.to > fraction);
       return index < 0 ? segments.length - 1 : index;

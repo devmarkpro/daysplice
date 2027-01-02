@@ -255,14 +255,19 @@ With no eligible time the score is unavailable, not zero or perfect.
 
 The strip above Day shows the elapsed time between the first and last intervals, including gaps.
 It widens to whole clock steps, such as 00:00 to 18:00 in three-hour steps, so each of its at most eight labels sits at its true time.
-Across a daylight-saving change a step holds more or less real time, and its jump button is wider or narrower to match.
-Select a point to jump to that part of the list, or use the time labels with a keyboard.
-An uncovered stretch leads to the next interval.
+Across a daylight-saving change a step holds more or less real time, and its label column is wider or narrower to match.
+Pointing at the strip shows a readout with the interval, or the session or break in **Sessions**, its project and category, its times and what a click does.
+A dashed outline and a thin cursor mark the target, and nothing fills the strip on hover.
+The readout floats above the strip over the toolbar, and where the strip sticks to the top of the page it takes over the label row, so it never covers the rows.
+Click to jump to the target under the pointer.
+An uncovered stretch leads to the first, next or last activity.
+The strip is one keyboard stop: the arrow keys step through the same targets, Page Up and Page Down move by a label, Enter jumps, and a **Jump to the chosen time** button follows it for touch screen readers.
+On a phone, a tap jumps and the readout confirms where for 2.5 seconds.
 A short outline shows where you landed.
 **Color by** switches the strip, Day rows and Week blocks together.
 Tool colors match the application list, with the accent for manual time.
 Category colors match the category list, with a neutral color for unassigned time.
-Thin marks identify gaps.
+Thin marks identify gaps: solid for idle and hidden time, and the Unknown hatch for unknown time.
 The list gives the exact times, duration and assignment for each interval, including short events that don't fit on the strip.
 App and website icons render through `<ToolIcon>` (`alt=""`, zero layout shift) in two size tiers: `size="tile"` fills the full `40px` Day Sessions and `34px`/`24px` Day Intervals icon tile containers, while `size="compact"` renders `18px` inline beside table and inspector labels.
 In Live mode, icons resolve server-side through loopback `/api/v1/icons/{site|app}/*?v=<cacheVersion>` (never directly from third-party browser URLs), checking local OS app bundles (128px Retina PNG with 64px fallback), the bounded `<dataDir>/icon-cache/` disk cache, and configurable public-domain online sources (`auto` / `duckduckgo` / `google`, enabled by default and toggleable off in Settings or `daysplice config set icons.fetchOnline false`) behind a strict public-domain and lookup-pinned SSRF firewall.
@@ -415,6 +420,11 @@ These capture the first viewport so moving the first activity below the fold is 
    Only substitute `showcase.spec.ts --grep reference` when changing the fixed showcase itself.
    Check the diff against the previous version and run the original comparison again.
 4. Attach the synthetic candidates and any changed example states for review. Explain the decision here and include only approved references with the change.
+
+Where Docker runs amd64 through qemu, as on an Apple Silicon Mac without Rosetta emulation, Chromium can crash at launch in that container.
+Push the branch instead. When the comparison fails in CI, the failure artifacts hold the `-actual.png` images from the same pinned image.
+Review them as candidates in the same way before committing them as references.
+If your network blocks `registry.npmjs.org`, pass your npm mirror to the container with `-e npm_config_registry=<url>`.
 
 ## Interaction
 

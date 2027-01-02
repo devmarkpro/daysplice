@@ -547,6 +547,13 @@ export function DayReview({
     setInitialScale({visit,grouped:preferOverview(readyTimeline[review.viewBasis].spans,review.rangeView === "week")});
   }
   const overview = readyTimeline !== null && (scale[review.rangeView] ?? initialScale?.grouped ?? false);
+  // The strip groups sessions exactly as the Sessions list does, including saved Work Blocks in Edited.
+  const stripSessionOptions = useMemo(() => readyTimeline === null ? undefined : {
+    ...(review.viewBasis === "edited" ? { workBlocks: readyTimeline.edited.workBlocks ?? [] } : {}),
+    observedSpans: readyTimeline.observed.spans,
+    rangeStartMs: Date.parse(readyTimeline.range.start),
+    rangeEndMs: Date.parse(readyTimeline.range.end),
+  }, [readyTimeline, review.viewBasis]);
   const showTitles = titlesOpen && review.rangeView === "day" && review.viewBasis === "edited";
   const inspectRequested = useRef(false);
   function changeScale(grouped: boolean) {
@@ -2713,6 +2720,8 @@ export function DayReview({
                 panel={panelRef}
                 colorBy={colorBy}
                 categories={catalogCategories}
+                projects={catalogProjects}
+                sessionOptions={stripSessionOptions}
               />
             )}
             {!isSettingsView && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (

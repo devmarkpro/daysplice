@@ -14,8 +14,8 @@ function chevron(summary: Locator) {
 
 test("labels the Day strip at clock times placed at their true positions (#137)", async ({ page }) => {
   await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
-  const strip = page.getByRole("group", { name: "Jump to time" });
-  await expect(strip.getByRole("button")).toHaveText(["08:00", "10:00", "12:00", "14:00", "16:00"]);
+  const strip = page.getByTestId("day-strip");
+  await expect(strip.locator("[data-tick]")).toHaveText(["08:00", "10:00", "12:00", "14:00", "16:00"]);
 });
 
 test("every disclosure turns one shared chevron and the toolbar help keeps its own icon (#137)", async ({ page }) => {
