@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createRef } from "react";
+import { createRef, useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DayMap } from "../../src/client/day-review/DayMap.tsx";
@@ -168,19 +168,25 @@ it("selects before it looks up the row, so a row that mounts on selection is fou
     end: `2026-03-09T${String(Number(hour.slice(0, 2)) + 1).padStart(2, "0")}:00:00Z`, durationMs: 3_600_000,
     continuesBefore: false, continuesAfter: false,
   }));
-  // Like a busy Intervals list, only the first row is in the page until the selection mounts the rest.
-  const panel = panelWithRows(1);
-  const onJump = vi.fn(() => {
-    for (let index = panel.current.children.length; index < spans.length; index += 1) {
-      const row = document.createElement("div");
-      row.className = styles.timelineRow ?? "timelineRow";
-      panel.current.append(row);
-    }
-  });
-  render(<DayMap colorBy="tool" categories={[]} panel={panel} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} spans={spans} onJump={onJump} />);
+  // Like a busy Intervals list, only the first row is in the page until a selection mounts the rest.
+  function StepsInOnSelection() {
+    const panel = useRef<HTMLDivElement>(null);
+    const [selected, setSelected] = useState(false);
+    return (
+      <>
+        <DayMap colorBy="tool" categories={[]} panel={panel} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} spans={spans}
+          onJump={() => setSelected(true)} />
+        <div ref={panel} data-testid="rows">
+          {spans.slice(0, selected ? spans.length : 1).map((span) => (
+            <div key={span.start} className={styles.timelineRow ?? "timelineRow"} />
+          ))}
+        </div>
+      </>
+    );
+  }
+  render(<StepsInOnSelection />);
   const slider = screen.getByRole("slider", { name: "Jump to time" });
   fireEvent.change(slider, { target: { value: "3" } });
   fireEvent.keyDown(slider, { key: "Enter" });
-  expect(onJump).toHaveBeenCalledTimes(1);
-  expect((panel.current.children[3] as HTMLElement).dataset["landed"]).toBe("true");
+  expect((screen.getByTestId("rows").children[3] as HTMLElement).dataset["landed"]).toBe("true");
 });

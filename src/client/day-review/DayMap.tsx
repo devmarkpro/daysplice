@@ -39,6 +39,8 @@ const HATCH_PX = 6;
 const DRAG_PX = { mouse: 4, touch: 10 } as const;
 /** Shift with the arrow keys announces the selection after this pause, so it doesn't talk over each step. */
 const STATUS_PAUSE_MS = 700;
+/** How long the row a jump lands on keeps its outline once it is on screen. */
+const LANDED_MARKER_MS = 1800;
 const noProjects: readonly ProjectV1[] = [];
 
 /** What the readout describes, and how the person got there. */
@@ -387,8 +389,17 @@ export const DayMap = memo(function DayMap({
     if (!row) return;
     clearMarker.current?.();
     row.dataset["landed"] = "true";
-    const timer = window.setTimeout(() => delete row.dataset["landed"], 1800);
+    // The marker's time counts from the first frame that shows it, since a far jump on a busy day can block longer.
+    let timer = 0;
+    let shown = 0;
+    const painting = requestAnimationFrame(() => {
+      shown = requestAnimationFrame(() => {
+        timer = window.setTimeout(() => delete row.dataset["landed"], LANDED_MARKER_MS);
+      });
+    });
     clearMarker.current = () => {
+      cancelAnimationFrame(painting);
+      cancelAnimationFrame(shown);
       window.clearTimeout(timer);
       delete row.dataset["landed"];
     };
