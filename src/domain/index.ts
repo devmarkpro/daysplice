@@ -385,6 +385,7 @@ export { coverageStops, dayOverview } from "./reviewOverview.ts";
 export {
   dayStripTargets,
   describeStripTarget,
+  intervalStripRows,
   sessionStripRows,
   stripClock,
   type DayStrip,

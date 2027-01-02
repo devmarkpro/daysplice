@@ -1,4 +1,5 @@
 import type { EditedTimelineSpan } from "./editedTimeline.ts";
+import { isFoldedGap } from "./foldedGaps.ts";
 import { formatDurationMs, formatLocalDateTimePreview } from "./format.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 import { getSpanOrganization, matchesOrganizationFilter, type TimelineOrganizationFilter } from "./organization.ts";
@@ -8,12 +9,36 @@ import { getLocalDayRange } from "./timeZone.ts";
 
 export type DayOverview<T extends EditedTimelineSpan> = NonNullable<ReturnType<typeof dayOverview<T>>>;
 
-/** A row of the **Sessions** list on the strip: a session or a gap separator, with the index of its first span. */
+/** A row of the **Sessions** or folded **Intervals** list on the strip, with the index of its first span. */
 export interface DayStripRow {
-  readonly kind: "session" | "gap";
+  readonly kind: "session" | "gap" | "interval";
   readonly startMs: number;
   readonly endMs: number;
   readonly first: number;
+  /** A kept watcher seam still gets no keyboard stop. */
+  readonly seam?: boolean;
+}
+
+/**
+ * The rows of the folded **Intervals** list, in the order the list shows them: one row per shown span.
+ * Kept watcher seams keep `seam: true` so keyboard stops match the unfolded strip.
+ */
+export function intervalStripRows(
+  spans: readonly EditedTimelineSpan[],
+  foldBelowMs: number,
+): DayStripRow[] {
+  const rows: DayStripRow[] = [];
+  spans.forEach((span, index) => {
+    if (isFoldedGap(span, foldBelowMs)) return;
+    rows.push({
+      kind: "interval",
+      startMs: parseIsoInstantMs(span.start),
+      endMs: parseIsoInstantMs(span.end),
+      first: index,
+      seam: isWatcherSeam(span),
+    });
+  });
+  return rows;
 }
 
 /**
@@ -108,7 +133,7 @@ export function dayStripTargets<T extends EditedTimelineSpan>(
     return at;
   }
   const items = rows
-    ? rows.map((row, index) => ({ ...row, row: index, seam: false }))
+    ? rows.map((row, index) => ({ ...row, row: index, seam: row.seam ?? false }))
     : segments.map(({ span }, index) => ({
         kind: "interval" as const,
         startMs: spanBounds[index]?.[0] ?? 0,
@@ -276,10 +301,13 @@ export function describeStripTarget(
   row?: DayStripRowSummary,
 ): DayStripReadout {
   const { zone, localDate, filter, names, input } = options;
-  const range = `${stripClock(target.startMs, zone, localDate)} – ${stripClock(target.endMs, zone, localDate, "end")}`;
+  const intervalSpan = target.kind === "interval" && !row ? spans[target.spanIndex] : undefined;
+  const displayStartMs = intervalSpan ? parseIsoInstantMs(intervalSpan.start) : target.startMs;
+  const displayEndMs = intervalSpan ? parseIsoInstantMs(intervalSpan.end) : target.endMs;
+  const range = `${stripClock(displayStartMs, zone, localDate)} – ${stripClock(displayEndMs, zone, localDate, "end")}`;
   let title = "";
   let detail = "";
-  let length = formatDurationMs(target.endMs - target.startMs);
+  let length = formatDurationMs(intervalSpan ? intervalSpan.durationMs : target.endMs - target.startMs);
   let outsideFilter = false;
   if (target.kind === "uncovered") {
     title = UNCOVERED_TITLES[target.leadsTo ?? "next"];
@@ -296,14 +324,11 @@ export function describeStripTarget(
     if (row.totals.active > 0 && row.totals.active !== target.endMs - target.startMs) {
       length = `${formatDurationMs(row.totals.active)} active`;
     }
-  } else {
-    const span = spans[target.spanIndex];
-    if (span) {
-      title = reviewLabel(span);
-      if (span.kind === "manual-entry") detail = `Manual entry · ${organizationText(span, names)}`;
-      else if (span.kind === "active") detail = organizationText(span, names);
-      outsideFilter = isActivity(span) && !matchesOrganizationFilter(span, filter);
-    }
+  } else if (intervalSpan) {
+    title = reviewLabel(intervalSpan);
+    if (intervalSpan.kind === "manual-entry") detail = `Manual entry · ${organizationText(intervalSpan, names)}`;
+    else if (intervalSpan.kind === "active") detail = organizationText(intervalSpan, names);
+    outsideFilter = isActivity(intervalSpan) && !matchesOrganizationFilter(intervalSpan, filter);
   }
   // The padded stretch after the last activity can be in the future, so it gives no duration.
   const time = target.leadsTo === "last" ? range : `${range} · ${length}`;

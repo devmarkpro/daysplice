@@ -16,11 +16,16 @@ export interface FoldedGaps {
   readonly durationMs: number;
 }
 
-export function foldedGaps(spans: readonly EditedTimelineSpan[], foldBelowMs: number): FoldedGaps {
+export function foldedGaps<T extends EditedTimelineSpan>(
+  spans: readonly T[],
+  foldBelowMs: number,
+  exclude?: (span: T) => boolean,
+): FoldedGaps {
   let count = 0;
   let durationMs = 0;
   for (const span of spans) {
     if (!isFoldedGap(span, foldBelowMs)) continue;
+    if (exclude?.(span)) continue;
     count += 1;
     durationMs += span.durationMs;
   }

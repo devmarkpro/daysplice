@@ -58,6 +58,7 @@ describe("folded gaps in Intervals (#163)", () => {
     ];
     expect(foldedGaps(spans, SECOND)).toEqual({ count: 2, durationMs: 8 });
     expect(foldedGaps(spans, 10 * SECOND)).toEqual({ count: 3, durationMs: 2008 });
+    expect(foldedGaps(spans, SECOND, (span) => span.durationMs === 7)).toEqual({ count: 1, durationMs: 1 });
     expect(foldedGaps([], SECOND)).toEqual({ count: 0, durationMs: 0 });
   });
 });

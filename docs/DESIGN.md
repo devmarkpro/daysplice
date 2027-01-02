@@ -153,9 +153,10 @@ Charts read the same tokens again when the palette changes.
 Categories keep their assigned color families and text labels across views.
 Focus has a separate blue to orange scale with a labeled midpoint.
 
-**Settings** (`/settings`, `/demo/settings`) provides one sectioned workspace view for **Appearance** (live-synced with the header palette dialog), **Icons & privacy** (persisted to owner-only `config.json` via `/api/v1/settings` or in-memory in Demo), **Data & storage** (read-only resolved paths and `0600` status), and **AI & MCP** (read-only local token status).
+**Settings** (`/settings`, `/demo/settings`) provides one sectioned workspace view for **Appearance** (live-synced with the header palette dialog), **Icons & privacy** and **Review** (persisted to owner-only `config.json` via `/api/v1/settings` or in-memory in Demo), **Data & storage** (read-only resolved paths and `0600` status), and **AI & MCP** (read-only local token status).
 Desktop shows **Settings** in the masthead tool strip (collapsing to an icon at `<= 1120px`); phones place it inside **More** so the Day masthead and busy-phone height budget remain unchanged.
-Opening `/settings` never contacts ActivityWatch, preserves active device, basis, filters and return range across **← Back to review** and browser Back/Forward, and protects unsaved icon-preference drafts with the shared discard confirmation dialog (**Keep editing** focused first).
+Opening `/settings` never contacts ActivityWatch, preserves active device, basis, filters and return range across **← Back to review** and browser Back/Forward, and protects unsaved drafts with the shared discard confirmation dialog (**Keep editing** focused first).
+**Review** includes **Fold Unknown gaps shorter than** (`review.foldGapsUnderSeconds`, whole seconds from `0` to `60`, default `1`, where `0` folds nothing), with inline validation on blur and save that keeps entered text in place and pairs the error message with an alert icon.
 
 ## Find a time
 
@@ -278,6 +279,10 @@ Tool colors match the application list, with the accent for manual time.
 Category colors match the category list, with a neutral color for unassigned time.
 Thin marks identify gaps: solid for idle and hidden time, and the Unknown hatch for unknown time.
 The list gives the exact times, duration and assignment for each interval, including short events that don't fit on the strip.
+**Intervals** folds Unknown gaps with no window data shorter than `review.foldGapsUnderSeconds` that don't continue across midnight, unless a gap is the selected interval (so **Inspect** from **Sessions** and **Show in timeline** from **Find time** still land on it), without changing Observed, Edited or Unknown totals.
+When gaps are folded or temporarily shown, a quiet tabular-digit line above the rows gives the count and combined duration (for example, "3,000 gaps under a second folded, 3s in all") with a **Show gaps** / **Fold gaps** action button in the `gapActionButton` style (no `aria-pressed`, at least 44 px tall on touch, with `scroll-margin-block-start` clear of the sticky phone strip).
+The **Show gaps** choice lasts for the visit across days, clears the saved scroll offset and keeps the top visible row in view; **Fold gaps** folds them again and drops folded gaps from the Day selection.
+While gaps are folded, the Day strip builds **Intervals** targets from the shown rows (`intervalStripRows`), so folded time belongs to the row after it, keyboard stops skip folded gaps and kept watcher seams, and strip selections, Shift-click ranges and batch-bar stretches skip folded gaps (`stripSpanBounds`); jumps find their row by `data-span-index`, and a gesture drop marker on a folded row moves to the next shown row or to the bottom of the previous one at the end of the day.
 On a busy day, **Intervals** shows its first rows at once and mounts the rest in short steps, always including the selected row and a row the strip jumps to.
 Once a busy day's row has laid out, so the browser remembers its real height, it skips layout and paint while it is off screen.
 A row that is hovered, focused, expanded, dragged or outlined stays uncontained so its focus ring, outline, resize grips and pickers draw in full, and a smaller day has no containment at all.

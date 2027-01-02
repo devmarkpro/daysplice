@@ -16,6 +16,7 @@ function panelWithRows(count: number) {
   for (let index = 0; index < count; index += 1) {
     const row = document.createElement("div");
     row.className = styles.timelineRow ?? "timelineRow";
+    row.dataset["spanIndex"] = String(index);
     panel.current.append(row);
   }
   return panel;
@@ -177,8 +178,8 @@ it("selects before it looks up the row, so a row that mounts on selection is fou
         <DayMap colorBy="tool" categories={[]} panel={panel} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} spans={spans}
           onJump={() => setSelected(true)} />
         <div ref={panel} data-testid="rows">
-          {spans.slice(0, selected ? spans.length : 1).map((span) => (
-            <div key={span.start} className={styles.timelineRow ?? "timelineRow"} />
+          {spans.slice(0, selected ? spans.length : 1).map((span, index) => (
+            <div key={span.start} className={styles.timelineRow ?? "timelineRow"} data-span-index={index} />
           ))}
         </div>
       </>

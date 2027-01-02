@@ -40,6 +40,7 @@ import {
   DEFAULT_GESTURE_SNAP_MS,
   EMPTY_ORGANIZATION_FILTER,
   FINE_GESTURE_SNAP_MS,
+  foldedGaps,
   formatDurationMs,
   formatExactDurationMs,
   formatExactLocalTimeInTimeZone,
@@ -49,12 +50,18 @@ import {
   getTimelineSpanContinuationGroupId,
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
+  isFoldedGap,
   matchesOrganizationFilter,
   type TimelineGestureKind,
   type TimelineGesturePreview,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
-import { EMPTY_DAY_SELECTION, getTimelineRowKey, type DaySelection } from "./daySelection.ts";
+import {
+  EMPTY_DAY_SELECTION,
+  getTimelineRowKey,
+  isSpanSelectedInDay,
+  type DaySelection,
+} from "./daySelection.ts";
 import { SelectionBatchBar } from "./SelectionBatchBar.tsx";
 import type { WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import styles from "./DayReview.module.css";
@@ -171,6 +178,13 @@ export interface TimelineCardListProps {
   /** The Day selection shared with the strip and Sessions. Without it, the list keeps its own. */
   readonly selection?: DaySelection | undefined;
   readonly onSelectionChange?: ((update: (current: DaySelection) => DaySelection) => void) | undefined;
+  /** Active fold limit in ms (0 while gaps are shown or when the setting is 0). */
+  readonly foldBelowMs?: number;
+  /** Saved fold setting in whole seconds, used to label the folded-gaps line even while shown. */
+  readonly foldSettingSeconds?: number;
+  /** Whether the person has chosen Show gaps for this visit. */
+  readonly showFoldedGaps?: boolean;
+  readonly onToggleFoldedGaps?: (() => void) | undefined;
 }
 
 type GestureController = ReturnType<typeof useTimelineGesture>;
@@ -200,24 +214,6 @@ function restoreSavedTop(savedScrollTopRef: RefObject<SavedScrollTop | null> | u
     container.scrollTop = savedTop.top;
   }
   return true;
-}
-
-function isSpanSelectedInDay(
-  span: EditedTimelineSpanV1,
-  baseLocalDate: string,
-  selectedInterval: SelectedIntervalRef | null | undefined,
-): boolean {
-  if (selectedInterval === null || selectedInterval === undefined) {
-    return false;
-  }
-  if (selectedInterval.localDate !== baseLocalDate) {
-    return false;
-  }
-  const key = getTimelineSpanSelectionKey(span);
-  if (key === selectedInterval.selectionKey) {
-    return true;
-  }
-  return span.kind !== "hidden" && getTimelineSpanContinuationGroupId(span) === selectedInterval.continuationGroupId;
 }
 
 function formatContinuationText(continuesBefore: boolean, continuesAfter: boolean): string | null {
@@ -382,6 +378,7 @@ function useSpanTimes({ start, end, durationMs }: EditedTimelineSpanV1, zone: st
 }
 
 function TimelineRowFrame({
+  spanIndex,
   startTime,
   destinationMarker,
   activeGesture,
@@ -391,6 +388,7 @@ function TimelineRowFrame({
   batchSelect,
   children,
 }: {
+  readonly spanIndex: number;
   readonly startTime: string;
   readonly destinationMarker: "top" | "bottom" | null;
   readonly activeGesture: ActiveTimelineGesture | null;
@@ -410,6 +408,7 @@ function TimelineRowFrame({
   return (
     <li
       className={styles.timelineRow}
+      data-span-index={spanIndex}
       data-selectable={batchSelect !== undefined}
       data-batch-selected={batchSelect?.checked === true}
       tabIndex={-1}
@@ -827,6 +826,7 @@ function SourceEvidenceList({
 
 const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
   span,
+  spanIndex,
   spanKey,
   reportingTimeZone,
   baseLocalDate,
@@ -848,6 +848,7 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
   destinationMarker,
 }: {
   readonly span: ManualEntrySpanV1;
+  readonly spanIndex: number;
   readonly spanKey: string;
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
@@ -903,6 +904,7 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
 
   return (
     <TimelineRowFrame
+      spanIndex={spanIndex}
       startTime={startTime}
       destinationMarker={destinationMarker}
       activeGesture={gesture.activeGesture}
@@ -1094,6 +1096,7 @@ const ManualEntrySpanRow = memo(function ManualEntrySpanRow({
 
 const HiddenSpanRow = memo(function HiddenSpanRow({
   span,
+  spanIndex,
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
@@ -1105,6 +1108,7 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
   destinationMarker,
 }: {
   readonly span: HiddenSpanV1;
+  readonly spanIndex: number;
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
@@ -1132,6 +1136,7 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
 
   return (
     <TimelineRowFrame
+      spanIndex={spanIndex}
       startTime={startTime}
       destinationMarker={destinationMarker}
       activeGesture={gesture.activeGesture}
@@ -1210,6 +1215,7 @@ const HiddenSpanRow = memo(function HiddenSpanRow({
 
 const ActiveSpanRow = memo(function ActiveSpanRow({
   span,
+  spanIndex,
   spanKey,
   reportingTimeZone,
   baseLocalDate,
@@ -1230,6 +1236,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
   destinationMarker,
 }: {
   readonly span: ActiveTimelineSpanV1;
+  readonly spanIndex: number;
   readonly spanKey: string;
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
@@ -1296,6 +1303,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
 
   return (
     <TimelineRowFrame
+      spanIndex={spanIndex}
       startTime={startTime}
       destinationMarker={destinationMarker}
       activeGesture={gesture.activeGesture}
@@ -1485,6 +1493,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
 
 const IdleSpanRow = memo(function IdleSpanRow({
   span,
+  spanIndex,
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
@@ -1496,6 +1505,7 @@ const IdleSpanRow = memo(function IdleSpanRow({
   destinationMarker,
 }: {
   readonly span: IdleTimelineSpanV1;
+  readonly spanIndex: number;
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
@@ -1512,6 +1522,7 @@ const IdleSpanRow = memo(function IdleSpanRow({
 
   return (
     <TimelineRowFrame
+      spanIndex={spanIndex}
       startTime={startTime}
       destinationMarker={destinationMarker}
       activeGesture={gesture.activeGesture}
@@ -1578,6 +1589,7 @@ const IdleSpanRow = memo(function IdleSpanRow({
 
 const UnknownSpanRow = memo(function UnknownSpanRow({
   span,
+  spanIndex,
   reportingTimeZone,
   baseLocalDate,
   rangeEndIso,
@@ -1591,6 +1603,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
   destinationMarker,
 }: {
   readonly span: UnknownTimelineSpanV1;
+  readonly spanIndex: number;
   readonly reportingTimeZone: string;
   readonly baseLocalDate: string;
   readonly rangeEndIso: string;
@@ -1620,6 +1633,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
   if (span.reason === "missing-window-data" || span.sources.length === 0) {
     return (
       <TimelineRowFrame
+        spanIndex={spanIndex}
         startTime={startTime}
         destinationMarker={destinationMarker}
         activeGesture={gesture.activeGesture}
@@ -1682,6 +1696,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
 
   return (
     <TimelineRowFrame
+      spanIndex={spanIndex}
       startTime={startTime}
       destinationMarker={destinationMarker}
       activeGesture={gesture.activeGesture}
@@ -1846,6 +1861,21 @@ const noCategories: readonly CategoryV1[] = [];
 const noWorkBlocks: readonly CapturedWorkBlockV1[] = [];
 const ignoreGesture = () => undefined;
 
+function formatFoldedGapsLine(
+  count: number,
+  durationMs: number,
+  settingSeconds: number,
+  shown: boolean,
+): string {
+  const countText = count.toLocaleString("en-US");
+  const noun = count === 1 ? "gap" : "gaps";
+  const limit = settingSeconds === 1 ? "under a second" : `under ${String(settingSeconds)} seconds`;
+  const total = formatDurationMs(durationMs);
+  return shown
+    ? `Showing ${countText} ${noun} ${limit}, ${total} in all`
+    : `${countText} ${noun} ${limit} folded, ${total} in all`;
+}
+
 export function TimelineCardList({
   deviceId,
   spans,
@@ -1864,6 +1894,10 @@ export function TimelineCardList({
   editHandlers: handlers,
   selection: sharedSelection,
   onSelectionChange,
+  foldBelowMs = 0,
+  foldSettingSeconds,
+  showFoldedGaps = false,
+  onToggleFoldedGaps,
 }: TimelineCardListProps) {
   const editHandlers = useRowActions(handlers);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -1873,11 +1907,20 @@ export function TimelineCardList({
   const selectedBatchKeys = selection;
   const batchAnchorIndexRef = useRef<number | null>(null);
   const spansRef = useRef(spans);
+  const foldBelowMsRef = useRef(foldBelowMs);
+  const selectedIntervalRef = useRef(selectedInterval);
   useLayoutEffect(() => {
     spansRef.current = spans;
-  }, [spans]);
+    foldBelowMsRef.current = foldBelowMs;
+    selectedIntervalRef.current = selectedInterval;
+  }, [spans, foldBelowMs, selectedInterval]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
+  const pendingScrollAnchorRef = useRef<{
+    readonly spanIndex: number;
+    readonly offsetFromTop: number;
+    readonly page: boolean;
+  } | null>(null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
   const [steppedRows, setSteppedRows] = useState(() =>
     spans.length < STEPPED_ROWS_FROM ? Number.POSITIVE_INFINITY : FIRST_ROWS);
@@ -1913,10 +1956,108 @@ export function TimelineCardList({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [busy, mountedRows, spans]);
+  }, [busy, mountedRows, spans, foldBelowMs]);
   const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const isFiltered = hasActiveOrganizationFilter(organizationFilter);
+  const settingSeconds =
+    foldSettingSeconds ?? (foldBelowMs > 0 ? Math.round(foldBelowMs / 1000) : 0);
+  const settingMs = settingSeconds * 1000;
+  const foldedSummary = useMemo(() => {
+    if (settingMs <= 0) return { count: 0, durationMs: 0 };
+    if (showFoldedGaps) return foldedGaps(spans, settingMs);
+    return foldedGaps(spans, foldBelowMs, (span) =>
+      isSpanSelectedInDay(span, baseLocalDate, selectedInterval),
+    );
+  }, [settingMs, showFoldedGaps, spans, foldBelowMs, baseLocalDate, selectedInterval]);
+
+  function captureTopRowAnchor(nextFoldBelowMs: number): void {
+    const container = viewportRef.current;
+    if (container === null) return;
+    const isPageScroll = getComputedStyle(container).overflowY === "visible";
+    const viewportTop = isPageScroll ? 0 : container.getBoundingClientRect().top;
+    const renderedRows = container.querySelectorAll<HTMLElement>(
+      `.${styles.timelineRow}[data-span-index]`,
+    );
+    let anchorEl: HTMLElement | null = null;
+    for (const row of renderedRows) {
+      if (row.getBoundingClientRect().bottom > viewportTop) {
+        anchorEl = row;
+        break;
+      }
+    }
+    anchorEl ??= renderedRows[0] ?? null;
+    if (anchorEl === null) return;
+    let spanIndex = Number(anchorEl.dataset["spanIndex"]);
+    if (!Number.isInteger(spanIndex) || spanIndex < 0 || spanIndex >= spans.length) return;
+    if (nextFoldBelowMs > 0) {
+      const targetSpan = spans[spanIndex];
+      if (
+        targetSpan !== undefined &&
+        isFoldedGap(targetSpan, nextFoldBelowMs) &&
+        !isSpanSelectedInDay(targetSpan, baseLocalDate, selectedInterval)
+      ) {
+        let replacement = -1;
+        for (let i = spanIndex + 1; i < spans.length; i += 1) {
+          const candidate = spans[i];
+          if (
+            candidate !== undefined &&
+            (!isFoldedGap(candidate, nextFoldBelowMs) ||
+              isSpanSelectedInDay(candidate, baseLocalDate, selectedInterval))
+          ) {
+            replacement = i;
+            break;
+          }
+        }
+        if (replacement < 0) {
+          for (let i = spanIndex - 1; i >= 0; i -= 1) {
+            const candidate = spans[i];
+            if (
+              candidate !== undefined &&
+              (!isFoldedGap(candidate, nextFoldBelowMs) ||
+                isSpanSelectedInDay(candidate, baseLocalDate, selectedInterval))
+            ) {
+              replacement = i;
+              break;
+            }
+          }
+        }
+        if (replacement < 0) return;
+        const replacementEl = container.querySelector<HTMLElement>(
+          `.${styles.timelineRow}[data-span-index="${String(replacement)}"]`,
+        );
+        if (replacementEl === null) return;
+        anchorEl = replacementEl;
+        spanIndex = replacement;
+      }
+    }
+    pendingScrollAnchorRef.current = {
+      spanIndex,
+      offsetFromTop: anchorEl.getBoundingClientRect().top - viewportTop,
+      page: isPageScroll,
+    };
+  }
+
+  // Keep the row at the top of the list in view when Show gaps or Fold gaps inserts or removes rows above it.
+  useLayoutEffect(() => {
+    const anchor = pendingScrollAnchorRef.current;
+    if (anchor === null) return;
+    pendingScrollAnchorRef.current = null;
+    const container = viewportRef.current;
+    if (container === null) return;
+    const row = container.querySelector<HTMLElement>(
+      `.${styles.timelineRow}[data-span-index="${String(anchor.spanIndex)}"]`,
+    );
+    if (row === null) return;
+    const viewportTop = anchor.page ? 0 : container.getBoundingClientRect().top;
+    const delta = row.getBoundingClientRect().top - viewportTop - anchor.offsetFromTop;
+    if (delta === 0) return;
+    if (anchor.page) {
+      window.scrollTo(0, Math.max(0, window.scrollY + delta));
+    } else {
+      container.scrollTop = Math.max(0, container.scrollTop + delta);
+    }
+  }, [foldBelowMs]);
 
   // A saved position only means something against the full list, so on its first layout a busy day mounts every row
   // and restores the position after that render, which a layout effect's update still lands before paint.
@@ -1959,11 +2100,11 @@ export function TimelineCardList({
       return;
     }
     const row = viewportRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
-    const button = row?.querySelector<HTMLButtonElement>("button:enabled");
-    if (!row || !button) return;
+    const target = row?.querySelector<HTMLButtonElement>("button:enabled") ?? row?.closest("li");
+    if (!row || !target) return;
     pendingArrival.current = null;
     row.scrollIntoView?.({ block: "center" });
-    button.focus({ preventScroll: true });
+    target.focus({ preventScroll: true });
   }, [spans, selectedInterval]);
 
   const gesture = useTimelineGesture({
@@ -1997,17 +2138,33 @@ export function TimelineCardList({
       : [],
   );
 
+  // Move a drop marker that would sit on a folded row to the next shown row, or to the bottom of
+  // the previous shown row at the end of the day.
+  let markerTarget: { readonly index: number; readonly position: "top" | "bottom" } | null = null;
+  if (activeGesture !== null && activeGesture.preview.changed && destinationSlotIndex >= 0) {
+    let nextShown = -1;
+    for (let i = destinationSlotIndex; i < spans.length; i += 1) {
+      const candidate = spans[i];
+      if (candidate !== undefined && (!isFoldedGap(candidate, foldBelowMs) || i === selectedIndex)) {
+        nextShown = i;
+        break;
+      }
+    }
+    if (nextShown >= 0) {
+      markerTarget = { index: nextShown, position: "top" };
+    } else {
+      for (let i = Math.min(destinationSlotIndex, spans.length) - 1; i >= 0; i -= 1) {
+        const candidate = spans[i];
+        if (candidate !== undefined && (!isFoldedGap(candidate, foldBelowMs) || i === selectedIndex)) {
+          markerTarget = { index: i, position: "bottom" };
+          break;
+        }
+      }
+    }
+  }
+
   function getMarkerForIndex(index: number): "top" | "bottom" | null {
-    if (activeGesture === null || !activeGesture.preview.changed) {
-      return null;
-    }
-    if (index === destinationSlotIndex) {
-      return "top";
-    }
-    if (destinationSlotIndex === spans.length && index === spans.length - 1) {
-      return "bottom";
-    }
-    return null;
+    return markerTarget !== null && markerTarget.index === index ? markerTarget.position : null;
   }
 
   const select = useTimelineCallback(onSelectInterval);
@@ -2040,6 +2197,13 @@ export function TimelineCardList({
               for (let i = lo; i <= hi; i += 1) {
                 const target = spansRef.current[i];
                 if (target !== undefined) {
+                  if (
+                    i !== index &&
+                    isFoldedGap(target, foldBelowMsRef.current) &&
+                    !isSpanSelectedInDay(target, baseLocalDate, selectedIntervalRef.current)
+                  ) {
+                    continue;
+                  }
                   const key = getTimelineRowKey(target);
                   if (adding) next.add(key);
                   else next.delete(key);
@@ -2073,6 +2237,8 @@ export function TimelineCardList({
         <SelectionBatchBar
           spans={spans}
           selection={selection}
+          foldBelowMs={foldBelowMs}
+          selectedInterval={selectedInterval}
           workBlocks={workBlocks}
           deviceId={deviceId}
           projects={projects}
@@ -2087,10 +2253,37 @@ export function TimelineCardList({
           }}
         />
       )}
+      {foldedSummary.count > 0 && (
+        <div className={styles.foldedGapsBar} data-testid="folded-gaps-bar">
+          <span className={styles.foldedGapsText} role="status" aria-atomic="true">
+            {formatFoldedGapsLine(
+              foldedSummary.count,
+              foldedSummary.durationMs,
+              settingSeconds,
+              showFoldedGaps,
+            )}
+          </span>
+          {onToggleFoldedGaps !== undefined && (
+            <button
+              type="button"
+              className={`${styles.gapActionButton} ${styles.foldedGapsButton}`}
+              onClick={() => {
+                captureTopRowAnchor(showFoldedGaps ? settingMs : 0);
+                onToggleFoldedGaps();
+              }}
+            >
+              {showFoldedGaps ? "Fold gaps" : "Show gaps"}
+            </button>
+          )}
+        </div>
+      )}
       <ul className={styles.timelineList} data-filtered={isFiltered} aria-busy={fillingIn}>
         {(fillingIn ? rows.slice(0, mountedRows) : rows).map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
-          const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
+          if (isFoldedGap(span, foldBelowMs) && !isSelected) {
+            return null;
+          }
+          const isExpanded = expandedKeys.has(spanKey);
           const isBatchSelected = editHandlers !== undefined && selectedBatchKeys.has(spanKey);
           const destinationMarker = getMarkerForIndex(index);
           const isFilterMatch = matchesOrganizationFilter(span, organizationFilter);
@@ -2100,6 +2293,7 @@ export function TimelineCardList({
               <ManualEntrySpanRow
                 key={spanKey}
                 span={span}
+                spanIndex={index}
                 spanKey={spanKey}
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
@@ -2128,6 +2322,7 @@ export function TimelineCardList({
               <HiddenSpanRow
                 key={spanKey}
                 span={span}
+                spanIndex={index}
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
@@ -2146,6 +2341,7 @@ export function TimelineCardList({
               <ActiveSpanRow
                 key={spanKey}
                 span={span}
+                spanIndex={index}
                 spanKey={spanKey}
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
@@ -2173,6 +2369,7 @@ export function TimelineCardList({
               <IdleSpanRow
                 key={spanKey}
                 span={span}
+                spanIndex={index}
                 reportingTimeZone={reportingTimeZone}
                 baseLocalDate={baseLocalDate}
                 rangeEndIso={rangeEndIso}
@@ -2190,6 +2387,7 @@ export function TimelineCardList({
             <UnknownSpanRow
               key={spanKey}
               span={span}
+              spanIndex={index}
               reportingTimeZone={reportingTimeZone}
               baseLocalDate={baseLocalDate}
               rangeEndIso={rangeEndIso}

@@ -44,6 +44,7 @@ import {
   getTimelineSpanSelectionKey,
   getYearKeyForDate,
   getZonedDateTimeParts,
+  isFoldedGap,
   isValidIsoDate,
   parseIsoQuarterKey,
   sliceWeeklyEditedTimeline,
@@ -77,7 +78,7 @@ import { OrganizationFilterBar } from "./OrganizationControls.tsx";
 import { OrganizationPanel } from "./OrganizationPanel.tsx";
 import { RulesPanel } from "./RulesPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
-import { EMPTY_DAY_SELECTION, type DaySelection } from "./daySelection.ts";
+import { EMPTY_DAY_SELECTION, getTimelineRowKey, type DaySelection } from "./daySelection.ts";
 import { WorkBlockEditor, type WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import {
   isLongRangeHorizonView,
@@ -542,6 +543,19 @@ export function DayReview({
   const workBlockTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [scale, setScale] = useState<Partial<Record<TimelineRangeView, boolean>>>({});
   const [initialScale, setInitialScale] = useState<{visit:string;grouped:boolean}|null>(null);
+  const foldGapsUnderSeconds = review.reviewSettings.foldGapsUnderSeconds;
+  const settingFoldBelowMs = foldGapsUnderSeconds * 1000;
+  // Keeps Show gaps for the visit across days, and starts folded again whenever the setting changes.
+  const [foldOverride, setFoldOverride] = useState<{
+    readonly limit: number;
+    readonly show: boolean;
+  }>({ limit: foldGapsUnderSeconds, show: false });
+  if (foldOverride.limit !== foldGapsUnderSeconds) {
+    setFoldOverride({ limit: foldGapsUnderSeconds, show: false });
+  }
+  const showFoldedGaps =
+    foldOverride.limit === foldGapsUnderSeconds && foldOverride.show && foldGapsUnderSeconds > 0;
+  const foldBelowMs = showFoldedGaps ? 0 : settingFoldBelowMs;
   const visit = readyTimeline && JSON.stringify([review.mode,review.rangeView,readyTimeline.device.deviceId,readyTimeline.range.start]);
   // Only the first successful read chooses a scale. A save can change the row count substantially.
   if (readyTimeline && visit && initialScale?.visit !== visit) {
@@ -595,6 +609,34 @@ export function DayReview({
       if (selected) setDayAnchor(selected.start);
     }
     setScale(previous => ({ ...previous, [review.rangeView]: grouped }));
+  }
+  function handleToggleFoldedGaps() {
+    dayScrollYRef.current = null;
+    if (showFoldedGaps) {
+      setFoldOverride({ limit: foldGapsUnderSeconds, show: false });
+      if (readyTimeline !== null && settingFoldBelowMs > 0) {
+        const currentSpans =
+          review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans;
+        const foldedKeys = new Set(
+          currentSpans
+            .filter((span) => isFoldedGap(span, settingFoldBelowMs))
+            .map(getTimelineRowKey),
+        );
+        if (foldedKeys.size > 0) {
+          updateDaySelection((current) => {
+            let changed = false;
+            const next = new Set<string>();
+            for (const key of current) {
+              if (foldedKeys.has(key)) changed = true;
+              else next.add(key);
+            }
+            return changed ? next : current;
+          });
+        }
+      }
+    } else {
+      setFoldOverride({ limit: foldGapsUnderSeconds, show: true });
+    }
   }
   function inspectMember(next: SelectedIntervalRef) {
     inspectRequested.current = true;
@@ -2007,7 +2049,7 @@ export function DayReview({
           <WeekOverview inspectorHost={hideSummary?null:inspectorHost} selectedDate={review.selectedDate} key={groupKey} {...groupedProps} week={slicedWeek} basis={review.viewBasis} today={review.todayDate} onDate={handleSelectDate} scrollRef={weekScrollPosRef} onScrollPosition={pos=>{weekScrollPosRef.current=pos}} />
         ) : overview && review.rangeView === "day" && review.selectedDate && !showEmptyState ? (
           <DaySessions anchor={dayAnchor} onAnchor={setDayAnchor} key={groupKey} {...groupedProps} date={review.selectedDate} scrollRef={dayScrollYRef} onScrollPosition={top=>{dayScrollYRef.current={page:false,top}}}
-            selection={daySelection} onAssignSelection={() => { focusSelectionBar.current = true; changeScale(false); }}
+            selection={daySelection} selectedInterval={selectedInterval} foldBelowMs={foldBelowMs} onAssignSelection={() => { focusSelectionBar.current = true; changeScale(false); }}
             onClearSelection={() => updateDaySelection(() => EMPTY_DAY_SELECTION)} />
         ) : review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
           <WeekTimelineGrid
@@ -2082,6 +2124,10 @@ export function DayReview({
             editHandlers={editHandlers}
             selection={daySelection}
             onSelectionChange={updateDaySelection}
+            foldBelowMs={foldBelowMs}
+            foldSettingSeconds={foldGapsUnderSeconds}
+            showFoldedGaps={showFoldedGaps}
+            onToggleFoldedGaps={handleToggleFoldedGaps}
           />
         )}
       </>
@@ -2747,6 +2793,7 @@ export function DayReview({
             )}
             {review.rangeView === "day" && readyTimeline !== null && (
               <DayMap grouped={overview}
+                foldBelowMs={foldBelowMs}
                 selectedKey={selectedInterval?.selectionKey}
                 onJump={jumpToInterval}
                 spans={review.viewBasis === "edited" ? readyTimeline.edited.spans : readyTimeline.observed.spans}

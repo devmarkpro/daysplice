@@ -29,6 +29,7 @@ function panelWithRows(count: number) {
   for (let index = 0; index < count; index += 1) {
     const row = document.createElement("div");
     row.className = styles.timelineRow ?? "timelineRow";
+    row.dataset["spanIndex"] = String(index);
     panel.current.append(row);
   }
   return panel;
