@@ -34,8 +34,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "spec": "openspec",
+    "check:docs": "node scripts/check-docs-links.mjs",
     "check:spec": "openspec validate --all --strict --no-interactive",
-    "check": "npm run check:spec && npm run typecheck && npm run lint && npm run test && npm run build && npm run test:e2e"
+    "check": "npm run check:spec && npm run check:docs && npm run typecheck && npm run lint && npm run test && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
@@ -62,8 +63,11 @@
     "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "github-slugger": "^2.0.0",
     "globals": "^17.15.1",
     "jsdom": "^31.3.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-string": "^4.0.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.79.0",
     "vite": "^8.4.6",

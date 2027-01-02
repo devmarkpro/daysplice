@@ -1,6 +1,6 @@
 services:
   daysplice:
-    image: devmarkpro/daysplice:latest
+    image: devmarkpro/daysplice:nightly
     container_name: daysplice
     restart: unless-stopped
     ports:

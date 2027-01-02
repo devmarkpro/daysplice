@@ -50,6 +50,9 @@ jobs:
       - name: Validate OpenSpec specs and changes
         run: npm run check:spec
 
+      - name: Check documentation links and anchors
+        run: npm run check:docs
+
       - name: Typecheck all layers
         run: npm run typecheck
 

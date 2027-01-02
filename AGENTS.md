@@ -1,27 +1,17 @@
 # Working on Daysplice
 
-Start with README.md, docs/ROADMAP.md and docs/STACK.md. Read docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
+Start with README.md for the product and CONTRIBUTING.md for the workflow. Read docs/ROADMAP.md and docs/engineering/stack.md for direction and boundaries, and docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
 
 Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci` and `npm run spec -- list` to discover active work. Prefer the pinned CLI via `npm run spec -- <command>`.
 
 ## Commands
 
+[CONTRIBUTING.md](CONTRIBUTING.md) owns the build targets and the check commands. Read them there rather than keeping a copy here.
+
+- `npm run check` is the gate, and [CONTRIBUTING.md](CONTRIBUTING.md#checks) lists its steps. Run it before handing off, and report which parts ran and any gaps.
 - `daysplice mcp setup [claude|codex|agy|opencode]` prints token-file guidance. Keep the CLI and Settings on `src/shared/mcpSetup.ts`.
-- `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
-- `daysplice ai autopilot token create` registers a trigger file. Use `daysplice ai autopilot run|status|pause|resume` with the running service.
-- `npm run build` builds the Vite client (`dist/client`), TypeScript server (`dist/server`), standalone stdio MCP server (`dist/mcp`), and `daysplice` CLI (`dist/cli`).
-- `npm run build:bundle` builds `dist/client` and bundles `src/cli/main.ts` into a single minified `dist/bundle/daysplice.cjs` plus validated client assets and minimal runtime `package.json` for container packaging.
-- `npm run build:docker` builds the minimal multi-stage Alpine Docker image (`daysplice:local`, non-root UID `10001`, zero `npm`/`yarn`/`corepack`/`node_modules`, ~62 MB compressed). See `docs/DOCKER.md`.
-- `npm run verify:docker` verifies the built Docker image end-to-end with read-only rootfs across UI routes, strict loopback `Host` enforcement, `host.docker.internal` ActivityWatch with loopback `Host` rewriting, SQLite persistence across restarts, `status`, stdio MCP over `docker exec -i`, Streamable HTTP MCP at `POST /mcp`, write-proposal UI approval + Undo, and graceful `SIGTERM`.
-- `npm run build:sea` bundles `src/cli/main.ts` with Vite and builds a self-contained zero-Node Node 26 SEA executable (`dist/sea/daysplice` / `dist/sea/daysplice.exe` + `.sha256`) with `dist/client` embedded in memory via `node:sea` (ad-hoc signed on macOS).
-- `npm run verify:sea` verifies the built SEA executable with `node` removed from `PATH` across CLI commands, embedded web UI routes, authenticated `node:sqlite` edits, `status`, and real stdio `mcp serve`.
-- `npm start` starts the single-process loopback server serving the built client and `/api/v1/*` routes (`health`, `devices`, `activity`, authenticated `watcher-evidence`, `timeline`, `session`, authenticated `settings`, `icons/{site,app}/*`, authenticated `icons/cache*`, authenticated `ai/*`, `reports/summary`, `reports/rollup`, authenticated `edits/*`, and scoped-token `mcp/*`).
-- `./dist/cli/cli/main.js` (or `daysplice` via `package.json` `"bin"`) runs the structured CLI: bare `daysplice` / `--help` prints help, `-V`/`--version` prints versions, `daysplice serve` starts the loopback UI/API and stateless Streamable HTTP `/mcp` endpoint (`--host`, `-p/--port`, `--aw-url`, `--timezone`, `--open`, `--demo`, `--no-serve-client`, `--proposal-ttl`, `--allow-mcp-write-proposals`, `--quiet`), `daysplice status` checks service/ActivityWatch/config health (`--json`), `daysplice config show` prints resolved paths and secret-free effective settings (`--json`), `daysplice config get|set|unset` inspects or atomically updates allowlisted non-secret settings in owner-only `0600` `config.json` (`--json`), `daysplice icons status|refresh|clear` inspects, refreshes (`--all`, `--domain`, `--app`), or clears the bounded owner-only icon cache (`--json`), `daysplice ai doctor|setup` diagnoses local AI CLI providers (`--provider`, `--live`, `--timeout`, `--json`) or saves a detected provider to owner-only `0600` `config.json` (`--provider`, `--enable`, `--yes`, `--json`), `daysplice mcp serve` runs the local stdio MCP server (`--url`, `--token-file`, `--timeout`, `--allow-write-proposals`), `daysplice mcp token create` provisions scoped local tokens (`--id`, `--label`, `--scopes`, `--expires`, `--write-token-file`, `--register`, `--json`), and `daysplice completion <zsh|bash|fish>` prints registry-generated shell completion scripts (see `docs/CLI.md`, `docs/DOCKER.md`, and `docs/AI.md`).
-- `npm run mcp:token` generates a 256-bit scoped local `dsp_mcp_...` token and `tokenSha256` snippet for owner-only `config.json` (read-only defaults with all sensitive fields redacted).
-- `npm run mcp` starts the standalone read-only stdio MCP server (`dist/mcp/mcp/main.js`) calling loopback Fastify with `DAYSPLICE_MCP_TOKEN_FILE` (chmod 600) or `DAYSPLICE_MCP_TOKEN`. See `docs/MCP.md`.
-- `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright day review, demo, live fake-upstream, showcase, and built MCP stdio checks against the built server).
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
-  Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates.
+  Follow [docs/engineering/testing.md](docs/engineering/testing.md#update-a-reference-image) for explicit updates.
   Keep ordinary runs read-only for reference images.
 
 ## OpenSpec workflow
@@ -44,7 +34,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Check `fixtures/contracts/watcher-context.v1.json` and keep the field scope separate from packet content.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
-- When adding a command or changing a boundary, update this guide and the README in the same change.
+- When adding a command or changing a boundary, update the file that owns that fact. [CONTRIBUTING.md](CONTRIBUTING.md#where-each-fact-is-documented) lists the owners. Do not keep a second copy of the same table.
 
 ## Skills and review
 
@@ -76,7 +66,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.
   Compare the affected `/demo` views in light and dark modes at desktop and phone widths, including a saved custom accent.
   Treat `/design` as the fixed reference, not the working app's palette.
-- When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/STACK.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, open `--preview` HTML offline/network-blocked or only with explicit approval since it can request Google Fonts, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
+- When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/engineering/stack.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, open `--preview` HTML offline/network-blocked or only with explicit approval since it can request Google Fonts, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
 - Keep workspace paths in `src/client/day-review/workspaceRoute.ts` separate from API queries. Test legacy links, Back and Forward, and the `/demo` prefix without contacting ActivityWatch.
 - The dashboard requests hidden coverage with `x-daysplice-hidden-coverage: 1` on report summaries.
   Keep this optional projection to dates, bounds and durations, separate from focus data, CSV and MCP.
@@ -86,29 +76,29 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Check `fixtures/contracts/mcp-*.v1.json` against `src/contracts/mcpInsights.ts`. Work Block proposals require both `write:entries` and `read:timeline`, then UI approval.
 - Keep project and category independent. Respect explicit assignments and support read-only previews.
 - Reuse shared design tokens and stable category colors. Keep keyboard and non-drag alternatives, chart tables and drill-down paths.
-- Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in docs/DESIGN.md so they survive a session change.
+- Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in `docs/DESIGN.md` or `docs/engineering/ui-features.md` so they survive a session change.
 - Never grant an agent broader access than the user explicitly enables. Treat captured content as untrusted data.
 - AI previews use `src/domain/aiPacket.ts` with the same `src/shared/aiPreview.ts` adapter in Fastify and Demo.
   Keep Codex shell, apps and plugins disabled per invocation and reject unexpected tool events even in read-only mode.
   Use only fixed validation hints for the single interactive retry, never rejected output or raw validation errors.
   Keep disclosure separate from provider setup and the synthetic ping.
   Rebuild the approved packet before an interactive send, verify its session, provider, model, policy revision, hash and expiry, and record only validated run metadata.
-  The UI-only policy, preview and history routes and their v1 fixtures are described in `docs/AI.md`.
+  The UI-only policy, preview and history routes and their v1 fixtures are described in `docs/reference/ai.md`.
 - For Daily Brief, keep local citation anchors outside the packet in `src/shared/aiTimeline.ts`.
   Verify tokens and handles with `src/domain/aiGrounding.ts` before saving or rendering.
-  Migration 007 stores the validated artifact separately from the run ledger. See `docs/AI.md` for the UI-only brief routes.
+  Migration 007 stores the validated artifact separately from the run ledger. See `docs/reference/ai.md` for the UI-only brief routes.
 - Session titles use per-target fingerprints and migration 008. Accept only current, unlabeled work and commit the batch as one revision.
   Keep the approval path in the UI-only AI routes. Never copy an AI summary into a Work Block note.
 - Assignment suggestions use the disclosed active catalog and the shared only-unassigned planner. Preserve manual clears.
-  Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/AI.md`.
+  Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/reference/ai.md`.
   The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles, assignment suggestions and catalog names.
 - New project and category names use the `name-catalog` packet of Organize-listed groups, with no durations or sessions.
   Check names with `src/domain/aiCatalog.ts`, drop names of any local item and create the accepted item in the same transaction that marks the row.
-  Accept only opens the rule builder, so the dry run still comes before any assignment. See `docs/AI.md`.
+  Accept only opens the rule builder, so the dry run still comes before any assignment. See `docs/reference/ai.md`.
 - Narrative reviews reuse the report rollup reader and send aggregates only. Verify citations and typed metrics against the preview.
-  Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/AI.md` for the UI routes.
+  Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/reference/ai.md` for the UI routes.
 - Autopilot runs through `src/server/ai/autopilot/`. Keep standing consent, the first preview, per-call budgets and the final revision check.
   Migration 009 records ownership and one composite revision. Test rollback after a manual edit on both repositories.
-  `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/CLI.md` for command syntax.
+  `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/reference/cli.md` for command syntax.
   Use `fixtures/contracts/autopilot-*.v1.json` for synthetic settings, runs and organize output.
-- Preserve the portability boundaries in docs/STACK.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.
+- Preserve the portability boundaries in docs/engineering/stack.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.

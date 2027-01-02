@@ -58,6 +58,7 @@ reviews:
         - Upstream or client data used before it passes a Zod schema.
         - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
         - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
+        - A route added, removed or given a different access level without the matching row in docs/reference/http-api.md.
     - path: "src/server/icons/**"
       instructions: |
         This is the bounded app/website icon resolver, disk cache, and outbound fetcher. ESLint restricts outbound `node:https`/`node:http` calls strictly to `src/server/icons/fetcher.ts`.
@@ -147,7 +148,7 @@ reviews:
         - Uses unpinned GitHub Action tags instead of 40-char commit SHAs, pushes on `pull_request`, moves `latest` on `main` or prerelease tags, skips tag-vs-`package.json` verification or `scripts/verify-docker.mjs`, or interpolates untrusted `${{ ... }}` expressions inline in shell scripts.
     - path: "src/client/**"
       instructions: |
-        Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.
+        Review against docs/DESIGN.md, and the per-feature decisions in docs/engineering/ui-features.md and docs/engineering/reports-ui.md. ESLint already blocks direct `fetch` and server imports, so do not report those.
         Flag:
         - Captured titles, URLs or notes that are visible before the person expands them, or that are rendered as HTML.
         - An action that only works by dragging or hovering, or a control without a keyboard path and an accessible name.
@@ -166,9 +167,15 @@ reviews:
     - path: "openspec/**"
       instructions: |
         Flag:
-        - A scenario without an observable result, or one that contradicts docs/STACK.md or a shipped spec without updating it.
+        - A scenario without an observable result, or one that contradicts docs/engineering/stack.md or a shipped spec without updating it.
         - A task marked complete without the code and test for it in this branch.
         - Editing, storage or agent access described without its undo, privacy and failure behavior.
+    - path: "{README.md,CONTRIBUTING.md,docs/**}"
+      instructions: |
+        Each documented fact has one owner, listed in CONTRIBUTING.md. Flag:
+        - A table, command list or limit copied into a second file instead of linked from its owner.
+        - Implementation detail in README.md or docs/guide/, such as HTTP routes, headers, source paths or internal rules. Those pages describe what a person sees and does.
+        - A claim about defaults, limits, privacy or what leaves the machine that the code or the owning reference page contradicts.
     - path: "{AGENTS.md,.coderabbit.yaml,opencode.json,skills-lock.json,.agents/**,.claude/**,.omp/**}"
       instructions: |
         These files steer coding agents. Flag:
@@ -202,10 +209,13 @@ reviews:
 knowledge_base:
   code_guidelines:
     filePatterns:
-      - files: "docs/STACK.md"
+      - files: "docs/engineering/stack.md"
         applyTo: "src/**"
-      - files: "docs/DESIGN.md"
+      - files: "{docs/DESIGN.md,docs/engineering/ui-features.md,docs/engineering/reports-ui.md}"
         applyTo: "src/client/**"
+      # CONTRIBUTING.md names the one file that owns each documented fact.
+      - files: "CONTRIBUTING.md"
+        applyTo: "{README.md,CONTRIBUTING.md,AGENTS.md,docs/**}"
       # Shipped specs become review criteria as soon as a change is archived.
       - files: "openspec/specs/**/*.md"
         applyTo: "src/**"

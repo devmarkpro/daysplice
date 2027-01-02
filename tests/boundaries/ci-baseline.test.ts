@@ -10,7 +10,7 @@ interface PackageJsonShape {
 }
 
 interface PackageLockShape {
-  readonly packages?: Record<string, { readonly version?: string }>;
+  readonly packages?: Record<string, { readonly version?: string; readonly resolved?: string }>;
 }
 
 describe("CI workflow and visual baseline pinning", () => {
@@ -32,6 +32,15 @@ describe("CI workflow and visual baseline pinning", () => {
     const expectedImagePrefix = `mcr.microsoft.com/playwright:v${playwrightSpec}-noble@sha256:`;
     expect(ciWorkflow).toContain(expectedImagePrefix);
     expect(ciWorkflow).toContain("runs-on: ubuntu-24.04");
+  });
+
+  // CI and contributors install from the public registry. A lockfile written
+  // behind a private mirror records URLs that nobody else can resolve.
+  it("resolves every locked package from the public npm registry", () => {
+    const foreign = Object.entries(packageLock.packages ?? {})
+      .filter(([, entry]) => entry.resolved !== undefined && !entry.resolved.startsWith("https://registry.npmjs.org/"))
+      .map(([name, entry]) => `${name} -> ${entry.resolved}`);
+    expect(foreign).toEqual([]);
   });
 
   it("runs npm ci and every check pipeline step without contacting a live ActivityWatch server", () => {
