@@ -2061,7 +2061,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   const refreshIconCache = useCallback(
     async (
-      request: IconCacheRefreshRequestV1 = { scope: "all" },
+      request?: IconCacheRefreshRequestV1,
     ): Promise<
       | { readonly ok: true; readonly response: IconCacheRefreshResponseV1 }
       | { readonly ok: false; readonly message: string }
@@ -2070,7 +2070,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
       setIsMutating(true);
       try {
         const response = await runWithCsrfRetry((csrf) =>
-          activeClient.refreshIconCache(request, csrf),
+          activeClient.refreshIconCache(request ?? { scope: "all" }, csrf),
         );
         if (iconSyncSeqRef.current === startSeq) {
           const settleSeq = ++iconSyncSeqRef.current;
