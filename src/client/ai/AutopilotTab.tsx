@@ -1,3 +1,5 @@
+import { runEvents } from "../../domain/notifications.ts";
+import { Notifications, focusRun } from "./Notifications.tsx";
 import { Corrections, signalLabel, type CorrectionCatalog } from "./Corrections.tsx";
 import { StarterPanel, type StarterScope } from "./StarterPanel.tsx";
 import { useLayoutEffect, useState } from "react";
@@ -19,7 +21,7 @@ function counts(run: AutopilotRun) {
   return `${run.labels} labels · ${run.assignments} assignments · ${run.rules} rules${added}`;
 }
 
-export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, standalone = false }: { catalog?: CorrectionCatalog | undefined; starter?: StarterScope | undefined; standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
+export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, zone, target, onFocused, standalone = false }: { target?: string | null; onFocused?: () => void; zone?: string | null; catalog?: CorrectionCatalog | undefined; starter?: StarterScope | undefined; standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
   const [draft, setDraft] = useState<AutopilotPreferences>();
   const [starterDirty, setStarterDirty] = useState(false);
   useLayoutEffect(() => {
@@ -34,6 +36,11 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, stand
   const [busy, setBusy] = useState(false);
   const [day, setDay] = useState(api.demo ? date ?? "2026-03-09" : "");
   const data = api.autoStatus;
+  useLayoutEffect(() => {
+    if (!target || !data || draft || pending) return;
+    focusRun(target);
+    onFocused?.();
+  }, [target, data, draft, pending, onFocused]);
   async function perform(command: AutoCommand) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -47,8 +54,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, stand
     <button className={secondary} disabled={busy} onClick={() => void perform({ action: "status" })}>Refresh</button></div>;
   const { settings, runs } = data;
   const { state, preferences, revision } = settings;
-  const exceptions = runs.filter((run) => run.status === "quarantined" || run.status === "failed" || run.flags?.includes("high-share") ||
-    (run.status === "applied" && (run.rejected > 0 || run.reason === "needs-review")));
+  const exceptions = runs.filter((run) => runEvents(run).includes("exceptions"));
   async function configure(preset: "current" | "full" | "standard" | "hands-off" | "suggest") {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -97,6 +103,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, stand
     </details>}
     <p>Organize completed work automatically. Turning it off keeps earlier changes. You can still undo a run.</p>
     {api.demo && <p>Demo uses invented sessions. Scheduled runs require the local service.</p>}
+    {standalone && zone && !pending && !draft && <Notifications demo={api.demo} runs={runs} zone={zone} />}
     {starter && <StarterPanel key={`${starter.deviceId}:${starter.today}:${starter.zone}`} scope={starter} api={api} onDirty={setStarterDirty} />}
     {error && <div className={styles.errorBanner} role="alert">{error}</div>}
     <div role="status">{busy ? "Working…" : message || (data.message.startsWith("Paused.") ? data.message : "")}</div>
@@ -166,7 +173,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, stand
         <div className={css.line}>{!(preview && !rollback && prefs?.suggestOnly) && <button className={primary} onClick={confirm}>{rollback ? "Confirm rollback" : preview ? "Apply this run" : "Enable Autopilot"}</button>}
           <button className={secondary} onClick={() => setPending(undefined)}>Cancel</button></div>
       </div>}
-      {!pending && !draft && runs.length > 0 && <><Subheading>Run history</Subheading>{runs.map((run) => <div key={run.id} className={css.preview}>
+      {!pending && !draft && runs.length > 0 && <><Subheading>Run history</Subheading>{runs.map((run) => <div key={run.id} id={`run-${run.id}`} tabIndex={-1} className={css.preview}>
         <strong>{run.date} · {run.status} · {run.trigger}</strong><p>{counts(run)} · {run.calls} calls</p>
         {run.flags?.map((flag) => <p key={flag}>{notices[flag]}</p>)}
         {(run.reason || run.rejected > 0) && <p>Needs you: {run.reason ?? "check suggestions"} · {run.rejected} rejected</p>}

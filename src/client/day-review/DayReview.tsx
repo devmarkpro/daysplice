@@ -1,3 +1,4 @@
+import { useDesktopAlerts } from "../ai/Notifications.tsx";
 import { SavedViews } from "./SavedViews.tsx";
 import { AutopilotTab } from "../ai/AutopilotTab.tsx";
 import { isToolView } from "./workspaceRoute.ts";
@@ -1804,6 +1805,15 @@ export function DayReview({
       }} />;
   }
 
+  const [notificationRun, setNotificationRun] = useState<string | null>(null);
+  const clearNotificationRun = useCallback(() => setNotificationRun(null), []);
+  useDesktopAlerts(review.mode === "demo" || !!exampleName, review.aiData.autoStatus?.runs, reportingTimeZone, (id) => {
+    if (review.mode === "demo" || document.querySelector("dialog[open]")) return;
+    guardSettingsLeave(() => {
+      setNotificationRun(id);
+      switchRangeView("organize");
+    });
+  });
   const savedViews = review.selectedDeviceId && reportingTimeZone && <SavedViews
     key={`${review.mode}:${review.selectedDeviceId}`} review={review} deviceId={review.selectedDeviceId} zone={reportingTimeZone}
     apply={(value) => guardSettingsLeave(() => {
@@ -1815,7 +1825,7 @@ export function DayReview({
   function renderMainContent() {
     if (review.rangeView === "organize") {
       return <div className={styles.organizeHome}>
-        <AutopilotTab standalone catalog={{ today: review.todayDate, projects: catalogProjects, categories: catalogCategories }} starter={review.selectedDeviceId && review.todayDate && reportingTimeZone
+        <AutopilotTab standalone target={notificationRun} onFocused={clearNotificationRun} zone={reportingTimeZone} catalog={{ today: review.todayDate, projects: catalogProjects, categories: catalogCategories }} starter={review.selectedDeviceId && review.todayDate && reportingTimeZone
           ? { deviceId: review.selectedDeviceId, today: review.todayDate, zone: reportingTimeZone } : undefined} key={`${review.mode}:${settingsResetVersion}`} api={review.aiData}
           date={review.selectedDate} onDirtyChange={handleSettingsDirtyChange} />
         <aside className={styles.organizeLibrary} aria-label="Organization tools">

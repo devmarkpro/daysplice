@@ -1,0 +1,4 @@
+{
+  "policy": { "mode": "selected", "selected": ["projects", "exceptions"], "quietStart": "22:00", "quietEnd": "08:00", "digestTime": "09:00" },
+  "cursor": { "since": 0, "seen": [], "digestDate": null }
+}

@@ -155,6 +155,22 @@ Uncheck it and save to stop using it.
 This is a separate change you can undo from Run history.
 Neither action creates a rule for all history.
 
+### Notifications
+
+Open **Organize → Notifications** and choose exceptions only, a daily digest, every completed run or selected actions.
+The default is **Off**.
+Select **Review result** to jump to the run and see what changed.
+Run history stays available even when alerts are off.
+
+Choose **Enable desktop alerts** to request permission in this browser.
+Local alerts require an open Daysplice tab and use generic text without project names or activity details.
+If permission is denied, check your browser's site permissions or keep using the in-app results.
+Demo never asks for desktop permission.
+
+Quiet hours use the reporting timezone and can cross midnight.
+Choose identical start and end times to turn quiet hours off.
+A daily digest groups pending runs into one notification at or after the selected time.
+
 ## Connect an external agent
 
 Run the setup for your agent, or copy the same instructions from **Settings → AI & MCP → MCP**:
