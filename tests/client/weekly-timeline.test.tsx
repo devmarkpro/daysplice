@@ -130,7 +130,10 @@ describe("Weekly timeline view and Day-Week continuity (#11)", () => {
       );
     });
     expect(screen.getByRole("button", { name: "Observed" })).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector('[data-selected="true"]')).not.toBeNull();
+    // The heading changes with the date, and Tuesday's timeline loads after it, so wait for the highlighted row.
+    await waitFor(() => {
+      expect(document.querySelector('[data-selected="true"]')).not.toBeNull();
+    });
     expect(screen.queryByRole("list", { name: "Captured window details" })).not.toBeInTheDocument();
 
     // Selecting an overnight captured block in Day (Wed 00:00-00:10 Code Studio) and switching to Week
