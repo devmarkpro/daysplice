@@ -336,6 +336,7 @@ export interface DayReviewController {
     | { readonly ok: true; readonly response: RejectAgentProposalResponseV1 }
     | { readonly ok: false; readonly code?: ApiErrorCodeV1; readonly message: string }
   >;
+  readonly loadWatcherEvidence: DayspliceClient["getWatcherEvidence"];
   readonly loadSettings: (signal?: AbortSignal) => Promise<SettingsResponseV1>;
   readonly updateSettings: (
     request: PatchSettingsRequestV1,
@@ -1977,6 +1978,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     [activeClient],
   );
 
+  const loadWatcherEvidence = useCallback<DayspliceClient["getWatcherEvidence"]>(
+    async (query, signal) => {
+      try {
+        return await activeClient.getWatcherEvidence(query, signal);
+      } catch (error) {
+        if (!(error instanceof DayspliceApiError) || error.status !== 401 || signal?.aborted) throw error;
+        await ensureCsrfToken(true, signal);
+        return activeClient.getWatcherEvidence(query, signal);
+      }
+    },
+    [activeClient, ensureCsrfToken],
+  );
+
   const loadSettings = useCallback(
     async (signal?: AbortSignal): Promise<SettingsResponseV1> => {
       const readSeq = iconSyncSeqRef.current;
@@ -2627,6 +2641,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     loadRevisions,
     approveAgentProposal,
     rejectAgentProposal,
+    loadWatcherEvidence,
     loadSettings,
     updateSettings,
     iconSettings: effectiveIconRuntime.settings,

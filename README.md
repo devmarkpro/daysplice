@@ -57,6 +57,13 @@ If a connection test passes but generation fails, check the [output error](docs/
 
 ## Inspect watcher evidence
 
+Expand a session or interval in Day, or select a block in Week, and choose **Watcher details**.
+Expand an event to see its ID, timestamps and the fields supplied by that watcher.
+**Contributing** means the event helped explain Observed time during this interval.
+**Overlapping** means it happened at the same time, not that the work took longer.
+**Unverified** means Daysplice could not establish which events contributed.
+Try the notebook example at `/demo/day/2026-03-09` without contacting ActivityWatch.
+
 `GET /api/v1/watcher-evidence?deviceId=...&start=...&end=...` requires a local UI session.
 It discovers the device’s current ActivityWatch buckets, including unfamiliar types and secondary window sources.
 An overlapping event adds context, not time.

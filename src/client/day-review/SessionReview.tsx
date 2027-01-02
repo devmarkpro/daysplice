@@ -1,3 +1,4 @@
+import { WatcherDetails } from "./WatcherDetails.tsx";
 import { createPortal } from "react-dom";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type {
@@ -243,7 +244,9 @@ function Members({
   members,
   props,
   seamNote = true,
+  slotRanges,
 }: {
+  slotRanges?: readonly { startMs: number; endMs: number }[];
   members: readonly ReviewMember[];
   props: SharedProps;
   /** A break has no active time, so the note about seams left out of it would mean nothing there. */
@@ -258,9 +261,18 @@ function Members({
   const items = useMemo(() => collapseSubSecondFlickers(visible), [visible]);
   const seams = members.length - visible.length;
   const page = useEvidencePage(items.length, 16);
+  const first = members[0]?.span;
+  const last = members.at(-1)?.span;
 
   return (
     <div className={css.details} role="region" aria-label="Interval details">
+      {slotRanges?.map(({ startMs, endMs }, index) => (
+        <WatcherDetails key={startMs} start={new Date(startMs).toISOString()} end={new Date(endMs).toISOString()}
+          zone={props.zone} label={slotRanges.length === 1 ? "Watcher details" : `Watcher details · occurrence ${index + 1}`} />
+      ))}
+      {!slotRanges && first && last && (
+        <WatcherDetails start={first.start} end={last.end} zone={props.zone} />
+      )}
       {seamNote && seams > 0 && (
         <p>
           {seams} one-millisecond {seams === 1 ? "gap" : "gaps"} excluded from active time. See Intervals
@@ -1263,7 +1275,7 @@ export function WeekOverview(props: WeekProps) {
           />
         </div>
       )}
-      <Members members={active.members} props={props} />
+      <Members members={active.members} props={props} slotRanges={active.ranges} />
     </div>
   );
   return (
