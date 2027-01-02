@@ -442,8 +442,8 @@ The [six PNGs](../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 
 The [working Day images](../e2e/__screenshots__/chromium/working-references.spec.ts/) show the same date in `/demo` at 1440 px in light mode and 390 px in dark mode.
 These capture the first viewport so moving the first activity below the fold is visible in review.
 
-1. Run the [Linux reproduction command](../README.md#local-reproduction) from the repository root. It uses the same Chromium build, fonts and CPU architecture as CI. Native runs still check keyboard use, layout, contrast and motion.
-2. Inspect the expected, actual and diff images in the [Playwright report](../README.md#failure-artifacts). A normal comparison fails on a missing or changed image and leaves the reference untouched.
+1. Run the [Linux reproduction command](engineering/testing.md#reproducing-the-linux-run-locally) from the repository root. It uses the same Chromium build, fonts and CPU architecture as CI. Native runs still check keyboard use, layout, contrast and motion.
+2. Inspect the expected, actual and diff images in the [Playwright report](engineering/testing.md#when-a-check-fails). A normal comparison fails on a missing or changed image and leaves the reference untouched.
 3. For an intentional working view change, use the same Docker command with `npm ci --ignore-scripts && npm run build && npm run test:e2e -- working-references.spec.ts --update-snapshots=all` as its final shell command.
    Only substitute `showcase.spec.ts --grep reference` when changing the fixed showcase itself.
    Check the diff against the previous version and run the original comparison again.

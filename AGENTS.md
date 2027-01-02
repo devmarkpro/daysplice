@@ -1,28 +1,18 @@
 # Working on Daysplice
 
-Start with README.md, docs/ROADMAP.md and docs/STACK.md. Read docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
+Start with README.md for the product and CONTRIBUTING.md for the workflow. Read docs/ROADMAP.md and docs/STACK.md for direction and boundaries, and docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
 
 Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci` and `npm run spec -- list` to discover active work. Prefer the pinned CLI via `npm run spec -- <command>`.
 
 ## Commands
 
-- `daysplice mcp setup [claude|codex|agy|opencode]` prints token-file guidance. Keep the CLI and Settings on `src/shared/mcpSetup.ts`.
-- `npm run dev` starts the Fastify local API (`dev:server`) and Vite dev server (`dev:client`, proxying `/api` only) on loopback.
-- `daysplice ai autopilot token create` registers a trigger file. Use `daysplice ai autopilot run|status|pause|resume` with the running service.
-- `npm run build` builds the Vite client (`dist/client`), TypeScript server (`dist/server`), standalone stdio MCP server (`dist/mcp`), and `daysplice` CLI (`dist/cli`).
-- `npm run build:bundle` builds `dist/client` and bundles `src/cli/main.ts` into a single minified `dist/bundle/daysplice.cjs` plus validated client assets and minimal runtime `package.json` for container packaging.
-- `npm run build:docker` builds the minimal multi-stage Alpine Docker image (`daysplice:local`, non-root UID `10001`, zero `npm`/`yarn`/`corepack`/`node_modules`, ~62 MB compressed). See `docs/DOCKER.md`.
-- `npm run verify:docker` verifies the built Docker image end-to-end with read-only rootfs across UI routes, strict loopback `Host` enforcement, `host.docker.internal` ActivityWatch with loopback `Host` rewriting, SQLite persistence across restarts, `status`, stdio MCP over `docker exec -i`, Streamable HTTP MCP at `POST /mcp`, write-proposal UI approval + Undo, and graceful `SIGTERM`.
-- `npm run build:sea` bundles `src/cli/main.ts` with Vite and builds a self-contained zero-Node Node 26 SEA executable (`dist/sea/daysplice` / `dist/sea/daysplice.exe` + `.sha256`) with `dist/client` embedded in memory via `node:sea` (ad-hoc signed on macOS).
-- `npm run verify:sea` verifies the built SEA executable with `node` removed from `PATH` across CLI commands, embedded web UI routes, authenticated `node:sqlite` edits, `status`, and real stdio `mcp serve`.
-- `npm start` starts the single-process loopback server serving the built client and `/api/v1/*` routes (`health`, `devices`, `activity`, authenticated `watcher-evidence`, `timeline`, `session`, authenticated `settings`, `icons/{site,app}/*`, authenticated `icons/cache*`, authenticated `ai/*`, `reports/summary`, `reports/rollup`, authenticated `edits/*`, and scoped-token `mcp/*`).
-- `./dist/cli/cli/main.js` (or `daysplice` via `package.json` `"bin"`) runs the structured CLI: bare `daysplice` / `--help` prints help, `-V`/`--version` prints versions, `daysplice serve` starts the loopback UI/API and stateless Streamable HTTP `/mcp` endpoint (`--host`, `-p/--port`, `--aw-url`, `--timezone`, `--open`, `--demo`, `--no-serve-client`, `--proposal-ttl`, `--allow-mcp-write-proposals`, `--quiet`), `daysplice status` checks service/ActivityWatch/config health (`--json`), `daysplice config show` prints resolved paths and secret-free effective settings (`--json`), `daysplice config get|set|unset` inspects or atomically updates allowlisted non-secret settings in owner-only `0600` `config.json` (`--json`), `daysplice icons status|refresh|clear` inspects, refreshes (`--all`, `--domain`, `--app`), or clears the bounded owner-only icon cache (`--json`), `daysplice ai doctor|setup` diagnoses local AI CLI providers (`--provider`, `--live`, `--timeout`, `--json`) or saves a detected provider to owner-only `0600` `config.json` (`--provider`, `--enable`, `--yes`, `--json`), `daysplice mcp serve` runs the local stdio MCP server (`--url`, `--token-file`, `--timeout`, `--allow-write-proposals`), `daysplice mcp token create` provisions scoped local tokens (`--id`, `--label`, `--scopes`, `--expires`, `--write-token-file`, `--register`, `--json`), and `daysplice completion <zsh|bash|fish>` prints registry-generated shell completion scripts (see `docs/CLI.md`, `docs/DOCKER.md`, and `docs/AI.md`).
-- `npm run mcp:token` generates a 256-bit scoped local `dsp_mcp_...` token and `tokenSha256` snippet for owner-only `config.json` (read-only defaults with all sensitive fields redacted).
-- `npm run mcp` starts the standalone read-only stdio MCP server (`dist/mcp/mcp/main.js`) calling loopback Fastify with `DAYSPLICE_MCP_TOKEN_FILE` (chmod 600) or `DAYSPLICE_MCP_TOKEN`. See `docs/MCP.md`.
-- `npm run check` runs `check:spec` (strict OpenSpec validation), `typecheck`, `lint`, `test` (Vitest), `build`, and `test:e2e` (Playwright day review, demo, live fake-upstream, showcase, and built MCP stdio checks against the built server).
+[CONTRIBUTING.md](CONTRIBUTING.md) owns the build targets, the check commands and the verification matrix. Read it there rather than keeping a copy here.
+
+- `npm run check` is the gate. It runs `check:spec`, `check:docs`, `typecheck`, `lint`, `test`, `build` and `test:e2e`. Run it before handing off, and report which parts ran and any gaps.
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
   Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates.
   Keep ordinary runs read-only for reference images.
+- A CLI command or an environment variable has one owner: `docs/CLI.md` and `docs/reference/configuration.md`. Update the owner, not a copy.
 
 ## OpenSpec workflow
 
@@ -39,7 +29,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Discover same-device buckets in the adapter, validate typed details against `fixtures/contracts/watcher-evidence.v1.json` and never feed the extra payloads to storage, metrics, logs, AI, MCP or exports.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
-- When adding a command or changing a boundary, update this guide and the README in the same change.
+- When adding a command or changing a boundary, update the file that owns that fact: `docs/reference/configuration.md`, `docs/CLI.md`, `docs/MCP.md`, `docs/AI.md`, `docs/DOCKER.md`, `docs/guide/` or this guide. Do not keep a second copy of the same table.
 
 ## Skills and review
 

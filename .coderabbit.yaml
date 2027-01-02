@@ -200,6 +200,9 @@ knowledge_base:
         applyTo: "src/**"
       - files: "docs/DESIGN.md"
         applyTo: "src/client/**"
+      # Documentation has one owner per fact. Prose changes follow the guide.
+      - files: "{README.md,CONTRIBUTING.md,docs/guide/**,docs/reference/**,docs/engineering/**}"
+        applyTo: "{README.md,CONTRIBUTING.md,AGENTS.md,docs/**}"
       # Shipped specs become review criteria as soon as a change is archived.
       - files: "openspec/specs/**/*.md"
         applyTo: "src/**"

@@ -23,7 +23,7 @@ If your harness can start a subagent, run steps 1 to 4 in a fresh one with read-
 4. Look for tests, lint rules, permissions or privacy rules that became weaker.
 5. For UI, brand asset or theme startup changes, apply the Daybreak review guidance and checklist in `docs/DESIGN.md`.
    Ask for missing synthetic screenshots by view, theme and width.
-6. Confirm that `README.md` and `AGENTS.md` still describe the commands and boundaries.
+6. Confirm that `README.md` still describes the product for a user, and that `CONTRIBUTING.md`, `AGENTS.md` and the doc that owns each command or boundary still match the code.
 
 Verify each finding in the current code before you report it. Skip style that ESLint or TypeScript already covers.
 
