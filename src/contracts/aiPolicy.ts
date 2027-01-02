@@ -1,3 +1,4 @@
+import { watcherChoices, watcherHint, watcherKey } from "./watcherContext.ts";
 import { z } from "zod";
 import {
   aiDisplayProviderIdV1Schema,
@@ -38,7 +39,7 @@ export const AI_DISCLOSURE_FIELD_KEYS = [
   "privateNotes",
   "rulePatterns",
 ] as const;
-export const aiDisclosureFieldKeyV1Schema = z.enum(AI_DISCLOSURE_FIELD_KEYS);
+export const aiDisclosureFieldKeyV1Schema = z.enum([...AI_DISCLOSURE_FIELD_KEYS, "watcherContext"]);
 export type AiDisclosureFieldKeyV1 = z.infer<typeof aiDisclosureFieldKeyV1Schema>;
 
 export const AI_EXCLUSION_TARGET_KINDS = ["app", "domain", "project", "category"] as const;
@@ -169,6 +170,7 @@ export const AI_SUGGESTED_EXCLUSION_PRESETS_V1: readonly AiSuggestedExclusionPre
 ];
 
 export const aiRememberedApprovalV1Schema = z.strictObject({
+  watcherScope: watcherKey.optional(),
   feature: aiFeatureIdV1Schema,
   providerId: aiDisplayProviderIdV1Schema,
   policyRevision: z.number().int().positive(),
@@ -192,6 +194,8 @@ const exclusions = z.array(aiExclusionRuleV1Schema).max(AI_MAX_EXCLUSION_RULES)
 export const aiDisclosurePolicyV1Schema = z.strictObject({
   policyRevision: z.number().int().positive(),
   fields: policyFields,
+  watcherChoices: watcherChoices.optional(),
+  watcherContext: z.boolean().optional(),
   featureOverrides: aiFeatureOverridesMapV1Schema,
   privateBrowsingMode: aiExclusionModeV1Schema,
   exclusions,
@@ -206,6 +210,8 @@ export type AiDisclosurePolicyV1 = z.infer<typeof aiDisclosurePolicyV1Schema>;
 export const putAiDisclosurePolicyRequestV1Schema = z.strictObject({
   expectedRevision: z.number().int().positive(),
   fields: policyFields,
+  watcherChoices: watcherChoices.optional(),
+  watcherContext: z.boolean().optional(),
   featureOverrides: aiFeatureOverridesMapV1Schema.optional(),
   privateBrowsingMode: aiExclusionModeV1Schema,
   exclusions,
@@ -266,6 +272,7 @@ export const aiPacketSessionV1Schema = z.strictObject({
   unassigned: z.array(z.enum(["project", "category"])).optional(),
   manualExample: z.boolean().optional(),
   canTitle: z.boolean().optional(),
+  watcherContext: z.array(watcherHint).max(12).optional(),
 });
 export type AiPacketSessionV1 = z.infer<typeof aiPacketSessionV1Schema>;
 
@@ -305,6 +312,8 @@ export const aiPacketV1Schema = z.strictObject({
 export type AiPacketV1 = z.infer<typeof aiPacketV1Schema>;
 
 export const aiPacketManifestV1Schema = z.strictObject({
+  watcherScope: watcherKey.optional(),
+  watcherLimited: z.boolean().optional(),
   policyRevision: z.number().int().positive(),
   disclosedFields: z.array(aiDisclosureFieldKeyV1Schema),
   includedSessionCount: z.number().int().min(0),

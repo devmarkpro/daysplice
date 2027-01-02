@@ -74,7 +74,16 @@ Narrow the interval to inspect a busy stream.
 
 Treat watcher details as sensitive: they can include page content, workspace paths and arbitrary text.
 Daysplice withholds marked private events, minimizes web URLs and masks common credential fields, but cannot identify every secret in free text.
-It does not copy the extra fields to saved edits, reports, exports, AI or MCP.
+The inspection response stays local and separate from AI packets.
+
+## Choose watcher context for AI
+
+In **Settings → AI & MCP → Data**, choose a day and open **Choose watcher fields → Discover fields**.
+Eligible fields from current and new watchers start selected for Daily Brief, session titles and assignment suggestions.
+Turn off a source or field, choose a transformation, or switch to **This feature only** before editing.
+Save changes and use **Preview data → View packet JSON** to check what your provider would receive.
+New Autopilot setups also offer watcher context, but existing standing approvals do not expand automatically.
+See [watcher context](docs/AI.md#watcher-context) for limits and exclusions.
 See `fixtures/contracts/watcher-evidence.v1.json` for an invented response.
 
 ## Find an interval

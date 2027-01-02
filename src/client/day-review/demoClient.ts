@@ -985,6 +985,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     });
     const currentRevision = revision;
     const result = await projectTimelinePacket({
+      readWatchers: (range, signal) => client.getWatcherEvidence(range, signal),
       policy: query.feature === "autopilot" && autoSettings.preferences ? approvedPolicy(policy, autoSettings.preferences) : policy,
       query, edited, projects, categories, workBlocks: blocks, rules, titles: forDay(query),
       incomplete: coverage.incompleteRanges,

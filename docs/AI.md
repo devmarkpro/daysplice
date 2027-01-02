@@ -47,6 +47,28 @@ On macOS, you can start the service at login. Save this as `~/Library/LaunchAgen
 The UI uses `/api/v1/ai/autopilot/{settings,runs,pause,resume,status}` and `/runs/:id/rollback` under the same prefix. Rollback requires a preview hash.
 The [CLI trigger file](CLI.md#daysplice-ai-autopilot) can only request a run, check status, pause or resume. It cannot retrieve activity or confirm a preview. MCP tokens cannot use these routes.
 
+## Watcher context
+
+Daily Brief, session titles, assignment suggestions and new Autopilot setups include eligible watcher context by default.
+Open **Data → Choose watcher fields → Discover fields** to see field names for the selected day.
+The scan stays local and works with newly installed watchers.
+Disable a source, turn off individual fields or share a filename, parent folder, web domain or short excerpt.
+Use **This feature only** for exceptions to global settings.
+The main switch turns off watcher context for all features.
+
+The provider can see text from pages, editors and other watchers when you approve a packet.
+Treat free text as sensitive even after automatic filtering.
+The projection removes common credentials and identities, shortens text, minimizes paths and respects existing field gates and exclusions.
+Events that overlap private or excluded activity cannot provide context for another session.
+Instant events add no time, and overlapping events do not establish that you performed the work.
+The selected day uses bounded samples, with up to twelve distinct hints per included session, subject to the packet budget.
+Range reviews and catalog naming retain their existing contracts.
+
+**View packet JSON** shows the actual provider packet, not the raw inspection response.
+Changing the selection clears remembered approvals and a new set of disclosed fields requires a fresh interactive decision.
+Standing watcher consent covers eligible fields on future watchers, subject to the saved policy.
+Existing Autopilot settings without that choice stay narrow until you change them.
+
 ## Preview a day
 
 Open **Settings → AI & MCP → Data** and choose a feature.

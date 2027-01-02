@@ -39,7 +39,7 @@ export interface AiPacketInput {
 export function disclosureFor(policy: AiDisclosurePolicyV1, feature: AiFeatureIdV1): AiDisclosureFieldsV1 {
   const fields: AiDisclosureFieldsV1 = { ...policy.fields };
   const overrides = policy.featureOverrides[feature];
-  for (const key of Object.keys(fields) as AiDisclosureFieldKeyV1[]) {
+  for (const key of Object.keys(fields) as (keyof AiDisclosureFieldsV1)[]) {
     fields[key] = overrides?.[key] ?? fields[key];
   }
   return {
@@ -79,7 +79,7 @@ function hostOf(site: string) {
   return normalized(site).split(":")[0]?.replace(/\.$/, "") ?? "";
 }
 
-function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
+export function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
   const names = (items: Catalog) => new Map(items.map(({ id, name }) => [id, name]));
   const projects = names(input.projects);
   const categories = names(input.categories);
@@ -146,11 +146,13 @@ function projection(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
     } catch { return ""; }
     return `${parsed.url.split(":")[0]}://${domain}${path}`.slice(0, 512).toWellFormed();
   }
-  return { projects, categories, modes, excludedBlocks, safe, url,
+  return { projects, categories, modes, excludedBlocks, safe, url, blocked,
     mayShareTitle: (source: Parameters<typeof sourceKey>[0]) => !excludedSources.has(sourceKey(source)) };
 }
 
+interface Capture { startMs: number; endMs: number }
 interface Chapter {
+  captures: Capture[];
   canTitle: boolean;
   unassigned: ("project" | "category")[];
   manualExample: boolean;
@@ -179,6 +181,7 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
     return id && spans.every((span) => span[key] === id) ? filter.safe(names.get(id) ?? "", 120) || null : null;
   };
   const chapter: Chapter = {
+    captures: spans.flatMap((s) => s.kind === "active" ? [{ startMs: Date.parse(s.start), endMs: Date.parse(s.end) }] : []),
     canTitle: !block?.label.trim() && first.kind !== "manual-entry",
     unassigned: [], manualExample: false,
     distractions: 0,
@@ -436,6 +439,7 @@ function buildCatalogPacket(input: AiPacketInput, fields: AiDisclosureFieldsV1) 
 
 export function buildAiPacket(input: AiPacketInput): {
   packet: AiPacketV1; manifest: AiPacketManifestV1; anchors: { handle: string; start: string }[];
+  captures: Map<string, Capture[]>;
   classificationBounds: Map<string, { start: string; end: string }>;
   classificationSpans: readonly EditedTimelineSpan[];
   choices: Map<string, string>;
@@ -445,7 +449,7 @@ export function buildAiPacket(input: AiPacketInput): {
   const fields = disclosureFor(policy, feature);
   if (feature === "name-catalog") {
     const { packet, manifest, targets } = buildCatalogPacket(input, fields);
-    return { packet, manifest, anchors: [], classificationBounds: new Map(), classificationSpans: [], choices: new Map(),
+    return { packet, manifest, anchors: [], captures: new Map(), classificationBounds: new Map(), classificationSpans: [], choices: new Map(),
       catalogGroups: targets };
   }
   const { chapters, localDates, counts, catalog, visible } = collectChapters(input, fields);
@@ -480,6 +484,7 @@ export function buildAiPacket(input: AiPacketInput): {
     const sessions: AiPacketSessionV1[] = [];
     // Local navigation metadata, deliberately outside the serialized projection.
     const anchors: { handle: string; start: string }[] = [];
+    const captures = new Map<string, Capture[]>();
     const classificationBounds = new Map<string, { start: string; end: string }>();
     for (const item of visibleCatalog) disclosed.add(item.id.startsWith("p") ? "projects" : "categories");
     const selected = new Set(ranked.slice(0, keep));
@@ -487,6 +492,7 @@ export function buildAiPacket(input: AiPacketInput): {
       if (!selected.has(chapter)) continue;
       const { kind, label, note, project, category, start, end, ms, titles, urls, patterns } = chapter;
       const handle = `${kind === "work-block" ? "b" : kind === "manual-entry" ? "m" : "s"}${sessions.length + 1}`;
+      captures.set(handle, chapter.captures);
       anchors.push({ handle, start });
       if (classify) classificationBounds.set(handle, { start, end });
       if (chapter.distractions) facts.push({ id: `f${facts.length + 1}`, kind: "count",
@@ -519,7 +525,7 @@ export function buildAiPacket(input: AiPacketInput): {
       range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions,
       ...(classify ? { catalog: visibleCatalog } : {}) };
     const utf8Bytes = input.byteLength(JSON.stringify(packet));
-    return { packet, anchors, classificationBounds, classificationSpans: classify ? visible : [], choices,
+    return { packet, anchors, captures, classificationBounds, classificationSpans: classify ? visible : [], choices,
       catalogGroups: new Map<string, CatalogGroupTarget>(), manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
       ...counts, includedSessionCount: sessions.length, compactedSessionCount: chapters.length - sessions.length,
       utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: max, compactionSteps: steps } };

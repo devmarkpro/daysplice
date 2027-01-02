@@ -85,3 +85,19 @@ fieldset.panel { min-inline-size: 0; padding: 0; border: none; margin: 0; }
   .fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ds-ai-field-min)), 1fr)); }
   .modeSwitch button, .panel :is(button, summary, select, input:not([type=checkbox])) { min-height: var(--ds-touch-target); }
 }
+
+.watcher {
+  padding-inline: var(--ds-space-3);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-bg-ink);
+}
+.watcher summary { min-height: var(--ds-touch-target); }
+.panel .watcherField {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ds-picker-compact)), 1fr));
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding-block: var(--ds-space-2);
+  border-top: 1px solid var(--ds-divider-quiet);
+}
+.watcherField select { min-height: var(--ds-touch-target); }

@@ -92,6 +92,7 @@ async function readArtifacts(input: InsightInput<"artifacts">, principal: Verifi
     // Generated prose can repeat any disclosed field. Withhold the entire Brief if the
     // token lacks a matching grant. A missing historical receipt is not evidence of an empty packet.
     const fields = artifact.disclosedFields ?? repo.listAiRuns().runs.find((r) => r.id === artifact.runId)?.disclosedFields;
+    if (fields?.includes("watcherContext")) return { ...empty, withheld: true };
     const sensitive = [["privateNotes", "read:notes"], ["windowTitles", "read:titles"],
       ["minimizedUrlPaths", "read:urls"], ["rulePatterns", "read:rule-patterns"]] as const;
     if (sensitive.some(([field, grant]) => (!fields || fields.includes(field)) && !principal.scopeSet.has(grant))) {

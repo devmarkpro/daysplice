@@ -8,7 +8,11 @@ import type { projectNarrative } from "./narrative.ts";
 import { titleCandidates, type TitleTarget } from "../domain/aiTitles.ts";
 import type { TitleSuggestion } from "../contracts/aiTitles.ts";
 
+import { contextEnabled, readWatcherInput, type WatcherReader } from "./watcherContext.ts";
+
 interface TimelineInput {
+  readWatchers?: WatcherReader | undefined;
+  signal?: AbortSignal;
   titles?: readonly TitleSuggestion[];
   incomplete?: readonly { start: string; end: string }[];
   edited: ReconstructedEditedTimeline;
@@ -57,11 +61,14 @@ export async function projectTimelinePacket(input: TimelineInput) {
     const capture = computeEvidenceFingerprintForRange(observed.spans, Date.parse(rangeStart), Date.parse(rangeEnd));
     fingerprint = await digestJson([capture, spans, workBlocks, input.rules, reportingTimeZone, policy.policyRevision]);
   }
+  const watchers = input.readWatchers && contextEnabled(policy, feature)
+    ? await readWatcherInput(input.readWatchers, { deviceId: query.deviceId, start: rangeStart, end: rangeEnd }, input.signal ?? new AbortController().signal)
+    : undefined;
   const result = await projectPacket({ policy, basis, feature, reportingTimeZone, rangeStart, rangeEnd,
     spans, projects, categories, workBlocks, hiddenStrings, distractionStarts,
     ...(feature === "session-titles" || feature === "autopilot" ? { titleTargets } : {}),
     ...(feature === "name-catalog" ? { organizeFilter: query.filter ?? EMPTY_ORGANIZATION_FILTER } : {}) },
-  input.providerId, input.model, input.now);
+  input.providerId, input.model, input.now, watchers);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
   return { ...result, evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }

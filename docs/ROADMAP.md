@@ -17,6 +17,7 @@
 | [09 · Bring-your-own AI](https://github.com/devmarkpro/daysplice/milestone/9) | Connect your own authenticated local Claude Code, Codex, Antigravity, or OpenCode CLI for grounded Daily Briefs, session titles, project/category/rule suggestions, long-range narrative reviews, opt-in reversible Autopilot (#113), and full MCP data access (#114). |
 | [11 · Activity graph](https://github.com/devmarkpro/daysplice/milestone/11) | See how apps, sites, projects and categories connect through direct switches, find the groups of tools you work in and follow the graph across a range. |
 | [13 · Watcher evidence](https://github.com/devmarkpro/daysplice/milestone/13) | Inspect what each watcher recorded for an interval without counting overlapping work twice. |
+| [14 · Watcher intelligence](https://github.com/devmarkpro/daysplice/milestone/14) | Use fields from any installed watcher to understand and organize captured work. |
 
 ## How editing works
 
