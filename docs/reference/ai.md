@@ -167,6 +167,14 @@ See the synthetic example on [desktop](../images/suggested-rules.webp) and [phon
 
 The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
 
+## Local notification delivery
+
+Alert choices, activation time and a bounded list of delivered run IDs use browser storage, separately for Live and Demo.
+Only completed changes and exceptions can trigger alerts.
+Desktop delivery uses the browser's notification permission and a shared lock across tabs.
+A digest uses one local calendar date even when the clock repeats.
+See `fixtures/contracts/notifications.v1.json` for the policy and delivery cursor.
+
 ## Learning from corrections
 
 `POST /api/v1/ai/catalog/corrections` checks the last seven local dates against recorded direct field edits in the most recent 200 revisions.
