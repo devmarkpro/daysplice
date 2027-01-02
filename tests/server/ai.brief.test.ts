@@ -392,3 +392,83 @@ it.each(["codex", "claude"] as const)("passes only approved watcher hints to the
     expect(JSON.stringify(repo.listAiRuns()) + log.getText()).not.toContain("Armature");
   } finally { repo.close(); }
 });
+
+function useNamingWeek(aw: Awaited<ReturnType<typeof setup>>["aw"]) {
+  const events = [7, 8, 9].flatMap((day) => [10, 13].map((hour) => ({ id: day * 24 + hour, duration: 1800,
+    timestamp: `2026-03-0${day}T${hour}:00:00.000Z` })));
+  const windows = events.map((e) => ({ ...e, data: { app: "Studio", title: "Synthetic private title" } }));
+  aw.behavior.eventsByBucket = {
+    [`aw-watcher-window_${scope.deviceId}`]: windows,
+    [`aw-watcher-afk_${scope.deviceId}`]: events.map((e) => ({ ...e, data: { status: "not-afk" } })),
+  };
+  return windows;
+}
+
+it("binds first-run approval to the naming evidence and prevents suggest-only writes", async () => {
+  const { repo, aw, post, app, headers } = await setup("autopilot");
+  const put = (payload: object) => app.inject({ method: "PUT", url: paths.settings, headers, payload });
+  const windows = useNamingWeek(aw);
+  try {
+    const preferences = { ...standardPreferences(scope.deviceId, "claude"), createProjects: true };
+    const settings = { expectedRevision: 0, preferences };
+    const consentHash = (await put(settings)).json().pendingHash;
+    expect((await put({ ...settings, consentHash, preferences: { ...preferences, createCategories: true } })).statusCode).toBe(409);
+    expect((await put({ ...settings, consentHash })).statusCode).toBe(200);
+    const preview = autopilotResponseSchema.parse((await post(paths.runs, { date: scope.date })).json());
+    expect(preview.preview?.createdProjects).toBe(1);
+    expect(preview.preview?.calls).toBe(2);
+    const old = windows[0];
+    if (!old) throw new Error("Missing first event");
+    windows[0] = { ...old, duration: 900 };
+    expect((await post(paths.runs, { date: scope.date, confirm: preview.pendingHash })).statusCode).toBe(409);
+    expect(repo.listOrganization().projects).toEqual([]);
+    const suggestions = { expectedRevision: 1, preferences: { ...standardPreferences(scope.deviceId, "claude"), suggestOnly: true } };
+    const approval = (await put(suggestions)).json().pendingHash;
+    expect((await put({ ...suggestions, consentHash: approval })).statusCode).toBe(200);
+    const readOnly = autopilotResponseSchema.parse((await post(paths.runs, { date: scope.date })).json());
+    expect(readOnly.pendingHash).toBeTruthy();
+    expect((await post(paths.runs, { date: scope.date, confirm: readOnly.pendingHash })).statusCode).toBe(409);
+    expect(repo.getState().currentRevision).toBe(0);
+  } finally { repo.close(); }
+});
+
+it("previews deferred names explicitly without repeating a rejected creation after rollback", async () => {
+  const { repo, aw, post } = await setup("autopilot");
+  useNamingWeek(aw);
+  const preferences = { ...standardPreferences(scope.deviceId, "claude"), createProjects: true };
+  repo.putAutopilot({ ...defaultAutopilot(), state: "active", revision: 1, consentHash: "a".repeat(64), firstRun: false, preferences }, 0);
+  const input = { date: scope.date };
+  try {
+    const deferred = autopilotResponseSchema.parse((await post(paths.runs, input)).json());
+    expect(deferred.runs[0]?.flags).toContain("high-share");
+    expect(repo.listOrganization().projects).toEqual([]);
+    const preview = autopilotResponseSchema.parse((await post(paths.runs, { ...input, dryRun: true })).json());
+    expect(preview.preview?.createdProjects).toBe(1);
+    const confirmed = autopilotResponseSchema.parse((await post(paths.runs, { ...input, confirm: preview.pendingHash })).json());
+    expect(repo.listOrganization().projects).toHaveLength(1);
+    const id = confirmed.runs.find((r) => r.createdProjects === 1)?.id;
+    if (!id) throw new Error("Missing applied batch");
+    repo.rollbackAutopilot(id, undefined, repo.getState().currentRevision, false);
+    const after = autopilotResponseSchema.parse((await post(paths.runs, { ...input, dryRun: true })).json());
+    expect(after.preview).toBeTruthy();
+    expect(after.preview?.createdProjects ?? 0).toBe(0);
+    expect(repo.listOrganization().projects).toEqual([]);
+  } finally { repo.close(); }
+});
+
+it("flags unused and conflicting rules without changing an existing ruleset", async () => {
+  const { repo, aw, post, executablePath } = await setup("autopilot");
+  useNamingWeek(aw);
+  writeFileSync(`${executablePath}.conflict`, "synthetic");
+  const preferences = { ...standardPreferences(scope.deviceId, "claude"), createProjects: true };
+  preferences.actions.rules = true;
+  try {
+    repo.replaceRules({ rules: [{ id: "rule-old", name: "Old app", enabled: true, priority: 0, matchMode: "all",
+      categoryId: "cat-study", projectId: null, conditions: [{ field: "app", operator: "equals", value: "Unused editor" }] }] });
+    repo.putAutopilot({ ...defaultAutopilot(), state: "active", revision: 1, consentHash: "a".repeat(64), preferences }, 0);
+    const before = repo.listRules();
+    const response = autopilotResponseSchema.parse((await post(paths.runs, { date: scope.date })).json());
+    expect(response.preview?.flags).toEqual(expect.arrayContaining(["unused-rule", "rule-conflict"]));
+    expect(repo.listRules()).toEqual(before);
+  } finally { repo.close(); }
+});

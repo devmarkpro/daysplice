@@ -35,10 +35,12 @@ export function autoResponse(settings: AutopilotSettings, runs: AutopilotRun[], 
 }
 
 // UI-only projection. Descriptions are derived from edit snapshots, never the run ledger.
-export function describeChanges(run: AutopilotRun, changes: { blocks: readonly CapturedWorkBlock[];
+export function describeChanges(run: AutopilotRun, changes: { projects?: readonly Project[]; categories?: readonly Category[]; blocks: readonly CapturedWorkBlock[];
   overrides: readonly SpanFieldOverride[]; rules: readonly AssignmentRule[] }, name: (id: string) => string) {
   const describe = (id: string, text: string) => ({ id, runId: run.id, text: text.slice(0, 512), owned: true });
   return [
+    ...(changes.projects ?? []).map((p) => describe(p.id, `Create project ${p.name} (${p.color})`)),
+    ...(changes.categories ?? []).map((c) => describe(c.id, `Create category ${c.name} (${c.color})`)),
     ...changes.blocks.map((b) => describe(b.id, b.label)),
     ...changes.overrides.map((o) => describe(o.id, [o.projectId, o.categoryId].flatMap((id) => id ? [name(id)] : []).join(" · "))),
     ...changes.rules.map((r) => describe(r.id, r.name)),
@@ -58,7 +60,7 @@ export async function planAutomaticChanges(source: PacketProjection, prefs: Auto
   const run = structuredClone(initial);
   const { packet } = source.preview;
   const filtered = filterActions(input, packet, prefs, historicalShare, new Set(supported.keys()));
-  const empty = { blocks: [] as CapturedWorkBlock[], overrides: [] as SpanFieldOverride[], rules: [] as AssignmentRule[] };
+  const empty = { projects: [] as Project[], categories: [] as Category[], blocks: [] as CapturedWorkBlock[], overrides: [] as SpanFieldOverride[], rules: [] as AssignmentRule[] };
   const { deviceId } = prefs;
   run.rejected = filtered.rejected;
   if (filtered.quarantine) {
@@ -124,5 +126,5 @@ export async function planAutomaticChanges(source: PacketProjection, prefs: Auto
   run.labels = blocks.length;
   run.assignments = overrides.length;
   run.rules = rules.length;
-  return { run, changes: { blocks, overrides, rules } };
+  return { run, changes: { ...empty, blocks, overrides, rules } };
 }

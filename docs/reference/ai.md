@@ -23,7 +23,27 @@ Changing the disclosure policy blocks further runs until you confirm the new set
 | Write a Daily Brief or Weekly Review | Generate after edits, with checked citations. Weekly reviews run on the last day of the reporting week or by request. |
 
 Autopilot excludes private browsing, password managers and excluded activity from session details. It omits Work Block labels from later prompts.
-The model cannot create entries, hide or move time, change your catalog or settings, or edit ActivityWatch.
+The model cannot create entries, hide or move time, change settings or edit ActivityWatch.
+Creating catalog items requires separate permission for each kind of item.
+
+### Hands-off naming
+
+For a completed day, Daysplice can request a separate group-only naming packet covering up to seven local dates.
+It uses the same provider, the narrower of the naming and Autopilot field choices and the same daily call and byte limits.
+The provider sees group labels and permitted examples, never interval membership or durations in this request.
+Today’s periodic runs do not create catalog items.
+
+A group needs at least three work periods separated by 20 minutes across at least two dates.
+Only the selected day's completed, unassigned intervals can change.
+Existing assignments take priority and the combined batch stays within 60 intervals.
+At most one project and one category can be created per run.
+An archived name stays archived.
+If an unattended creation would cover more than 60% of the candidate intervals, the whole batch waits for review.
+Choose **Preview again** to inspect it.
+A reviewed group contributes to the concentration check only for the same device, field, target and matching intervals.
+Reverting the batch invalidates that signal.
+The service checks for changed evidence before committing the names and assignments together.
+See `fixtures/contracts/hands-off.v1.json`.
 
 Use **Pause** in the header or `daysplice ai autopilot pause` to stop future work. **Turn off** removes the standing approval. Both keep earlier edits and reports.
 To disable all triggers in the local configuration, set `ai.autopilot.enabled` to `false` in owner-only `config.json`.

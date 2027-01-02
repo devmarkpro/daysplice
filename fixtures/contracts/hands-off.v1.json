@@ -1,0 +1,9 @@
+{
+  "deviceId": "workstation-alpha",
+  "providerId": "claude",
+  "actions": { "titles": true, "assignments": true, "rules": false, "brief": true, "weekly": true },
+  "createProjects": true, "createCategories": true, "suggestOnly": false,
+  "watcherContext": true, "fullContext": false, "privateNotes": false,
+  "onOpen": true, "nightly": true, "at": "03:00", "periodicMinutes": 0,
+  "callsPerDay": 8, "bytesPerDay": 524288
+}

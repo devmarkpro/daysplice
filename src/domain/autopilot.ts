@@ -15,13 +15,23 @@ export function standardPreferences(deviceId: string, providerId: AutopilotPrefe
     watcherContext: true, fullContext: full, privateNotes: false, onOpen: full, nightly: full, at: "03:00", periodicMinutes: 0,
     callsPerDay: 8, bytesPerDay: 524288 };
 }
+export function createsCatalog(prefs: AutopilotPreferences) {
+  return prefs.actions.assignments && !!(prefs.createProjects || prefs.createCategories);
+}
+
 export function approvedPolicy(policy: AiDisclosurePolicyV1, prefs: AutopilotPreferences): AiDisclosurePolicyV1 {
   const fields = { ...policy.fields, ...policy.featureOverrides.autopilot, windowTitles: prefs.fullContext,
     minimizedUrlPaths: prefs.fullContext, privateNotes: prefs.privateNotes, rulePatterns: false, workBlockLabels: false };
   // Scheduled briefs run under standing Autopilot consent, not the interactive Brief's overrides.
   const watcherChoices = policy.watcherChoices?.filter((rule) => rule.feature === undefined || rule.feature === "autopilot")
     .flatMap((rule) => rule.feature ? [rule, { ...rule, feature: "daily-brief" as const }] : [rule]);
-  return { ...policy, watcherChoices, watcherContext: prefs.watcherContext === true && policy.watcherContext !== false, featureOverrides: { autopilot: fields, "daily-brief": fields, "range-review": fields },
+  const naming = { ...policy.fields, ...policy.featureOverrides["name-catalog"] };
+  naming.windowTitles = naming.windowTitles && fields.windowTitles;
+  naming.projects = naming.projects && fields.projects;
+  naming.categories = naming.categories && fields.categories;
+  naming.siteDomains = naming.siteDomains && fields.siteDomains;
+  naming.appNames = naming.appNames && fields.appNames;
+  return { ...policy, watcherChoices, watcherContext: prefs.watcherContext === true && policy.watcherContext !== false, featureOverrides: { "name-catalog": naming, autopilot: fields, "daily-brief": fields, "range-review": fields },
     exclusions: [...policy.exclusions, ...DEFAULT_AI_PASSWORD_MANAGER_EXCLUSIONS_V1], privateBrowsingMode: "omit" };
 }
 export function nextNightly(now: number, zone: string, at: string) {

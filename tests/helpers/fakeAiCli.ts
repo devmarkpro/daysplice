@@ -310,7 +310,12 @@ function emitProviderToolUse() {
     }
     case "autopilot": {
       const prompt = featurePrompt(stdin);
-      if (prompt.includes("Summarize where")) {
+      if (prompt.startsWith("Suggest names for new projects")) {
+        const packet = JSON.parse(prompt.trim().split("\\n").at(-1));
+        if (packet.sessions.length || packet.facts.length || prompt.includes("Synthetic private title")) throw new Error("Unexpected naming context");
+        const group = packet.groups.find((g) => g.label === "Studio");
+        emitProviderSuccess({ suggestions: group ? [{ group: group.handle, field: "project", name: "Studio Launch", rationale: "Studio work." }] : [] });
+      } else if (prompt.includes("Summarize where")) {
         emitProviderSuccess({ highlights: [{ text: "Active time totaled {f1}.", citation: "period" }], suggestions: [] });
       } else if (prompt.includes("Activity: ")) {
         const first = JSON.parse(prompt.split("Activity: ").at(-1)).sessions[0];
@@ -320,7 +325,8 @@ function emitProviderToolUse() {
         const packet = JSON.parse(prompt.trim().split("\\n").at(-1));
         if (stdin.includes("Synthetic private title") || stdin.includes("Review design notes")) throw new Error("Unexpected disclosure");
         const anomaly = fs.existsSync(__filename + ".anomaly");
-        emitProviderSuccess({ titles: packet.sessions.filter((s) => s.canTitle).map((s) => ({ handle: anomaly ? "unknown" : s.handle, title: "Review design notes" })), assignments: [], rules: [] });
+        const rules = fs.existsSync(__filename + ".conflict") ? [{ field: "app", operator: "equals", pattern: "Studio", choice: packet.catalog.find((c) => c.name === "Meeting").id }] : [];
+        emitProviderSuccess({ titles: packet.sessions.filter((s) => s.canTitle).map((s) => ({ handle: anomaly ? "unknown" : s.handle, title: "Review design notes" })), assignments: [], rules });
       }
       break;
     }

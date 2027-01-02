@@ -118,7 +118,16 @@ Open **Organize** to see the latest run and expand **Needs you** to check except
 Choose **Projects & categories** or **Rules** to organize time by hand, even with AI off.
 Once your CLI is enabled, choose the actions and schedule in **Organize** and preview the first run.
 You can also open the same controls from **Settings → AI & MCP → Autopilot**.
-After you approve it, Autopilot sends packets on its own within the fields and daily limits you chose, by default up to eight calls a day.
+Choose how much to delegate:
+
+- **Suggest only** shows a preview on request and never applies it.
+- **Standard** labels completed sessions and assigns time to existing items on demand.
+- **Hands-off** also checks recurring work when you open Daysplice and at night, creates new items and prepares briefs and reviews.
+  Uncheck either creation action to keep that part of the catalog manual.
+- **Full Autopilot preset** keeps its existing actions, including verified rules, without granting catalog creation.
+
+After you approve a schedule, Autopilot sends packets within the fields and daily limits you chose, by default up to eight calls a day.
+Read the [naming limits](../reference/ai.md#hands-off-naming) before enabling automatic creation.
 
 - **Pause** stops future work.
 - **Undo this Autopilot run** reverts the changes you haven't touched since.

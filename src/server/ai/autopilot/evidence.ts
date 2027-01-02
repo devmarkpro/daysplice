@@ -40,7 +40,10 @@ export function autoEvidence(options: EvidenceOptions, repo: TimelineStorageRepo
       ...state, edited, rules, reportingTimeZone, incomplete, hiddenStrings, providerId, model, now: options.now().getTime(),
       query: { deviceId, date, feature, expectedRevision: policy.policyRevision }, policy: original ? repo.getAiPolicy() : policy,
     });
-    return { edited, observed, state, e, input, rules, bounds, report, project };
+    const names = () => projectTimelinePacket({ ...state, edited, rules, reportingTimeZone, incomplete, hiddenStrings,
+      providerId, model, now: options.now().getTime(), policy,
+      query: { deviceId, start, end, feature: "name-catalog", basis: "edited", expectedRevision: policy.policyRevision } });
+    return { edited, observed, state, e, input, rules, bounds, report, project, names, incomplete };
   }
   async function weekly(date: string) {
     const days = getLocalWeekDates(date);

@@ -1,10 +1,14 @@
+import { appendCatalog, hasRecurringGroups, reviewedShares } from "../../../shared/handsOff.ts";
+import { catalogOutputSchema } from "../../../contracts/aiCatalog.ts";
+import { catalogIssue } from "../../../domain/aiCatalog.ts";
+import { catalogJsonSchema, catalogPrompt } from "../prompts/catalog.v1.ts";
 import type { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { organizeSchema, type AutopilotRun, type AutopilotSettings, type RunAutopilot } from "../../../contracts/autopilot.ts";
 import { aiBriefV1Schema } from "../../../contracts/aiBrief.ts";
 import { narrativeSchema } from "../../../contracts/aiNarrative.ts";
 import { addCalendarDays, formatLocalDateInTimeZone, getLocalDayStartMs, getLocalWeekDates } from "../../../domain/index.ts";
-import { budgetBlock, defaultAutopilot, mustPause, nextNightly } from "../../../domain/autopilot.ts";
+import { budgetBlock, createsCatalog, defaultAutopilot, mustPause, nextNightly } from "../../../domain/autopilot.ts";
 import { validateBrief } from "../../../domain/aiGrounding.ts";
 import { validateNarrative } from "../../../domain/aiNarrative.ts";
 import { autoResponse, describeChanges, newRun, planAutomaticChanges } from "../../../shared/autopilot.ts";
@@ -47,6 +51,7 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
     }
     const providerId = config.preferences.providerId;
     const prefs = config.preferences;
+    if (prefs.suggestOnly && (input.confirm || trigger !== "manual")) throw new AiPolicyConflict("packet-changed");
     const repo = await options.getRepositoryForWrite();
     const today = localDate();
     const date = input.date === "yesterday" ? addCalendarDays(today, -1) : input.date;
@@ -58,14 +63,24 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
     const respond = (message: string) => autoResponse(settings(), state(), { message });
     const capture = await reader.capture(date);
     const source = await capture.project(date, "autopilot");
-    const stamp = async (value: typeof source, read: typeof capture) => digestJson([config.consentHash, date, value.preview.packetHash,
+    const readNames = async () => {
+      if (!createsCatalog(prefs) || date >= today) return null;
+      const week = await reader.capture(addCalendarDays(date, -6), date);
+      if (week.e.truncated || week.incomplete.length) return null;
+      const projection = await week.names();
+      const used = new Set(week.observed.spans.flatMap((s) => s.kind === "active" ? [s.projectRuleId, s.categoryRuleId] : []));
+      const unused = week.rules.some((r) => r.enabled && !used.has(r.id));
+      return { projection, unused, digest: await digestJson([projection.preview.packetHash, [...projection.catalogGroups], unused]) };
+    };
+    const catalog = await readNames();
+    const stamp = async (value: typeof source, read: typeof capture, names: typeof catalog) => digestJson([names?.digest, config.consentHash, date, value.preview.packetHash,
       value.targets.map((t) => t.targetFingerprint), value.preview.model, input.weekly ?? false,
       prefs.learned?.length ? value.spans : null,
       prefs.actions.brief ? (await read.project(date, "daily-brief")).preview.packetHash : null]);
-    const fingerprint = await stamp(source, capture);
+    const fingerprint = await stamp(source, capture, catalog);
     const history = state();
     const previous = history.find((r) => r.deviceId === prefs.deviceId && r.date === date && (r.status === "applied" || r.status === "unchanged"));
-    if (previous?.postFingerprint === fingerprint) return autoResponse(config, history, { message: "Unchanged. No provider call needed.", outcome: "unchanged" });
+    if (!input.dryRun && !input.confirm && previous?.postFingerprint === fingerprint) return autoResponse(config, history, { message: "Unchanged. No provider call needed.", outcome: "unchanged" });
     if (pending && pending.expires <= now()) pending = undefined;
     if (input.confirm && (input.dryRun || !pending || pending.hash !== input.confirm || pending.plan.run.fingerprint !== fingerprint ||
       pending.revision !== capture.state.revision || trigger !== "manual" ||
@@ -139,16 +154,35 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
           output = result.data;
         }
         const { supported, historicalShare } = await reader.audit(source, date, output);
+        if (catalog) await reviewedShares(catalog.projection, source, output, history, historicalShare);
         plan = await planAutomaticChanges(source, prefs, output, run, history, capture.state, supported, historicalShare, options.now().toISOString());
         run = plan.run;
         if (run.status === "quarantined") return finish("quarantined", "anomaly", "Unusual proposals. Autopilot paused without applying changes.");
-        if (config.firstRun || input.dryRun) {
+        if (catalog) {
+          run.flags = [];
+          if (catalog.unused) run.flags.push("unused-rule");
+          if (output.rules.length > supported.size) run.flags.push("rule-conflict");
+          const names = catalog.projection;
+          if (hasRecurringGroups(names, date) && plan.changes.overrides.length < 60) {
+            const naming = await invoke(names, catalogPrompt(names.preview.packet), catalogJsonSchema,
+              catalogOutputSchema.refine((data) => !catalogIssue(data, names.preview.packet)));
+            if (!naming) return finish("failed", run.reason, "Could not check new names. Nothing was applied.");
+            repo.recordAiRun(naming.metadata);
+            await appendCatalog(plan, names, naming.data, prefs, capture.state.fieldOverrides, history, options.now(), config.firstRun || !!input.dryRun);
+          }
+        }
+        if (run.flags?.includes("high-share")) {
+          run.postFingerprint = fingerprint;
+          return finish("unchanged", "needs-review", "Nothing applied. Use Preview again to review the proposed name.");
+        }
+        if (config.firstRun || input.dryRun || prefs.suggestOnly) {
           beforeSend();
           const hash = await digestJson([config.consentHash, run, plan.changes]);
           pending = { hash, plan, revision: capture.state.revision, expires: now() + 600000 };
           const preview = { ...run, status: "preview" as const };
           repo.storeAutopilotRun(preview);
-          const details = describeChanges(run, plan.changes, (id) => [...source.projects, ...source.categories].find((v) => v.id === id)?.name ?? "Archived");
+          const items = [...source.projects, ...source.categories, ...plan.changes.projects, ...plan.changes.categories];
+          const details = describeChanges(run, plan.changes, (id) => items.find((v) => v.id === id)?.name ?? "Archived");
           return autoResponse(config, state(), { preview, pendingHash: hash, details, message: "Preview only. No changes applied." });
         }
       }
@@ -162,7 +196,7 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
       if (automatic && now() - lastEditMs < 120000) return finish("cancelled", "busy", "The timeline is busy.");
       const current = await reader.capture(date);
       const rechecked = await current.project(date, "autopilot");
-      if (await stamp(rechecked, current) !== fingerprint || current.state.revision !== capture.state.revision) {
+      if (await stamp(rechecked, current, await readNames()) !== fingerprint || current.state.revision !== capture.state.revision) {
         return finish("cancelled", "changed", "The day changed. Review it again.");
       }
       beforeSend();
@@ -176,7 +210,7 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
       if (config.firstRun) repo.putAutopilot({ ...config, firstRun: false }, config.revision);
       const after = run.revision ? await reader.capture(date) : current;
       beforeSend();
-      const postFingerprint = await stamp(await after.project(date, "autopilot"), after);
+      const postFingerprint = await stamp(await after.project(date, "autopilot"), after, await readNames());
       let complete = true;
       if (prefs.actions.brief) {
         const projected = await after.project(date, "daily-brief");

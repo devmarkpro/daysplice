@@ -1,4 +1,6 @@
 {
+  "createdProjects": 1, "createdCategories": 0, "flags": ["unused-rule", "rule-conflict"],
+  "catalogPatterns": [], "reviewedPatterns": [],
   "id": "31dae7f2-55cf-4279-99f0-86bec76420e7", "deviceId": "workstation-alpha", "date": "2026-03-09",
   "providerId": "claude", "trigger": "nightly", "status": "applied", "startedAt": "2026-03-10T06:30:00.000Z",
   "fingerprint": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3",
