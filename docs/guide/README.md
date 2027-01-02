@@ -1,7 +1,7 @@
 # Daysplice guide
 
 These pages describe what you see in Daysplice and what each control does.
-Each one covers one part of the app, and every example works in the demo at `/demo`.
+Each one covers one part of the app, and you can try most of it with invented data at `/demo`.
 
 | Page | Read it when |
 | --- | --- |
@@ -19,7 +19,8 @@ Observed is what the watchers recorded, and it stays fixed.
 Edited is Observed plus your corrections, and the two totals are never added together.
 
 Nothing changes your timeline without a preview first.
-Rules, agents and AI all show what they would change before they change it, and **Undo** reverses timeline changes one at a time.
+Rules, agents and AI show what they would change before they change it, and **Undo** reverses timeline changes one at a time.
+The one exception is Autopilot: you preview its first run, and later runs work within the limits you approved.
 
 To install Daysplice, start at the [README](../../README.md).
 The [configuration](../reference/configuration.md) and [CLI](../reference/cli.md) references cover settings that live outside the app.

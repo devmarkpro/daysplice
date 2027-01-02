@@ -55,7 +55,7 @@ Filter by an Unassigned project to organize only the time without one.
   It only shows while the timeline is still at the revision that rule made.
   After Undo, focus moves to the section heading.
 - Sample titles render only when a person opens **Sample captures**.
-  Nothing in Organize leaves the browser unless the person approves an AI names preview.
+  Nothing in Organize leaves the machine unless the person approves an AI names preview.
 - **Name new projects and categories** sits between the meter and the groups, with the soft accent and the sparkle used for the inline session title.
   Keep that light off the meter and the share bars, so a suggestion never reads as data.
   **Suggest names** and **Send and get names** share one place, and **Cancel** keeps its own place through every step, so a late click never lands on Send.

@@ -50,16 +50,8 @@ That page also covers `compose.yaml` and connecting an MCP client.
 
 ### From source
 
-Install Node.js 26 LTS and npm 11, then run:
-
-```sh
-npm ci
-npm run build
-npm start
-```
-
-Open <http://127.0.0.1:43110>.
-[CONTRIBUTING.md](CONTRIBUTING.md) covers development mode, the CLI and the standalone executable.
+Install Node.js 26 LTS and npm 11, then follow [Build and run](CONTRIBUTING.md#build-and-run) in CONTRIBUTING.md.
+That page also covers development mode, the CLI and the standalone executable.
 
 ## Learn how it works
 
@@ -84,7 +76,8 @@ Open <http://127.0.0.1:43110>.
 
 ## Privacy
 
-Daysplice listens on loopback only and keeps its database in a local data directory.
+Daysplice only accepts connections from your own machine, and the Docker commands above publish its port on `127.0.0.1` only.
+It keeps its database in a local data directory.
 It has no analytics, telemetry, update check or account.
 
 Three things can leave your machine:

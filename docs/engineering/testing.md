@@ -1,6 +1,6 @@
 # Testing and continuous integration
 
-`npm run check` is the whole pipeline.
+`npm run check` runs every check CI runs except the standalone executable build, which CI adds.
 This page explains what each part covers, how to reproduce the pinned Linux run, and where to look when it fails.
 
 ## What each check covers

@@ -8,7 +8,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 [CONTRIBUTING.md](CONTRIBUTING.md) owns the build targets and the check commands. Read them there rather than keeping a copy here.
 
-- `npm run check` is the gate. It runs `check:spec`, `check:docs`, `typecheck`, `lint`, `test`, `build` and `test:e2e`. Run it before handing off, and report which parts ran and any gaps.
+- `npm run check` is the gate, and [CONTRIBUTING.md](CONTRIBUTING.md#checks) lists its steps. Run it before handing off, and report which parts ran and any gaps.
 - `daysplice mcp setup [claude|codex|agy|opencode]` prints token-file guidance. Keep the CLI and Settings on `src/shared/mcpSetup.ts`.
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
   Follow [docs/engineering/testing.md](docs/engineering/testing.md#update-a-reference-image) for explicit updates.

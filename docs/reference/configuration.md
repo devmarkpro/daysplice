@@ -1,11 +1,12 @@
 # Configuration reference
 
-Daysplice reads its configuration from three places, in this order of priority:
+Daysplice reads its configuration from four places, in this order of priority:
 
-1. Environment variables.
-   They always win.
-2. An optional owner-only `config.json` file.
-3. Built-in defaults.
+1. Command-line flags, such as `daysplice serve --port`.
+   See the [CLI reference](cli.md).
+2. Environment variables.
+3. An optional owner-only `config.json` file.
+4. Built-in defaults.
 
 Every value below is server-side.
 Browser requests can never supply a host, a data directory, a key or a token.
@@ -69,6 +70,10 @@ Secrets are never printed by `config show`.
 | `DAYSPLICE_TIMEZONE` | Machine timezone | Reporting timezone, as an IANA name. |
 | `DAYSPLICE_UI_BOOTSTRAP_SECRET` | Random per process | Shared secret for `POST /api/v1/session`. `npm run dev` generates one for the Vite proxy. Never logged. |
 | `DAYSPLICE_LOG` | `false` | Fastify request logging, with headers, keys, queries, notes and payloads redacted. |
+| `DAYSPLICE_ICONS_ENABLED` | `true` | Overrides `icons.enabled`. |
+| `DAYSPLICE_ICONS_FETCH_ONLINE` | `true` | Overrides `icons.fetchOnline`. |
+| `DAYSPLICE_ICONS_SOURCE` | `auto` | Overrides `icons.source`. |
+| `DAYSPLICE_AUTOPILOT_TOKEN_FILE` | `<dataDir>/autopilot.token` | Trigger file used by `daysplice ai autopilot`. |
 
 ### ActivityWatch
 

@@ -65,19 +65,11 @@ Three things can leave your machine:
 
 ## MCP redaction
 
-These scopes are off for a new token, and each one reveals more:
-
-| Scope | What it reveals |
-| --- | --- |
-| `read:titles` | Window titles |
-| `read:urls` | Web URLs, shortened to `scheme://host/path` |
-| `read:notes` | Notes on entries, corrections and Work Blocks |
-| `read:rule-patterns` | The patterns inside your rules |
-| `read:watchers` | A filtered set of watcher fields for a day |
-| `read:ai` | Saved briefs, reviews and Autopilot run summaries |
+A new MCP token can't see window titles, URLs, notes, rule patterns, watcher fields or saved AI output.
+Each of those needs its own scope, and URLs are shortened to `scheme://host/path` even when granted.
 
 A hidden field comes back empty with a flag that says it was redacted, so an agent can tell "no value" apart from "not allowed".
-[MCP](../reference/mcp.md) lists every scope.
+[MCP](../reference/mcp.md#available-scopes) lists every scope and what it reveals.
 
 ## What filtering can't catch
 
