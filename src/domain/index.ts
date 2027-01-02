@@ -404,6 +404,7 @@ export {
   type StripSelectionSummary,
   type StripSpanBounds,
 } from "./dayStripSelection.ts";
+export { foldedGaps, isFoldedGap, type FoldedGaps } from "./foldedGaps.ts";
 export { periodContext, dayRibbons, ribbonLegend, ribbonGroup, type RibbonKey, focusRhythm, previousPeriod, comparePeriods, cumulativeTime, type ComparisonKey } from "./reportInsights.ts";
 export {
   foldSessionGaps,
