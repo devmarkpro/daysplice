@@ -5,7 +5,7 @@ import {
   aiModelIdV1Schema,
   aiRunErrorCodeV1Schema,
 } from "./ai.ts";
-import { reportBasisV1Schema } from "./reports.ts";
+import { reportBasisV1Schema, reportFilterV1Schema } from "./reports.ts";
 import { isoCalendarDateV1Schema } from "./timeline.ts";
 import { validateHalfOpenPair } from "./validation.ts";
 import { CONTRACT_VERSION } from "./version.ts";
@@ -21,6 +21,7 @@ export const AI_FEATURE_IDS = [
   "classify-rules",
   "range-review",
   "autopilot",
+  "name-catalog",
 ] as const;
 export const aiFeatureIdV1Schema = z.enum(AI_FEATURE_IDS);
 export type AiFeatureIdV1 = z.infer<typeof aiFeatureIdV1Schema>;
@@ -53,6 +54,7 @@ export const AI_COMPACTION_STEPS = [
   "merged-small-sessions",
   "capped-top-tools",
   "limited-aggregates",
+  "limited-groups",
 ] as const;
 export const aiCompactionStepV1Schema = z.enum(AI_COMPACTION_STEPS);
 export type AiCompactionStepV1 = z.infer<typeof aiCompactionStepV1Schema>;
@@ -180,6 +182,7 @@ export const aiFeatureOverridesMapV1Schema = z.strictObject({
   "classify-rules": partialAiDisclosureFieldsV1Schema.optional(),
   "range-review": partialAiDisclosureFieldsV1Schema.optional(),
   autopilot: partialAiDisclosureFieldsV1Schema.optional(),
+  "name-catalog": partialAiDisclosureFieldsV1Schema.optional(),
 });
 export type AiFeatureOverridesMapV1 = z.infer<typeof aiFeatureOverridesMapV1Schema>;
 
@@ -266,6 +269,22 @@ export const aiPacketSessionV1Schema = z.strictObject({
 });
 export type AiPacketSessionV1 = z.infer<typeof aiPacketSessionV1Schema>;
 
+/** The most Organize groups one `name-catalog` request can name. */
+export const AI_MAX_CATALOG_GROUPS = 8;
+
+/**
+ * An unassigned Organize group to name. The label and titles are disclosed only when the policy
+ * allows their field; the rule condition and durations stay on the device.
+ */
+export const aiPacketGroupV1Schema = z.strictObject({
+  handle: z.string().regex(/^g[1-9]\d{0,2}$/),
+  kind: z.enum(["app", "site", "title"]),
+  label: z.string().min(1).max(200),
+  titles: z.array(z.string().min(1).max(AI_MAX_SANITIZED_TITLE_CHARS)).max(3).optional(),
+  unassigned: z.array(z.enum(["project", "category"])).min(1).max(2),
+});
+export type AiPacketGroupV1 = z.infer<typeof aiPacketGroupV1Schema>;
+
 export const aiPacketV1Schema = z.strictObject({
   schemaVersion: z.literal(1),
   feature: aiFeatureIdV1Schema,
@@ -281,6 +300,7 @@ export const aiPacketV1Schema = z.strictObject({
   sessions: z.array(aiPacketSessionV1Schema),
   catalog: z.array(z.strictObject({ id: z.string().regex(/^[pc]\d+$/), name: z.string().min(1).max(120) })).max(64).optional(),
   evidence: z.array(z.strictObject({ handle: z.string().max(32), label: z.string().max(160), metricIds: z.array(z.string().regex(/^f[1-9]\d*$/)) })).optional(),
+  groups: z.array(aiPacketGroupV1Schema).max(AI_MAX_CATALOG_GROUPS).optional(),
 });
 export type AiPacketV1 = z.infer<typeof aiPacketV1Schema>;
 
@@ -315,9 +335,14 @@ export const aiPacketPreviewRequestV1Schema = z
     start: z.iso.datetime().optional(),
     end: z.iso.datetime().optional(),
     basis: reportBasisV1Schema.optional(),
+    /** The report filter whose unassigned groups `name-catalog` names. */
+    filter: reportFilterV1Schema.optional(),
     expectedRevision: z.number().int().positive(),
   })
   .superRefine((req, ctx) => {
+    if (req.filter && req.feature !== "name-catalog") {
+      ctx.addIssue({ code: "custom", message: "Only name-catalog previews take a report filter.", path: ["filter"] });
+    }
     const hasDate = req.date !== undefined;
     const hasRange = req.start !== undefined || req.end !== undefined;
     if (req.period) {

@@ -1,0 +1,142 @@
+{
+  "generate": {
+    "deviceId": "workstation-alpha",
+    "start": "2026-03-09T00:00:00.000Z",
+    "end": "2026-03-16T00:00:00.000Z",
+    "filter": {
+      "projectId": null,
+      "categoryId": null
+    },
+    "approval": {
+      "previewId": "db7b7cab-6d6a-49fe-bc65-3518dab8610a",
+      "packetHash": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3",
+      "remember": false
+    }
+  },
+  "output": {
+    "suggestions": [
+      {
+        "group": "g1",
+        "field": "category",
+        "name": "Planning",
+        "rationale": "Notebook time is mostly plans and review notes."
+      },
+      {
+        "group": "g2",
+        "field": "project",
+        "name": "Orbit Launch",
+        "rationale": "Titles mention Orbit plans and reviews."
+      }
+    ]
+  },
+  "review": {
+    "deviceId": "workstation-alpha",
+    "start": "2026-03-09T00:00:00.000Z",
+    "end": "2026-03-16T00:00:00.000Z",
+    "action": "accept",
+    "ids": [
+      "5b0c9a52-3f0e-4c7a-9f51-2d8e6f1a7b43"
+    ]
+  },
+  "result": {
+    "contractVersion": "1.0",
+    "enabled": true,
+    "error": null,
+    "items": [
+      {
+        "id": "5b0c9a52-3f0e-4c7a-9f51-2d8e6f1a7b43",
+        "kind": "catalog",
+        "runId": "synthetic-run",
+        "providerId": "claude",
+        "status": "pending",
+        "deviceId": "workstation-alpha",
+        "start": "2026-03-09T00:00:00.000Z",
+        "end": "2026-03-16T00:00:00.000Z",
+        "date": "2026-03-09",
+        "field": "category",
+        "name": "Planning",
+        "rationale": "Notebook time is mostly plans and review notes.",
+        "handle": "g1",
+        "group": {
+          "key": "app:notebook",
+          "kind": "app",
+          "condition": {
+            "field": "app",
+            "operator": "equals",
+            "value": "Notebook"
+          }
+        },
+        "targetFingerprint": "8f3a1c5e7b9d2f4a6c8e0b1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a"
+      },
+      {
+        "id": "a7e4d2c1-9b8f-4e6a-8d3c-1f2e5b7a9c04",
+        "kind": "catalog",
+        "runId": "synthetic-run",
+        "providerId": "claude",
+        "status": "pending",
+        "deviceId": "workstation-alpha",
+        "start": "2026-03-09T00:00:00.000Z",
+        "end": "2026-03-16T00:00:00.000Z",
+        "date": "2026-03-09",
+        "field": "project",
+        "name": "Orbit Launch",
+        "rationale": "Titles mention Orbit plans and reviews.",
+        "handle": "g2",
+        "group": {
+          "key": "title:orbit",
+          "kind": "title",
+          "condition": {
+            "field": "title",
+            "operator": "contains",
+            "value": "Orbit"
+          }
+        },
+        "targetFingerprint": "1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a8f3a1c5e7b9d2f4a6c8e0b"
+      }
+    ],
+    "created": null
+  },
+  "accepted": {
+    "contractVersion": "1.0",
+    "enabled": true,
+    "error": null,
+    "items": [
+      {
+        "id": "a7e4d2c1-9b8f-4e6a-8d3c-1f2e5b7a9c04",
+        "kind": "catalog",
+        "runId": "synthetic-run",
+        "providerId": "claude",
+        "status": "pending",
+        "deviceId": "workstation-alpha",
+        "start": "2026-03-09T00:00:00.000Z",
+        "end": "2026-03-16T00:00:00.000Z",
+        "date": "2026-03-09",
+        "field": "project",
+        "name": "Orbit Launch",
+        "rationale": "Titles mention Orbit plans and reviews.",
+        "handle": "g2",
+        "group": {
+          "key": "title:orbit",
+          "kind": "title",
+          "condition": {
+            "field": "title",
+            "operator": "contains",
+            "value": "Orbit"
+          }
+        },
+        "targetFingerprint": "1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a8f3a1c5e7b9d2f4a6c8e0b"
+      }
+    ],
+    "created": {
+      "field": "category",
+      "id": "cat-planning",
+      "name": "Planning",
+      "color": "gold",
+      "condition": {
+        "field": "app",
+        "operator": "equals",
+        "value": "Notebook"
+      }
+    }
+  }
+}

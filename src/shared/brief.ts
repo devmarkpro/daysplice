@@ -1,5 +1,5 @@
 import { briefArtifactV1Schema, type AiBriefScopeV1, type AiBriefV1, type BriefArtifactV1, type BriefResponseV1 } from "../contracts/aiBrief.ts";
-import { CONTRACT_VERSION, type AiPacketPreviewRequestV1, type AiRunErrorV1, type AiRunLedgerRecordV1 } from "../contracts/index.ts";
+import { CONTRACT_VERSION, type AiFeatureIdV1, type AiPacketPreviewRequestV1, type AiRunErrorV1, type AiRunLedgerRecordV1 } from "../contracts/index.ts";
 import { validateBrief } from "../domain/aiGrounding.ts";
 import { AiPolicyConflict } from "./aiPolicy.ts";
 import type { PacketProjection } from "./aiTimeline.ts";
@@ -27,12 +27,22 @@ export function makeBrief(source: PacketProjection, brief: AiBriefV1, run: AiRun
     brief, facts: preview.packet.facts, citations: anchors, blockers });
 }
 
+/** The prompt each feature sends, recorded with every run so history says which wording produced it. */
+const PROMPT_VERSIONS: Record<AiFeatureIdV1, string> = {
+  "daily-brief": "brief.v1",
+  "session-titles": "titles.v1",
+  "classify-rules": "classify.v1",
+  "range-review": "review.v1",
+  autopilot: "organize.v1",
+  "name-catalog": "catalog.v1",
+};
+
 export function briefRun(source: PacketProjection, metadata: Pick<AiRunLedgerRecordV1,
   "id" | "providerVersion" | "effort" | "status" | "errorCode" | "outputHash" | "latencyMs" | "createdAt">): AiRunLedgerRecordV1 {
   const { providerId, model, packetHash, manifest } = source.preview;
   if (!providerId || !model) throw new AiPolicyConflict("packet-changed");
   const feature = source.preview.packet.feature;
-  const promptVersion = feature === "autopilot" ? "organize.v1" : feature === "range-review" ? "review.v1" : feature === "classify-rules" ? "classify.v1" : feature === "session-titles" ? "titles.v1" : "brief.v1";
+  const promptVersion = PROMPT_VERSIONS[feature];
   return { feature, providerId, model, packetHash, promptVersion,
     packetBytes: manifest.utf8Bytes, approxTokens: manifest.approxTokens, policyRevision: manifest.policyRevision,
     disclosedFields: manifest.disclosedFields, ...metadata };

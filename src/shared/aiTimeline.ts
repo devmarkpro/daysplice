@@ -59,7 +59,9 @@ export async function projectTimelinePacket(input: TimelineInput) {
   }
   const result = await projectPacket({ policy, basis, feature, reportingTimeZone, rangeStart, rangeEnd,
     spans, projects, categories, workBlocks, hiddenStrings, distractionStarts,
-    ...(feature === "session-titles" || feature === "autopilot" ? { titleTargets } : {}) }, input.providerId, input.model, input.now);
+    ...(feature === "session-titles" || feature === "autopilot" ? { titleTargets } : {}),
+    ...(feature === "name-catalog" ? { organizeFilter: query.filter ?? EMPTY_ORGANIZATION_FILTER } : {}) },
+  input.providerId, input.model, input.now);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
   return { ...result, evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }

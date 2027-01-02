@@ -14,6 +14,11 @@ import {
 } from "../../src/contracts/index.ts";
 import { RulesPanel } from "../../src/client/day-review/RulesPanel.tsx";
 import { OrganizeSection, type OrganizeApi } from "../../src/client/reports/OrganizeSection.tsx";
+import type { OrganizeNamesApi } from "../../src/client/reports/OrganizeNames.tsx";
+import catalogFixture from "../../fixtures/contracts/ai-catalog.v1.json" with { type: "json" };
+import previewFixture from "../../fixtures/contracts/ai-packet-preview.v1.json" with { type: "json" };
+import { catalogResultsSchema, type CatalogResults } from "../../src/contracts/aiCatalog.ts";
+import { parseAiPacketPreviewResponseV1 } from "../../src/contracts/index.ts";
 
 afterEach(() => {
   cleanup();
@@ -102,6 +107,7 @@ function organizeApi(overrides: Partial<OrganizeApi> = {}): OrganizeApi {
     applied: null,
     onUndo: vi.fn(),
     onAppliedFocused: vi.fn(),
+    names: null,
     ...overrides,
   };
 }
@@ -357,5 +363,248 @@ describe("Rule builder prefilled from Organize (#139)", () => {
     await previewAndApply();
     await waitFor(() => expect(removedApply).toHaveBeenCalledTimes(1));
     expect(removedCallback).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI names for new projects and categories in Organize (#140)", () => {
+  const pending = catalogResultsSchema.parse(catalogFixture.result);
+  const accepted = catalogResultsSchema.parse(catalogFixture.accepted);
+  const empty: CatalogResults = { ...pending, items: [] };
+  const preview = parseAiPacketPreviewResponseV1(previewFixture);
+
+  function namesApi(overrides: Partial<OrganizeNamesApi> = {}): OrganizeNamesApi {
+    return {
+      demo: false,
+      load: vi.fn(() => Promise.resolve({ policy: { policyRevision: 7 } })) as unknown as OrganizeNamesApi["load"],
+      preview: vi.fn(() => Promise.resolve(preview)),
+      readCatalog: vi.fn(() => Promise.resolve(empty)),
+      generateCatalog: vi.fn(() => Promise.resolve(pending)),
+      reviewCatalog: vi.fn(() => Promise.resolve(accepted)),
+      ...overrides,
+    };
+  }
+
+  async function sendForNames(names: OrganizeNamesApi) {
+    const panel = await screen.findByTestId("organize-names");
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+    await within(panel).findByRole("button", { name: "Send and get names" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Send and get names" }));
+    await waitFor(() => expect(names.generateCatalog).toHaveBeenCalledTimes(1));
+    return panel;
+  }
+
+  it("previews the grouped packet, sends it only after approval and shows each name on its group", async () => {
+    const names = namesApi();
+    render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+
+    const panel = await screen.findByTestId("organize-names");
+    expect(within(panel).getByRole("heading", { name: "Name new projects and categories" })).toBeTruthy();
+    expect(screen.queryByTestId("organize-suggestion")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+    await within(panel).findByRole("button", { name: "Send and get names" });
+    expect(names.preview).toHaveBeenCalledWith({
+      feature: "name-catalog", start: report.range.start, end: report.range.end, basis: "edited",
+      filter: { projectId: null, categoryId: null }, expectedRevision: 7,
+    });
+    expect(names.generateCatalog).not.toHaveBeenCalled();
+    // Organize lists the Orbit title word group, and the packet carries no title group.
+    expect(within(panel).getByText(/^Title word groups weren’t sent\./)).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Send and get names" }));
+    await waitFor(() => expect(screen.getAllByTestId("organize-suggestion")).toHaveLength(2));
+    expect(names.generateCatalog).toHaveBeenCalledWith({
+      deviceId: "workstation-alpha", start: report.range.start, end: report.range.end,
+      filter: { projectId: null, categoryId: null },
+      approval: { previewId: preview.previewId, packetHash: preview.packetHash, remember: preview.rememberedApprovalActive },
+    }, expect.any(AbortSignal));
+    const notebook = screen.getByRole("listitem", { name: "Notebook" });
+    expect(within(notebook).getByRole("group", { name: "AI suggests a new category: “Planning”" })).toBeTruthy();
+    const orbit = screen.getByRole("listitem", { name: "Orbit" });
+    expect(within(orbit).getByRole("group", { name: "AI suggests a new project: “Orbit Launch”" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Suggest again" })).toBeTruthy();
+    expect(within(panel).getByRole("status").textContent).toBe("2 names to review on the groups below.");
+  });
+
+  it("creates the accepted name and opens its rule with the other field the person already chose", async () => {
+    const names = namesApi();
+    const api = organizeApi({ names });
+    render(<OrganizeSection api={api} report={report} />);
+    await sendForNames(names);
+
+    const notebook = await screen.findByRole("listitem", { name: "Notebook" });
+    chooseOrganization(within(notebook).getByRole("combobox", { name: "Project for Notebook" }), "proj-atlas");
+    fireEvent.click(within(notebook).getByRole("button", { name: "Create and review rule" }));
+
+    await waitFor(() => expect(api.onReviewRule).toHaveBeenCalledTimes(1));
+    expect(names.reviewCatalog).toHaveBeenCalledWith({
+      deviceId: "workstation-alpha", start: report.range.start, end: report.range.end,
+      action: "accept", ids: [pending.items[0]?.id],
+    });
+    expect(api.onReviewRule).toHaveBeenCalledWith({
+      startDate: "2026-03-09",
+      endDate: "2026-03-15",
+      draft: expect.objectContaining({
+        name: "App: Notebook",
+        conditions: [{ field: "app", operator: "equals", value: "Notebook" }],
+        projectId: "proj-atlas",
+        categoryId: "cat-planning",
+      }) as unknown,
+    });
+    expect(within(notebook).queryByTestId("organize-suggestion")).toBeNull();
+  });
+
+  it("dismisses a name without opening a rule and says it won't come back", async () => {
+    const remaining: CatalogResults = { ...pending, items: pending.items.slice(1) };
+    const names = namesApi({ reviewCatalog: vi.fn(() => Promise.resolve(remaining)) });
+    const api = organizeApi({ names });
+    render(<OrganizeSection api={api} report={report} />);
+    const panel = await sendForNames(names);
+
+    const notebook = await screen.findByRole("listitem", { name: "Notebook" });
+    fireEvent.click(within(notebook).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(within(notebook).queryByTestId("organize-suggestion")).toBeNull());
+    expect(names.reviewCatalog).toHaveBeenCalledWith(expect.objectContaining({ action: "dismiss", ids: [pending.items[0]?.id] }));
+    expect(api.onReviewRule).not.toHaveBeenCalled();
+    expect(within(panel).getByRole("status").textContent).toBe("Dismissed “Planning”. It won’t come back for this range.");
+  });
+
+  it("cancels a preview without sending and explains a disabled provider, an empty answer and a failed run", async () => {
+    const names = namesApi();
+    const { unmount } = render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    let panel = await screen.findByTestId("organize-names");
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Cancel" }));
+    expect(within(panel).getByRole("status").textContent).toBe("Cancelled. Nothing was sent.");
+    expect(names.generateCatalog).not.toHaveBeenCalled();
+    unmount();
+
+    const disabled = namesApi({ readCatalog: vi.fn(() => Promise.resolve({ ...empty, enabled: false })) });
+    const second = render(<OrganizeSection api={organizeApi({ names: disabled })} report={report} />);
+    panel = await screen.findByTestId("organize-names");
+    expect(await within(panel).findByText("Enable a provider in Settings → AI & MCP to get names.")).toBeTruthy();
+    expect(within(panel).queryByRole("button")).toBeNull();
+    second.unmount();
+
+    const quiet = namesApi({ generateCatalog: vi.fn(() => Promise.resolve(empty)) });
+    const third = render(<OrganizeSection api={organizeApi({ names: quiet })} report={report} />);
+    panel = await sendForNames(quiet);
+    expect((await within(panel).findByRole("status")).textContent)
+      .toBe("No new names this time. Existing and dismissed names don’t come back.");
+    third.unmount();
+
+    const failed = namesApi({
+      generateCatalog: vi.fn(() => Promise.resolve({
+        ...empty,
+        error: { code: "provider-timeout", message: "The provider took too long.", guidance: "Try again.", providerId: "claude" },
+      } as unknown as CatalogResults)),
+    });
+    render(<OrganizeSection api={organizeApi({ names: failed })} report={report} />);
+    panel = await sendForNames(failed);
+    expect((await within(panel).findByRole("alert")).textContent).toBe("The provider took too long. Try again.");
+  });
+
+  it("sends at once under a remembered approval and says nothing was saved when that send is cancelled", async () => {
+    const remembered = { ...preview, rememberedApprovalActive: true };
+    let release: (value: CatalogResults) => void = () => undefined;
+    const names = namesApi({
+      preview: vi.fn(() => Promise.resolve(remembered)),
+      generateCatalog: vi.fn(() => new Promise<CatalogResults>((resolve) => { release = resolve; })),
+    });
+    render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    const panel = await screen.findByTestId("organize-names");
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+
+    await waitFor(() => expect(names.generateCatalog).toHaveBeenCalledTimes(1));
+    expect(names.generateCatalog).toHaveBeenCalledWith(
+      expect.objectContaining({ approval: { previewId: preview.previewId, packetHash: preview.packetHash, remember: true } }),
+      expect.any(AbortSignal),
+    );
+    expect(within(panel).getByRole("status").textContent).toBe("Asking for names…");
+    expect(within(panel).getByRole("button", { name: "Send and get names" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    expect(within(panel).getByRole("status").textContent).toBe("Cancelled. No names were saved.");
+    await act(async () => {
+      release(pending);
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("organize-suggestion")).toBeNull();
+  });
+
+  it("doesn't claim title word groups were left out when the packet sent one", async () => {
+    const withTitles = {
+      ...preview,
+      packet: { ...preview.packet, groups: [{ handle: "g1", kind: "title" as const, label: "Orbit", unassigned: ["project" as const] }] },
+    };
+    const names = namesApi({ preview: vi.fn(() => Promise.resolve(withTitles)) });
+    render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    const panel = await screen.findByTestId("organize-names");
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+    await within(panel).findByRole("button", { name: "Send and get names" });
+    expect(within(panel).queryByText(/Title word groups weren’t sent/)).toBeNull();
+  });
+
+  it("drops the preview and a request in flight when the report range changes", async () => {
+    let release: (value: CatalogResults) => void = () => undefined;
+    const names = namesApi({ generateCatalog: vi.fn(() => new Promise<CatalogResults>((resolve) => { release = resolve; })) });
+    const { rerender } = render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    const panel = await screen.findByTestId("organize-names");
+    fireEvent.click(within(panel).getByRole("button", { name: "Suggest names" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Send and get names" }));
+    await waitFor(() => expect(names.generateCatalog).toHaveBeenCalledTimes(1));
+
+    const nextWeek = { ...report, range: { start: "2026-03-16T00:00:00.000Z", end: "2026-03-23T00:00:00.000Z" } } as ReportSummaryResponseV1;
+    rerender(<OrganizeSection api={organizeApi({ names })} report={nextWeek} />);
+    await waitFor(() => expect(names.readCatalog).toHaveBeenLastCalledWith(
+      { deviceId: "workstation-alpha", start: nextWeek.range.start, end: nextWeek.range.end }, expect.any(AbortSignal)));
+    await act(async () => {
+      release(pending);
+      await Promise.resolve();
+    });
+    const current = await screen.findByTestId("organize-names");
+    expect(within(current).queryByRole("status")).toBeNull();
+    expect(within(current).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByTestId("organize-suggestion")).toBeNull();
+  });
+
+  it("keeps loading stored names when the filter changes during the first read", async () => {
+    let finishRead: (value: CatalogResults) => void = () => undefined;
+    const readCatalog = vi.fn<OrganizeNamesApi["readCatalog"]>(() => new Promise<CatalogResults>((resolve) => { finishRead = resolve; }));
+    const names = namesApi({ readCatalog });
+    const { rerender } = render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    await screen.findByTestId("organize-names");
+    const filtered = { ...report, filter: { projectId: "__unassigned__", categoryId: null } } as ReportSummaryResponseV1;
+    rerender(<OrganizeSection api={organizeApi({ names })} report={filtered} />);
+    await act(async () => {
+      finishRead(empty);
+      await Promise.resolve();
+    });
+    expect(readCatalog).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Suggest names" })).not.toBeNull();
+  });
+
+  it("keeps new names when a refresh that started earlier finishes later", async () => {
+    let finishRefresh: (value: CatalogResults) => void = () => undefined;
+    const readCatalog = vi.fn<OrganizeNamesApi["readCatalog"]>()
+      .mockResolvedValueOnce(empty)
+      .mockImplementationOnce(() => new Promise<CatalogResults>((resolve) => { finishRefresh = resolve; }));
+    const names = namesApi({ readCatalog });
+    const { rerender } = render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    await screen.findByRole("button", { name: "Suggest names" });
+    rerender(<OrganizeSection api={organizeApi({ names, refreshVersion: 1 })} report={report} />);
+    await waitFor(() => expect(readCatalog).toHaveBeenCalledTimes(2));
+
+    await sendForNames(names);
+    await waitFor(() => expect(screen.getAllByTestId("organize-suggestion")).toHaveLength(2));
+    await act(async () => {
+      finishRefresh(empty);
+      await Promise.resolve();
+    });
+    expect(screen.getAllByTestId("organize-suggestion")).toHaveLength(2);
+  });
+
+  it("leaves Organize unchanged where the AI routes aren't available", async () => {
+    render(<OrganizeSection api={organizeApi()} report={report} />);
+    await screen.findByTestId("organize-coverage");
+    expect(screen.queryByTestId("organize-names")).toBeNull();
   });
 });

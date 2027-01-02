@@ -5,6 +5,10 @@ import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema, narra
 import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_PATH, assignmentGenerationSchema,
   assignmentReviewSchema, assignmentResultsSchema, type AssignmentGeneration, type AssignmentReview,
   type AssignmentResults } from "../../contracts/aiAssignments.ts";
+import {
+  AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogGenerationSchema, catalogResultsSchema,
+  catalogReviewSchema, catalogScopeSchema, type CatalogGeneration, type CatalogResults, type CatalogReview, type CatalogScope,
+} from "../../contracts/aiCatalog.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH, titleGenerationSchema,
   titleReviewSchema, titleResultsSchema, type TitleGeneration, type TitleResults, type TitleReview } from "../../contracts/aiTitles.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH, aiBriefScopeV1Schema, briefResponseV1Schema, generateBriefV1Schema,
@@ -223,6 +227,9 @@ export interface DayspliceClient {
   autopilot(command: AutoCommand, csrf: string, signal?: AbortSignal): Promise<AutopilotResponse>;
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
+  readCatalog(scope: CatalogScope, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
+  generateCatalog(input: CatalogGeneration, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
+  reviewCatalog(input: CatalogReview, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
   readAssignments(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
   generateAssignments(input: AssignmentGeneration, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
   reviewAssignments(input: AssignmentReview, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
@@ -544,6 +551,13 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       failurePrefix: "Assignment suggestions", unexpectedMessage: "Unexpected assignment suggestion response." });
   }
 
+  function catalogRequest<T>(path: string, schema: z.ZodType<T>, input: T, csrf: string, signal?: AbortSignal) {
+    return requestAndParse({ method: "POST", path, parse: catalogResultsSchema.parse,
+      body: validateInput(schema, input, "Check the suggested names."),
+      headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+      failurePrefix: "Suggested names", unexpectedMessage: "Unexpected suggested names response." });
+  }
+
   function titleRequest<T>(path: string, schema: z.ZodType<T>, input: T, csrf: string, signal?: AbortSignal) {
     return requestAndParse({ method: "POST", path, parse: titleResultsSchema.parse,
       body: validateInput(schema, input, "Check the title and chosen sessions."),
@@ -747,6 +761,9 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    readCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_PATH, catalogScopeSchema, input, csrf, signal),
+    generateCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_GENERATE_PATH, catalogGenerationSchema, input, csrf, signal),
+    reviewCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_REVIEW_PATH, catalogReviewSchema, input, csrf, signal),
     readAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_PATH, aiBriefScopeV1Schema, input, csrf, signal),
     generateAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_GENERATE_PATH, assignmentGenerationSchema, input, csrf, signal),
     reviewAssignments: (input, csrf, signal) => assignmentRequest(AI_ASSIGNMENTS_APPLY_PATH, assignmentReviewSchema, input, csrf, signal),

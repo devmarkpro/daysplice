@@ -90,3 +90,40 @@ test("organize on a phone keeps every control reachable without sideways scrolli
     await server.stop();
   }
 });
+
+test("organize asks the demo provider for new names, creates one into a rule and dismisses another", async ({ page }) => {
+  const server = await startBuiltLoopbackServer();
+  const api: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/")) api.push(request.url()); });
+  try {
+    await page.goto(`${server.baseUrl}/demo/reports/week/2026-03-09#organize`);
+    const names = page.getByTestId("organize-names");
+    await names.getByRole("button", { name: "Suggest names" }).click();
+    await expect(names.getByRole("region", { name: "Packet preview" })).toContainText("unassigned groups to name. No durations, sessions or activity times.");
+    await expect(names).toContainText("Title word groups weren’t sent.");
+    await names.getByRole("button", { name: "Send and get names" }).click();
+    await expect(names.getByRole("status")).toHaveText(/names to review on the groups below\./);
+
+    const canvas = page.locator("#organize").getByRole("listitem", { name: "Design Canvas" });
+    const category = canvas.getByRole("group", { name: "AI suggests a new category: “Design”" });
+    await category.getByRole("button", { name: "Create and review rule" }).click();
+    const rules = page.getByRole("dialog", { name: "Assignment rules" });
+    const prepared = rules.locator('[data-testid^="rule-card-"]').last();
+    await expect(prepared.getByRole("textbox", { name: "Rule name" })).toHaveValue("App: Design Canvas");
+    await expect(prepared.getByRole("combobox", { name: /category/i })).toHaveValue("Design");
+    // The created category stays even when the person leaves the rule unsaved.
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard changes" }).click();
+    await expect(rules).toBeHidden();
+    await expect(category).toBeHidden();
+
+    const chat = page.locator("#organize").getByRole("listitem", { name: "Team Chat" });
+    const project = chat.getByRole("group", { name: "AI suggests a new project: “Team updates”" });
+    await project.getByRole("button", { name: "Dismiss" }).click();
+    await expect(project).toBeHidden();
+    await expect(names.getByRole("status")).toHaveText("Dismissed “Team updates”. It won’t come back for this range.");
+    expect(api).toEqual([]);
+  } finally {
+    await server.stop();
+  }
+});

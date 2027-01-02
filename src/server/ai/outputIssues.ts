@@ -44,6 +44,10 @@ export const outputIssues: Record<OutputIssue, { message: string; repair: string
     message: "The response repeated an assignment or suggested an unavailable choice.",
     repair: "Only assign fields listed in unassigned, once per session and field. Copy a matching ID from catalog or skip it.",
   },
+  catalog: {
+    message: "The response named a group that wasn't sent, repeated a name or reused an existing name.",
+    repair: "Name only fields listed in a group's unassigned, once per group and field. Copy group handles exactly and never reuse a catalog name.",
+  },
   rule: {
     message: "The suggested rules exceeded the limit or used an unsupported pattern.",
     repair: 'Suggest only one-off assignments with "match":"session" and "pattern":"". Omit recurring rules.',

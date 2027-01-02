@@ -94,7 +94,10 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Keep the approval path in the UI-only AI routes. Never copy an AI summary into a Work Block note.
 - Assignment suggestions use the disclosed active catalog and the shared only-unassigned planner. Preserve manual clears.
   Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/AI.md`.
-  The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles and assignment suggestions.
+  The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles, assignment suggestions and catalog names.
+- New project and category names use the `name-catalog` packet of Organize-listed groups, with no durations or sessions.
+  Check names with `src/domain/aiCatalog.ts`, drop names of any local item and create the accepted item in the same transaction that marks the row.
+  Accept only opens the rule builder, so the dry run still comes before any assignment. See `docs/AI.md`.
 - Narrative reviews reuse the report rollup reader and send aggregates only. Verify citations and typed metrics against the preview.
   Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/AI.md` for the UI routes.
 - Autopilot runs through `src/server/ai/autopilot/`. Keep standing consent, the first preview, per-call budgets and the final revision check.

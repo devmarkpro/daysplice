@@ -3,6 +3,7 @@ import type { NarrativeArtifact } from "../../contracts/aiNarrative.ts";
 import type { NarrativeKey } from "../../shared/narrative.ts";
 import type { AiTitleStorage } from "./titleStorage.ts";
 import type { AssignmentStorage } from "./assignmentStorage.ts";
+import type { CatalogStorage } from "./catalogStorage.ts";
 import type { AutopilotStorage } from "./autopilotStorage.ts";
 import type {
   AiDisclosurePolicyV1, AiPolicyResponseV1, AiPacketPreviewResponseV1, AiRunLedgerRecordV1,
@@ -486,7 +487,7 @@ export interface AiStorage {
   clearAiRuns(): number;
 }
 
-export interface TimelineStorageRepository extends AiStorage, AiTitleStorage, AssignmentStorage, AutopilotStorage {
+export interface TimelineStorageRepository extends AiStorage, AiTitleStorage, AssignmentStorage, CatalogStorage, AutopilotStorage {
   getState(): { readonly currentRevision: number; readonly canUndo: boolean };
   listOrganization(): OrganizationState;
   listRules(): RulesState;

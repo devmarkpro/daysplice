@@ -3,7 +3,9 @@ import { createAiStorage } from "./aiStorage.ts";
 import { createAutopilotStorage } from "./autopilotStorage.ts";
 import { createTitleStorage } from "./titleStorage.ts";
 import { createAssignmentStorage } from "./assignmentStorage.ts";
+import { createCatalogStorage } from "./catalogStorage.ts";
 import type { AssignmentProposal } from "../../contracts/aiAssignments.ts";
+import type { CatalogSuggestion } from "../../contracts/aiCatalog.ts";
 import type { TitleSuggestion } from "../../contracts/aiTitles.ts";
 import {
   compareLexicographically,
@@ -346,11 +348,13 @@ export function createInMemoryTimelineRepository(
 
   let titles = new Map<string, TitleSuggestion>();
   let assignments = new Map<string, AssignmentProposal>();
+  let catalogSuggestions = new Map<string, CatalogSuggestion>();
   function runTransaction<T>(fn: () => T): T {
     const snapshot = { owners: new Map(owners), withdrawn: new Set(withdrawn), settings: autoSettings, autoRuns: new Map(autoRuns) };
     initialOwners = snapshot.owners;
     const savedTitles = new Map(titles);
     const savedAssignments = new Map(assignments);
+    const savedCatalog = new Map(catalogSuggestions);
     const savedRevision = currentRevision;
     const savedEntries = new Map(entries);
     const savedHidden = new Map(hiddenSpans);
@@ -380,6 +384,7 @@ export function createInMemoryTimelineRepository(
       proposals = savedProposals;
       titles = savedTitles;
       assignments = savedAssignments;
+      catalogSuggestions = savedCatalog;
       throw error;
     }
   }
@@ -396,6 +401,11 @@ export function createInMemoryTimelineRepository(
       insertRun,
       read: ({ deviceId, date }) => [...assignments.values()].filter((r) => r.deviceId === deviceId && r.date === date),
       write: (row) => { assignments.set(row.id, row); },
+    }, now),
+    ...createCatalogStorage(backend, runTransaction, {
+      insertRun,
+      read: ({ deviceId, date }) => [...catalogSuggestions.values()].filter((r) => r.deviceId === deviceId && r.date === date),
+      write: (row) => { catalogSuggestions.set(row.id, row); },
     }, now),
     ...createTitleStorage(backend, runTransaction, {
       insertRun,

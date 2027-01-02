@@ -13,6 +13,7 @@ export type FakeAiCliScenario =
   | "brief-invalid"
   | "session-titles"
   | "classify-rules"
+  | "name-catalog"
   | "narrative"
   | "autopilot"
   | "hang"
@@ -336,6 +337,17 @@ function emitProviderToolUse() {
       const proposals = matches.map((s) => ({ handle: s.handle, field: "category", choice, match: "session", pattern: "", rationale: "Used Studio." }));
       if (proposals.length) proposals.push({ ...proposals[0], match: "app", pattern: "Studio" });
       emitProviderSuccess({ proposals });
+      break;
+    }
+    case "name-catalog": {
+      const packet = JSON.parse(featurePrompt(stdin).trim().split("\\n").at(-1));
+      // The first answer names a group that wasn't sent; the fixed hint fixes it.
+      const repaired = stdin.includes("Copy group handles exactly");
+      const suggestions = packet.groups.flatMap((g) => g.unassigned.map((field) => ({
+        group: g.handle, field, name: field === "project" ? g.label + " Launch" : g.label + " Work", rationale: "Named after " + g.label + ".",
+      })));
+      if (!repaired) suggestions.push({ group: "g99", field: "project", name: "Invented", rationale: "Not sent." });
+      emitProviderSuccess({ suggestions });
       break;
     }
     case "session-titles": {
