@@ -68,3 +68,10 @@ The repository SHALL document stdio client setup, token provisioning, scopes, to
 #### Scenario: Verifying MCP layer isolation and CLI token safety
 - **WHEN** static boundary checks (`npm run lint`, `npm run typecheck`, boundary tests) and stdio startup checks run
 - **THEN** ESLint blocks `node:sqlite`, SQLite drivers, Fastify, React, `src/server/`, `src/client/`, and direct `fetch`/`node:http` outside `src/mcp/apiClient.ts` inside `src/mcp/`, `src/mcp/main.ts` rejects `--token` CLI flags to prevent process-list leaks, `DAYSPLICE_MCP_TOKEN_FILE` enforces owner-only `0600` permissions on POSIX, and `docs/MCP.md`, `README.md`, `AGENTS.md`, and `.coderabbit.yaml` document the setup, boundaries, and commands
+
+### Requirement: Separately grant watcher context
+The service SHALL require an explicit non-default watcher scope to read minimized watcher context, enforce field restrictions and return bounded results for one device and day through both MCP transports.
+
+#### Scenario: Existing or explicitly scoped tokens
+- **WHEN** an agent requests watcher fields with a default token or a token with explicit permission
+- **THEN** only the separately authorized request can receive permitted values, and neither request can choose an upstream bucket or bypass a redaction decision

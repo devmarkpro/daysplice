@@ -373,12 +373,13 @@ export function registerMcpRoutes(app: FastifyInstance, options: McpRouteOptions
     });
 
     for (const kind of Object.keys(insightPaths) as Insight[]) {
-      const scope = kind === "sessions" ? "read:timeline" : kind === "artifacts" || kind === "runs" ? "read:ai" : "read:reports";
+      const scope = ({ watchers: "read:watchers", sessions: "read:timeline", artifacts: "read:ai", runs: "read:ai",
+        focus: "read:reports", rollup: "read:reports" } as const)[kind];
       mcpApp.get(insightPaths[kind], async (request, reply) => {
         const auth = authorizeMcpRoute(options, request, reply, scope);
         if (!auth.ok) return auth.reply;
         const notice = buildPrivacyNotice(auth.principal, ["deviceId", "byCategory[].name", "byProject[].name", "sessions[].label",
-          "sessions[].titles", "sessions[].urls", "sessions[].note", "artifacts[].text", "artifacts[].citations", "topDrivers[]"]);
+          "sessions[].titles", "sessions[].urls", "sessions[].note", "artifacts[].text", "artifacts[].citations", "topDrivers[]", ...(kind === "watchers" ? ["items[].context"] : [])]);
         return readInsight(kind, getRawQueryRecord(request), auth.principal, notice, reply, options);
       });
     }

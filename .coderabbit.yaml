@@ -22,6 +22,9 @@ reviews:
     # Archived changes are history. Their result is reviewed in openspec/specs.
     - "!openspec/changes/archive/**"
   path_instructions:
+    - path: "{src/server/routes/watcherHints,src/domain/watcherReport}.ts"
+      instructions: |
+        Enforce the independent read:watchers scope and field restrictions on both transports. Review active overlap unions and instantaneous events without inflating totals or assigning partial coverage.
     - path: "{src/domain/aiWatcherContext,src/domain/watcherFields,src/shared/watcherContext,src/contracts/watcherContext}.ts"
       instructions: |
         Keep raw watcher records local. Verify half-open capture correlation, field controls, bounded projections, exclusion handling and scope-bound approval before a provider call.

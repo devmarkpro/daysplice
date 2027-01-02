@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import capabilities from "../../fixtures/contracts/mcp-capabilities.v1.json" with { type: "json" };
+
+export async function verifyReadTools(client) {
+  const { tools } = await client.listTools();
+  const names = (entries) => entries.map(({ name }) => name).sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(names(tools), names(capabilities.tools));
+}
 
 /**
  * Shared local HTTP helper for packaging verification scripts (`verify-sea.mjs`, `verify-docker.mjs`).

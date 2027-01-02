@@ -12,7 +12,7 @@ export function useEvidencePage(count: number, size: number) {
 }
 
 export function EvidencePager({ label, state }: {
-  readonly label: "Interval" | "Switch" | "Event";
+  readonly label: "Interval" | "Switch" | "Event" | "Value";
   readonly state: ReturnType<typeof useEvidencePage>;
 }) {
   const { page, pages, count, first, end, go } = state;

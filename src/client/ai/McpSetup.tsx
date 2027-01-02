@@ -23,6 +23,6 @@ export function McpSetup() {
     <pre className={styles.commandBox}>{guide.snippet}</pre>
     <button className={styles.secondaryButton} onClick={() => void copy(guide.snippet, "agent setup")}>Copy agent setup</button>
     <span role="status">{message}</span>
-    <p>Default scopes: {guide.scopes.join(", ")}. Titles, URLs, private notes, rule patterns, AI reports and proposals require extra grants. Your agent may forward results to a hosted model.</p>
+    <p>Default scopes: {guide.scopes.join(", ")}. Titles, URLs, private notes, rule patterns, AI reports, watcher context and proposals require extra grants. Your agent may forward results to a hosted model.</p>
   </section>;
 }

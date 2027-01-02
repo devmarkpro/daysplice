@@ -97,5 +97,10 @@ export function WatcherSettings(props: Props) {
       <p>Discovery stays local. Turn off fields or shorten values, then check Preview data before sending.</p>
       <Sources {...props} key={props.day} feature={scoped} />
     </details>}
+    {global && !custom && <details>
+      <summary>External agents (MCP)</summary>
+      <p>Only tokens with read:watchers can read context. These field choices override the defaults for MCP, not for AI providers.</p>
+      <Sources {...props} key={`mcp:${props.day}`} feature="mcp" />
+    </details>}
   </section>;
 }

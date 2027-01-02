@@ -28,6 +28,9 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - Keep `GET /api/v1/watcher-evidence` UI-session only and on demand.
   Discover same-device buckets in the adapter, validate typed details against `fixtures/contracts/watcher-evidence.v1.json` and never forward the inspection response to storage, metrics, logs, agents or exports.
   Use only the minimized, consent-bound watcher projection in session AI packets.
+  Require `read:watchers` for `daysplice_get_watcher_context` and respect the separate MCP field choices and existing sensitive scopes.
+  Check `fixtures/contracts/mcp-watcher-context.v1.json` and keep the scope outside default tokens.
+  In the local watcher report, never add point durations or apply a partial assignment preview.
   Check `fixtures/contracts/watcher-context.v1.json` and keep the field scope separate from packet content.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
