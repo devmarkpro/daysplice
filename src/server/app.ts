@@ -53,6 +53,8 @@ import {
 import { createAiService, type AiService } from "./ai/index.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../contracts/aiBrief.ts";
 import { autopilotPaths } from "../contracts/autopilot.ts";
+import { pushPath } from "../contracts/webPush.ts";
+import { createPushService } from "./push/service.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../contracts/aiNarrative.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH } from "../contracts/aiTitles.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../contracts/aiAssignments.ts";
@@ -399,6 +401,7 @@ function isAssetOrFilePathname(pathname: string): boolean {
 }
 
 function getAllowedApiMethods(pathname: string): readonly string[] {
+  if (pathname === pushPath) return ["POST"];
   if (pathname === autopilotPaths.settings) return ["GET", "HEAD", "PUT"];
   if (pathname === autopilotPaths.status || /^\/api\/v1\/ai\/autopilot\/runs\/[0-9a-f-]+$/.test(pathname)) return ["GET", "HEAD"];
   if (pathname === autopilotPaths.runs) return ["GET", "HEAD", "POST"];
@@ -889,6 +892,11 @@ export async function createApp(
 
   const repoLifecycle = createRepositoryLifecycle(config, options.timelineRepository);
   await repoLifecycle.openExistingIfPresent();
+  const push = createPushService({
+    dataDir: config.dataDir, now: config.now, zone: config.reportingTimeZone,
+    runs: () => repoLifecycle.getForRead()?.autopilotRuns(30) ?? [],
+  });
+  app.addHook("preClose", push.start());
 
   const rollupCache = createDailyRollupCache({
     maxEntries: config.rollup.cacheMaxEntries,
@@ -992,6 +1000,7 @@ export async function createApp(
     });
 
     registerApiRoutes(apiApp, {
+      webPush: push.command,
       appVersion: config.appVersion,
       reportingTimeZone: config.reportingTimeZone,
       maxRangeMs: config.activityWatch.maxRangeMs,

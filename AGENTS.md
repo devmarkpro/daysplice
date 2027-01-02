@@ -101,4 +101,8 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Migration 009 records ownership and one composite revision. Test rollback after a manual edit on both repositories.
   `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/reference/cli.md` for command syntax.
   Use `fixtures/contracts/autopilot-*.v1.json` for synthetic settings, runs and organize output.
+- Keep Web Push off until separate browser consent.
+  Only `src/server/push/sender.ts` may use `web-push`, with an approved HTTPS endpoint and an encrypted run ID.
+  Keep enrollment UI-only and test with fake delivery, never a real subscription.
+  See `fixtures/contracts/web-push.v1.json` and [AI](docs/reference/ai.md#optional-web-push).
 - Preserve the portability boundaries in docs/engineering/stack.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.

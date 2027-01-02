@@ -167,6 +167,18 @@ Local alerts require an open Daysplice tab and use generic text without project 
 If permission is denied, check your browser's site permissions or keep using the in-app results.
 Demo never asks for desktop permission.
 
+If you want alerts with the tab closed, choose **Enable Web Push in this browser** instead.
+Web Push is off by default and needs the local service to keep running.
+Your browser's external push service can see when Daysplice sends an alert.
+The encrypted message contains only a run ID.
+Open the alert on the same machine to review the result and use **Undo**.
+It doesn't grant remote access or change what AI or MCP can read.
+
+Choose **Disable Web Push** before changing the alert schedule, switching to desktop alerts or clearing your browser data.
+If you lose the connection, reconnect and confirm removal.
+A queued alert can still arrive, and an offline browser can miss one.
+Run history is the place to check.
+
 Quiet hours use the reporting timezone and can cross midnight.
 Choose identical start and end times to turn quiet hours off.
 A daily digest groups pending runs into one notification at or after the selected time.

@@ -1,6 +1,7 @@
 import { watcherCatalog, type WatcherCatalog } from "../../shared/watcherContext.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AutoCommand, AutopilotResponse } from "../../contracts/autopilot.ts";
+import type { PushRequest } from "../../contracts/webPush.ts";
 import { DEFAULT_ICON_SETTINGS_V1, DEFAULT_REVIEW_SETTINGS_V1 } from "../../contracts/index.ts";
 import type {
   AiPacketPreviewRequestV1, VerifyAiPacketRequestV1, PutAiDisclosurePolicyRequestV1,
@@ -156,6 +157,7 @@ export interface DayReviewController {
     demo: boolean;
     watchers: (day: string, signal: AbortSignal) => Promise<WatcherCatalog>;
     autoDevice: () => Promise<string>;
+    webPush: PushRequest;
     autopilot: (command: AutoCommand, signal?: AbortSignal) => Promise<AutopilotResponse>;
     autoStatus: AutopilotResponse | null;
     autoProvider: () => Promise<string | null>;
@@ -1849,6 +1851,11 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }, [autopilot, mutationRefresh, mode, health.status, sessionLost]);
   const aiActions = useMemo<Omit<DayReviewController["aiData"], "autoStatus">>(() => ({
     demo: mode === "demo", autopilot,
+    webPush(command) {
+      // Don't leave Disable waiting indefinitely on another tab's status check.
+      const signal = AbortSignal.timeout(5000);
+      return runWithCsrfRetry((csrf) => activeClient.webPush(command, csrf, signal), signal);
+    },
     async watchers(day, signal) {
       const devices = await activeClient.getDevices(signal);
       const deviceId = selectedDeviceId ?? chooseDefaultDeviceId(devices.devices, preferred);

@@ -6,6 +6,7 @@ import {
   parseAiPolicyResponseV1, parseAiRunsListResponseV1, parseUiSessionResponseV1,
 } from "../../src/contracts/index.ts";
 import { createApp } from "../../src/server/app.ts";
+import { pushPath } from "../../src/contracts/webPush.ts";
 import { resolveServerConfig } from "../../src/server/config.ts";
 import { createInMemoryTimelineRepository } from "../../src/server/storage/index.ts";
 import runsFixture from "../../fixtures/contracts/ai-runs.v1.json";
@@ -54,7 +55,7 @@ async function setup() {
 it("requires a UI session and authenticates mutations before reading evidence", async () => {
   const { app, base, headers, aw } = await setup();
   for (const [method, url] of [["GET", policyPath], ["PUT", policyPath], ["GET", runsPath], ["DELETE", runsPath],
-    ["POST", previewPath], ["POST", verifyPath]] as const) {
+    ["POST", previewPath], ["POST", verifyPath], ["POST", pushPath]] as const) {
     for (const [auth, status] of [[base, 401], [{ ...headers, authorization: "Bearer dsp_mcp_opaque" }, 403],
       [{ ...headers, origin: "http://localhost:8888" }, 403]] as const) {
       const result = await app.inject({ method, url, headers: auth });
@@ -66,6 +67,10 @@ it("requires a UI session and authenticates mutations before reading evidence", 
     }
   }
   expect((await app.inject({ method: "POST", url: runsPath, headers })).statusCode).toBe(405);
+  expect((await app.inject({ method: "POST", url: pushPath, headers: { ...headers, authorization: "Bearer dsp_auto_test" },
+    payload: { action: "key" } })).statusCode).toBe(403);
+  expect((await app.inject({ method: "GET", url: pushPath, headers })).statusCode).toBe(405);
+  expect((await app.inject({ method: "POST", url: pushPath, headers, payload: { action: "key", title: "Private" } })).statusCode).toBe(400);
   expect((await app.inject({ method: "POST", url: previewPath, headers,
     payload: { expectedRevision: 1, feature: "daily-brief", deviceId: "demo", start: "2026-01-01T00:00:00Z", end: "2026-03-01T00:00:00Z" } })).statusCode).toBe(400);
   expect(aw.requests).toHaveLength(0);

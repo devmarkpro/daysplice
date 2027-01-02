@@ -22,6 +22,11 @@ reviews:
     # Archived changes are history. Their result is reviewed in openspec/specs.
     - "!openspec/changes/archive/**"
   path_instructions:
+    - path: "{src/server/push/**,src/contracts/webPush.ts,src/client/ai/{Notifications.tsx,webPush.ts},public/assets/push-worker.js}"
+      instructions: |
+        Require separate opt-in for each browser and a UI session with CSRF.
+        Flag arbitrary endpoints, redirects, unencrypted identifiers, activity details, exposed keys, duplicate retries or a removed subscription restored after an in-flight send.
+        The worker can open a local result, never approve a change. Use fake subscriptions and delivery in tests.
     - path: "{src/server/routes/watcherHints,src/domain/watcherReport}.ts"
       instructions: |
         Enforce the independent read:watchers scope and field restrictions on both transports. Review active overlap unions and instantaneous events without inflating totals or assigning partial coverage.

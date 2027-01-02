@@ -1,4 +1,5 @@
 import { useDesktopAlerts } from "../ai/Notifications.tsx";
+import { linkedRun } from "../ai/webPush.ts";
 import { SavedViews } from "./SavedViews.tsx";
 import { AutopilotTab } from "../ai/AutopilotTab.tsx";
 import { isToolView } from "./workspaceRoute.ts";
@@ -1805,7 +1806,7 @@ export function DayReview({
       }} />;
   }
 
-  const [notificationRun, setNotificationRun] = useState<string | null>(null);
+  const [notificationRun, setNotificationRun] = useState<string | null>(linkedRun);
   const clearNotificationRun = useCallback(() => setNotificationRun(null), []);
   useDesktopAlerts(review.mode === "demo" || !!exampleName, review.aiData.autoStatus?.runs, reportingTimeZone, (id) => {
     if (review.mode === "demo" || document.querySelector("dialog[open]")) return;

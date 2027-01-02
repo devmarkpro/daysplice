@@ -80,12 +80,14 @@ Daysplice only accepts connections from your own machine, and the Docker command
 It keeps its database in a local data directory.
 It has no analytics, telemetry, update check or account.
 
-Three things can leave your machine:
+Four things can leave your machine:
 
 - Icon lookups send only a domain name, to fetch an icon you don't have cached yet.
   They are on by default, and you can turn them off in **Settings → Icons & privacy**.
 - An AI CLI you enabled receives a packet after you preview it, or within the limits you approved for Autopilot.
 - An MCP client you connected receives only the fields its token allows.
+- If you enable [Web Push](docs/guide/agent-and-ai.md#notifications), your browser's push service receives an encrypted result ID and can see when alerts go out.
+  Web Push is off by default.
 
 Window titles, URL paths and notes stay out of agent data by default.
 AI features do include a filtered set of watcher fields by default, and **Preview data** shows exactly what a provider would receive.

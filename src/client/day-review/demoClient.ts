@@ -1021,6 +1021,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return { result, source };
   }
   const client: DayspliceClient = {
+    async webPush() { throw new Error("Web Push is unavailable in Demo."); },
     async autopilot(command) {
       const describe = (plan: Plan) => describeChanges(plan.run, plan.changes, (id) => [...projects, ...categories, ...plan.changes.projects, ...plan.changes.categories].find((v) => v.id === id)?.name ?? "Archived");
       const respond = (message: string) => autoResponse(autoSettings, autoRuns, { message, details: autoRuns.flatMap((r) => {

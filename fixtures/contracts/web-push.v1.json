@@ -1,0 +1,4 @@
+{
+  "request": { "action": "status", "id": "5a35d0d3-4335-43e7-8d60-b1d96259cc94" },
+  "response": { "contractVersion": "1.0", "active": false }
+}

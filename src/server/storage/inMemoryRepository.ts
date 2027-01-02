@@ -595,7 +595,7 @@ export function createInMemoryTimelineRepository(
     ...createAutopilotStorage(backend, runTransaction, {
       settings: () => autoSettings,
       configure(json) { autoSettings = json; },
-      runs: () => [...autoRuns.values()].reverse(),
+      runs: (limit = autoRuns.size) => [...autoRuns.values()].slice(Math.max(0, autoRuns.size - limit)).reverse(),
       put(run) { autoRuns.set(run.id, JSON.stringify(run)); },
       revision: (id) => revisions.find((r) => r.revision === id),
       clearUndo(id) { revisions = revisions.map((r) => r.revision === id ? { ...r, undoneByRevision: null } : r); },

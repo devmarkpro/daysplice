@@ -30,6 +30,7 @@ The directory holds:
 - The icon cache.
 - An optional `config.json` with your settings, MCP tokens and ActivityWatch key.
 - An optional `autopilot.token` trigger file for scheduled Autopilot runs.
+- An owner-only `web-push.json` with local signing keys and browser subscriptions if you set up Web Push.
 
 Daysplice reads ActivityWatch through its local API and never writes to it.
 That is why you can't edit Observed: the original record stays in ActivityWatch.
@@ -53,7 +54,7 @@ An AI feature can only send the smaller set of fields you choose in [watcher con
 ## What can leave your machine
 
 Daysplice has no analytics, telemetry, update check or account.
-Three things can leave your machine:
+Four things can leave your machine:
 
 1. Icon lookups: when an app or site has no cached icon, Daysplice fetches one over HTTPS and sends only the domain, never a title, URL path or query.
    This is on by default.
@@ -62,6 +63,9 @@ Three things can leave your machine:
    That CLI may pass the packet to a hosted model under your own account.
    See [Agents and AI](agent-and-ai.md).
 3. An MCP client you connected: the agent receives bounded answers to its questions, with sensitive fields hidden unless its token allows them.
+4. [Web Push](agent-and-ai.md#notifications): only if you enable it, your browser's push service receives an encrypted run ID.
+   It can see the subscription, your IP address and delivery timing, not your activity.
+   Disable Web Push in Organize before clearing site data so Daysplice can remove that browser's subscription.
 
 ## MCP redaction
 
