@@ -69,13 +69,13 @@ export function useCatalogNames(api: OrganizeNamesApi | null, report: ReportSumm
     if (shown.rangeKey !== rangeKey) setResult(null);
   }
   const rangeRef = useRef(rangeKey);
+  // Declared before the read, so a new range's read starts with the new epoch. A filter change keeps
+  // the read, because stored names belong to the range, but it still cancels a request built for the old filter.
   useEffect(() => {
     rangeRef.current = rangeKey;
-  }, [rangeKey]);
-  useEffect(() => {
     epoch.current += 1;
-    return () => active.current?.abort();
-  }, [scopeKey]);
+  }, [rangeKey]);
+  useEffect(() => () => active.current?.abort(), [scopeKey]);
 
   useEffect(() => {
     if (!readCatalog) return;

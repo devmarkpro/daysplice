@@ -566,6 +566,22 @@ describe("AI names for new projects and categories in Organize (#140)", () => {
     expect(screen.queryByTestId("organize-suggestion")).toBeNull();
   });
 
+  it("keeps loading stored names when the filter changes during the first read", async () => {
+    let finishRead: (value: CatalogResults) => void = () => undefined;
+    const readCatalog = vi.fn<OrganizeNamesApi["readCatalog"]>(() => new Promise<CatalogResults>((resolve) => { finishRead = resolve; }));
+    const names = namesApi({ readCatalog });
+    const { rerender } = render(<OrganizeSection api={organizeApi({ names })} report={report} />);
+    await screen.findByTestId("organize-names");
+    const filtered = { ...report, filter: { projectId: "__unassigned__", categoryId: null } } as ReportSummaryResponseV1;
+    rerender(<OrganizeSection api={organizeApi({ names })} report={filtered} />);
+    await act(async () => {
+      finishRead(empty);
+      await Promise.resolve();
+    });
+    expect(readCatalog).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Suggest names" })).not.toBeNull();
+  });
+
   it("keeps new names when a refresh that started earlier finishes later", async () => {
     let finishRefresh: (value: CatalogResults) => void = () => undefined;
     const readCatalog = vi.fn<OrganizeNamesApi["readCatalog"]>()
