@@ -13,7 +13,7 @@ docker run -d --name daysplice \
   -v daysplice-data:/data \
   -e TZ=Europe/Amsterdam \
   --restart unless-stopped \
-  devmarkpro/daysplice:latest
+  devmarkpro/daysplice:nightly
 ```
 
 Then open [http://127.0.0.1:43110](http://127.0.0.1:43110) for your local ActivityWatch timeline, or [http://127.0.0.1:43110/demo](http://127.0.0.1:43110/demo) to try the synthetic demo with zero ActivityWatch setup.
@@ -21,8 +21,12 @@ Then open [http://127.0.0.1:43110](http://127.0.0.1:43110) for your local Activi
 You can also pull the exact same image from GitHub Container Registry:
 
 ```sh
-ghcr.io/devmarkpro/daysplice:latest
+ghcr.io/devmarkpro/daysplice:nightly
 ```
+
+`nightly` follows `main`.
+There is no stable release yet, so `latest` does not exist until the first `vX.Y.Z` tag publishes it.
+See [image tags](#image-tags-and-publishing-pipeline).
 
 ### Linux
 
@@ -36,7 +40,7 @@ docker run -d --name daysplice \
   -e DAYSPLICE_HOST=127.0.0.1 \
   -e DAYSPLICE_AW_URL=http://127.0.0.1:5600 \
   --restart unless-stopped \
-  devmarkpro/daysplice:latest
+  devmarkpro/daysplice:nightly
 ```
 
 (If you only want the `/demo` workspace or your ActivityWatch server listens on the Docker bridge gateway, the macOS/Windows command works on Linux too.)
