@@ -170,6 +170,12 @@ export const DayMap = memo(function DayMap({
   const [status, setStatus] = useState("");
   const statusTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(statusTimer.current), []);
+  // A delayed announcement belongs to the selection the strip made. A change from the rows, the bar or a new
+  // day replaces that selection, so the announcement would describe something that no longer exists.
+  const announcedKeys = useRef<DaySelection | null>(null);
+  useEffect(() => {
+    if (selectedKeys !== announcedKeys.current) window.clearTimeout(statusTimer.current);
+  }, [selectedKeys]);
   const isDragging = dragging !== null;
   useEffect(() => {
     if (!isDragging) return;
@@ -413,7 +419,9 @@ export const DayMap = memo(function DayMap({
   function selectBetween(from: number, to: number, when: "now" | "later") {
     const picked = selection && stretchBetween(from, to);
     if (!selection || !picked) return;
-    selection.onChange(new Set(picked.stretch.spanIndexes.flatMap((index) => rowKeys[index] ?? [])));
+    const keys = new Set(picked.stretch.spanIndexes.flatMap((index) => rowKeys[index] ?? []));
+    announcedKeys.current = keys;
+    selection.onChange(keys);
     announce(picked.summary.status, when);
   }
   /** The target a Shift-click or Shift move extends from: the anchor, or else the current position. */
@@ -546,6 +554,8 @@ export const DayMap = memo(function DayMap({
         data-testid="strip-surface"
         aria-hidden="true"
         onPointerDown={(event) => {
+          // One pointer owns a drag. A second finger can't take it over or end it.
+          if (press.current?.active) return;
           pointerType.current = event.pointerType;
           swallowClick.current = false;
           press.current = selection && event.button === 0 && !event.shiftKey
@@ -581,8 +591,9 @@ export const DayMap = memo(function DayMap({
         }}
         onPointerUp={(event) => {
           const held = press.current;
+          if (held?.pointerId !== event.pointerId) return;
           press.current = null;
-          if (!held?.active) return;
+          if (!held.active) return;
           swallowClick.current = true;
           setDragging(null);
           const to = strip.targetAt(fractionAt(event));
@@ -592,7 +603,8 @@ export const DayMap = memo(function DayMap({
           selectBetween(held.origin, to, "now");
         }}
         // The browser takes over a vertical swipe as a scroll and cancels the press.
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
+          if (press.current?.pointerId !== event.pointerId) return;
           press.current = null;
           setDragging(null);
         }}
@@ -606,6 +618,8 @@ export const DayMap = memo(function DayMap({
             swallowClick.current = false;
             return;
           }
+          // A tap from another finger during a drag doesn't jump.
+          if (press.current?.active) return;
           const fraction = fractionAt(event);
           const clicked = strip.targetAt(fraction);
           const target = strip.targets[clicked];

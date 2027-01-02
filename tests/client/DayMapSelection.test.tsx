@@ -41,8 +41,12 @@ function Harness({ selectable = true }: { readonly selectable?: boolean }) {
   const [keys, setKeys] = useState<DaySelection>(new Set());
   selected = keys;
   return (
-    <DayMap colorBy="tool" categories={[]} panel={panelWithRows(spans.length)} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER}
-      spans={spans} onJump={onJump} selection={selectable ? { keys, onChange: setKeys } : undefined} />
+    <>
+      <DayMap colorBy="tool" categories={[]} panel={panelWithRows(spans.length)} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER}
+        spans={spans} onJump={onJump} selection={selectable ? { keys, onChange: setKeys } : undefined} />
+      {/* Stands in for the batch bar's Clear, which changes the selection from outside the strip. */}
+      <button type="button" onClick={() => setKeys(new Set())}>Clear from the bar</button>
+    </>
   );
 }
 
@@ -169,4 +173,34 @@ it("keeps plain jumps where the strip can't select (#156)", () => {
   expect(onJump).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(slider, { key: "ArrowRight", shiftKey: true });
   expect(screen.getByTestId("day-strip").querySelectorAll('[data-testid="selected-range"]')).toHaveLength(0);
+});
+
+it("keeps one finger as the owner of a drag (#156)", () => {
+  const { surface, middles } = renderStrip();
+  const [first = 0, second = 0, third = 0] = middles;
+  fireEvent.pointerDown(surface, { pointerId: 10, pointerType: "touch", button: 0, clientX: first, clientY: 10 });
+  fireEvent.pointerMove(surface, { pointerId: 10, pointerType: "touch", clientX: second, clientY: 10 });
+  // A second finger touches and lifts without moving.
+  fireEvent.pointerDown(surface, { pointerId: 11, pointerType: "touch", button: 0, clientX: third, clientY: 10 });
+  fireEvent.pointerUp(surface, { pointerId: 11, pointerType: "touch", clientX: third, clientY: 10 });
+  fireEvent.click(surface, { clientX: third });
+  expect(onJump).not.toHaveBeenCalled();
+  expect(screen.getByTestId("strip-readout").textContent).toContain("Release to select");
+
+  fireEvent.pointerMove(surface, { pointerId: 10, pointerType: "touch", clientX: third, clientY: 10 });
+  fireEvent.pointerUp(surface, { pointerId: 10, pointerType: "touch", clientX: third, clientY: 10 });
+  expect([...selected]).toEqual(keysOf(0, 1, 2));
+  expect(screen.queryByText("Release to select")).toBeNull();
+});
+
+it("drops a pending announcement when the selection changes elsewhere (#156)", () => {
+  vi.useFakeTimers();
+  const { strip, slider } = renderStrip();
+  slider.focus();
+  fireEvent.keyDown(slider, { key: "ArrowRight", shiftKey: true });
+  expect(selected.size).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Clear from the bar" }));
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(selected.size).toBe(0);
+  expect(status(strip)).toBe("");
 });

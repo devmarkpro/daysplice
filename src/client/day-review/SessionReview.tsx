@@ -834,11 +834,13 @@ function Chapter({
  * Sessions pins one session at a time as a Work Block, and a batch holds one pin, so a stretch picked on
  * the strip is assigned in Intervals. The notice keeps the selection visible here and leads there.
  */
-function SelectionNotice({ spans, selection, zone, date, onAssign, onClear }: {
+function SelectionNotice({ spans, selection, zone, date, busy, onAssign, onClear }: {
   spans: readonly EditedTimelineSpanV1[];
   selection: DaySelection;
   zone: string;
   date: string;
+  /** A save is running, so the Intervals bar can't take the selection yet. */
+  busy: boolean;
   onAssign: (() => void) | undefined;
   onClear: (() => void) | undefined;
 }) {
@@ -866,7 +868,9 @@ function SelectionNotice({ spans, selection, zone, date, onAssign, onClear }: {
       </div>
       <div className={batchCss.actions}>
         <p className={batchCss.note}>Sessions assigns one session at a time, so a stretch is assigned in Intervals.</p>
-        {onAssign && <button type="button" className={batchCss.applyButton} onClick={onAssign}>Assign in Intervals</button>}
+        {onAssign && (
+          <button type="button" className={batchCss.applyButton} disabled={busy} onClick={onAssign}>Assign in Intervals</button>
+        )}
         {onClear && <button type="button" className={batchCss.secondaryButton} onClick={onClear}>Clear</button>}
       </div>
     </div>
@@ -955,7 +959,7 @@ export function DaySessions(
     >
       {props.selection !== undefined && props.selection.size > 0 && (
         <SelectionNotice spans={spans} selection={props.selection} zone={props.zone} date={date}
-          onAssign={props.onAssignSelection} onClear={props.onClearSelection} />
+          busy={props.handlers?.isMutating ?? false} onAssign={props.onAssignSelection} onClear={props.onClearSelection} />
       )}
       <div className={css.heading}>
         <strong>{groups.filter((group) => group.totals.active > 0 || group.block !== undefined).length} work sessions</strong>
