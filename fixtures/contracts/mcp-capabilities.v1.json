@@ -75,6 +75,7 @@
     { "name": "daysplice_get_sessions", "requiredScope": "read:timeline", "readOnly": true },
     { "name": "daysplice_get_focus_insights", "requiredScope": "read:reports", "readOnly": true },
     { "name": "daysplice_list_ai_artifacts", "requiredScope": "read:ai", "readOnly": true },
+    { "name": "daysplice_get_watcher_context", "requiredScope": "read:watchers", "readOnly": true },
     { "name": "daysplice_list_autopilot_runs", "requiredScope": "read:ai", "readOnly": true }
   ],
   "privacyNotice": {

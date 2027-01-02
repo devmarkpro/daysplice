@@ -6,9 +6,10 @@ import { rollupCategoryRowV1Schema, rollupProjectRowV1Schema, rollupRangeV1Schem
   rollupHorizonV1Schema, rollupDayCoverageStateV1Schema } from "./rollups.ts";
 import { autopilotRunSchema } from "./autopilot.ts";
 import { MCP_MAX_OFFSET, mcpPrivacyNoticeV1Schema, validateExclusiveDateOrHalfOpenRange } from "./mcp.ts";
+import { watcherHint } from "./watcherContext.ts";
 import { periodV1Schema } from "./aiPolicy.ts";
 
-export const insightPaths = { rollup: "/api/v1/mcp/reports/rollup", sessions: "/api/v1/mcp/sessions", focus: "/api/v1/mcp/reports/focus",
+export const insightPaths = { watchers: "/api/v1/mcp/watchers", rollup: "/api/v1/mcp/reports/rollup", sessions: "/api/v1/mcp/sessions", focus: "/api/v1/mcp/reports/focus",
   artifacts: "/api/v1/mcp/ai/artifacts", runs: "/api/v1/mcp/ai/autopilot/runs" } as const;
 const deviceId = z.string().min(1).max(256);
 const id = z.string().min(1).max(128);
@@ -18,6 +19,7 @@ const common = { deviceId, basis: basis.optional(), projectId: id.optional(), ca
 const instant = z.iso.datetime({ offset: true });
 const bounds = { limit: z.int().min(1).max(100).optional(), offset: ms.max(MCP_MAX_OFFSET).optional() };
 export const insightInputs = {
+  watchers: z.strictObject({ deviceId, date, ...bounds }),
   rollup: z.strictObject({ ...common, horizon: rollupHorizonV1Schema, month: z.string().max(7).optional(), quarter: z.string().max(7).optional(),
     year: z.string().length(4).optional(), startDate: date.optional(), endDate: date.optional() }),
   sessions: z.strictObject({ ...common, date, ...bounds }),
@@ -44,6 +46,8 @@ const rendered = z.strictObject({ kind: z.enum(["daily-brief", "range-review"]),
 const digest = autopilotRunSchema.pick({ id: true, date: true, trigger: true, status: true, startedAt: true, reason: true,
   calls: true, bytes: true, labels: true, assignments: true, rules: true, rejected: true, revision: true, rollbackRevision: true });
 export const insightResponses = {
+  watchers: z.strictObject({ ...envelope, date, totalCount: ms, offset: ms, truncated: z.boolean(),
+    items: z.array(z.strictObject({ session: z.string().max(32), start: instant.optional(), end: instant.optional(), context: watcherHint })).max(100) }),
   rollup: z.strictObject({ ...scope, range: rollupRangeV1Schema, coverage: rollupCoverageSummaryV1Schema, totals: reportTotalsV1Schema,
     byDay: z.array(day).min(1).max(366), byProject: z.array(rollupProjectRowV1Schema).max(40), byCategory: z.array(rollupCategoryRowV1Schema).max(40) }),
   sessions: z.strictObject({ ...scope, date, totalCount: ms, offset: ms, sessions: z.array(session).max(100) }),

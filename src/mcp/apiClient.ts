@@ -119,6 +119,7 @@ const ALLOWED_MCP_PATHS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [insightPaths.rollup, new Set(["deviceId", "basis", "horizon", "month", "quarter", "year", "startDate", "endDate", "projectId", "categoryId"])],
   [insightPaths.focus, new Set(["deviceId", "basis", "date", "start", "end", "projectId", "categoryId", "compare"])],
   [insightPaths.artifacts, new Set(["deviceId", "basis", "date", "startDate", "endDate", "projectId", "categoryId"])],
+  [insightPaths.watchers, new Set(["deviceId", "date", "limit", "offset"])],
   [insightPaths.runs, new Set(["deviceId", "limit", "offset"])],
   [MCP_CAPABILITIES_ENDPOINT_PATH, new Set()],
   [MCP_DEVICES_ENDPOINT_PATH, new Set(["limit", "offset"])],

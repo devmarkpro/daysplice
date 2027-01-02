@@ -2751,6 +2751,9 @@ export function DayReview({
                   autopilot={(review.aiData.autoStatus?.runs ?? []).filter((r) => r.deviceId === readyTimeline.device.deviceId &&
                     (r.status === "quarantined" || (r.status === "applied" && r.rejected))).map((r) => ({ source: "autopilot" as const, date: r.date, rejected: r.rejected }))}
                   onAutopilot={() => switchRangeView("settings")}
+                  onAssign={review.viewBasis === "edited" ? (submission) => review.batchAssign({
+                    deviceId: readyTimeline.device.deviceId, ranges: [...submission.ranges], entryUpdates: [],
+                  }, submission.successMessage) : undefined}
                   triggerRef={queueTriggerRef}
                   onSession={openQueueSession} busy={isEditBusy}
                   selected={selectedInterval} onReveal={inspectMember} />

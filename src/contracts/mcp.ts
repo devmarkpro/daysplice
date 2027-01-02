@@ -82,6 +82,7 @@ export const MCP_BASE_READ_SCOPES = [
 
 export const MCP_SENSITIVE_READ_SCOPES = [
   "read:ai",
+  "read:watchers",
   "read:titles",
   "read:urls",
   "read:notes",
@@ -136,6 +137,7 @@ export const MCP_READ_TOOL_DEFINITIONS = [
   { name: "daysplice_get_sessions", requiredScope: "read:timeline" },
   { name: "daysplice_get_focus_insights", requiredScope: "read:reports" },
   { name: "daysplice_list_ai_artifacts", requiredScope: "read:ai" },
+  { name: "daysplice_get_watcher_context", requiredScope: "read:watchers" },
   { name: "daysplice_list_autopilot_runs", requiredScope: "read:ai" },
 ] as const;
 
@@ -152,6 +154,7 @@ export const mcpToolNameV1Schema = z.enum([
   "daysplice_get_sessions",
   "daysplice_get_focus_insights",
   "daysplice_list_ai_artifacts",
+  "daysplice_get_watcher_context",
   "daysplice_list_autopilot_runs",
   "daysplice_propose_work_block_edit",
   "daysplice_propose_entry_edit",
@@ -715,7 +718,7 @@ export const mcpCapabilitiesResponseV1Schema = z
     tools: z.array(
       z.strictObject({
         name: mcpToolNameV1Schema,
-        requiredScope: z.enum([...MCP_BASE_READ_SCOPES, "read:ai", ...MCP_WRITE_PROPOSAL_SCOPES]).nullable(),
+        requiredScope: z.enum([...MCP_BASE_READ_SCOPES, "read:ai", "read:watchers", ...MCP_WRITE_PROPOSAL_SCOPES]).nullable(),
         readOnly: z.boolean(),
       }),
     ),

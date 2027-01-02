@@ -39,6 +39,16 @@ test("watcher fields start selected, stay local and can be tuned by feature", as
     await page.getByRole("combobox", { name: "Feature", exact: true }).selectOption("daily-brief");
     await page.getByRole("button", { name: /Use defaults for Daily brief/i }).click();
     await expect(group.getByRole("combobox", { name: "workspace", exact: true })).toHaveValue("auto");
+    await page.getByRole("combobox", { name: "Edit fields for", exact: true }).selectOption("defaults");
+    const external = group.locator("details").filter({ has: page.locator("summary", { hasText: "External agents (MCP)" }) });
+    await external.getByText("External agents (MCP)", { exact: true }).click();
+    await external.getByRole("button", { name: "Discover fields" }).click();
+    await external.locator("summary").filter({ hasText: "Notebook" }).click();
+    await external.getByRole("combobox", { name: "workspace", exact: true }).selectOption("off");
+    await page.getByRole("button", { name: "Save data settings" }).click();
+    await preview.click();
+    await page.getByText("View packet JSON").click();
+    await expect(packet).toContainText("Design studio");
     expect(traffic).toEqual([]);
   } finally { await server.stop(); }
 });

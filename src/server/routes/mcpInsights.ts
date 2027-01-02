@@ -5,6 +5,7 @@ import { collapseSubSecondFlickers, computeFocusAnalysis, getLocalCustomRange, g
   previousPeriod, reviewSessions, type ReviewMember } from "../../domain/index.ts";
 import { narrativeMarkdown, narrativeLines } from "../../domain/aiNarrative.ts";
 import { renderAiText } from "../../domain/aiGrounding.ts";
+import { readWatcherHints } from "./watcherHints.ts";
 import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import type { VerifiedMcpPrincipal } from "../auth/index.ts";
 import type { AiPolicyRouteOptions } from "./aiPolicy.ts";
@@ -134,6 +135,12 @@ export async function readInsight(kind: Insight, raw: Record<string, unknown>, p
   }
   if (query["compare"] === "true" || query["compare"] === "false") query["compare"] = query["compare"] === "true";
   const { allowTitles, allowUrls, allowNotes } = principal.redactionPolicy;
+  if (kind === "watchers") {
+    const parsed = insightInputs.watchers.safeParse(query);
+    if (!parsed.success) return invalid();
+    const result = await readWatcherHints(parsed.data, principal, reply, options);
+    return result ? insightResponses.watchers.parse({ ...envelope, ...result }) : reply;
+  }
   if (kind === "rollup") {
     const result = await readRollupForQuery(query, reply, options);
     if (!("byDay" in result)) return result;

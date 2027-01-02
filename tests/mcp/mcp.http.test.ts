@@ -148,7 +148,7 @@ describe("Loopback Streamable HTTP MCP transport (/mcp)", () => {
             id: "http-write",
             label: "HTTP Proposal Client",
             token: WRITE_TOKEN,
-            scopes: [...DEFAULT_MCP_READ_SCOPES, "read:ai", "write:entries"],
+            scopes: [...DEFAULT_MCP_READ_SCOPES, "read:ai", "read:watchers", "write:entries"],
           },
           {
             id: "http-revoked",
@@ -192,7 +192,7 @@ describe("Loopback Streamable HTTP MCP transport (/mcp)", () => {
     await client.connect(transport);
 
     const listed = await client.listTools();
-    expect(listed.tools.map((t) => t.name)).toHaveLength(13);
+    expect(listed.tools.map((t) => t.name)).toHaveLength(14);
     expect(listed.tools.some((t) => t.name.startsWith("daysplice_propose_"))).toBe(false);
 
     const caps = await client.callTool({ name: "daysplice_get_capabilities", arguments: {} });
@@ -214,6 +214,9 @@ describe("Loopback Streamable HTTP MCP transport (/mcp)", () => {
     expect(tl.observed.totals.activeMs).toBe(1_800_000);
     expect(tl.edited.totals.activeMs).toBe(1_800_000);
 
+    const deniedWatchers = await client.callTool({ name: "daysplice_get_watcher_context",
+      arguments: { deviceId: "test-machine", date: "2026-03-09" } });
+    expect(deniedWatchers.isError).toBe(true);
     const deniedAi = await client.callTool({
       name: "daysplice_list_ai_artifacts",
       arguments: { deviceId: "test-machine", date: "2026-03-09" },
@@ -302,6 +305,11 @@ describe("Loopback Streamable HTTP MCP transport (/mcp)", () => {
     );
     expect(approveRes.status).toBe(200);
 
+    const hints = await client.callTool({ name: "daysplice_get_watcher_context",
+      arguments: { deviceId: "test-machine", date: "2026-03-09" } });
+    expect(hints.isError).toBeFalsy();
+    expect(hints.structuredContent).toHaveProperty("items");
+    expect(JSON.stringify(hints)).not.toContain(PRIVATE_TITLE);
     const sessionsAfterApprove = await client.callTool({
       name: "daysplice_get_sessions",
       arguments: { deviceId: "test-machine", date: "2026-03-09" },
