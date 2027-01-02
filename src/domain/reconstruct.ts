@@ -711,19 +711,21 @@ function mergeFieldExplanationConditions(
   };
 }
 
-function isPrivateBrowsingBrowserTitle(app: string, title: string): boolean {
-  if (detectBrowserFamilyFromApp(app) === null) {
-    return false;
-  }
+export function isPrivateBrowsingBrowserTitle(app: string, title: string): boolean {
+  return detectBrowserFamilyFromApp(app) !== null && hasPrivateBrowsingMarker(title);
+}
+
+export function hasPrivateBrowsingMarker(title: string): boolean {
   // Browser chrome adds a badge or suffix. A page discussing incognito mode
   // should retain its site attribution when the web watcher says it is public.
   const marker = /(?:^|\s|[([])(?:incognito|inprivate|private browsing|private window)[)\]]?$/i;
-  const parts = title.trim().split(/\s+[-–—|]\s+/);
+  const parts = title.trim().split(/\s[-–\u2014|]\s+/);
   const suffix = parts.pop() ?? "";
-  return marker.test(suffix) || (detectBrowserFamilyFromApp(suffix) !== null && marker.test(parts.at(-1) ?? ""));
+  return marker.test(suffix) || (detectBrowserFamilyFromApp(suffix) !== null && marker.test(parts.at(-1)?.trimEnd() ?? ""));
 }
 
 interface SliceWebAttributionResult {
+  readonly eventId?: string;
   readonly site?: string;
   readonly url?: string;
   readonly privateBrowsing: boolean;
@@ -924,7 +926,7 @@ function resolveSliceWebAttribution(
   if (winningWeb.site === null || winningWeb.url === null) {
     return undefined;
   }
-  return { site: winningWeb.site, url: winningWeb.url, privateBrowsing: false };
+  return { site: winningWeb.site, url: winningWeb.url, privateBrowsing: false, eventId: winningWeb.eventId };
 }
 
 function classifyAndAppendSlice(
@@ -939,19 +941,28 @@ function classifyAndAppendSlice(
   sliceEndMs: number,
   rangeStartMs: number,
   rangeEndMs: number,
+  contributors?: Set<string>,
 ): void {
   if (activeAfk.size > 0) {
+    if (contributors) {
+      for (const event of activeAfk) contributors.add(event.eventId);
+    }
     appendIdleSlice(merged, activeAfk, sliceStartMs, sliceEndMs, rangeStartMs, rangeEndMs);
     return;
   }
 
   const confirmedNotAfk = !idleCoverageUncertain && activeNotAfk.size > 0;
+  if (winningWindow) contributors?.add(winningWindow.eventId);
+  if (contributors && confirmedNotAfk) {
+    for (const event of activeNotAfk) contributors.add(event.eventId);
+  }
   if (winningWindow !== null && confirmedNotAfk) {
     const webAttribution = resolveSliceWebAttribution(
       winningWindow,
       webHeapsByFamily,
       sliceStartMs,
     );
+    if (webAttribution?.eventId) contributors?.add(webAttribution.eventId);
     const ruleOutcome =
       compiledRuleset !== null
         ? evaluateCompiledRuleset(compiledRuleset, {
@@ -1196,7 +1207,7 @@ function summarizeSpans(merged: readonly MutableSpan[]): {
  *
  * Shared across Day, Week, Reports, and MCP so Observed calculations never diverge.
  */
-export function reconstructObservedTimeline(input: {
+interface ReconstructionInput {
   readonly query: ObservedTimelineQuery;
   readonly windowEvents: readonly ObservedWindowEventInput[];
   readonly idleEvents: readonly ObservedIdleEventInput[];
@@ -1204,7 +1215,20 @@ export function reconstructObservedTimeline(input: {
   readonly rules?: readonly AssignmentRuleDraftInput[];
   readonly compiledRuleset?: CompiledAssignmentRuleset;
   readonly uncertainIdleRanges?: readonly ObservedUncertainRangeInput[];
-}): ReconstructedObservedTimeline {
+}
+
+export function reconstructObservedTimeline(input: ReconstructionInput): ReconstructedObservedTimeline {
+  return reconstruct(input);
+}
+
+// Record the actual sweep winners before adjacent slices coalesce and lose tab identity.
+export function contributingEventIds(input: ReconstructionInput): ReadonlySet<string> {
+  const contributors = new Set<string>();
+  reconstruct(input, contributors);
+  return contributors;
+}
+
+function reconstruct(input: ReconstructionInput, contributors?: Set<string>): ReconstructedObservedTimeline {
   const resolvedRange = resolveObservedTimelineRange(input.query);
   const { rangeStartMs, rangeEndMs, rangeDurationMs, rangeStart, rangeEnd } = resolvedRange;
   const compiledCandidate =
@@ -1311,6 +1335,7 @@ export function reconstructObservedTimeline(input: {
       sliceEndMs,
       rangeStartMs,
       rangeEndMs,
+      contributors,
     );
   }
 
