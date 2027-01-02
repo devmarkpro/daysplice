@@ -510,11 +510,15 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   gap: var(--ds-space-3);
   align-items: start;
 }
-/* A busy day has thousands of rows, so a row at rest skips layout and paint while it is off screen. A row that
-   draws outside its box stays uncontained: a focus ring, a resize grip, an expanded row's pickers or a drop marker. */
-.timelineRow:not(:hover, :focus-within, :has([data-expanded="true"], [data-dragging="true"], > .destinationMarker)) {
-  content-visibility: auto;
+/* A busy day has thousands of rows, so a settled row at rest skips layout and paint while it is off screen. A row
+   settles after it has laid out once, so the browser remembers its real height and scroll positions stay exact.
+   A row that draws outside its box stays uncontained: a focus ring, a resize grip, an expanded row's pickers or a
+   drop marker. */
+.timelineRow {
   contain-intrinsic-size: auto var(--ds-timeline-row-estimate);
+}
+.timelineRow[data-settled]:not(:hover, :focus-within, :has([data-expanded="true"], [data-dragging="true"], > .destinationMarker)) {
+  content-visibility: auto;
 }
 
 .destinationMarker {

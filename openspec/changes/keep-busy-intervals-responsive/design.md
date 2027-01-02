@@ -34,8 +34,12 @@ The remaining cost is React mounting thousands of rows, so a busy day mounts its
 
 ### Which rows are contained
 
-A row gets `content-visibility: auto` with an intrinsic height unless it is hovered, holds focus, is expanded or is being dragged.
-Those rows draw outside their box (the focus ring, the resize grips, the pickers) and are on screen anyway, so they lose nothing.
+Only a busy day's rows are contained, and only once they have settled.
+A row settles two frames after it mounts, so it lays out once first and the browser remembers its real height through `contain-intrinsic-size: auto`.
+Without that, an off-screen row that never rendered counts as the estimated height, and a restored scroll position lands on a different row.
+A smaller day has no containment at all, so it behaves exactly as before.
+A settled row gets `content-visibility: auto` unless it is hovered, holds focus, is expanded, is being dragged or shows a drop marker.
+Those rows draw outside their box (the focus ring, the resize grips, the pickers, the marker) and are on screen anyway, so they lose nothing.
 
 ### Stepped mounting
 
@@ -55,6 +59,7 @@ Batch selection works on row keys, so rows that mount later show their ticks.
 
 ## Risks
 
-- A row's intrinsic height is an estimate until it renders, so the scrollbar moves a little as rows mount or scroll into view. `auto` remembers each row's real height once it has rendered.
+- A row's height is an estimate for its first frame, so the scrollbar moves a little while a busy day fills in. After that every row has its real height.
+- Settling marks rows with an attribute React doesn't own, the way the strip marks a landed row.
 - While a busy day fills in, find in page and the end of the list lag by up to about a second.
 - Timings vary by machine, so the browser test asserts what mounts and when, and logs the timings instead of failing on them.

@@ -1866,6 +1866,24 @@ export function TimelineCardList({
     const timer = window.setTimeout(() => startTransition(() => setSteppedRows((count) => count + ROWS_PER_STEP)), 0);
     return () => window.clearTimeout(timer);
   }, [fillingIn, steppedRows]);
+  // A busy day's rows settle two frames after they mount: the first frame lays them out, so the browser records
+  // their real height, and only then may they skip layout off screen. React doesn't own the attribute.
+  const busy = spans.length >= STEPPED_ROWS_FROM;
+  useEffect(() => {
+    if (!busy) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        for (const row of viewportRef.current?.querySelectorAll(`.${styles.timelineRow}:not([data-settled])`) ?? []) {
+          row.setAttribute("data-settled", "");
+        }
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [busy, mountedRows, spans]);
   const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const isFiltered = hasActiveOrganizationFilter(organizationFilter);
