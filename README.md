@@ -86,6 +86,18 @@ New Autopilot setups also offer watcher context, but existing standing approvals
 See [watcher context](docs/AI.md#watcher-context) for limits and exclusions.
 See `fixtures/contracts/watcher-evidence.v1.json` for an invented response.
 
+## Find work by watcher field
+
+Choose **Find time → Watchers** in Day or Reports, or **Week agenda → Watchers** in Week.
+Select a watcher and field and search by value, for example a project name or programming language.
+Values can overlap, so the total counts each matching active interval only once.
+**Show capture** takes you back to the supporting activity.
+In a complete Edited day or week, use **Preview assignment** to review a one-time rule and choose **Apply** to save it.
+It uses the existing batch operation and Undo, not an automatic rule for future activity.
+
+For external agents, grant `read:watchers` separately to enable `daysplice_get_watcher_context`.
+Use [MCP field controls](docs/MCP.md#watcher-context) to narrow what the token can see.
+
 ## Find an interval
 
 Choose **Find time** in Day or Reports, or **Agenda** in Week.

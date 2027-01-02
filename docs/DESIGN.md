@@ -409,6 +409,14 @@ Open `/design` and choose an example in the header. The screens use prepared int
 
 Day shows the start of each interval. Week aligns the same times across dates and keeps the ruler in place when you scroll sideways. The examples expand short blocks to fit their labels and compress empty periods. Read the duration on the block for elapsed time. On phones, selection details sit below the timeline and above the legend.
 
+## Watcher report
+
+Use the Watchers choice in Find time and Week agenda so the selected day, timezone and filters stay in view.
+Use a table with wrapping values, exact durations and the standard pager instead of a stacked chart because field values can overlap.
+Keep instant observations separate from measured time.
+Use the same picker, intent preview and Undo as a batch assignment.
+Leave the table readable in Observed and when coverage is incomplete.
+
 ## Watcher context controls
 
 Keep the global watcher switch visible with the other AI Data controls.

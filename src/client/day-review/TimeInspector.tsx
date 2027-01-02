@@ -8,6 +8,7 @@ import { DayReviewIcon } from "./Icons.tsx";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { getOrganizationToneVar } from "./organizationColors.ts";
+import { WatcherReport } from "./WatcherReport.tsx";
 import { WorkspaceDialog } from "./WorkspaceDialog.tsx";
 import { ReviewQueue } from "./ReviewQueue.tsx";
 import { buildAgenda, type AgendaDay, type AgendaItem, type AgendaSource } from "./timeAgenda.ts";
@@ -273,7 +274,8 @@ function InspectorPanel({ source, close }: Pick<AgendaProps, "source" | "close">
   const days = useMemo(() => buildAgenda(source), [source]);
   const peak = Math.max(1, ...days.map((entry) => entry.activeMs));
   const [date, setDate] = useState("timeline" in source ? source.date : null);
-  const [queue, setQueue] = useState(false);
+  const [mode, setMode] = useState<"agenda" | "queue" | "watchers">("agenda");
+  const queue = mode === "queue";
   const day = days.find(({ range }) => range.localDate === date) ?? days[0];
   const catalog = "report" in source ? source.report : source.timeline;
   const basis = "report" in source ? source.report.basis : source.basis;
@@ -291,11 +293,11 @@ function InspectorPanel({ source, close }: Pick<AgendaProps, "source" | "close">
             {basis === "edited" ? "Edited" : "Observed"} · {catalog.reportingTimeZone}{filtered && " · Filtered"}</div>
           <button type="button" className={shared.toolButton} onClick={close}>Close</button>
         </header>
-        {"timeline" in source &&
-          <div className={segments.control} role="group" aria-label="Inspection mode">
-            <button type="button" aria-pressed={!queue} onClick={() => setQueue(false)}>Agenda</button>
-            <button type="button" aria-pressed={queue} onClick={() => setQueue(true)}>Review queue</button>
-          </div>}
+        <div className={segments.control} role="group" aria-label="Inspection mode">
+          <button type="button" aria-pressed={mode === "agenda"} onClick={() => setMode("agenda")}>Agenda</button>
+          {"timeline" in source && <button type="button" aria-pressed={queue} onClick={() => setMode("queue")}>Review queue</button>}
+          <button type="button" aria-pressed={mode === "watchers"} onClick={() => setMode("watchers")}>Watchers</button>
+        </div>
         {catalog.truncated && <div role="status">Partial coverage. Some activity may be missing.</div>}
         {"report" in source && source.report.totals.hiddenMs > 0 && !source.report.hiddenCoverage && (
           <div role="status">This report includes hidden time but has no hidden interval details.</div>
@@ -313,7 +315,9 @@ function InspectorPanel({ source, close }: Pick<AgendaProps, "source" | "close">
               </button>;
             })}
           </div>}
-          {day ? <Agenda key={day.range.localDate} source={source} day={day} close={close} /> : <p>No matching dates</p>}
+          {day && mode === "watchers" && <WatcherReport key={day.range.localDate} source={source} day={day} close={close} />}
+          {day && mode !== "watchers" && <Agenda key={day.range.localDate} source={source} day={day} close={close} />}
+          {!day && <p>No matching dates</p>}
         </div>
       </div>
     </WorkspaceDialog>

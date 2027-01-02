@@ -94,7 +94,7 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
         "--label",
         "E2E CLI Propose",
         "--scopes",
-        `${DEFAULT_MCP_READ_SCOPES.join(",")},read:ai,write:entries`,
+        `${DEFAULT_MCP_READ_SCOPES.join(",")},read:ai,read:watchers,write:entries`,
         "--write-token-file",
         rwTokenFile,
         "--register",
@@ -145,7 +145,7 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
     expect(roStderr).not.toContain(roSecret);
 
     const roTools = await roClient.listTools();
-    expect(roTools.tools).toHaveLength(13);
+    expect(roTools.tools).toHaveLength(14);
     expect(roTools.tools.some((t) => t.name.includes("propose"))).toBe(false);
 
     const capsCall = await roClient.callTool({ name: "daysplice_get_capabilities", arguments: {} });
@@ -173,6 +173,7 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
       expect(result.structuredContent).toHaveProperty("privacyNotice");
       expect(JSON.stringify(result.structuredContent)).not.toContain(privateTitle);
     }
+    expect((await roClient.callTool({ name: "daysplice_get_watcher_context", arguments: day })).isError).toBe(true);
     expect((await roClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).isError).toBe(true);
 
     await roClient.close();
@@ -198,9 +199,13 @@ test("built daysplice mcp token create + daysplice mcp serve interoperate with a
     await rwClient.connect(rwTransport);
 
     const rwTools = await rwClient.listTools();
-    expect(rwTools.tools).toHaveLength(20);
+    expect(rwTools.tools).toHaveLength(21);
     expect(rwTools.tools.some((t) => t.name === "daysplice_propose_entry_edit")).toBe(true);
     expect(rwTools.tools.some((t) => t.name.includes("approve"))).toBe(false);
+    const hints = await rwClient.callTool({ name: "daysplice_get_watcher_context", arguments: day });
+    expect(hints.isError).toBeFalsy();
+    expect(hints.structuredContent).toHaveProperty("items");
+    expect(JSON.stringify(hints.structuredContent)).not.toContain(privateTitle);
     expect((await rwClient.callTool({ name: "daysplice_list_ai_artifacts", arguments: day })).structuredContent).toMatchObject({ artifacts: [] });
     expect((await rwClient.callTool({ name: "daysplice_list_autopilot_runs", arguments: {} })).structuredContent).toMatchObject({ runs: [] });
     const proposal = await rwClient.callTool({ name: "daysplice_propose_work_block_edit", arguments: {

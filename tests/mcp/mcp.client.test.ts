@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { digestJson } from "../../src/shared/watcherContext.ts";
 import { insightPaths, insightResponses, type Insight } from "../../src/contracts/mcpInsights.ts";
 import { aiRunLedgerRecordV1Schema } from "../../src/contracts/aiPolicy.ts";
 import { briefArtifactV1Schema } from "../../src/contracts/aiBrief.ts";
@@ -283,7 +284,7 @@ async function startSyntheticDayspliceFixture(
   );
 
   const address = await service.start();
-  return { service, repo, address, atlasId, researchId, devId, meetingId };
+  return { service, repo, address, fakeAw, atlasId, researchId, devId, meetingId };
 }
 
 async function connectInMemoryMcpClient(options: {
@@ -326,8 +327,10 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
   it("reconciles rollups, chapter durations, focus and restricted AI artifacts with the canonical sources", async () => {
     const token = generateLocalMcpToken();
     const ordinary = generateLocalMcpToken();
+    const watcher = generateLocalMcpToken();
     const titles = generateLocalMcpToken();
     const { address, repo } = await startSyntheticDayspliceFixture([
+      { id: "context", label: "Watcher read", tokenSha256: watcher.tokenSha256, scopes: ["read:watchers"] },
       { id: "insights", label: "Insights", tokenSha256: token.tokenSha256, scopes: [...DEFAULT_MCP_READ_SCOPES, "read:ai"] },
       { id: "titles", label: "Brief titles", tokenSha256: titles.tokenSha256, scopes: ["read:ai", "read:titles"] },
       { id: "basic", label: "Basic", tokenSha256: ordinary.tokenSha256, scopes: ["read:devices"] },
@@ -393,6 +396,23 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     const run = aiRunLedgerRecordV1Schema.parse({ ...ledger.runs[0], id: rawBrief.runId });
     const brief = briefArtifactV1Schema.parse(rawBrief);
     repo.saveBrief(key, brief, run);
+    const tool = "daysplice_get_watcher_context";
+    expect((await client.callTool({ name: tool, arguments: day })).isError).toBe(true);
+    const allowed = await connectInMemoryMcpClient({ serviceUrl: address.baseUrl, token: watcher.token });
+    const watcherPage = await allowed.callTool({ name: tool, arguments: { ...day, limit: 1 } });
+    expect(watcherPage.isError).toBeFalsy();
+    const context = insightResponses.watchers.parse(watcherPage.structuredContent);
+    fixture("watchers", "watcher-context", context);
+    expect(context.items).toHaveLength(1);
+    expect(context.totalCount).toBeGreaterThan(1);
+    expect(context.truncated).toBe(true);
+    const last = await allowed.callTool({ name: tool, arguments: { ...day, offset: context.totalCount - 1, limit: 1 } });
+    expect(insightResponses.watchers.parse(last.structuredContent).truncated).toBe(false);
+    expect(context.items[0]).not.toHaveProperty("start");
+    expect(JSON.stringify(context)).not.toContain(SECRET_TITLE);
+    expect(JSON.stringify(context)).not.toContain("work-laptop");
+    expect((await allowed.callTool({ name: tool, arguments: { ...day, bucketId: "raw" } })).isError).toBe(true);
+    expect((await allowed.callTool({ name: tool, arguments: { ...day, limit: 101 } })).isError).toBe(true);
     const saved = await client.callTool({ name: "daysplice_list_ai_artifacts", arguments: day });
     const result = insightResponses.artifacts.parse(saved.structuredContent);
     expect(result.artifacts[0]?.text).toContain("Worked on Atlas for 1h");
@@ -422,6 +442,37 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     fixture("runs", "autopilot-runs", runs.structuredContent);
     expect(JSON.stringify(runs.structuredContent)).not.toMatch(/fingerprint|items|postFingerprint/);
   });
+  it("respects MCP field restrictions on a new editor bucket independently of AI feature overrides", async () => {
+    const token = generateLocalMcpToken();
+    const { address, repo, fakeAw } = await startSyntheticDayspliceFixture([
+      { id: "context", label: "Watcher read", tokenSha256: token.tokenSha256, scopes: ["read:watchers"] },
+    ]);
+    const deviceId = "work-laptop";
+    const bucket = { id: "editor", client: "New editor", type: "file.change", hostname: deviceId };
+    fakeAw.behavior.buckets = { ...fakeAw.behavior.buckets, editor: bucket };
+    fakeAw.behavior.eventsByBucket = { ...fakeAw.behavior.eventsByBucket, editor: [
+      { id: 71, timestamp: "2026-03-09T13:01:00.000Z", duration: 0,
+        data: { file: "/synthetic/folder/sketch.ts", project: "Sketchbook", title: SECRET_TITLE, nested: { tabTitle: SECRET_TITLE, article_title: SECRET_TITLE, ai_title: SECRET_TITLE, url: SECRET_URL } } },
+    ] };
+    const client = await connectInMemoryMcpClient({ serviceUrl: address.baseUrl, token: token.token });
+    async function read() {
+      const res = await client.callTool({ name: "daysplice_get_watcher_context", arguments: { deviceId, date: "2026-03-09" } });
+      expect(res.isError).toBeFalsy();
+      const { items } = insightResponses.watchers.parse(res.structuredContent);
+      return items.find((item) => item.context.type === bucket.type)?.context.fields;
+    }
+    expect(await read()).toEqual({ file: "sketch.ts", project: "Sketchbook" });
+    const source = await digestJson([deviceId, bucket.id, bucket.client, bucket.type]);
+    const { fields, privateBrowsingMode, exclusions, policyRevision } = repo.getAiPolicy();
+    repo.putAiPolicy({ expectedRevision: policyRevision, fields, privateBrowsingMode, exclusions, watcherChoices: [
+      { source, field: "file", mode: "off", feature: "mcp" },
+      { source, field: "nested.tabTitle", mode: "auto", feature: "mcp" },
+      { source, field: "nested.url", mode: "auto", feature: "mcp" },
+      { source, field: "project", mode: "off", feature: "classify-rules" },
+    ] });
+    expect(await read()).toEqual({ project: "Sketchbook" });
+  });
+
   it("matches UI evidence and totals while redacting sensitive fields by default and rejecting writes", async () => {
     const defaultToken = generateLocalMcpToken();
     const { address, repo } = await startSyntheticDayspliceFixture([
@@ -440,7 +491,7 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
 
     // 1. Tool listing: strictly read-only annotations and zero write tools
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(13);
+    expect(listed.tools).toHaveLength(14);
     for (const name of ["daysplice_list_ai_artifacts", "daysplice_list_autopilot_runs"]) {
       const denied = await client.callTool({ name, arguments: name.endsWith("runs") ? {} : { deviceId: "work-laptop", date: "2026-03-09" } });
       expect(parseToolErrorEnvelope(denied).code).toBe("insufficient-scope");
@@ -1142,9 +1193,9 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     );
     expect(roProcessCaps.mode).toBe("read-only");
     expect(roProcessCaps.writesEnabled).toBe(false);
-    expect(roProcessCaps.tools).toHaveLength(13);
+    expect(roProcessCaps.tools).toHaveLength(14);
     const roProcessTools = await writeTokenInReadOnlyProcess.listTools();
-    expect(roProcessTools.tools).toHaveLength(13);
+    expect(roProcessTools.tools).toHaveLength(14);
     expect(roProcessTools.tools.some((t) => t.name.includes("propose"))).toBe(false);
     const blockedInRoProcess = await writeTokenInReadOnlyProcess.callTool({
       name: "daysplice_propose_project_edit",
@@ -1153,14 +1204,14 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     expect(parseToolErrorEnvelope(blockedInRoProcess).code).toBe("read-only-mode");
     expect(repo.listAgentProposals().proposals).toHaveLength(0);
 
-    // 2. Authorized write-proposal client registers 13 read and 7 proposal tools and NO approve tool
+    // 2. Authorized write-proposal client registers 14 read and 7 proposal tools and NO approve tool
     const client = await connectInMemoryMcpClient({
       serviceUrl: address.baseUrl,
       token: writeToken.token,
       allowWriteProposals: true,
     });
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(20);
+    expect(listed.tools).toHaveLength(21);
     const missingBlock = await client.callTool({ name: "daysplice_propose_work_block_edit", arguments: { operation: "update-work-block", label: "Draft" } });
     expect(parseToolErrorEnvelope(missingBlock).code).toBe("invalid-request");
     expect(listed.tools.some((t) => t.name.includes("approve"))).toBe(false);

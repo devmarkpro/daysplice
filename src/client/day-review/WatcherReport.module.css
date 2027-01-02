@@ -1,0 +1,27 @@
+.report, .filters, .report > label, .filters label {
+  display: grid;
+  gap: var(--ds-space-2);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.report { font-size: var(--ds-text-meta-size); color: var(--ds-text-primary); }
+.report :is(p, h3) { margin: 0; }
+.report p { color: var(--ds-text-secondary); }
+.filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ds-picker-compact)), 1fr)); }
+.report > label input, .report > label select, .filters select {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--ds-touch-target);
+  color: var(--ds-text-primary);
+  font: inherit;
+  border: 1px solid var(--ds-edge-strong);
+  background: var(--ds-bg-ink);
+  border-radius: var(--ds-radius-block);
+  padding: var(--ds-space-2);
+}
+.report :is(summary, button) { min-height: var(--ds-touch-target); cursor: pointer; }
+.report table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.report caption { text-align: start; font-weight: 650; padding-block: var(--ds-space-2); }
+.report :is(td, th) { border-bottom: 1px solid var(--ds-divider-quiet); text-align: end; font-variant-numeric: tabular-nums; }
+.report :is(td, th):first-child { width: 50%; text-align: start; }
+.value { padding: var(--ds-space-1) 0; background: transparent; color: var(--ds-accent-apricot); text-align: start; border: 0; font: inherit; overflow-wrap: anywhere; max-width: 100%; }

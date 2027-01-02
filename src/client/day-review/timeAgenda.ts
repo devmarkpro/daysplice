@@ -1,3 +1,4 @@
+import type { BatchAssignSubmission } from "./BatchAssignControls.tsx";
 import type { Ref } from "react";
 import type {
   EditedTimelineResponseV1, ReportSourceIntervalV1, ReportSummaryResponseV1,
@@ -23,6 +24,7 @@ export type AgendaSource = {
   readonly onApprovals: () => void;
   readonly onSession: (start: string) => void;
   readonly busy: boolean;
+  readonly onAssign?: ((submission: BatchAssignSubmission) => Promise<boolean>) | undefined;
   readonly week: WeeklyTimelineSliceResult | null;
   readonly date: string;
   readonly selected: SelectedIntervalRef | null;

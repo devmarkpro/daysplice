@@ -7,7 +7,7 @@ import process from "node:process";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { httpRequest, startSyntheticActivityWatch } from "./lib/verifyHelpers.mjs";
+import { httpRequest, startSyntheticActivityWatch, verifyReadTools } from "./lib/verifyHelpers.mjs";
 
 const execFileAsync = promisify(execFile);
 const BINARY_NAME = process.platform === "win32" ? "daysplice.exe" : "daysplice";
@@ -483,8 +483,7 @@ async function main() {
     mcpClient = new Client({ name: "daysplice-sea-verify", version: "1.0.0" });
     await mcpClient.connect(transport);
 
-    const tools = await mcpClient.listTools();
-    assert.equal(tools.tools.length, 13);
+    await verifyReadTools(mcpClient);
 
     const caps = (await mcpClient.callTool({ name: "daysplice_get_capabilities", arguments: {} }))
       .structuredContent;
