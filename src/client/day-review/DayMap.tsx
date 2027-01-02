@@ -168,6 +168,9 @@ export const DayMap = memo(function DayMap({
   const [dragging, setDragging] = useState<{ readonly origin: number; readonly to: number; readonly x: number } | null>(null);
   // A drag or an Escape that ends a press still gets the click that follows it, which must not jump.
   const swallowClick = useRef(false);
+  // Chromium rounds a click's clientX down to a whole pixel, while pointer events keep the fraction the readout
+  // used. On a busy day several intervals share a pixel, so the click jumps from where the press was released.
+  const releasedX = useRef<number | null>(null);
   // Where a Shift-click or Shift move extends from: the last drag's start or the last jump, as an instant.
   const [anchorMs, setAnchorMs] = useState<number | null>(null);
   const [status, setStatus] = useState("");
@@ -409,9 +412,20 @@ export const DayMap = memo(function DayMap({
 
 
   function fractionAt(event: MouseEvent) {
+    return fractionAtX(event.clientX);
+  }
+
+  function fractionAtX(clientX: number) {
     const bar = svgRef.current?.getBoundingClientRect();
     if (!bar || bar.width === 0) return 0;
-    return Math.min(1, Math.max(0, (event.clientX - bar.left) / bar.width));
+    return Math.min(1, Math.max(0, (clientX - bar.left) / bar.width));
+  }
+
+  /** Where a click happened: the release that made it, or the click itself when no press came first. */
+  function clickedX(event: MouseEvent) {
+    const released = releasedX.current;
+    releasedX.current = null;
+    return released !== null && Math.abs(released - event.clientX) < 1 ? released : event.clientX;
   }
 
   function takeKeyboard() {
@@ -606,6 +620,7 @@ export const DayMap = memo(function DayMap({
           setPointing({ input: "pointer", fraction, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
         }}
         onPointerUp={(event) => {
+          releasedX.current = event.clientX;
           const held = press.current;
           if (held?.pointerId !== event.pointerId) return;
           press.current = null;
@@ -630,13 +645,14 @@ export const DayMap = memo(function DayMap({
           setDismissed(null);
         }}
         onClick={(event) => {
+          const x = clickedX(event);
           if (swallowClick.current) {
             swallowClick.current = false;
             return;
           }
           // A tap from another finger during a drag doesn't jump.
           if (press.current?.active) return;
-          const fraction = fractionAt(event);
+          const fraction = fractionAtX(x);
           const clicked = strip.targetAt(fraction);
           const target = strip.targets[clicked];
           if (!target) return;

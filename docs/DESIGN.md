@@ -260,6 +260,7 @@ Pointing at the strip shows a readout with the interval, or the session or break
 A dashed outline and a thin cursor mark the target, and nothing fills the strip on hover.
 The readout floats above the strip over the toolbar, and where the strip sticks to the top of the page it takes over the label row, so it never covers the rows.
 Click to jump to the target under the pointer.
+The jump uses the position where the press was released, because Chromium rounds a click's own position down to a whole pixel, and on a busy day that can be the interval before the one the readout names.
 An uncovered stretch leads to the first, next or last activity.
 The strip is one keyboard stop: the arrow keys step through the same targets, Page Up and Page Down move by a label, Enter jumps, and a **Jump to the chosen time** button follows it for touch screen readers.
 On a phone, a tap jumps and the readout confirms where for 2.5 seconds.

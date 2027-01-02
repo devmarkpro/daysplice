@@ -111,3 +111,29 @@ test.describe("on a phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   });
 });
+
+test("a click between pixels lands on the interval the readout names (#161)", async ({ page }) => {
+  await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+  await page.getByRole("button", { name: "Intervals", exact: true }).click();
+  const strip = page.getByTestId("day-strip");
+  const bar = await strip.locator("svg").boundingBox();
+  if (!bar) throw new Error("The Day strip isn't visible.");
+  // Where one mark starts right where the one before it ends, off a whole pixel. Chromium rounds a click's position
+  // down to a whole pixel, which would put it back in the earlier interval.
+  const marks = await strip.locator('rect[data-kind="active"]').evaluateAll((rects) =>
+    rects.map((rect) => ({ x: Number(rect.getAttribute("x")), width: Number(rect.getAttribute("width")) })));
+  const edge = marks
+    .filter((mark, index) => index > 0 && Math.abs((marks[index - 1]?.x ?? 0) + (marks[index - 1]?.width ?? 0) - mark.x) < 1e-6)
+    .map((mark) => bar.x + (mark.x / 1000) * bar.width)
+    .find((x) => x % 1 > 0.05 && x % 1 < 0.75);
+  if (edge === undefined) throw new Error("No mark starts off a whole pixel at this width.");
+  const point = { x: edge + 0.2, y: bar.y + bar.height / 2 };
+  await page.mouse.move(point.x, point.y);
+  const named = (await page.getByTestId("strip-readout").textContent())?.match(/\d{2}:\d{2}/)?.[0];
+  expect(named).toBeDefined();
+  await page.mouse.click(point.x, point.y);
+  const selected = page.getByRole("region", { name: "Day timeline" }).locator('[data-selected="true"]');
+  await expect(selected).toHaveCount(1);
+  const selectedStart = await selected.evaluate((card) => card.textContent?.match(/\d{2}:\d{2}/)?.[0]);
+  expect(selectedStart).toBe(named);
+});
