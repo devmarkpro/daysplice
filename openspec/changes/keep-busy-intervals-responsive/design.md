@@ -38,19 +38,23 @@ Only a busy day's rows are contained, and only once they have settled.
 A row settles two frames after it mounts, so it lays out once first and the browser remembers its real height through `contain-intrinsic-size: auto`.
 Without that, an off-screen row that never rendered counts as the estimated height, and a restored scroll position lands on a different row.
 A smaller day has no containment at all, so it behaves exactly as before.
-A settled row gets `content-visibility: auto` unless it is hovered, holds focus, is expanded, is being dragged or shows a drop marker.
+A settled row gets `content-visibility: auto` unless it is hovered, holds focus, is expanded, is being dragged, shows a drop marker, or carries the landing or conflict outline.
 Those rows draw outside their box (the focus ring, the resize grips, the pickers, the marker) and are on screen anyway, so they lose nothing.
 
 ### Stepped mounting
 
 A day with 400 rows or more mounts its first 120 rows, then 300 more after each commit in a transition scheduled with a zero timeout, so input runs between steps.
 The selected row and the 40 rows after it always mount, so a landing from Find time, Week or the Sessions inspector finds its row in the same render.
-When a saved scroll position waits to be restored, every row mounts at once, because the position only means something against the full list.
+Mounted rows stay mounted, so moving the selection up or clearing it doesn't pull rows out from under the reader.
+When a saved scroll position waits on the list's first layout, every row mounts before the first paint, because the position only means something against the full list.
+Later selections and the end of the steps don't restore it again.
 A smaller day mounts everything at once, as before.
 
 ### Jumps far down the list
 
 The strip jump selects the interval inside `flushSync` before it looks the row up, so the row it lands on is already in the page.
+A far jump while the list fills in therefore mounts every row up to the target in one synchronous render, which costs more than a step but happens once.
+The landing outline's time starts two frames after it is set, so a jump that blocks for a moment still shows the outline in full.
 
 ### What doesn't change
 

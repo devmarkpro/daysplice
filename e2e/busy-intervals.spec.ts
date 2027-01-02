@@ -48,20 +48,33 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
         document.addEventListener("click", () => { state.clickedMs = performance.now(); }, { capture: true, once: true });
       });
       await page.getByRole("button", { name: "Intervals", exact: true }).click();
+      const timeline = page.getByRole("region", { name: "Day timeline" });
+      await expect(timeline.getByRole("list")).toHaveAttribute("aria-busy", "true");
 
-      // While the list fills in, the keyboard reaches the last interval and Enter lands on it.
+      // While the list fills in, a click on the strip just after 20:00 lands on the interval under the pointer.
+      const [eight, bar] = await Promise.all([
+        page.getByTestId("day-strip").locator('[data-tick^="20:00"]').boundingBox(),
+        page.getByTestId("day-strip").locator("svg").boundingBox(),
+      ]);
+      if (!eight || !bar) throw new Error("The Day strip isn't visible.");
+      await page.mouse.click(eight.x + 3, bar.y + bar.height / 2);
+      // One check for the outline and the selection, since the outline fades after a moment.
+      await expect(timeline.locator('li[data-landed="true"]:has([data-selected="true"])')).toContainText(/20:0\d:\d\d/);
+      const landed = timeline.locator('[data-selected="true"]');
+      await expect(landed).toBeInViewport();
+
+      // The keyboard reaches the last interval and Enter lands on it.
       const slider = page.getByRole("slider", { name: "Jump to time" });
       await slider.focus();
       await slider.press("End");
       await slider.press("Enter");
-      const landed = page.getByRole("region", { name: "Day timeline" }).locator('[data-selected="true"]');
       await expect(landed).toContainText("20:06:32");
       await expect(landed).toBeInViewport();
       await expect(landed.getByRole("button", { name: /Studio/ }).first()).toBeFocused();
 
-      const rows = page.getByRole("region", { name: "Day timeline" }).locator("li[data-selectable]");
+      const rows = timeline.locator("li[data-selectable]");
       await expect(rows).toHaveCount(CAPTURES, { timeout: 30_000 });
-      await expect(page.getByRole("region", { name: "Day timeline" }).getByRole("list")).toHaveAttribute("aria-busy", "false");
+      await expect(timeline.getByRole("list")).toHaveAttribute("aria-busy", "false");
       const { firstRows, shownMs } = await page.evaluate(() => {
         const state = window as unknown as { firstRows?: number; shownMs?: number };
         return { firstRows: state.firstRows ?? Number.NaN, shownMs: state.shownMs ?? Number.NaN };
@@ -72,10 +85,11 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
       const first = rows.first();
       await first.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await page.mouse.move(0, 0);
-      expect(await rows.nth(3).evaluate((el) => getComputedStyle(el).contentVisibility)).toBe("auto");
+      const containment = (row: typeof first) => row.evaluate((el) => getComputedStyle(el).contentVisibility);
+      await expect.poll(() => containment(rows.nth(3))).toBe("auto");
       const expand = first.getByRole("button", { name: /Notebook/ }).first();
       await expand.focus();
-      expect(await first.evaluate((el) => getComputedStyle(el).contentVisibility)).toBe("visible");
+      await expect.poll(() => containment(first)).toBe("visible");
       await expand.press("Enter");
       const picker = first.getByRole("combobox", { name: /project/i }).first();
       await picker.click();
@@ -89,7 +103,7 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
       expect(hit).toBe(true);
       await page.keyboard.press("Escape");
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      expect(await first.evaluate((el) => getComputedStyle(el).contentVisibility)).toBe("visible");
+      await expect.poll(() => containment(first)).toBe("visible");
 
       // Ticking a checkbox with the whole list in the page. The timing is logged, since it varies by machine.
       const tick = page.getByRole("checkbox").nth(5);
@@ -109,7 +123,10 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
       await page.getByRole("button", { name: "Intervals", exact: true }).click();
       const demoRow = page.getByRole("region", { name: "Day timeline" }).locator("li[data-selectable]").nth(12);
       await expect(demoRow).toBeAttached();
-      await page.waitForTimeout(100);
+      // A busy day's rows settle two frames after they mount, so three frames is long enough to tell.
+      await page.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }));
       expect(await demoRow.evaluate((el) => [getComputedStyle(el).contentVisibility, el.hasAttribute("data-settled")]))
         .toEqual(["visible", false]);
     } finally {

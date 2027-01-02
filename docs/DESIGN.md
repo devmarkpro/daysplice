@@ -279,7 +279,7 @@ Thin marks identify gaps: solid for idle and hidden time, and the Unknown hatch 
 The list gives the exact times, duration and assignment for each interval, including short events that don't fit on the strip.
 On a busy day, **Intervals** shows its first rows at once and mounts the rest in short steps, always including the selected row and a row the strip jumps to.
 Once a busy day's row has laid out, so the browser remembers its real height, it skips layout and paint while it is off screen.
-A row that is hovered, focused, expanded or being dragged stays uncontained so its focus ring, resize grips and pickers draw in full, and a smaller day has no containment at all.
+A row that is hovered, focused, expanded, dragged or outlined stays uncontained so its focus ring, outline, resize grips and pickers draw in full, and a smaller day has no containment at all.
 Every row still ends up in the page, so Tab, find in page and screen readers reach the whole list.
 App and website icons render through `<ToolIcon>` (`alt=""`, zero layout shift) in two size tiers: `size="tile"` fills the full `40px` Day Sessions and `34px`/`24px` Day Intervals icon tile containers, while `size="compact"` renders `18px` inline beside table and inspector labels.
 In Live mode, icons resolve server-side through loopback `/api/v1/icons/{site|app}/*?v=<cacheVersion>` (never directly from third-party browser URLs), checking local OS app bundles (128px Retina PNG with 64px fallback), the bounded `<dataDir>/icon-cache/` disk cache, and configurable public-domain online sources (`auto` / `duckduckgo` / `google`, enabled by default and toggleable off in Settings or `daysplice config set icons.fetchOnline false`) behind a strict public-domain and lookup-pinned SSRF firewall.

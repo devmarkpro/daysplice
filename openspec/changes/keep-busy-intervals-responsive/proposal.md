@@ -7,7 +7,7 @@ Issue #159 collects this.
 
 ## What Changes
 
-- Rows that aren't on screen skip layout and paint until they scroll into view, except a row that is hovered, focused, expanded or being dragged, which draws its focus ring, pickers and handles outside its box.
+- Rows that aren't on screen skip layout and paint until they scroll into view, except a row that is hovered, focused, expanded, dragged or outlined, which draws its focus ring, pickers, handles or outline outside its box.
 - A busy day mounts its first rows at once and the rest in short steps, so the list shows immediately and stays responsive while it fills in.
 - The selected row and a row the strip jumps to mount straight away, and returning to a saved scroll position mounts every row first.
 - Everything else stays the same: every row ends up in the page, so Tab, find in page and screen readers still reach the whole list.

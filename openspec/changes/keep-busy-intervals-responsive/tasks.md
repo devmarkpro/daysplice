@@ -1,6 +1,6 @@
 ## 1. Rows
 
-- [x] 1.1 Contain rows at rest with `content-visibility: auto`, and leave hovered, focused, expanded and dragged rows uncontained.
+- [x] 1.1 Contain rows at rest with `content-visibility: auto`, and leave hovered, focused, expanded, dragged and outlined rows uncontained.
 - [x] 1.2 Mount a busy day's rows in steps, with the selected row and a saved scroll position handled first.
 - [x] 1.3 Select the interval inside `flushSync` before the strip jump looks its row up.
 

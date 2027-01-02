@@ -3,12 +3,12 @@
 ### Requirement: Keep a busy day's Intervals responsive
 On a day with 400 intervals or more, **Intervals** SHALL show its first rows at once and mount the rest in steps that leave room for input, until every row is in the page.
 The selected row and a row the Day strip jumps to SHALL be in the page before the list lands on them, and returning to a saved scroll position SHALL mount every row first.
-Once a row has laid out, it SHALL skip layout and paint while off screen, except a row that is hovered, focused, expanded or being dragged.
+On such a day, a row that has laid out SHALL skip layout and paint while off screen, unless it is hovered, focused, expanded, dragged or outlined.
 
 #### Scenario: Open a busy day
 - **GIVEN** a day with 5,000 captures
 - **WHEN** a person switches to **Intervals**
-- **THEN** the first rows show before the rest mount, ticking a checkbox responds while the list fills in, and every row is in the page once it is done
+- **THEN** the first rows show before the rest mount, every row is in the page once it is done, and ticking a checkbox still responds
 
 #### Scenario: Jump far down a busy day
 - **GIVEN** **Intervals** on a day with 5,000 captures that is still filling in
