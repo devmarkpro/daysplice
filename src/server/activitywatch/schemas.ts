@@ -162,3 +162,11 @@ export type AwBucketsMapRaw = z.infer<typeof awBucketsMapRawSchema>;
 export type AwWindowEventRaw = z.infer<typeof awWindowEventRawSchema>;
 export type AwAfkEventRaw = z.infer<typeof awAfkEventRawSchema>;
 export type AwWebEventRaw = z.infer<typeof awWebEventRawSchema>;
+
+// Validate the envelope independently from the watcher's open-ended JSON fields.
+export const awDetailEventSchema = z.object({
+  id: awEventIdRawSchema,
+  timestamp: awTimestampRawSchema,
+  duration: awDurationRawSchema,
+  data: z.record(z.string(), z.unknown()),
+});

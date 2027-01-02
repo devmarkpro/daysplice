@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CONTRACT_VERSION,
+  watcherEvidenceSchema,
   parseApiErrorResponseV1,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
@@ -15,6 +16,13 @@ function readContractFixture(fileName: string): unknown {
 }
 
 describe("ActivityWatch v1 JSON contract fixtures", () => {
+  it("round-trips arbitrary nested watcher fields and rejects unrecognized roles", () => {
+    const fixture = readContractFixture("watcher-evidence.v1.json");
+    expect(watcherEvidenceSchema.parse(fixture)).toEqual(fixture);
+    const invalid = JSON.parse(JSON.stringify(fixture).replace("overlapping", "active")) as unknown;
+    expect(watcherEvidenceSchema.safeParse(invalid).success).toBe(false);
+  });
+
   it("parses devices.v1.json cleanly and rejects unsorted/mismatched device payloads", () => {
     const raw = readContractFixture("devices.v1.json");
     const parsed = parseDevicesResponseV1(raw);

@@ -409,6 +409,16 @@ Open `/design` and choose an example in the header. The screens use prepared int
 
 Day shows the start of each interval. Week aligns the same times across dates and keeps the ruler in place when you scroll sideways. The examples expand short blocks to fit their labels and compress empty periods. Read the duration on the block for elapsed time. On phones, selection details sit below the timeline and above the legend.
 
+## Watcher details
+
+In Day and Week, use the shared workspace dialog for watcher evidence (#165).
+Keep captured fields out of the page until the person requests details and expands an event.
+Group events under the watcher client, type and bucket ID so two profiles with the same name remain distinguishable.
+Show the role in words, with the reporting timezone in the header and exact offsets on expanded timestamps.
+Stack roles above times and field names above values on a phone.
+Use the existing Daybreak accent, focus ring and sheet tokens, and keep the close action within reach while scrolling.
+Render arbitrary text and nested JSON without links, markup or remote images.
+
 ## Attribution and rules
 
 In optional browser website attribution (#14), when ActivityWatch `web.tab.current` evidence matches a confirmed-active foreground browser on the same device, Day cards, Week blocks, and the Selected Interval Inspector display the attributed `site` host as the primary label, with Day cards and the Week Selected Interval Inspector adding a quiet `via <Browser>` metadata indicator alongside it, while the sidebar switches from `Applications` to `Apps & sites` so each attributed site replaces the corresponding browser app duration without double counting. Unmatched intervals, private/incognito tabs, non-web schemes (`about:`, `chrome:`, `file:`, extensions), and devices without web watchers fall back cleanly to the browser app name without inferring URLs from window titles. Sanitized `scheme://host/path` URLs (with credentials, `?query`, and `#fragment` stripped before matching or preview) remain absent from the DOM until a person explicitly expands window details and render as plain wrapping text (`.sourceUrl`), never clickable links.

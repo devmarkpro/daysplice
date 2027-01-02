@@ -800,3 +800,4 @@ export {
   type SyntheticWindowEventDataV1,
   type SyntheticWindowEventV1,
 } from "./syntheticActivity.ts";
+export * from "./watcherEvidence.ts";

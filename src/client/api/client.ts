@@ -35,6 +35,11 @@ import {
   deleteSpanFieldOverrideRequestV1Schema,
   deleteWorkBlockRequestV1Schema,
   DEVICE_ACTIVITY_ENDPOINT_PATH,
+  WATCHER_EVIDENCE_PATH,
+  watcherEvidenceQuerySchema,
+  watcherEvidenceSchema,
+  type WatcherEvidenceQuery,
+  type WatcherEvidenceV1,
   DEVICES_ENDPOINT_PATH,
   deviceActivityQueryV1Schema,
   EDIT_BATCH_ASSIGN_ENDPOINT_PATH,
@@ -246,6 +251,7 @@ export interface DayspliceClient {
   clearAiRuns(csrf: string, signal?: AbortSignal): Promise<AiRunsClearResponseV1>;
   getHealth(signal?: AbortSignal): Promise<HealthResponseV1>;
   getDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
+  getWatcherEvidence(query: WatcherEvidenceQuery, signal?: AbortSignal): Promise<WatcherEvidenceV1>;
   getDeviceActivity(
     query: DeviceActivityQueryV1,
     signal?: AbortSignal,
@@ -609,6 +615,25 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         parse: parseDevicesResponseV1,
         failurePrefix: "Device discovery failed",
         unexpectedMessage: "The local Daysplice service returned an unexpected devices response.",
+      });
+    },
+
+    async getWatcherEvidence(query, signal) {
+      const parsed = validateInput(watcherEvidenceQuerySchema, query, "Invalid inspection interval.");
+      return requestAndParse({
+        method: "GET",
+        path: `${WATCHER_EVIDENCE_PATH}?${new URLSearchParams(parsed).toString()}`,
+        ...(signal !== undefined ? { signal } : {}),
+        parse: (value) => {
+          const result = watcherEvidenceSchema.parse(value);
+          const scope = result.query;
+          if (scope.deviceId !== parsed.deviceId || scope.start !== parsed.start || scope.end !== parsed.end) {
+            throw new Error("The inspection interval changed.");
+          }
+          return result;
+        },
+        failurePrefix: "Could not load watcher details",
+        unexpectedMessage: "The service returned unexpected watcher details.",
       });
     },
 

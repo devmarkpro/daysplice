@@ -1,3 +1,4 @@
+import { inspectWatchers } from "./watcherEvidence.ts";
 import { Buffer } from "node:buffer";
 import http from "node:http";
 import https from "node:https";
@@ -13,6 +14,9 @@ import {
 } from "../../domain/index.ts";
 import {
   CONTRACT_VERSION,
+  MAX_EVIDENCE_EVENTS,
+  type WatcherEvidenceQuery,
+  type WatcherEvidenceV1,
   deviceActivityQueryV1Schema,
   parseDeviceActivityResponseV1,
   parseDevicesResponseV1,
@@ -90,6 +94,7 @@ export type ReadDeviceEvidenceResult =
   | { readonly found: true; readonly evidence: DeviceActivityEvidence };
 
 export interface ActivityWatchAdapter {
+  readWatcherEvidence?(query: WatcherEvidenceQuery, signal: AbortSignal): Promise<WatcherEvidenceV1 | null>;
   discoverDevices(signal?: AbortSignal): Promise<DevicesResponseV1>;
   readDeviceActivity(
     query: { readonly deviceId: string; readonly start: string; readonly end: string },
@@ -1341,11 +1346,11 @@ export function createActivityWatchAdapter(
     }
   }
 
-  async function discoverDevicesInternal(signal?: AbortSignal): Promise<{
+  async function discoverDevicesInternal(signal?: AbortSignal, inventory?: Record<string, unknown>): Promise<{
     readonly response: DevicesResponseV1;
     readonly webBucketsByDeviceId: ReadonlyMap<string, readonly AwBucketRaw[]>;
   }> {
-    const rawJson = await fetchJson(buildBucketsUrl(), signal);
+    const rawJson = inventory ?? await fetchJson(buildBucketsUrl(), signal);
     const parsedContainer = awBucketsRawContainerSchema.safeParse(rawJson);
     if (!parsedContainer.success) {
       const summary = formatSafeSchemaIssueSummary(parsedContainer.error, "buckets-map");
@@ -1456,6 +1461,7 @@ export function createActivityWatchAdapter(
     query: { readonly deviceId: string; readonly start: string; readonly end: string },
     resolveClippedBoundaries: boolean,
     signal?: AbortSignal,
+    inventory?: Record<string, unknown>,
   ): Promise<
     | { readonly found: false }
     | {
@@ -1492,7 +1498,7 @@ export function createActivityWatchAdapter(
       );
     }
 
-    const discovery = await discoverDevicesInternal(signal);
+    const discovery = await discoverDevicesInternal(signal, inventory);
     const device = discovery.response.devices.find(
       (candidate) => candidate.deviceId === parsedQuery.data.deviceId,
     );
@@ -1753,8 +1759,9 @@ export function createActivityWatchAdapter(
   async function readDeviceEvidence(
     query: { readonly deviceId: string; readonly start: string; readonly end: string },
     signal?: AbortSignal,
+    inventory?: Record<string, unknown>,
   ): Promise<ReadDeviceEvidenceResult> {
-    const read = await readStitchedDeviceBuckets(query, true, signal);
+    const read = await readStitchedDeviceBuckets(query, true, signal, inventory);
     if (!read.found) {
       return { found: false };
     }
@@ -1811,7 +1818,27 @@ export function createActivityWatchAdapter(
     };
   }
 
+  async function readWatcherEvidence(query: WatcherEvidenceQuery, signal: AbortSignal) {
+    if (Date.parse(query.end) - Date.parse(query.start) > adapterConfig.maxRangeMs) {
+      throw new ActivityWatchAdapterError("invalid-request", 400, "Inspection exceeds the configured range.");
+    }
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const inventory = awBucketsRawContainerSchema.safeParse(await fetchJson(buildBucketsUrl(), bounded));
+    if (!inventory.success) {
+      throw new ActivityWatchAdapterError("activitywatch-invalid-response", 502, "Invalid watcher inventory.");
+    }
+    const scoped = Object.fromEntries(Object.entries(inventory.data).filter(([, raw]) => raw.hostname === query.deviceId));
+    if (Object.keys(scoped).length === 0) return null;
+    const limit = Math.min(MAX_EVIDENCE_EVENTS + 1, adapterConfig.maxEventsPerRequest);
+    return inspectWatchers({
+      query, inventory: scoped, signal: bounded, limit, reportingTimeZone: options.reportingTimeZone,
+      readTimeline: () => readDeviceEvidence(query, bounded, scoped),
+      readEvents: (id) => fetchJson(buildBucketEventsUrl(id, query.start, query.end, limit), bounded),
+    });
+  }
+
   return {
+    readWatcherEvidence,
     discoverDevices,
     readDeviceActivity,
     readDeviceEvidence,

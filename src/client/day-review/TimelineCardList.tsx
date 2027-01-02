@@ -1,3 +1,4 @@
+import { WatcherDetails } from "./WatcherDetails.tsx";
 import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
@@ -1418,6 +1419,7 @@ const ActiveSpanRow = memo(function ActiveSpanRow({
               />
             )}
             <AssignmentExplanationDetails explanation={span.assignmentExplanation} />
+            <WatcherDetails start={span.start} end={span.end} zone={reportingTimeZone} />
             <SourceEvidenceList
               sources={span.sources}
               reportingTimeZone={reportingTimeZone}
@@ -1744,6 +1746,7 @@ const UnknownSpanRow = memo(function UnknownSpanRow({
               Window evidence was captured without idle confirmation, so this span is excluded from
               the Observed active total.
             </p>
+            <WatcherDetails start={span.start} end={span.end} zone={reportingTimeZone} />
             <SourceEvidenceList
               sources={span.sources}
               reportingTimeZone={reportingTimeZone}

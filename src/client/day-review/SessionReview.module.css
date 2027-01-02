@@ -241,6 +241,7 @@
   margin-right: auto;
 }
 .details button,
+.pagination button,
 .heading button {
   padding: var(--ds-space-1) var(--ds-space-3);
   border-radius: var(--ds-radius-block);
@@ -251,6 +252,7 @@
   cursor: pointer;
 }
 .details button:hover,
+.pagination button:hover,
 .heading button:hover {
   background: var(--ds-soft-accent);
 }
@@ -507,7 +509,7 @@
   font-size: var(--ds-text-meta-size);
 }
 .memberActions, .pageActions { flex-wrap: wrap; }
-.details .memberActions button, .details .pageActions button {
+.details .memberActions button, .pagination .pageActions button {
   min-width: var(--ds-touch-target);
   padding-inline: var(--ds-space-2);
   font-size: var(--ds-text-meta-size);

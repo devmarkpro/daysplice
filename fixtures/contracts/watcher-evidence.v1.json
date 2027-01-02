@@ -1,0 +1,13 @@
+{
+  "contractVersion": "1.0",
+  "query": { "deviceId": "studio", "start": "2026-03-09T09:00:00.000Z", "end": "2026-03-09T09:05:00.000Z" },
+  "incomplete": false,
+  "buckets": [{
+    "bucketId": "aw-notebook_studio", "client": "aw-notebook", "type": "notebook.page",
+    "status": "ok", "withheld": false,
+    "events": [{
+      "id": "42", "start": "2026-03-09T09:00:00.000Z", "end": "2026-03-09T09:01:00.000Z",
+      "role": "overlapping", "data": { "page": "Sketch", "metadata": { "tags": ["ink", 2, null, false] } }
+    }]
+  }]
+}

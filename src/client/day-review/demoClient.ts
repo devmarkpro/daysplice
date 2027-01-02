@@ -82,6 +82,9 @@ import {
   type CreateWorkBlockRequestV1,
   type DeleteWorkBlockRequestV1,
   type DeviceActivityResponseV1,
+  MAX_EVIDENCE_EVENTS,
+  watcherEvidenceQuerySchema,
+  watcherEvidenceSchema,
   type DevicesResponseV1,
   type DiscoveredDeviceV1,
   type EditedTimelineResponseV1,
@@ -1363,6 +1366,33 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         status: hasWindow ? "ready" : "missing-watchers",
         devices: discoveredDevices,
       });
+    },
+
+    async getWatcherEvidence(input) {
+      const query = watcherEvidenceQuerySchema.parse(input);
+      const { reconstructed, device, coverage } = computeDemoTimeline({ kind: "half-open-range", ...query });
+      const sources = reconstructed.spans.flatMap((span) => span.kind === "idle" ? [] : span.sources);
+      const unique = [...new Map(sources.map((source) => [source.eventId, source])).values()];
+      const limited = unique.length > MAX_EVIDENCE_EVENTS;
+      const buckets = [];
+      if (device.windowBucketId) {
+        buckets.push({
+          bucketId: device.windowBucketId, client: "Window", type: "currentwindow",
+          status: limited ? "partial" : "ok", withheld: false,
+          events: unique.slice(0, MAX_EVIDENCE_EVENTS).map((source) => ({
+            id: source.eventId, start: source.originalStart, end: source.originalEnd,
+            role: "contributing", data: { app: source.app, title: source.title },
+          })),
+        });
+      }
+      if (sources.length > 0) {
+        buckets.push({
+          bucketId: "demo-notebook", client: "Notebook", type: "notebook.page", status: "ok", withheld: false,
+          events: [{ id: "demo-1", start: toUtcIso(query.start), end: toUtcIso(query.end), role: "overlapping",
+            data: { workspace: "Design studio", page: "Sketchbook", tools: ["Pencil", "Ink"], version: { draft: true, number: 2 } } }],
+        });
+      }
+      return watcherEvidenceSchema.parse({ contractVersion: CONTRACT_VERSION, query, incomplete: limited || coverage.truncated, buckets });
     },
 
     async getDeviceActivity(): Promise<DeviceActivityResponseV1> {

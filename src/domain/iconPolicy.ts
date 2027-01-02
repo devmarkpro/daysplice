@@ -254,7 +254,7 @@ export function normalizeAppIconKey(rawApp: string): string | null {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+/, "")
     .slice(0, 96)
-    .replace(/^-+|-+$/g, "");
+    .replace(/-$/, "");
   return slug.length > 0 ? slug : null;
 }
 

@@ -55,6 +55,28 @@ See [AI settings](docs/AI.md) for the defaults, exclusions and history.
 Daysplice disables the shell, apps and plugins for each Codex request without changing your Codex settings.
 If a connection test passes but generation fails, check the [output error](docs/AI.md#error-classes).
 
+## Inspect watcher evidence
+
+Expand a session or interval in Day, or select a block in Week, and choose **Watcher details**.
+Expand an event to see its ID, timestamps and the fields supplied by that watcher.
+**Contributing** means the event helped explain Observed time during this interval.
+**Overlapping** means it happened at the same time, not that the work took longer.
+**Unverified** means Daysplice could not establish which events contributed.
+Try the notebook example at `/demo/day/2026-03-09` without contacting ActivityWatch.
+
+`GET /api/v1/watcher-evidence?deviceId=...&start=...&end=...` requires a local UI session.
+It discovers the device’s current ActivityWatch buckets, including unfamiliar types and secondary window sources.
+An overlapping event adds context, not time.
+Events without a stable ID or a reliable timeline match are marked unverified.
+The service reads up to 26 hours, 32 buckets and 100 events per bucket, with a 64 KiB event budget per bucket.
+A partial result means some details were unavailable or limited.
+Narrow the interval to inspect a busy stream.
+
+Treat watcher details as sensitive: they can include page content, workspace paths and arbitrary text.
+Daysplice withholds marked private events, minimizes web URLs and masks common credential fields, but cannot identify every secret in free text.
+It does not copy the extra fields to saved edits, reports, exports, AI or MCP.
+See `fixtures/contracts/watcher-evidence.v1.json` for an invented response.
+
 ## Find an interval
 
 Choose **Find time** in Day or Reports, or **Agenda** in Week.
