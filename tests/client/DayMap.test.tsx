@@ -72,24 +72,27 @@ it("reads out the target under the pointer, jumps on click and hides the readout
   const svg = strip.querySelector("svg");
   if (!svg) throw new Error("No strip drawing");
   svg.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24, x: 0, y: 0, toJSON: () => ({}) });
+  const surface = screen.getByTestId("strip-surface");
 
   // Unknown time keeps its hatch instead of a solid mark.
   expect(strip.querySelector('rect[data-kind="unknown"]')?.getAttribute("fill")).toMatch(/^url\(#strip-hatch-/);
 
-  fireEvent.pointerMove(strip, { clientX: 50, pointerType: "mouse" });
+  fireEvent.pointerMove(surface, { clientX: 50, pointerType: "mouse" });
   const readout = screen.getByTestId("strip-readout");
   expect(readout.textContent).toBe("Code StudioDevelopment09:00 – 10:00 · 1hClick to jump");
   expect(readout.getAttribute("aria-hidden")).toBe("true");
+  // The pointer surface has the input as its accessible equivalent, so screen readers skip it.
+  expect(surface.getAttribute("aria-hidden")).toBe("true");
   expect(screen.getByTestId("pointed-time-mark")).toBeTruthy();
 
-  fireEvent.click(svg, { clientX: 50 });
+  fireEvent.click(surface, { clientX: 50 });
   expect(onJump).toHaveBeenCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[0] as EditedTimelineSpanV1) }));
 
-  fireEvent.pointerMove(strip, { clientX: 150, pointerType: "mouse" });
+  fireEvent.pointerMove(surface, { clientX: 150, pointerType: "mouse" });
   expect(screen.getByTestId("strip-readout").textContent).toContain("Unknown");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByTestId("strip-readout")).toBeNull();
-  fireEvent.pointerLeave(strip, { pointerType: "mouse" });
+  fireEvent.pointerLeave(surface, { pointerType: "mouse" });
   expect(screen.queryByTestId("pointed-time-mark")).toBeNull();
 });
 
@@ -144,11 +147,12 @@ it("lets a mouse take over from a tap's confirmation without the tap's timer cle
     const svg = strip.querySelector("svg");
     if (!svg) throw new Error("No strip drawing");
     svg.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24, x: 0, y: 0, toJSON: () => ({}) });
+    const surface = screen.getByTestId("strip-surface");
 
-    fireEvent.pointerDown(strip, { clientX: 50, pointerType: "touch" });
-    fireEvent.click(svg, { clientX: 50 });
+    fireEvent.pointerDown(surface, { clientX: 50, pointerType: "touch" });
+    fireEvent.click(surface, { clientX: 50 });
     expect(screen.getByTestId("strip-readout").dataset["input"]).toBe("touch");
-    fireEvent.pointerMove(strip, { clientX: 150, pointerType: "mouse" });
+    fireEvent.pointerMove(surface, { clientX: 150, pointerType: "mouse" });
     act(() => { vi.advanceTimersByTime(3000); });
     expect(screen.getByTestId("strip-readout").dataset["input"]).toBe("pointer");
     expect(screen.getByTestId("strip-readout").textContent).toContain("10:00 – 11:00");

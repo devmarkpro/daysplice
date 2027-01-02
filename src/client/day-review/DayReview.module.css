@@ -382,10 +382,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 .dayMap svg {
   background: var(--ds-bg-ink);
   border-radius: var(--ds-radius-small);
-  cursor: pointer;
 }
-/* The keyboard and screen readers use this input. The strip itself handles the pointer, because a native
-   range maps the pointer linearly and the strip's targets aren't evenly spaced in time. */
+/* The keyboard and screen readers use this input. A surface over the strip handles the pointer, because a
+   native range maps the pointer linearly and the strip's targets aren't evenly spaced in time. */
 .stripInput {
   margin: 0;
   opacity: 0;
@@ -407,10 +406,15 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-compact-size);
   line-height: var(--ds-text-meta-line);
-  cursor: pointer;
 }
 .stripTick span { white-space: nowrap; }
 .stripTick small { display: block; font-size: inherit; }
+.stripSurface {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  cursor: pointer;
+}
 /* For touch screen readers, which reach it by swiping. It shows only if it takes focus. */
 .stripJump:not(:focus-visible) {
   position: absolute;

@@ -303,36 +303,6 @@ export const DayMap = memo(function DayMap({
       data-testid="day-strip"
       // Ticks are wider or narrower across a daylight-saving change, so each column follows its real length.
       style={{ gridTemplateColumns: ticks.map(({ from, to }) => `minmax(0, ${(to - from) * ticks.length}fr)`).join(" ") }}
-      onPointerDown={(event) => { pointerType.current = event.pointerType; }}
-      onPointerMove={(event) => {
-        // Touch has no hover, and a scroll that starts on the strip should not light it up.
-        if (event.pointerType === "touch") return;
-        const fraction = fractionAt(event);
-        if (dismissed && dismissed.target !== strip.targetAt(fraction)) setDismissed(null);
-        // A mouse or pen takes over from a tap's confirmation at once.
-        window.clearTimeout(touchTimer.current);
-        setPointing({ input: "pointer", fraction, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "touch") return;
-        setPointing(null);
-        setDismissed(null);
-      }}
-      onClick={(event) => {
-        // Only a press on the strip jumps by position. The keyboard and screen readers use the input and its button.
-        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
-        const fraction = fractionAt(event);
-        const target = strip.targets[strip.targetAt(fraction)];
-        if (!target) return;
-        jump(target);
-        if (pointerType.current !== "touch") return;
-        setPointing({ input: "touch", fraction });
-        window.clearTimeout(touchTimer.current);
-        touchTimer.current = window.setTimeout(
-          () => setPointing((current) => (current?.input === "touch" ? null : current)),
-          TOUCH_READOUT_MS,
-        );
-      }}
     >
       <svg ref={svgRef} viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
         <defs>
@@ -399,6 +369,41 @@ export const DayMap = memo(function DayMap({
           </span>
         </span>
       ))}
+      {/* The pointer surface covers the marks and labels. The keyboard and screen readers use the input and its
+          button above instead, so it stays hidden from them. */}
+      <div
+        className={styles.stripSurface}
+        data-testid="strip-surface"
+        aria-hidden="true"
+        onPointerDown={(event) => { pointerType.current = event.pointerType; }}
+        onPointerMove={(event) => {
+          // Touch has no hover, and a scroll that starts on the strip should not light it up.
+          if (event.pointerType === "touch") return;
+          const fraction = fractionAt(event);
+          if (dismissed && dismissed.target !== strip.targetAt(fraction)) setDismissed(null);
+          // A mouse or pen takes over from a tap's confirmation at once.
+          window.clearTimeout(touchTimer.current);
+          setPointing({ input: "pointer", fraction, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "touch") return;
+          setPointing(null);
+          setDismissed(null);
+        }}
+        onClick={(event) => {
+          const fraction = fractionAt(event);
+          const target = strip.targets[strip.targetAt(fraction)];
+          if (!target) return;
+          jump(target);
+          if (pointerType.current !== "touch") return;
+          setPointing({ input: "touch", fraction });
+          window.clearTimeout(touchTimer.current);
+          touchTimer.current = window.setTimeout(
+            () => setPointing((current) => (current?.input === "touch" ? null : current)),
+            TOUCH_READOUT_MS,
+          );
+        }}
+      />
       {readout && marked && (
         <div ref={readoutRef} className={styles.stripReadout} data-input={input} data-testid="strip-readout" aria-hidden="true">
           <strong>
