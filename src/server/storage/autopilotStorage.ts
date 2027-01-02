@@ -79,7 +79,8 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
     describeAutopilot(run) {
       const snapshot = run.revision ? store.revision(run.revision)?.snapshot : null;
       if (!snapshot) return [];
-      const changes = { blocks: snapshot.afterWorkBlocks ?? [], overrides: snapshot.afterFieldOverrides ?? [], rules: snapshot.afterRules ?? [] };
+      const changes = { projects: snapshot.afterProjects ?? [], categories: snapshot.afterCategories ?? [],
+        blocks: snapshot.afterWorkBlocks ?? [], overrides: snapshot.afterFieldOverrides ?? [], rules: snapshot.afterRules ?? [] };
       return describeChanges(run, changes, (id) => backend.getProjectById(id)?.name ?? backend.getCategoryById(id)?.name ?? "Archived")
         .map((row) => {
           const item = run.items.find((i) => i.id === row.id);

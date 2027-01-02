@@ -15,7 +15,7 @@ export function starterQuery({ deviceId, start, end, expectedRevision }: Starter
 
 type Choice = StarterRequest["choices"][number];
 export async function planStarter(input: StarterRequest, source: PacketProjection,
-  revision: number, existing: readonly SpanFieldOverride[], now: Date) {
+  revision: number, existing: readonly SpanFieldOverride[], now: Date, capacity = 60) {
   const { deviceId, choices, packetHash, confirm } = input;
   const { packet, providerId, model } = source.preview;
   const first = checkStarterRange(input, now.getTime(), packet.reportingTimeZone);
@@ -36,7 +36,7 @@ export async function planStarter(input: StarterRequest, source: PacketProjectio
       throw new RangeError("Choose a different name or an active item in the preview.");
     }
   }
-  const matches = matchStarterGroups(source.catalogGroups, choices, [...existing, ...(source.protectedBlocks ?? [])], (c) => !!lookup(c), now.getTime());
+  const matches = matchStarterGroups(source.catalogGroups, choices, [...existing, ...(source.protectedBlocks ?? [])], (c) => !!lookup(c), now.getTime()).slice(0, capacity);
   const hash = await digestJson([starterQuery(input), packetHash, model, providerId, revision, matches, choices]);
   if (confirm && (hash !== confirm || !matches.length)) throw new AiPolicyConflict("packet-changed");
   const run = newRun(standardPreferences(deviceId, providerId), "manual", first, hash, stamp);
@@ -73,6 +73,16 @@ export async function planStarter(input: StarterRequest, source: PacketProjectio
     run.items.push({ id, kind: "assignment", reverted: false, fingerprint: await digestJson([deviceId, start, end, projectId, categoryId]) });
   }
   result.changes = [...changes.values()];
+  const patterns = new Set<string>();
+  for (const choice of changes.keys()) {
+    const created = choice.field === "project" ? projects : categories;
+    const target = lookup(choice) ?? created.find((item) => catalogNameKey(item.name) === catalogNameKey(choice.name));
+    const group = source.catalogGroups.get(choice.group);
+    if (target && group) patterns.add(await digestJson([deviceId, choice.field, group.key, target.id]));
+  }
+  if (confirm) run.reviewedPatterns = [...patterns];
+  run.createdProjects = projects.length;
+  run.createdCategories = categories.length;
   run.assignments = overrides.length;
-  return { result, run, changes: { projects, categories, overrides, blocks: [], rules: [] } };
+  return { result, run, patterns: [...patterns], changes: { projects, categories, overrides, blocks: [], rules: [] } };
 }
