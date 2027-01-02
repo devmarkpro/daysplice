@@ -61,7 +61,7 @@ Treat watcher details and any granted title or URL scope as sensitive. Daysplice
 
 The UI-session and token checks separate the browser, an MCP token, and an anonymous API caller. They do not isolate another process running as you on the same machine. A shell command can read the database file or navigate the loopback UI.
 
-If that matters for your threat model, run with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET`, and keep sandboxing enabled for untrusted local agents. See [MCP](../MCP.md) for the full boundary.
+If that matters for your threat model, run with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET`, and keep sandboxing enabled for untrusted local agents. See [MCP](../reference/mcp.md) for the full boundary.
 
 ## Deleting things
 

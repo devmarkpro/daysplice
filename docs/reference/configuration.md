@@ -94,7 +94,7 @@ Values that are not on this list need `config.json` edited by hand or an environ
 | `DAYSPLICE_MCP_ALLOW_WRITE_PROPOSALS` | `false` | Enables proposal tools on both transports. Still requires write scopes on the token and human approval in the UI. |
 | `DAYSPLICE_MCP_PROPOSAL_TTL_MS` | `600000` (10m) | Pending proposal lifetime, `10000`–`3600000`. |
 
-See [MCP](../MCP.md) for the scope list and what each one reveals.
+See [MCP](mcp.md) for the scope list and what each one reveals.
 
 ## Where the settings live in the app
 

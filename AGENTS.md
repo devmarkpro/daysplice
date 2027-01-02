@@ -1,6 +1,6 @@
 # Working on Daysplice
 
-Start with README.md for the product and CONTRIBUTING.md for the workflow. Read docs/ROADMAP.md and docs/STACK.md for direction and boundaries, and docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
+Start with README.md for the product and CONTRIBUTING.md for the workflow. Read docs/ROADMAP.md and docs/engineering/stack.md for direction and boundaries, and docs/DESIGN.md before UI or chart work. Check GitHub Issues and the Daysplice roadmap project for priority, dependencies and current status. Keep issue acceptance criteria aligned with the relevant OpenSpec scenarios.
 
 Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci` and `npm run spec -- list` to discover active work. Prefer the pinned CLI via `npm run spec -- <command>`.
 
@@ -12,7 +12,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
   Follow [docs/engineering/testing.md](docs/engineering/testing.md#update-a-reference-image) for explicit updates.
   Keep ordinary runs read-only for reference images.
-- A CLI command or an environment variable has one owner: `docs/CLI.md` and `docs/reference/configuration.md`. Update the owner, not a copy.
+- A CLI command or an environment variable has one owner: `docs/reference/cli.md` and `docs/reference/configuration.md`. Update the owner, not a copy.
 
 ## OpenSpec workflow
 
@@ -29,7 +29,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Discover same-device buckets in the adapter, validate typed details against `fixtures/contracts/watcher-evidence.v1.json` and never feed the extra payloads to storage, metrics, logs, AI, MCP or exports.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
-- When adding a command or changing a boundary, update the file that owns that fact: `docs/reference/configuration.md`, `docs/CLI.md`, `docs/MCP.md`, `docs/AI.md`, `docs/DOCKER.md`, `docs/guide/` or this guide. Do not keep a second copy of the same table.
+- When adding a command or changing a boundary, update the file that owns that fact: `docs/reference/configuration.md`, `docs/reference/cli.md`, `docs/reference/mcp.md`, `docs/reference/ai.md`, `docs/reference/docker.md`, `docs/guide/` or this guide. Do not keep a second copy of the same table.
 
 ## Skills and review
 
@@ -61,7 +61,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Keep the Glow artwork local, use the shared appearance tokens and keep decorative light away from data marks.
   Compare the affected `/demo` views in light and dark modes at desktop and phone widths, including a saved custom accent.
   Treat `/design` as the fixed reference, not the working app's palette.
-- When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/STACK.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, open `--preview` HTML offline/network-blocked or only with explicit approval since it can request Google Fonts, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
+- When using `ui-ux-pro-max` to rethink or redefine the design system from scratch (including `--design-system` or `--persist`), reconcile accepted changes into `docs/DESIGN.md` and `src/client/styles/tokens.css` as the single adopted source of truth rather than leaving an unreviewed `design-system/*/MASTER.md` drifting beside them. Keep privacy, offline/local integrity, and stack boundaries intact unless explicitly changed in `docs/engineering/stack.md` and OpenSpec: never include real ActivityWatch data in queries or persisted output, open `--preview` HTML offline/network-blocked or only with explicit approval since it can request Google Fonts, don't silently add external font/icon CDNs or a parallel styling stack alongside CSS Modules and `--ds-*` tokens, and keep Observed/Edited separation, keyboard/non-drag alternatives, chart tables and drill-down paths.
 - Keep workspace paths in `src/client/day-review/workspaceRoute.ts` separate from API queries. Test legacy links, Back and Forward, and the `/demo` prefix without contacting ActivityWatch.
 - The dashboard requests hidden coverage with `x-daysplice-hidden-coverage: 1` on report summaries.
   Keep this optional projection to dates, bounds and durations, separate from focus data, CSV and MCP.
@@ -78,22 +78,22 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Use only fixed validation hints for the single interactive retry, never rejected output or raw validation errors.
   Keep disclosure separate from provider setup and the synthetic ping.
   Rebuild the approved packet before an interactive send, verify its session, provider, model, policy revision, hash and expiry, and record only validated run metadata.
-  The UI-only policy, preview and history routes and their v1 fixtures are described in `docs/AI.md`.
+  The UI-only policy, preview and history routes and their v1 fixtures are described in `docs/reference/ai.md`.
 - For Daily Brief, keep local citation anchors outside the packet in `src/shared/aiTimeline.ts`.
   Verify tokens and handles with `src/domain/aiGrounding.ts` before saving or rendering.
-  Migration 007 stores the validated artifact separately from the run ledger. See `docs/AI.md` for the UI-only brief routes.
+  Migration 007 stores the validated artifact separately from the run ledger. See `docs/reference/ai.md` for the UI-only brief routes.
 - Session titles use per-target fingerprints and migration 008. Accept only current, unlabeled work and commit the batch as one revision.
   Keep the approval path in the UI-only AI routes. Never copy an AI summary into a Work Block note.
 - Assignment suggestions use the disclosed active catalog and the shared only-unassigned planner. Preserve manual clears.
-  Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/AI.md`.
+  Validate and preview proposed rules with Work Blocks before enabling the all-history action. See `docs/reference/ai.md`.
   The additional `fixtures/contracts/ai-*.v1.json` examples cover disclosure, briefs, artifacts, titles, assignment suggestions and catalog names.
 - New project and category names use the `name-catalog` packet of Organize-listed groups, with no durations or sessions.
   Check names with `src/domain/aiCatalog.ts`, drop names of any local item and create the accepted item in the same transaction that marks the row.
-  Accept only opens the rule builder, so the dry run still comes before any assignment. See `docs/AI.md`.
+  Accept only opens the rule builder, so the dry run still comes before any assignment. See `docs/reference/ai.md`.
 - Narrative reviews reuse the report rollup reader and send aggregates only. Verify citations and typed metrics against the preview.
-  Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/AI.md` for the UI routes.
+  Keep Markdown download and copy on the same renderer and preserve coverage gaps. See `docs/reference/ai.md` for the UI routes.
 - Autopilot runs through `src/server/ai/autopilot/`. Keep standing consent, the first preview, per-call budgets and the final revision check.
   Migration 009 records ownership and one composite revision. Test rollback after a manual edit on both repositories.
-  `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/CLI.md` for command syntax.
+  `daysplice ai autopilot token create|status|run|pause|resume` uses an owner-only trigger file for metadata-only requests to the running service. See `docs/reference/cli.md` for command syntax.
   Use `fixtures/contracts/autopilot-*.v1.json` for synthetic settings, runs and organize output.
-- Preserve the portability boundaries in docs/STACK.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.
+- Preserve the portability boundaries in docs/engineering/stack.md. Keep OS paths, process management, HTTP and database drivers out of domain calculations and UI components. Reuse plain JSON contract fixtures across runtimes.

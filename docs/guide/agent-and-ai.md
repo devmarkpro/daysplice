@@ -84,7 +84,7 @@ daysplice mcp setup opencode
 
 The default scopes let an agent ask about sessions, focus and calendar totals. Granting `read:ai` adds saved reports and Autopilot run summaries. It does not let an agent trigger Autopilot.
 
-Work Block proposals require both write scope and approval in Daysplice. See [MCP](../MCP.md) for scopes, tool schemas and the threat model.
+Work Block proposals require both write scope and approval in Daysplice. See [MCP](../reference/mcp.md) for scopes, tool schemas and the threat model.
 
 ## Supported providers
 

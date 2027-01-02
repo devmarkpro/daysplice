@@ -43,7 +43,7 @@ docker run -d --name daysplice \
   devmarkpro/daysplice:latest
 ```
 
-Also published at `ghcr.io/devmarkpro/daysplice`. See [Running with Docker](docs/DOCKER.md) for Linux networking, `compose.yaml` and MCP client setup.
+Also published at `ghcr.io/devmarkpro/daysplice`. See [Running with Docker](docs/reference/docker.md) for Linux networking, `compose.yaml` and MCP client setup.
 
 ### From source
 
@@ -62,7 +62,7 @@ daysplice serve --open
 daysplice status
 ```
 
-There is also a self-contained executable with no Node.js dependency. See [the CLI](docs/CLI.md#standalone-zero-node-executable-node-26-sea).
+There is also a self-contained executable with no Node.js dependency. See [the CLI](docs/reference/cli.md#standalone-zero-node-executable-node-26-sea).
 
 ## Learn how it works
 
@@ -80,14 +80,15 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 | Topic | Document |
 | --- | --- |
 | Environment variables, `config.json`, data paths | [Configuration](docs/reference/configuration.md) |
-| CLI commands, shell completions, standalone binary | [CLI](docs/CLI.md) |
-| MCP scopes, tools and threat model | [MCP](docs/MCP.md) |
-| AI features, providers and isolation rules | [AI](docs/AI.md) |
-| Docker, Compose and publishing | [Docker](docs/DOCKER.md) |
+| CLI commands, shell completions, standalone binary | [CLI](docs/reference/cli.md) |
+| MCP scopes, tools and threat model | [MCP](docs/reference/mcp.md) |
+| AI features, providers and isolation rules | [AI](docs/reference/ai.md) |
+| Docker, Compose and publishing | [Docker](docs/reference/docker.md) |
 | Design principles and the Daybreak theme | [Design](docs/DESIGN.md) |
 | Per-feature UI decisions | [UI features](docs/engineering/ui-features.md), [Reports UI](docs/engineering/reports-ui.md) |
 | Testing, CI and the visual baseline | [Testing](docs/engineering/testing.md) |
-| Technology decisions and boundaries | [Stack](docs/STACK.md) |
+| Technology decisions and boundaries | [Stack](docs/engineering/stack.md) |
+| Desktop portability review | [Desktop](docs/engineering/desktop-portability.md) |
 | Milestones and direction | [Roadmap](docs/ROADMAP.md) |
 
 ## Privacy

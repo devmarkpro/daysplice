@@ -97,12 +97,13 @@ When a command, an environment variable or a boundary changes, update the file t
 | --- | --- |
 | A user-visible control or flow | `docs/guide/` |
 | An environment variable, `config.json` key or data path | `docs/reference/configuration.md` |
-| A CLI command or option | `docs/CLI.md` |
-| An MCP tool, scope or bound | `docs/MCP.md` |
-| An AI feature or provider rule | `docs/AI.md` |
-| A container or publishing step | `docs/DOCKER.md` |
+| A CLI command or option | `docs/reference/cli.md` |
+| An MCP tool, scope or bound | `docs/reference/mcp.md` |
+| An AI feature or provider rule | `docs/reference/ai.md` |
+| A container or publishing step | `docs/reference/docker.md` |
 | A design principle, theme or shared control | `docs/DESIGN.md` |
 | A per-feature interaction decision | `docs/engineering/ui-features.md` or `docs/engineering/reports-ui.md` |
+| A milestone, or what a shipped capability promises | `docs/ROADMAP.md` and the spec under `openspec/specs/` |
 | A layer boundary, invariant or test rule | `AGENTS.md` and `.coderabbit.yaml` |
 
 Keep one owner per fact. Do not repeat a table in two files.

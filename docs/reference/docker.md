@@ -43,7 +43,7 @@ docker run -d --name daysplice \
 
 ### Docker Compose
 
-A hardened [compose.yaml](../compose.yaml) (read-only root filesystem, dropped Linux capabilities, loopback-only port publish, named `/data` volume) is included at the repository root:
+A hardened [compose.yaml](../../compose.yaml) (read-only root filesystem, dropped Linux capabilities, loopback-only port publish, named `/data` volume) is included at the repository root:
 
 ```sh
 TZ=Europe/Amsterdam docker compose up -d
@@ -75,7 +75,7 @@ docker exec daysplice daysplice mcp token create \
 docker restart daysplice
 ```
 
-Defaults are strictly read-only with window titles, URLs, notes, and rule patterns redacted. See [docs/MCP.md](MCP.md#available-scopes) to grant additional scopes with `--scopes`.
+Defaults are strictly read-only with window titles, URLs, notes, and rule patterns redacted. See [MCP reference](mcp.md#available-scopes) to grant additional scopes with `--scopes`.
 
 ### 2. Option A: Connect over stdio (`docker exec -i`)
 
@@ -202,7 +202,7 @@ Agents can never self-approve or directly modify your timeline. Every queued pro
 
 ## Image tags and publishing pipeline
 
-Images are built and published automatically by [.github/workflows/publish-docker.yml](../.github/workflows/publish-docker.yml) for `linux/amd64` and `linux/arm64` with SBOM and SLSA provenance attestations.
+Images are built and published automatically by [.github/workflows/publish-docker.yml](../../.github/workflows/publish-docker.yml) for `linux/amd64` and `linux/arm64` with SBOM and SLSA provenance attestations.
 
 | Git event | Published tags | Moves `latest`? |
 | --- | --- | --- |

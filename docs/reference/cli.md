@@ -160,11 +160,11 @@ daysplice icons clear
 
 ### `daysplice mcp setup`
 
-Run `daysplice mcp setup [claude|codex|agy|opencode] [--json]` to print registration and connection instructions. Omit the client name for all four. Replace the path in both snippets, register the token once and restart `daysplice serve`. See [MCP scopes and tools](MCP.md).
+Run `daysplice mcp setup [claude|codex|agy|opencode] [--json]` to print registration and connection instructions. Omit the client name for all four. Replace the path in both snippets, register the token once and restart `daysplice serve`. See [MCP scopes and tools](mcp.md).
 
 ### `daysplice ai autopilot`
 
-Complete the [first run](AI.md#autopilot) in Settings. Start `daysplice serve` with the same data directory as your CLI, then run:
+Complete the [first run](ai.md#autopilot) in Settings. Start `daysplice serve` with the same data directory as your CLI, then run:
 
 ```sh
 daysplice ai autopilot token create
@@ -191,7 +191,7 @@ daysplice ai setup
 daysplice ai setup --provider claude --enable --yes --json
 ```
 
-See [docs/AI.md](AI.md) for process isolation invariants, error classes, and file-only `executablePath` configuration in `config.json`.
+See [AI reference](ai.md) for process isolation invariants, error classes, and file-only `executablePath` configuration in `config.json`.
 
 ### `daysplice mcp token create`
 
@@ -218,7 +218,7 @@ daysplice mcp serve --token-file ~/.config/daysplice/mcp.token
 daysplice mcp serve --url http://127.0.0.1:43110 --token-file ~/.config/daysplice/mcp.token --allow-write-proposals
 ```
 
-Passing tokens on the command line (`--token`, `--mcp-token`, `-t`) is forbidden so secrets never appear in process lists. See [docs/MCP.md](MCP.md) for full MCP setup, scopes, and security details.
+Passing tokens on the command line (`--token`, `--mcp-token`, `-t`) is forbidden so secrets never appear in process lists. See [MCP reference](mcp.md) for full MCP setup, scopes, and security details.
 
 ## Shell completions (`zsh`, `bash`, `fish`)
 

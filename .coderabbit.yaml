@@ -160,7 +160,7 @@ reviews:
     - path: "openspec/**"
       instructions: |
         Flag:
-        - A scenario without an observable result, or one that contradicts docs/STACK.md or a shipped spec without updating it.
+        - A scenario without an observable result, or one that contradicts docs/engineering/stack.md or a shipped spec without updating it.
         - A task marked complete without the code and test for it in this branch.
         - Editing, storage or agent access described without its undo, privacy and failure behavior.
     - path: "{AGENTS.md,.coderabbit.yaml,opencode.json,skills-lock.json,.agents/**,.claude/**,.omp/**}"
@@ -196,7 +196,7 @@ reviews:
 knowledge_base:
   code_guidelines:
     filePatterns:
-      - files: "docs/STACK.md"
+      - files: "docs/engineering/stack.md"
         applyTo: "src/**"
       - files: "{docs/DESIGN.md,docs/engineering/ui-features.md,docs/engineering/reports-ui.md}"
         applyTo: "src/client/**"

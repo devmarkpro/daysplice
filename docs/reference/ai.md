@@ -4,7 +4,7 @@ Daysplice integrates with your own already-authenticated local AI coding CLI (**
 
 ## Ask an external agent
 
-Open **Settings → AI & MCP → MCP** to copy the setup for Claude Code, Codex, Antigravity or OpenCode. The default scopes let your agent ask about sessions, focus and calendar totals. To include saved Briefs, Narratives and Autopilot run counts, grant [read:ai](MCP.md#calendar-session-and-ai-tools). This does not let an agent trigger Autopilot.
+Open **Settings → AI & MCP → MCP** to copy the setup for Claude Code, Codex, Antigravity or OpenCode. The default scopes let your agent ask about sessions, focus and calendar totals. To include saved Briefs, Narratives and Autopilot run counts, grant [read:ai](mcp.md#calendar-session-and-ai-tools). This does not let an agent trigger Autopilot.
 
 ## Autopilot
 
@@ -45,7 +45,7 @@ On macOS, you can start the service at login. Save this as `~/Library/LaunchAgen
 ```
 
 The UI uses `/api/v1/ai/autopilot/{settings,runs,pause,resume,status}` and `/runs/:id/rollback` under the same prefix. Rollback requires a preview hash.
-The [CLI trigger file](CLI.md#daysplice-ai-autopilot) can only request a run, check status, pause or resume. It cannot retrieve activity or confirm a preview. MCP tokens cannot use these routes.
+The [CLI trigger file](cli.md#daysplice-ai-autopilot) can only request a run, check status, pause or resume. It cannot retrieve activity or confirm a preview. MCP tokens cannot use these routes.
 
 ## Preview a day
 
@@ -55,7 +55,7 @@ Preview uses the current device and basis, independently of project and category
 If you open Settings directly, Daysplice discovers the default device when you request the preview.
 The CLI receives nothing during a preview.
 When you use a CLI, its configured model may run on a hosted service.
-See the synthetic [desktop preview](images/ai-preview.webp) and [phone preview](images/ai-preview-mobile.webp).
+See the synthetic [desktop preview](../images/ai-preview.webp) and [phone preview](../images/ai-preview-mobile.webp).
 
 By default, the packet includes durations, times, projects, categories, app names, registrable site domains and block or entry labels.
 For example, `docs.team.example.co.uk` becomes `example.co.uk`.
@@ -99,7 +99,7 @@ Choose **Preview period** to check the aggregates, then **Generate review**.
 For a period that includes today, generation uses the activity available when you opened the preview. Later activity appears in the next preview. Changes to the reviewed totals, provider, model or data settings still require a fresh preview.
 Follow a citation to the day, week or category behind a sentence.
 **Copy Markdown** and **Download .md** use the same text and labels.
-See [the desktop report](images/narrative-review.webp) and [a year on a phone](images/narrative-review-mobile.webp).
+See [the desktop report](../images/narrative-review.webp) and [a year on a phone](../images/narrative-review-mobile.webp).
 
 Reviews use the current basis and filters. Daysplice compares the previous period of equal calendar length when both periods have confirmed coverage.
 Missing coverage stays visible, including gaps in website evidence. Focus requires confirmed evidence and a range within both 336 elapsed hours and the configured upstream limit.
@@ -121,7 +121,7 @@ Use **Undo** once for the whole selection.
 Daysplice runs a proposed rule locally over up to 14 days ending on the selected date.
 It shows rules with at least two matches. Compare the sample changes and preserved manual conflicts, then edit the rule or confirm it for all history.
 Applying a rule creates one revision. Undo restores the earlier ruleset.
-See the synthetic example on [desktop](images/suggested-rules.webp) and [phone](images/suggested-rules-mobile.webp).
+See the synthetic example on [desktop](../images/suggested-rules.webp) and [phone](../images/suggested-rules-mobile.webp).
 
 The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
 
@@ -157,7 +157,7 @@ You can leave window titles off. The model can use apps, sites and your assignme
 Accept, edit or dismiss a title beside its session. To keep several, check them in the list and choose **Accept selected**.
 Daysplice skips sessions that changed. A new block inherits its project and category. An existing block keeps its note and assignments.
 Use **Undo** once to revert the batch. Revision history shows which provider suggested it.
-See the example on [desktop](images/ai-titles.webp) and [phone](images/ai-titles-mobile.webp).
+See the example on [desktop](../images/ai-titles.webp) and [phone](../images/ai-titles-mobile.webp).
 
 The UI posts to `/api/v1/ai/titles`, `/api/v1/ai/titles/generate` and `/api/v1/ai/titles/review`.
 Migration 008 stores suggestions separately from agent proposals. Summaries stay in private artifact storage, outside Work Block notes, exports and MCP.
@@ -167,7 +167,7 @@ See `fixtures/contracts/ai-titles.v1.json` for the preview receipt, structured o
 
 In Day, choose **Edited** and open **Daily brief & standup** under the Edited total.
 On a phone, tap the active time to jump to the summary.
-Try [the desktop example](images/daily-brief.webp) or [the phone example](images/daily-brief-mobile.webp) at `/demo/day/2026-03-09`.
+Try [the desktop example](../images/daily-brief.webp) or [the phone example](../images/daily-brief-mobile.webp) at `/demo/day/2026-03-09`.
 
 1. Enable a provider in **Settings → AI & MCP → Providers**. Demo uses invented activity and needs no CLI.
 2. Choose **Preview data**. Check the data and the provider, then choose **Generate brief**.
