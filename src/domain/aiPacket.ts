@@ -7,7 +7,7 @@ import { sanitizeWebUrl } from "./browserAttribution.ts";
 import { computeEditedTimelineTotals, type EditedTimelineSpan } from "./editedTimeline.ts";
 import { formatExactLocalTimeInTimeZone } from "./format.ts";
 import { compareLexicographically } from "./isoInstant.ts";
-import { organizeUnassignedTime, type OrganizeCondition, type OrganizeGroup } from "./organizeTime.ts";
+import { organizeUnassignedTime, type GroupInterval, type OrganizeCondition, type OrganizeGroup } from "./organizeTime.ts";
 import { EMPTY_ORGANIZATION_FILTER, matchesOrganizationFilter, type TimelineOrganizationFilter } from "./organization.ts";
 import { reviewSessions } from "./reviewSessions.ts";
 import { addCalendarDays, formatLocalDateInTimeZone, getLocalDayRange } from "./timeZone.ts";
@@ -326,6 +326,7 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
 
 /** What a `name-catalog` group handle stands for on this device; none of it enters the packet. */
 export interface CatalogGroupTarget {
+  readonly intervals?: readonly GroupInterval[];
   readonly key: string;
   readonly kind: OrganizeGroup["kind"];
   readonly condition: OrganizeCondition;
@@ -370,7 +371,10 @@ function catalogGroups(input: AiPacketInput, fields: AiDisclosureFieldsV1, filte
     });
   const entries: { label: string; titles: string[]; unassigned: AiPacketGroupV1["unassigned"]; target: CatalogGroupTarget }[] = [];
   const labels = new Set<string>();
-  for (const group of organizeUnassignedTime(spans, { maxGroups: CATALOG_CANDIDATE_GROUPS }).groups) {
+  const members = new Map<string, readonly GroupInterval[]>();
+  const measured = organizeUnassignedTime(spans, { maxGroups: CATALOG_CANDIDATE_GROUPS,
+    onGroup: (key, intervals) => members.set(key, intervals) });
+  for (const group of measured.groups) {
     if (entries.length >= AI_MAX_CATALOG_GROUPS) break;
     const label = catalogLabel(group, fields, filter, input.registrableDomain);
     // Like the assignment packet, a field is asked for only when the policy shares that kind of item.
@@ -383,7 +387,7 @@ function catalogGroups(input: AiPacketInput, fields: AiDisclosureFieldsV1, filte
     if (!label || unassigned.length === 0 || !listed.has(group.key) || labels.has(labelKey)) continue;
     labels.add(labelKey);
     const titles = [...new Set(group.samples.map((sample) => sample.title).filter(Boolean))].slice(0, CATALOG_SAMPLE_TITLES);
-    entries.push({ label, titles, unassigned, target: { key: group.key, kind: group.kind, condition: group.condition } });
+    entries.push({ label, titles, unassigned, target: { key: group.key, kind: group.kind, condition: group.condition, intervals: members.get(group.key) ?? [] } });
   }
   return entries;
 }

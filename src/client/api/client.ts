@@ -6,6 +6,7 @@ import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS
   assignmentReviewSchema, assignmentResultsSchema, type AssignmentGeneration, type AssignmentReview,
   type AssignmentResults } from "../../contracts/aiAssignments.ts";
 import {
+  AI_STARTER_PATH, starterSchema, starterResultSchema, type StarterRequest, type StarterResult,
   AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogGenerationSchema, catalogResultsSchema,
   catalogReviewSchema, catalogScopeSchema, type CatalogGeneration, type CatalogResults, type CatalogReview, type CatalogScope,
 } from "../../contracts/aiCatalog.ts";
@@ -234,6 +235,7 @@ export interface DayspliceClient {
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   readCatalog(scope: CatalogScope, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
+  starter(input: StarterRequest, csrf: string, signal?: AbortSignal): Promise<StarterResult>;
   generateCatalog(input: CatalogGeneration, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
   reviewCatalog(input: CatalogReview, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
   readAssignments(scope: AiBriefScopeV1, csrf: string, signal?: AbortSignal): Promise<AssignmentResults>;
@@ -791,6 +793,9 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    starter: (input, csrf, signal) => requestAndParse({ method: "POST", path: AI_STARTER_PATH, parse: starterResultSchema.parse,
+      body: validateInput(starterSchema, input, "Check your selections."), headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+      failurePrefix: "First week", unexpectedMessage: "Unexpected first week response." }),
     readCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_PATH, catalogScopeSchema, input, csrf, signal),
     generateCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_GENERATE_PATH, catalogGenerationSchema, input, csrf, signal),
     reviewCatalog: (input, csrf, signal) => catalogRequest(AI_CATALOG_REVIEW_PATH, catalogReviewSchema, input, csrf, signal),

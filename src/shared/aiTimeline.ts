@@ -1,3 +1,4 @@
+import { COMPLETED_WORK_DELAY_MS } from "../domain/autopilot.ts";
 import type { AiDisplayProviderIdV1, AiPacketPreviewRequestV1, AiDisclosurePolicyV1 } from "../contracts/index.ts";
 import {
   computeActivityReport, computeEvidenceFingerprintForRange, computeFocusAnalysis, EMPTY_ORGANIZATION_FILTER,
@@ -42,7 +43,7 @@ export async function projectTimelinePacket(input: TimelineInput) {
     const ignored = new Set(input.titles?.filter((s) => s.status !== "accepted").map((s) => s.targetFingerprint));
     for (const { identity, ...details } of titleCandidates(edited, workBlocks, query.date, feature === "autopilot")) {
       const block = details.workBlockId ? workBlocks.find((b) => b.id === details.workBlockId) : undefined;
-      if (feature === "autopilot" && Date.parse(block?.end ?? details.end) > input.now - 20 * 60_000) continue;
+      if (feature === "autopilot" && Date.parse(block?.end ?? details.end) > input.now - COMPLETED_WORK_DELAY_MS) continue;
       if (input.incomplete?.some((r) => Date.parse(r.start) < Date.parse(details.end) && Date.parse(r.end) > Date.parse(details.start))) continue;
       const targetFingerprint = await digestJson([key.deviceId, identity, policy.policyRevision]);
       const target = { ...details, targetFingerprint };
@@ -70,7 +71,7 @@ export async function projectTimelinePacket(input: TimelineInput) {
     ...(feature === "name-catalog" ? { organizeFilter: query.filter ?? EMPTY_ORGANIZATION_FILTER } : {}) },
   input.providerId, input.model, input.now, watchers);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
-  return { ...result, evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
+  return { ...result, ...(feature === "name-catalog" ? { incomplete: input.incomplete ?? [], protectedBlocks: workBlocks.map(({ start, end }) => ({ start, end })) } : {}), evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }
 
 export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>> & {

@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { AI_PACKETS_PREVIEW_ENDPOINT_PATH, SESSION_ENDPOINT_PATH, parseAiPacketPreviewResponseV1, parseUiSessionResponseV1 } from "../../src/contracts/index.ts";
 import {
-  AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogResultsSchema,
+  AI_STARTER_PATH, starterResultSchema, AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogResultsSchema,
 } from "../../src/contracts/aiCatalog.ts";
 import { createAiService } from "../../src/server/ai/index.ts";
 import { createApp } from "../../src/server/app.ts";
@@ -43,7 +43,7 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
     { ...scope, filter, expectedRevision: 1, feature: "name-catalog" })).json());
   const read = async () => catalogResultsSchema.parse((await post(AI_CATALOG_PATH, scope)).json());
   try {
-    for (const path of [AI_CATALOG_PATH, AI_CATALOG_GENERATE_PATH, AI_CATALOG_REVIEW_PATH]) {
+    for (const path of [AI_STARTER_PATH, AI_CATALOG_PATH, AI_CATALOG_GENERATE_PATH, AI_CATALOG_REVIEW_PATH]) {
       expect((await post(path, scope, { authorization: "Bearer dsp_mcp_test" })).statusCode).toBe(403);
       expect((await post(path, scope, { "x-daysplice-csrf": "invalid" })).statusCode).toBe(401);
     }
@@ -110,5 +110,49 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
 
     repo.undoLatest();
     expect(repo.listOrganization().categories.map((item) => item.name)).not.toContain("Studio Work");
+
+    const starter = await preview();
+    expect(JSON.stringify(starter.packet)).not.toContain("intervals");
+    const input = { ...scope, packetHash: starter.packetHash, expectedRevision: 1,
+      choices: [{ group: "g1", field: "project", name: "Solar" }, { group: "g1", field: "category", name: "Study" }] };
+    const plan = async () => starterResultSchema.parse((await post(AI_STARTER_PATH, input)).json());
+    const old = await plan();
+    const original = events[0];
+    if (!original) throw new Error("Missing fixture capture");
+    events[0] = { ...original, timestamp: at(1), duration: 540 };
+    expect((await preview()).packetHash).toBe(starter.packetHash);
+    const drift = await post(AI_STARTER_PATH, { ...input, confirm: old.hash });
+    expect(drift.statusCode).toBe(409);
+    expect(drift.json()).toMatchObject({ code: "packet-changed" });
+    events[0] = original;
+    expect(old).toMatchObject({ applied: false, projectMs: 1800000, categoryMs: 1800000, counts: 3 });
+    expect(old.changes).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Study", create: false })]));
+    expect((await post(AI_STARTER_PATH, { ...input, choices: [{ group: "g1", field: "project", name: "Studio Launch" }] })).statusCode).toBe(400);
+    repo.setSpanFieldOverride({ deviceId, start: at(10), end: at(20), project: { mode: "manual", value: null } });
+    expect((await post(AI_STARTER_PATH, { ...input, confirm: old.hash })).statusCode).toBe(409);
+    const fresh = await preview();
+    input.packetHash = fresh.packetHash;
+    const reviewed = await plan();
+    const confirmed = { ...input, confirm: reviewed.hash };
+    const priorRevision = repo.getState().currentRevision;
+    expect((await post(AI_STARTER_PATH, confirmed)).statusCode).toBe(200);
+    expect(repo.getState().currentRevision).toBe(priorRevision + 1);
+    const solar = repo.listOrganization().projects.filter((p) => p.name === "Solar");
+    expect(solar).toHaveLength(1);
+    expect(reviewed.changes.find((item) => item.create)?.color).toBe(solar[0]?.color);
+    expect((await post(AI_STARTER_PATH, confirmed)).statusCode).toBe(409);
+    repo.undoLatest();
+    expect(repo.listOrganization().projects.some((p) => p.name === "Solar")).toBe(false);
+    expect(repo.listDeviceState(deviceId).fieldOverrides).toHaveLength(1);
+
+    aw.behavior.eventsByBucket = {
+      [`aw-watcher-window_${deviceId}`]: Array.from({ length: 61 }, (_, i) => ({ ...original, id: i + 10, timestamp: at(60 + i * 2), duration: 60 })),
+      [`aw-watcher-afk_${deviceId}`]: [{ id: 2, timestamp: at(60), duration: 7320, data: { status: "not-afk" } }],
+    };
+    input.packetHash = (await preview()).packetHash;
+    const capped = await plan();
+    expect(capped).toMatchObject({ counts: 60, projectMs: 3600000, categoryMs: 3600000 });
+    expect((await post(AI_STARTER_PATH, { ...input, confirm: capped.hash })).statusCode).toBe(200);
+    expect(repo.listDeviceState(deviceId).fieldOverrides).toHaveLength(61);
   } finally { repo.close(); }
 });

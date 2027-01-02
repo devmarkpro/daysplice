@@ -1806,7 +1806,8 @@ export function DayReview({
   function renderMainContent() {
     if (review.rangeView === "organize") {
       return <div className={styles.organizeHome}>
-        <AutopilotTab standalone key={`${review.mode}:${settingsResetVersion}`} api={review.aiData}
+        <AutopilotTab standalone starter={review.selectedDeviceId && review.todayDate && reportingTimeZone
+          ? { deviceId: review.selectedDeviceId, today: review.todayDate, zone: reportingTimeZone } : undefined} key={`${review.mode}:${settingsResetVersion}`} api={review.aiData}
           date={review.selectedDate} onDirtyChange={handleSettingsDirtyChange} />
         <aside className={styles.organizeLibrary} aria-label="Organization tools">
           <h2>Manual tools</h2>

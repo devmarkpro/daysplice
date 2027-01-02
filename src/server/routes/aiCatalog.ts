@@ -1,13 +1,14 @@
+import { planStarter, starterQuery } from "../../shared/starter.ts";
 import type { FastifyInstance } from "fastify";
 import {
-  AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogGenerationSchema, catalogOutputSchema,
+  AI_STARTER_PATH, starterSchema, AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, catalogGenerationSchema, catalogOutputSchema,
   catalogReviewSchema, catalogScopeSchema, type CatalogResults, type CatalogScope,
 } from "../../contracts/aiCatalog.ts";
 import { CONTRACT_VERSION } from "../../contracts/index.ts";
 import { catalogIssue } from "../../domain/aiCatalog.ts";
 import { EMPTY_ORGANIZATION_FILTER } from "../../domain/index.ts";
 import { AiPolicyConflict, type AiPacketPreviewStore } from "../../shared/aiPolicy.ts";
-import { catalogDay, catalogResults, catalogRows } from "../../shared/catalogSuggestions.ts";
+import { catalogDay, catalogResults, catalogRows, currentCatalogRows } from "../../shared/catalogSuggestions.ts";
 import { catalogJsonSchema, catalogPrompt } from "../ai/prompts/catalog.v1.ts";
 import { StorageRevisionConflictError } from "../storage/index.ts";
 import { runApproved, type Rebuild } from "./aiBrief.ts";
@@ -51,10 +52,30 @@ export function registerCatalogRoutes(api: FastifyInstance, options: AiPolicyRou
       prompt: catalogPrompt,
       async save(repo, source, data, run) {
         repo.proposeCatalog(await catalogRows(source, data, run.id, scope, repo.readCatalog(storedDay(scope))), run);
-        return results(scope);
+        return currentCatalogRows(results(scope), source);
       },
       fail: async (_repo, _source, error) => results(scope, { error }),
     });
+  });
+
+  api.post(AI_STARTER_PATH, async (request, reply) => {
+    const parsed = starterSchema.safeParse(request.body);
+    if (!parsed.success || !enabled()) return sendInvalidRequest(reply, "Check the selected groups and provider.");
+    const input = parsed.data;
+    const source = await rebuild(starterQuery(input), reply);
+    if (!source) return;
+    const repo = await options.getRepositoryForWrite();
+    const state = repo.listDeviceState(input.deviceId, { start: input.start, end: input.end });
+    try {
+      const plan = await planStarter(input, source, state.revision, state.fieldOverrides, options.now());
+      source.assertCurrent();
+      if (input.confirm) repo.applyAutopilot(plan.run, plan.changes, state.revision);
+      return plan.result;
+    } catch (error) {
+      if (error instanceof StorageRevisionConflictError) throw new AiPolicyConflict("packet-changed");
+      if (error instanceof RangeError) return sendInvalidRequest(reply, "Check the completed days and choose distinct active names.");
+      throw error;
+    }
   });
 
   api.post(AI_CATALOG_REVIEW_PATH, async (request, reply) => {

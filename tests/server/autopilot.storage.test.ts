@@ -87,3 +87,33 @@ it("preserves revision history and backs up v8 before migration", async () => {
     expect(current.undoLatest().revision).toBe(2);
   } finally { current.close(); }
 });
+
+it.each([true, false])("reverses a reviewed starter batch atomically and keeps later references (sqlite=%s)", async (sqlite) => {
+  const repo = sqlite ? await createSqliteTimelineRepository({ dataDir: harness.createTempDir() }) : createInMemoryTimelineRepository();
+  try {
+    const run = newRun(standardPreferences(deviceId, "codex"), "manual", "2026-03-09", "a".repeat(64), time);
+    const project = { id: "proj-new", name: "Orbit", color: "teal" as const, archivedAt: null, ...stamp };
+    const changes: AutoChanges = { projects: [project], categories: [], blocks: [], rules: [],
+      overrides: [0, 1].map((i) => ({ id: `ovr-week-${i}`, deviceId, start: hour(i), end: hour(i + 1), projectId: project.id,
+        projectOverridden: true, categoryId: null, categoryOverridden: false, sourceAnchors: [], ...stamp })) };
+    run.items = changes.overrides.map(({ id }) => ({ id, kind: "assignment", fingerprint: run.fingerprint, reverted: false }));
+    run.assignments = 2;
+    const invalid = structuredClone(changes);
+    const second = changes.overrides[1];
+    if (!second) throw new Error("Missing second override");
+    invalid.overrides[1] = { ...second, projectId: "absent" };
+    expect(() => repo.applyAutopilot(run, invalid, 0)).toThrow();
+    expect(repo.listOrganization().projects).toEqual([]);
+    expect(repo.applyAutopilot(run, changes, 0).revision).toBe(1);
+    expect(() => repo.applyAutopilot(run, changes, 0)).toThrow();
+    repo.rollbackAutopilot(run.id, undefined, 1, false);
+    expect(repo.listOrganization().projects).toEqual([]);
+    expect(repo.listDeviceState(deviceId).fieldOverrides).toEqual([]);
+    repo.undoLatest();
+    expect(repo.listOrganization().projects).toEqual([project]);
+    repo.setSpanFieldOverride({ deviceId, start: hour(0), end: hour(1), project: { mode: "manual", value: null } });
+    repo.rollbackAutopilot(run.id, undefined, 4, false);
+    expect(repo.listOrganization().projects).toEqual([project]);
+    expect(repo.listDeviceState(deviceId).fieldOverrides).toMatchObject([{ projectId: null, projectOverridden: true }]);
+  } finally { repo.close(); }
+});

@@ -5,6 +5,8 @@ import { groundedText } from "./aiGrounding.ts";
 import { compileAssignmentRuleset, evaluateCompiledRuleset } from "./assignmentRules.ts";
 import { addCalendarDays, formatLocalDateInTimeZone, listLocalDateTimeInstants } from "./timeZone.ts";
 
+export const COMPLETED_WORK_DELAY_MS = 20 * 60_000;
+
 export function defaultAutopilot(): AutopilotSettings {
   return { revision: 0, policyRevision: 1, state: "off", preferences: null, firstRun: true, consentHash: null, updatedAt: "1970-01-01T00:00:00.000Z" };
 }

@@ -1,3 +1,4 @@
+import { StarterPanel, type StarterScope } from "./StarterPanel.tsx";
 import { useLayoutEffect, useState } from "react";
 import { aiDisplayProviderIdV1Schema } from "../../contracts/ai.ts";
 import { autopilotPreferences, type AutoCommand, type AutopilotPreferences, type AutopilotResponse, type AutopilotRun } from "../../contracts/autopilot.ts";
@@ -14,12 +15,13 @@ function counts(run: AutopilotRun) {
   return `${run.labels} labels · ${run.assignments} assignments · ${run.rules} rules`;
 }
 
-export function AutopilotTab({ api, date, onDirtyChange, standalone = false }: { standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
+export function AutopilotTab({ api, date, onDirtyChange, starter, standalone = false }: { starter?: StarterScope | undefined; standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
   const [draft, setDraft] = useState<AutopilotPreferences>();
+  const [starterDirty, setStarterDirty] = useState(false);
   useLayoutEffect(() => {
-    onDirtyChange(!!draft);
+    onDirtyChange(!!draft || starterDirty);
     return () => onDirtyChange(false);
-  }, [draft, onDirtyChange]);
+  }, [draft, onDirtyChange, starterDirty]);
   const Heading = standalone ? "h2" : "h3";
   const Subheading = standalone ? "h3" : "h4";
   const [pending, setPending] = useState<{ command: AutoCommand; data: AutopilotResponse }>();
@@ -73,6 +75,7 @@ export function AutopilotTab({ api, date, onDirtyChange, standalone = false }: {
     </details>}
     <p>Organize completed work automatically. Turning it off keeps earlier changes. You can still undo a run.</p>
     {api.demo && <p>Demo uses invented sessions. Scheduled runs require the local service.</p>}
+    {starter && <StarterPanel key={`${starter.deviceId}:${starter.today}:${starter.zone}`} scope={starter} api={api} onDirty={setStarterDirty} />}
     {error && <div className={styles.errorBanner} role="alert">{error}</div>}
     <div role="status">{busy ? "Working…" : message || (data.message.startsWith("Paused.") ? data.message : "")}</div>
     <fieldset className={css.panel} disabled={busy}>
@@ -113,7 +116,7 @@ export function AutopilotTab({ api, date, onDirtyChange, standalone = false }: {
       </>}
       {pending && <div className={css.preview}>
         <Subheading>{rollback ? "Review rollback" : preview ? "What Autopilot would do" : "Allow automatic changes?"}</Subheading>
-        {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
+        {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited or protected items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
           <p>{prefs.providerId} on {prefs.deviceId}: {(Object.keys(labels) as (keyof typeof labels)[]).filter((k) => prefs.actions[k]).map((k) => labels[k]).join(" · ")}.</p>
           <p>On demand{prefs.onOpen && ", on open"}{prefs.nightly && `, nightly at ${prefs.at}`}{!!prefs.periodicMinutes && `, every ${prefs.periodicMinutes} minutes`}. Up to {prefs.callsPerDay} calls and {prefs.bytesPerDay / 1024} KiB per day.</p>
           <p>Shares durations, permitted times, apps, domains and catalog names{prefs.watcherContext && ", permitted fields from current and new watchers"}{prefs.fullContext && ", cleaned window titles and minimized URL paths"}{prefs.privateNotes ? ", including private notes" : ", excluding private notes"}. Your CLI may send these to a hosted model.</p>

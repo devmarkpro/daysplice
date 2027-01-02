@@ -10,10 +10,10 @@ import { assignmentReviewSchema, type AssignmentProposal, type AssignmentOutput 
 import { planAssignments } from "../../domain/aiSuggestions.ts";
 import { assignmentResults, assignmentRows, sampleQuery } from "../../shared/assignments.ts";
 import {
-  catalogGenerationSchema, catalogReviewSchema, catalogScopeSchema, type CatalogOutput, type CatalogResults, type CatalogSuggestion,
+  starterSchema, catalogGenerationSchema, catalogReviewSchema, catalogScopeSchema, type CatalogOutput, type CatalogResults, type CatalogSuggestion,
 } from "../../contracts/aiCatalog.ts";
 import type { AiPacketV1 } from "../../contracts/aiPolicy.ts";
-import { catalogResults, catalogRows } from "../../shared/catalogSuggestions.ts";
+import { catalogResults, catalogRows, currentCatalogRows } from "../../shared/catalogSuggestions.ts";
 import { titleReviewSchema, type TitleSuggestion } from "../../contracts/aiTitles.ts";
 import { planTitleBlocks, selectTitles } from "../../domain/aiTitles.ts";
 import { titleResults, titleRows, verifyTitleScope } from "../../shared/titles.ts";
@@ -403,7 +403,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   let autoSettings = defaultAutopilot();
   let autoRuns: AutopilotRun[] = [];
   type Plan = Awaited<ReturnType<typeof planAutomaticChanges>>;
-  const plans = new Map<string, { plan: Plan; originals: CapturedWorkBlock[] }>();
+  const plans = new Map<string, { plan: Plan; originals: CapturedWorkBlock[]; created?: Set<string> }>();
   let pendingRun: { plan: Plan; hash: string; revision: number; consentHash: string | null } | undefined;
   const revisionLog: RevisionSummaryV1[] = [];
   const demoDailyFactsCache = new Map<string, DailyRollupFacts>();
@@ -1041,7 +1041,9 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         const requested = run.items.filter((i) => !i.reverted && (!command.input.itemIds || command.input.itemIds.includes(i.id)));
         const remove = new Set(requested.filter(({ id }) => blocks.some((b) => b.id === id && workBlocks.includes(b)) ||
           overrides.some((o) => o.id === id && fieldOverrides.includes(o))).map((i) => i.id));
-        const retained = requested.length - remove.size;
+        const created = saved.created ?? new Set<string>();
+        const drop = !command.input.itemIds && run.revision === revision && remove.size === run.items.length;
+        const retained = requested.length - remove.size + (drop ? 0 : created.size);
         const base = revision;
         const pendingHash = await digestJson([base, command.id, command.input.itemIds, [...remove]]);
         if (base !== revision) throw new AiPolicyConflict("packet-changed");
@@ -1049,6 +1051,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         if (pendingHash !== command.input.confirm) throw new AiPolicyConflict("packet-changed");
         const items = run.items.map((i) => remove.has(i.id) ? { ...i, reverted: true } : i);
         recordDemoCommit({ deviceId: run.deviceId, operation: "autopilot-rollback", autopilotRunId: run.id, nextEntries: entries, nextHidden: hiddenSpans,
+          ...(drop ? { nextProjects: projects.filter((p) => !created.has(p.id)), nextCategories: categories.filter((c) => !created.has(c.id)) } : {}),
           nextWorkBlocks: [...workBlocks.filter((b) => !remove.has(b.id)), ...saved.originals.filter((b) => remove.has(b.id))],
           nextFieldOverrides: fieldOverrides.filter((o) => !remove.has(o.id)), entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], pushUndo: true });
         autoRuns = autoRuns.map((r) => r !== run ? r : { ...run, items, rollbackRevision: revision,
@@ -1139,6 +1142,28 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       runs.unshift(run);
       return savedNarrative(artifact, source, true);
     },
+    async starter(raw, _csrf, signal) {
+      const { planStarter, starterQuery } = await import("../../shared/starter.ts");
+      const input = starterSchema.parse(raw);
+      const base = revision;
+      const source = await rebuildPreview(starterQuery(input));
+      const plan = await planStarter(input, source, base, fieldOverrides.filter((o) => o.deviceId === input.deviceId), new Date());
+      signal?.throwIfAborted();
+      if (revision !== base || policy.policyRevision !== input.expectedRevision || demoPreference.model !== source.preview.model) {
+        throw new AiPolicyConflict("packet-changed");
+      }
+      if (input.confirm) {
+        const batch = plan.changes;
+        recordDemoCommit({ deviceId: input.deviceId, operation: "autopilot-apply", autopilotRunId: plan.run.id,
+          nextEntries: entries, nextHidden: hiddenSpans, nextProjects: [...projects, ...batch.projects],
+          nextCategories: [...categories, ...batch.categories], nextFieldOverrides: [...fieldOverrides, ...batch.overrides],
+          entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], pushUndo: true });
+        const created = new Set([...batch.projects, ...batch.categories].map((item) => item.id));
+        plans.set(plan.run.id, { plan, originals: [], created });
+        autoRuns = [{ ...plan.run, revision, status: "applied" }, ...autoRuns];
+      }
+      return plan.result;
+    },
     async readCatalog(scope) { return catalogView(catalogScopeSchema.parse(scope)); },
     async generateCatalog(raw, _csrf, signal) {
       const { approval, filter, ...scope } = catalogGenerationSchema.parse(raw);
@@ -1159,7 +1184,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       policy = setInspectorPreference(policy, source.preview, approval.remember, run.createdAt).policy;
       runs.unshift(run);
       for (const row of rows) catalogSuggestions.set(row.id, row);
-      return catalogView(scope);
+      return currentCatalogRows(catalogView(scope), source);
     },
     async reviewCatalog(raw) {
       const { action, ids, ...scope } = catalogReviewSchema.parse(raw);
