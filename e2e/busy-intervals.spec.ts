@@ -103,6 +103,15 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
       await tick.click();
       await expect(tick).toBeChecked();
       console.log("busy Intervals", { firstRows, shownMs: Math.round(shownMs), clickMs: Math.round(await eventMs) });
+
+      // An ordinary day keeps every row uncontained, so its scroll positions stay exact from the first frame.
+      await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+      await page.getByRole("button", { name: "Intervals", exact: true }).click();
+      const demoRow = page.getByRole("region", { name: "Day timeline" }).locator("li[data-selectable]").nth(12);
+      await expect(demoRow).toBeAttached();
+      await page.waitForTimeout(100);
+      expect(await demoRow.evaluate((el) => [getComputedStyle(el).contentVisibility, el.hasAttribute("data-settled")]))
+        .toEqual(["visible", false]);
     } finally {
       await server.stop();
     }
