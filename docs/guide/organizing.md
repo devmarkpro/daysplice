@@ -32,6 +32,22 @@ It does not create a new time entry.
 Expanded Day rows and the Week inspector show which rule won and which pattern matched.
 Use **Reset to automatic** to remove your override.
 
+## Saved views
+
+Choose a project or category in Review or Reports and open **Saved views → Save current filters**.
+Name the combination once, then use **Open** to apply it to another range without changing the dates or the Observed or Edited basis.
+You can always reach **Saved views** in Organize.
+
+Choose **Create up to three automatic views** to look for recurring combinations when you open the list.
+Daysplice checks the last seven completed days of Edited time on this device, including assignments made by Autopilot.
+It never switches filters for you or sends this request to an AI provider.
+Pin or rename an automatic view to keep it, even if the combination stops recurring.
+Dismiss one to keep it out of future suggestions.
+
+Names, filters, pins and dismissals live in this browser for this device, separate from Demo.
+Clearing site data removes them.
+A saved view can still find an archived item, but a removed item makes the view unavailable.
+
 ## Rules
 
 Open **Rules** to build a rule.

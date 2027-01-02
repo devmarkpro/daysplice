@@ -1,5 +1,5 @@
 import { OrganizationPicker } from "./OrganizationPicker.tsx";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type {
   CategoryV1,
   ProjectV1,
@@ -182,6 +182,7 @@ export function OrganizationAssignmentControls({
 }
 
 export interface OrganizationFilterBarProps {
+  readonly savedViews?: ReactNode;
   readonly collapsed?: boolean;
   readonly projects: readonly ProjectV1[];
   readonly categories: readonly CategoryV1[];
@@ -193,6 +194,7 @@ export interface OrganizationFilterBarProps {
 }
 
 export function OrganizationFilterBar({
+  savedViews,
   collapsed = false,
   projects,
   categories,
@@ -234,6 +236,7 @@ export function OrganizationFilterBar({
           onChange={(id) => onChangeCategoryFilter(id || null)} />
       </div>
 
+      {!collapsed && savedViews}
       {isFiltered && (
         <div className={styles.filterSummary} data-testid="organization-filter-summary">
           <span className={styles.metaText}>
