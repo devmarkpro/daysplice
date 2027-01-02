@@ -510,6 +510,12 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   gap: var(--ds-space-3);
   align-items: start;
 }
+/* A busy day has thousands of rows, so a row at rest skips layout and paint while it is off screen. A row that
+   draws outside its box stays uncontained: a focus ring, a resize grip, an expanded row's pickers or a drop marker. */
+.timelineRow:not(:hover, :focus-within, :has([data-expanded="true"], [data-dragging="true"], > .destinationMarker)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--ds-timeline-row-estimate);
+}
 
 .destinationMarker {
   position: absolute;

@@ -1,6 +1,7 @@
 import {
   memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import type { CategoryV1, EditedTimelineSpanV1, ProjectV1 } from "../../contracts/index.ts";
 import {
   dayOverview,
@@ -360,27 +361,30 @@ export const DayMap = memo(function DayMap({
   const hatchWidth = HATCH_PX * hatchScale;
 
   function jump(target: DayStripTarget) {
-    const rows = panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
     const index = target.spanIndex;
     const targetMs = target.landMs;
+    const listRows = () => panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
     const chapters = Array.from(panel.current?.querySelectorAll<HTMLElement>("[data-story-end]") ?? []);
+    setActiveMs(target.kind === "uncovered" ? target.landMs : target.startMs);
+    setAnchorMs(target.kind === "uncovered" ? target.landMs : target.startMs);
+    if (!listRows()?.length && chapters.length === 0) return;
+    const span = spans[index];
+    if (span && Date.parse(span.start) <= targetMs && targetMs < Date.parse(span.end)) {
+      // A busy Intervals list mounts its rows in steps and always mounts the selected one, so selecting first
+      // puts a row far down the list in the page before it is looked up.
+      flushSync(() => onJump?.({
+        selectionKey: getTimelineSpanSelectionKey(span),
+        continuationGroupId: getTimelineSpanContinuationGroupId(span),
+        localDate: formatLocalDateInTimeZone(targetMs, zone),
+      }));
+    }
     const chapter =
       chapters.find((el) => {
         const endMs = Number(el.dataset["storyEndMs"]);
         return Number.isFinite(endMs) ? endMs > targetMs : Number(el.dataset["storyEnd"]) > index;
       }) ?? chapters.at(-1);
-    const row = rows?.[index] ?? chapter;
-    setActiveMs(target.kind === "uncovered" ? target.landMs : target.startMs);
-    setAnchorMs(target.kind === "uncovered" ? target.landMs : target.startMs);
+    const row = listRows()?.[index] ?? chapter;
     if (!row) return;
-    const span = spans[index];
-    if (span && Date.parse(span.start) <= targetMs && targetMs < Date.parse(span.end)) {
-      onJump?.({
-        selectionKey: getTimelineSpanSelectionKey(span),
-        continuationGroupId: getTimelineSpanContinuationGroupId(span),
-        localDate: formatLocalDateInTimeZone(targetMs, zone),
-      });
-    }
     clearMarker.current?.();
     row.dataset["landed"] = "true";
     const timer = window.setTimeout(() => delete row.dataset["landed"], 1800);
@@ -391,6 +395,7 @@ export const DayMap = memo(function DayMap({
     row.scrollIntoView({ block: "center", inline: "nearest" });
     (row.querySelector("button") ?? row)?.focus({ preventScroll: true });
   }
+
 
   function fractionAt(event: MouseEvent) {
     const bar = svgRef.current?.getBoundingClientRect();

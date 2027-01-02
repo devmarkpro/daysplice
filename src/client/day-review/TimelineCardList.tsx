@@ -3,6 +3,8 @@ import { toolIdentity } from "./toolIdentity.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
 import {
   memo,
+  startTransition,
+  useEffect,
   useId,
   useMemo,
   useLayoutEffect,
@@ -1801,6 +1803,16 @@ function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
   }, [isMutating, savedEntries, hasOpenWorkBlockEditor, hasUpdateWorkBlock, hasRepairCorrections]);
 }
 
+/**
+ * A busy day mounts its rows in steps, so the list shows at once and input runs between the steps. Every row
+ * still ends up in the page, so Tab, find in page and screen readers reach the whole list.
+ */
+export const STEPPED_ROWS_FROM = 400;
+const FIRST_ROWS = 120;
+const ROWS_PER_STEP = 300;
+/** Rows that mount after the selected one, so landing on it also shows what follows. */
+const ROWS_AFTER_SELECTED = 40;
+
 const noEntries: readonly SavedTimelineEntryV1[] = [];
 const noProjects: readonly ProjectV1[] = [];
 const noCategories: readonly CategoryV1[] = [];
@@ -1840,10 +1852,25 @@ export function TimelineCardList({
   const viewportRef = useRef<HTMLDivElement>(null);
   const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
+  const [steppedRows, setSteppedRows] = useState(() =>
+    spans.length < STEPPED_ROWS_FROM ? Number.POSITIVE_INFINITY : FIRST_ROWS);
+  const selectedIndex = useMemo(
+    () => (selectedInterval ? spans.findIndex((span) => isSpanSelectedInDay(span, baseLocalDate, selectedInterval)) : -1),
+    [spans, baseLocalDate, selectedInterval],
+  );
+  // The selected row always mounts, so a landing from Find time, Week or the strip finds it in the same render.
+  const mountedRows = Math.min(spans.length, Math.max(steppedRows, selectedIndex + 1 + ROWS_AFTER_SELECTED));
+  const fillingIn = mountedRows < spans.length;
+  useEffect(() => {
+    if (!fillingIn) return;
+    const timer = window.setTimeout(() => startTransition(() => setSteppedRows((count) => count + ROWS_PER_STEP)), 0);
+    return () => window.clearTimeout(timer);
+  }, [fillingIn, steppedRows]);
   const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const isFiltered = hasActiveOrganizationFilter(organizationFilter);
 
+  const scrolledToSelection = useRef<SelectedIntervalRef | null | undefined>(undefined);
   useLayoutEffect(() => {
     const container = viewportRef.current;
     if (container === null) {
@@ -1851,6 +1878,13 @@ export function TimelineCardList({
     }
     const savedTop = savedScrollTopRef?.current ?? null;
     if (savedScrollTopRef && savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
+      // A saved position only means something against the full list, so a busy day mounts every row first.
+      // A layout effect's update renders again before paint, and this effect then restores the position.
+      if (fillingIn) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the re-render must land before paint
+        setSteppedRows(Number.POSITIVE_INFINITY);
+        return;
+      }
       if (savedTop.page) {
         // Unlike the desktop list, this is a one-time snapshot taken when leaving Day.
         savedScrollTopRef.current = null;
@@ -1860,12 +1894,15 @@ export function TimelineCardList({
       }
       return;
     }
+    // Only a new selection scrolls, not the end of a busy day's stepped mounting.
+    if (scrolledToSelection.current === selectedInterval) return;
+    scrolledToSelection.current = selectedInterval;
     if (!selectedInterval || pendingArrival.current === selectedInterval) return;
     const selectedEl = container.querySelector('[data-selected="true"]');
     if (selectedEl instanceof HTMLElement && typeof selectedEl.scrollIntoView === "function") {
       selectedEl.scrollIntoView({ block: "center" });
     }
-  }, [savedScrollTopRef, selectedInterval]);
+  }, [savedScrollTopRef, selectedInterval, fillingIn]);
 
   // The cached day can predate an interval created in another tab. Only the
   // original target may claim focus when the fresh read fills in the row.
@@ -2004,8 +2041,8 @@ export function TimelineCardList({
           }}
         />
       )}
-      <ul className={styles.timelineList} data-filtered={isFiltered}>
-        {rows.map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
+      <ul className={styles.timelineList} data-filtered={isFiltered} aria-busy={fillingIn}>
+        {(fillingIn ? rows.slice(0, mountedRows) : rows).map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
           const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
           const isBatchSelected = editHandlers !== undefined && selectedBatchKeys.has(spanKey);

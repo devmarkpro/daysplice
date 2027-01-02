@@ -160,3 +160,27 @@ it("lets a mouse take over from a tap's confirmation without the tap's timer cle
     vi.useRealTimers();
   }
 });
+
+it("selects before it looks up the row, so a row that mounts on selection is found (#159)", () => {
+  Element.prototype.scrollIntoView = () => undefined;
+  const spans: EditedTimelineSpanV1[] = ["09:00", "10:00", "11:00", "12:00"].map((hour, index) => ({
+    kind: "active", app: `App ${String(index)}`, sources: [], start: `2026-03-09T${hour}:00Z`,
+    end: `2026-03-09T${String(Number(hour.slice(0, 2)) + 1).padStart(2, "0")}:00:00Z`, durationMs: 3_600_000,
+    continuesBefore: false, continuesAfter: false,
+  }));
+  // Like a busy Intervals list, only the first row is in the page until the selection mounts the rest.
+  const panel = panelWithRows(1);
+  const onJump = vi.fn(() => {
+    for (let index = panel.current.children.length; index < spans.length; index += 1) {
+      const row = document.createElement("div");
+      row.className = styles.timelineRow ?? "timelineRow";
+      panel.current.append(row);
+    }
+  });
+  render(<DayMap colorBy="tool" categories={[]} panel={panel} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} spans={spans} onJump={onJump} />);
+  const slider = screen.getByRole("slider", { name: "Jump to time" });
+  fireEvent.change(slider, { target: { value: "3" } });
+  fireEvent.keyDown(slider, { key: "Enter" });
+  expect(onJump).toHaveBeenCalledTimes(1);
+  expect((panel.current.children[3] as HTMLElement).dataset["landed"]).toBe("true");
+});
