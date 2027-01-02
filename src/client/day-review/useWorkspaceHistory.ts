@@ -7,9 +7,9 @@ import {
 } from "../../domain/index.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { TimelineRangeView } from "./useDayReview.ts";
-import { parseWorkspaceRoute, workspaceUrl, type WorkspaceRoute } from "./workspaceRoute.ts";
+import { isToolView, parseWorkspaceRoute, workspaceUrl, type WorkspaceRoute } from "./workspaceRoute.ts";
 
-export type NonSettingsRangeView = Exclude<TimelineRangeView, "settings">;
+export type NonSettingsRangeView = Exclude<TimelineRangeView, "settings" | "organize">;
 
 export interface HistoryReturnMetadata {
   readonly anchor: string | null;
@@ -118,7 +118,7 @@ export function useWorkspaceHistory(
     const reports = route.rangeView === "reports";
     const hash = reports && (!push || previous?.reports) ? window.location.hash : "";
     const effectiveReturnView: NonSettingsRangeView =
-      route.rangeView === "settings" ? (returnView ?? "day") : route.rangeView;
+      isToolView(route.rangeView) ? (returnView ?? "day") : route.rangeView;
     const state = {
       dayspliceIndex: index,
       anchor: resolvedDate,

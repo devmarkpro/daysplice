@@ -1,3 +1,5 @@
+import { AutopilotTab } from "../ai/AutopilotTab.tsx";
+import { isToolView } from "./workspaceRoute.ts";
 import { OrganizationCreation, type CreateOrganization } from "./OrganizationPicker.tsx";
 import { DiscardDialog } from "./useToolDismiss.tsx";
 import { CalendarNavigation, RangePicker, usePhoneNavigation } from "./CalendarNavigation.tsx";
@@ -205,6 +207,7 @@ function resolveActiveError(review: ReturnType<typeof useDayReview>): LoadError 
   if (review.health.status === "error") {
     return review.health.error;
   }
+  if (review.organization) return review.organization.status === "error" ? review.organization.error : null;
   if (review.devices.status === "error") {
     return review.devices.error;
   }
@@ -349,7 +352,7 @@ export function DayReview({
       return false;
     },
     onHistoryRestore: (route, historyMeta) => {
-      if (route.rangeView !== "settings") {
+      if (!isToolView(route.rangeView)) {
         setLastNonSettingsView(route.rangeView);
       } else if (historyMeta.returnView !== null) {
         setLastNonSettingsView(historyMeta.returnView);
@@ -372,8 +375,10 @@ export function DayReview({
   });
 
   const isSettingsView = review.rangeView === "settings";
+  const isTool = isToolView(review.rangeView);
+  const toolTitle = isSettingsView ? "Settings" : "Organize";
   const isLongRangeView = isLongRangeHorizonView(review.rangeView);
-  const isFullWidthView = review.rangeView === "reports" || isLongRangeView || isSettingsView;
+  const isFullWidthView = review.rangeView === "reports" || isLongRangeView || isTool;
   const reportingTimeZone = resolveReportingTimeZone(review);
   const activeTimelineResource = review.rangeView === "week" ? review.weekTimeline : review.timeline;
   const readyReport =
@@ -386,8 +391,8 @@ export function DayReview({
       : null;
 
   const headingLabel = (() => {
-    if (isSettingsView) {
-      return "Settings";
+    if (isTool) {
+      return toolTitle;
     }
     if (review.rangeView === "reports") {
       if (review.selectedDate === null || reportingTimeZone === null) {
@@ -469,7 +474,7 @@ export function DayReview({
     (review.rangeView === "reports" && review.reportSummary?.status === "error") ||
     (isLongRangeView && review.rollupSummary?.status === "error");
 
-  const isLoading =
+  const isLoading = review.organization ? review.organization.status === "loading" :
     !isSettingsView &&
     activeError === null &&
     (review.health.status === "loading" ||
@@ -496,11 +501,11 @@ export function DayReview({
         ? review.weekTimeline.data
         : null);
 
-  const hasLoadedCatalogContext =
+  const hasLoadedCatalogContext = review.organization ? review.organization.status === "ready" :
     fallbackReadyTimeline !== null || readyReport !== null || readyRollup !== null;
   const catalogProjects = review.catalogProjects;
   const catalogCategories = review.catalogCategories;
-  const rulesPanelDeviceId =
+  const rulesPanelDeviceId = review.organization ? review.selectedDeviceId :
     review.selectedDeviceId ??
     fallbackReadyTimeline?.device.deviceId ??
     readyReport?.device.deviceId ??
@@ -855,7 +860,7 @@ export function DayReview({
   }
 
   function guardSettingsLeave(action: () => void): void {
-    if (isSettingsView && settingsDirtyRef.current) {
+    if (isTool && settingsDirtyRef.current) {
       setPendingSettingsLeave(() => action);
       return;
     }
@@ -877,7 +882,7 @@ export function DayReview({
       return;
     }
     guardSettingsLeave(() => {
-      if (review.rangeView !== "settings") {
+      if (!isToolView(review.rangeView)) {
         setLastNonSettingsView(review.rangeView);
       }
       if (review.rangeView === "day") {
@@ -1799,6 +1804,24 @@ export function DayReview({
   }
 
   function renderMainContent() {
+    if (review.rangeView === "organize") {
+      return <div className={styles.organizeHome}>
+        <AutopilotTab standalone key={`${review.mode}:${settingsResetVersion}`} api={review.aiData}
+          date={review.selectedDate} onDirtyChange={handleSettingsDirtyChange} />
+        <aside className={styles.organizeLibrary} aria-label="Organization tools">
+          <h2>Manual tools</h2>
+          <p>Manage projects, categories and rules here, even with Autopilot off.</p>
+          <div className={styles.mastheadTools}>{manualTools}</div>
+          {review.devices.status === "loading" && <p role="status">Looking for devices…</p>}
+          {review.devices.status === "ready" && !rulesPanelDeviceId && <p>Connect a device to preview rules.</p>}
+          {review.devices.status === "error" && !activeError && <div role="alert">
+            <p>Device discovery failed. Projects and categories are still available.</p>
+            <button type="button" className={styles.secondaryButton} onClick={review.retry}>Retry discovery</button>
+          </div>}
+        </aside>
+        {activeError && <ErrorStatePanel error={activeError} onRetry={review.retry} onOpenDemo={undefined} />}
+      </div>;
+    }
     if (isSettingsView) {
       return (
         <SettingsView
@@ -2194,8 +2217,8 @@ export function DayReview({
       </label>
     </div>
   );
-  const workspaceTools = (
-    <div className={styles.mastheadTools}>
+  const manualTools = (
+    <>
       <button
         ref={organizeButtonRef}
         type="button"
@@ -2248,6 +2271,11 @@ export function DayReview({
       >
         <DayReviewIcon name="rules" /><span>Rules</span>
       </button>
+    </>
+  );
+  const workspaceTools = (
+    <div className={styles.mastheadTools}>
+      {review.rangeView !== "organize" && manualTools}
       <button
         ref={approvalsButtonRef}
         type="button"
@@ -2358,7 +2386,7 @@ export function DayReview({
             onClick={(event) => {
               if (
                 exampleName ||
-                !isSettingsView ||
+                !isTool ||
                 !settingsDirtyRef.current ||
                 event.metaKey ||
                 event.ctrlKey ||
@@ -2398,7 +2426,7 @@ export function DayReview({
             <AppearanceControl />
           </div>
           {review.aiData.autoStatus?.settings.state === "active" && <button type="button" className={styles.toolButton}
-            onClick={() => void review.aiData.autopilot({ action: "pause" }).catch(() => window.alert("Could not pause. Check Autopilot in Settings."))}>
+            onClick={() => void review.aiData.autopilot({ action: "pause" }).catch(() => window.alert("Could not pause. Check Autopilot in Organize."))}>
             Autopilot · {review.aiData.autoStatus.runs[0]?.status ?? "ready"} · Pause</button>}
         </div>
       </header>
@@ -2419,11 +2447,11 @@ export function DayReview({
             }}
           />
         )}
-        {isSettingsView ? (
+        {isTool ? (
           <div className={styles.toolbar}>
             <div className={styles.dateControls}>
               <h1 ref={headingRef} tabIndex={-1} className={styles.pageTitle}>
-                Settings
+                {toolTitle}
               </h1>
             </div>
             <div className={styles.toolbarRight}>
@@ -2602,8 +2630,8 @@ export function DayReview({
             className={styles.timelinePanel}
             data-color-by={colorBy}
             aria-label={
-              isSettingsView
-                ? "Daysplice settings"
+              isTool
+                ? `Daysplice ${toolTitle.toLowerCase()}`
                 : review.rangeView === "reports"
                   ? review.viewBasis === "edited"
                     ? "Edited activity reports"
@@ -2656,7 +2684,7 @@ export function DayReview({
               </div>
             )}
 
-            {!isSettingsView &&
+            {!isTool &&
               reportReturnContext === null &&
               horizonReturnContext !== null &&
               horizonReturnContext.mode === review.mode &&
@@ -2695,7 +2723,7 @@ export function DayReview({
                 </div>
               )}
 
-            {!isSettingsView && (
+            {!isTool && (
             <div className={styles.panelHeader}>
               <div className={styles.viewControls}>
                 {dayActive !== null && <h2 className={styles.srOnly}>Timeline</h2>}
@@ -2750,7 +2778,7 @@ export function DayReview({
                   pending={displayedPendingProposalCount} onApprovals={() => openApprovals(true)}
                   autopilot={(review.aiData.autoStatus?.runs ?? []).filter((r) => r.deviceId === readyTimeline.device.deviceId &&
                     (r.status === "quarantined" || (r.status === "applied" && r.rejected))).map((r) => ({ source: "autopilot" as const, date: r.date, rejected: r.rejected }))}
-                  onAutopilot={() => switchRangeView("settings")}
+                  onAutopilot={() => switchRangeView("organize")}
                   onAssign={review.viewBasis === "edited" ? (submission) => review.batchAssign({
                     deviceId: readyTimeline.device.deviceId, ranges: [...submission.ranges], entryUpdates: [],
                   }, submission.successMessage) : undefined}
@@ -2815,7 +2843,7 @@ export function DayReview({
                 selection={stripSelection}
               />
             )}
-            {!isSettingsView && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
+            {!isTool && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (
               <OrganizationFilterBar
                 collapsed={!showFilters}
                 projects={catalogProjects}

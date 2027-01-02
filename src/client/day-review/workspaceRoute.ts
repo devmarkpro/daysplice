@@ -68,6 +68,10 @@ function identifier(value: string | null): string | null {
   return value && pattern.test(value.trim()) ? value.trim() : null;
 }
 
+export function isToolView(view: TimelineRangeView): view is "settings" | "organize" {
+  return view === "settings" || view === "organize";
+}
+
 function parseRangeView(view: string | null | undefined): TimelineRangeView {
   if (
     view === "week" ||
@@ -76,6 +80,7 @@ function parseRangeView(view: string | null | undefined): TimelineRangeView {
     view === "year" ||
     view === "custom" ||
     view === "reports" ||
+    view === "organize" ||
     view === "settings"
   ) {
     return view;
@@ -113,7 +118,7 @@ export function parseWorkspaceRoute(url: URL): WorkspaceRoute {
       : null;
 
   let resolvedDate: string | null;
-  if (rangeView === "settings") {
+  if (isToolView(rangeView)) {
     resolvedDate = null;
   } else if (rangeView === "month") {
     resolvedDate = parseMonthAnchor(legacy ? (query.get("month") ?? query.get("date")) : segments[1]);
@@ -158,8 +163,8 @@ export function workspaceUrl(route: WorkspaceRoute): string {
   const path = route.mode === "demo" ? ["demo"] : [];
   path.push(route.rangeView);
 
-  if (route.rangeView === "settings") {
-    // Settings stays on a clean date-free path while keeping device/basis/filter query params for return navigation.
+  if (isToolView(route.rangeView)) {
+    if (route.rangeView === "organize") path.push("autopilot");
   } else if (route.rangeView === "reports") {
     const reportCustom = route.reportPreset === "custom";
     const start = date(route.reportStart);

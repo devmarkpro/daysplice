@@ -3,6 +3,10 @@
 Projects and categories turn a timeline into answers, such as how long a project took or how much of the week went to meetings.
 Daysplice shows you what a rule would match before it changes any of your history.
 
+Open **Organize** for [Autopilot](agent-and-ai.md#autopilot), **Projects & categories** and **Rules**.
+You can manage the catalog without a connected device or AI provider.
+Rule previews need activity from a device.
+
 ## Projects and categories
 
 A project answers "which effort?", and a category answers "what kind of work?".

@@ -13,8 +13,8 @@
   color: var(--ds-text-primary);
 }
 
-.panel :is(p, h3, h4) { margin: 0; }
-.panel :is(h3, h4) { font-size: var(--ds-text-body-size); line-height: var(--ds-text-body-line); }
+.panel :is(p, h2, h3, h4) { margin: 0; }
+.panel :is(h2, h3, h4) { font-size: var(--ds-text-body-size); line-height: var(--ds-text-body-line); }
 .panel p { color: var(--ds-text-secondary); }
 .panel button { max-width: 100%; overflow-wrap: anywhere; }
 .panel :is(input, select) { min-width: 0; max-width: 100%; accent-color: var(--ds-accent-apricot); }

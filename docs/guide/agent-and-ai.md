@@ -102,14 +102,17 @@ Download or copy it as Markdown, and any coverage gaps stay visible in the text.
 ## Autopilot
 
 Autopilot starts off.
-Once your CLI is enabled, open **Settings → AI & MCP → Autopilot**, choose the actions and schedule, and preview the first run.
+Open **Organize** to see the latest run and expand **Needs you** to check exceptions.
+Choose **Projects & categories** or **Rules** to organize time by hand, even with AI off.
+Once your CLI is enabled, choose the actions and schedule in **Organize** and preview the first run.
+You can also open the same controls from **Settings → AI & MCP → Autopilot**.
 After you approve it, Autopilot sends packets on its own within the fields and daily limits you chose, by default up to eight calls a day.
 
 - **Pause** stops future work.
 - **Undo this Autopilot run** reverts the changes you haven't touched since.
 - A change you made by hand after a run stays when you undo that run.
 
-Try it offline at `/demo/settings`.
+Try it offline at `/demo/organize/autopilot`.
 Scheduled scripts can trigger a run through the running service:
 
 ```sh

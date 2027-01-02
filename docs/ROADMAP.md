@@ -18,6 +18,8 @@
 | [11 · Activity graph](https://github.com/devmarkpro/daysplice/milestone/11) | See how apps, sites, projects and categories connect through direct switches, find the groups of tools you work in and follow the graph across a range. |
 | [13 · Watcher evidence](https://github.com/devmarkpro/daysplice/milestone/13) | Inspect what each watcher recorded for an interval without counting overlapping work twice. |
 | [14 · Watcher intelligence](https://github.com/devmarkpro/daysplice/milestone/14) | Use fields from any installed watcher to understand and organize captured work. |
+| [15 · Organize my day automatically](https://github.com/devmarkpro/daysplice/milestone/15) | Start with an empty project list and let Autopilot organize completed work, learn from corrections and report what changed. |
+| [16 · Optional Web Push](https://github.com/devmarkpro/daysplice/milestone/16) | Receive a generic notification in an enrolled browser with the tab closed, without granting remote access to the service. |
 
 ## Where the detail lives
 
