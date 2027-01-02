@@ -15,7 +15,7 @@ function minimizeText(text: string, field: string): string {
   if (/(?:url|uri|href|canonical|link)$/.test(field) && text.trim()) {
     return sanitizeWebUrl(text)?.url ?? OMIT;
   }
-  return text.replace(/\b[a-z][a-z0-9+.\-]{0,31}:\/\/[^\s<>"]+/gi, (url) => sanitizeWebUrl(url)?.url ?? OMIT);
+  return text.replace(/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s<>"]+/gi, (url) => sanitizeWebUrl(url)?.url ?? OMIT);
 }
 
 export function inspectFields(data: Record<string, unknown>, browser: boolean): {
