@@ -506,7 +506,16 @@ test("breaks between sessions fold into separators that keep totals and open fro
       await expect(page.getByRole("button", { name: "Intervals", exact: true })).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("button", { name: "Sessions", exact: true }).click();
 
-      await page.getByRole("group", { name: "Jump to time" }).getByRole("button", { name: "Jump to 11:00" }).press("Enter");
+      // The strip steps through sessions and separators, so the keyboard reaches the break and lands on it.
+      const strip = page.getByRole("slider", { name: "Jump to time" });
+      await strip.focus();
+      await strip.press("Home");
+      for (let step = 0; step < 8; step += 1) {
+        if ((await strip.getAttribute("aria-valuetext"))?.startsWith("Idle 1h 37m")) break;
+        await strip.press("ArrowRight");
+      }
+      await expect(strip).toHaveAttribute("aria-valuetext", "Idle 1h 37m · Unknown 2m, 10:23 to 12:02, 1h 39m");
+      await strip.press("Enter");
       await expect(long).toBeFocused();
       await expect(separators.nth(1)).toHaveAttribute("data-landed", "true");
       await expect(page.getByTestId("edited-active-total")).toHaveText("1h 38m");

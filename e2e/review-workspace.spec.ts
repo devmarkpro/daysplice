@@ -1,6 +1,7 @@
 import { chooseOrganization, createOrganization } from "./organization-picker.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
+import { stripPoint } from "./day-strip.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
 
 function button(page: Page, name: string) {
@@ -69,16 +70,24 @@ test("day map jumps into the list and direct editing preserves position and priv
   try {
     await page.goto(`${server.baseUrl}/demo`);
     const viewport = page.getByRole("region", { name: "Day timeline" });
-    await page.getByRole("group", { name: "Jump to time" }).getByRole("button").last().press("Enter");
+    const strip = page.getByRole("slider", { name: "Jump to time" });
+    await strip.focus();
+    await strip.press("End");
+    await strip.press("Enter");
     await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     const edit = button(page, "Edit captured interval at 09:00");
-    const firstSlice = button(page, "Jump to 08:00");
-    // The strip starts on a whole step before the first capture, so a keyboard jump lands on that capture.
-    await firstSlice.press("Enter");
+    // The keyboard starts on the first capture, not on the whole step the strip widens to.
+    await strip.focus();
+    await strip.press("Home");
+    await expect(strip).toHaveAttribute("aria-valuetext", /^Calendar, 08:30 to 08:45/);
+    await strip.press("Enter");
     await expect(page.locator(":focus")).toHaveAccessibleName(/08:30/);
-    // 09:30 sits three quarters of the way into the 08:00-10:00 slice.
-    const slice = await firstSlice.boundingBox();
-    await firstSlice.click({ position: { x: (slice?.width ?? 0) * 0.75, y: 8 } });
+    // Pointing at 09:30 names the interval there before the click jumps to it.
+    const point = await stripPoint(page, "08:00", "10:00", 0.75);
+    await page.mouse.move(point.x, point.y);
+    await expect(page.getByTestId("strip-readout")).toContainText("Code Studio");
+    await expect(page.getByTestId("strip-readout")).toContainText("09:00 – 09:55 · 55m");
+    await page.mouse.click(point.x, point.y);
     await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
     await expect(edit).toBeInViewport();
     await expect(page.locator('[data-landed="true"]')).toContainText("Code Studio");
@@ -571,7 +580,7 @@ test("tool and category colors agree across the strip, rows and Week", async ({ 
   try {
     await page.goto(`${server.baseUrl}/demo`);
     const selector = page.getByRole("combobox", { name: "Color by" });
-    const segment = page.getByRole("group", { name: "Jump to time" }).locator("rect").first();
+    const segment = page.getByTestId("day-strip").locator("rect[data-kind]").first();
     const card = page.getByRole("region", { name: "Day timeline" }).locator('[data-kind="active"]').first();
     const tool = await segment.evaluate((el) => getComputedStyle(el).fill);
     await expect(card).toHaveCSS("border-left-color", tool);

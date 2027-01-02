@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { startBuiltLoopbackServer } from "./server.ts";
+import { stripPoint } from "./day-strip.ts";
 
 let server: Awaited<ReturnType<typeof startBuiltLoopbackServer>>;
 test.beforeAll(async () => { server = await startBuiltLoopbackServer(); });
@@ -42,10 +43,9 @@ test("inspect a range, zoom and reveal the exact Day selection without private d
   await expect(page.getByRole("button", { name: /Code Studio.*09:00/ })).toBeFocused();
   await expect(page.getByTestId("selected-time-mark")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("interval-partitioner.ts");
-  // 09:30 sits three quarters of the way into the 08:00-10:00 slice of the Day strip.
-  const firstSlice = action(page, "Jump to 08:00");
-  const slice = await firstSlice.boundingBox();
-  await firstSlice.click({ position: { x: (slice?.width ?? 0) * 0.75, y: 8 } });
+  // 09:30 sits three quarters of the way from the 08:00 label to the 10:00 label on the Day strip.
+  const point = await stripPoint(page, "08:00", "10:00", 0.75);
+  await page.mouse.click(point.x, point.y);
   await trigger.click();
   await expect(dialog).toContainText("Atlas · Development");
 });
@@ -115,7 +115,7 @@ test("clock gaps and repeated hours require a valid local occurrence", async ({ 
   await expect(page.getByRole("alert")).toContainText("earlier or later");
   await page.getByLabel("Start time occurrence").selectOption({ index: 2 });
   await action(page, "Find").click();
-  await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", "01:30 (later)");
+  await expect(page.getByRole("slider", { name: "Inspect position" })).toHaveAttribute("aria-valuetext", "01:30 (later)");
 });
 
 test("Observed gap inspection focuses the read-only row with no edit button", async ({ page }) => {

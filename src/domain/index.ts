@@ -382,6 +382,17 @@ export {
 } from "./timeZone.ts";
 
 export { coverageStops, dayOverview } from "./reviewOverview.ts";
+export {
+  dayStripTargets,
+  describeStripTarget,
+  sessionStripRows,
+  type DayStrip,
+  type DayStripReadout,
+  type DayStripRow,
+  type DayStripRowSummary,
+  type DayStripTarget,
+  type DescribeStripOptions,
+} from "./dayStrip.ts";
 export { periodContext, dayRibbons, ribbonLegend, ribbonGroup, type RibbonKey, focusRhythm, previousPeriod, comparePeriods, cumulativeTime, type ComparisonKey } from "./reportInsights.ts";
 export {
   foldSessionGaps,

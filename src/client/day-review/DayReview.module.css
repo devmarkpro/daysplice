@@ -371,28 +371,119 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
 }
-.dayMap svg {
+.dayMap svg,
+.stripInput {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: var(--ds-space-6);
+}
+.dayMap svg {
   background: var(--ds-bg-ink);
   border-radius: var(--ds-radius-small);
 }
-.dayMap button {
+/* The keyboard and screen readers use this input. A surface over the strip handles the pointer, because a
+   native range maps the pointer linearly and the strip's targets aren't evenly spaced in time. */
+.stripInput {
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.dayMap:has(.stripInput:focus-visible) svg {
+  outline: var(--ds-focus-ring);
+  outline-offset: 2px;
+}
+.stripCursor {
+  stroke: var(--ds-text-primary);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.stripTick {
   position: relative;
   min-width: 0;
-  color: var(--ds-text-secondary);
-  border: none;
   padding: var(--ds-space-8) 0 0;
-  background: transparent;
+  color: var(--ds-text-secondary);
   font-size: var(--ds-text-compact-size);
   line-height: var(--ds-text-meta-line);
-  cursor: pointer;
-  text-align: left;
 }
-.dayMap button span { white-space: nowrap; }
-.dayMap button small { display: block; font-size: inherit; }
-.dayMap button:hover { color: var(--ds-text-primary); background: var(--ds-soft-accent); }
+.stripTick span { white-space: nowrap; }
+.stripTick small { display: block; font-size: inherit; }
+.stripSurface {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  cursor: pointer;
+}
+/* For touch screen readers, which reach it by swiping. It shows only if it takes focus. */
+.stripJump:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.stripJump:focus-visible {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--ds-space-6) + var(--ds-space-1));
+  right: 0;
+  min-height: var(--ds-space-6);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid var(--ds-edge-strong);
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-surface-slate);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-compact-size);
+  outline: var(--ds-focus-ring);
+}
+/* The readout floats above the strip, over the toolbar, so it never covers a mark. */
+.stripReadout {
+  position: absolute;
+  z-index: 30;
+  left: var(--readout-left, 50%);
+  bottom: calc(100% + var(--ds-space-1));
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: min(20rem, 100%);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-surface-slate);
+  box-shadow: var(--ds-shadow-control);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: stripReadoutIn 120ms ease-out;
+}
+.stripReadout strong {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.stripSwatch {
+  flex: none;
+  width: var(--ds-space-2);
+  height: var(--ds-space-2);
+  border-radius: var(--ds-radius-swatch);
+}
+.stripSwatch[data-kind="unknown"] {
+  background: repeating-linear-gradient(120deg, var(--ds-edge-strong) 0 1px, transparent 1px 3px);
+  box-shadow: inset 0 0 0 1px var(--ds-edge-strong);
+}
+.stripReadoutTime { font-variant-numeric: tabular-nums; }
+.stripReadoutHint { font-size: var(--ds-text-compact-size); }
+@keyframes stripReadoutIn { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .stripReadout { animation: none; }
+}
 .timelineViewport {
   overflow-y: auto;
   background: var(--ds-surface-slate);
@@ -2816,7 +2907,34 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     background: var(--ds-surface-slate);
     box-shadow: var(--ds-shadow-divider);
   }
-  .dayMap svg { top: var(--ds-space-2); left: var(--ds-space-3); width: calc(100% - 2 * var(--ds-space-3)); }
+  .dayMap svg, .stripInput { top: var(--ds-space-2); left: var(--ds-space-3); width: calc(100% - 2 * var(--ds-space-3)); }
+  /* Where the strip sticks to the top, the readout takes over the label row, so it never covers the rows below. */
+  .stripReadout {
+    top: calc(var(--ds-space-2) + var(--ds-space-8));
+    right: var(--ds-space-3);
+    bottom: auto;
+    left: var(--ds-space-3);
+    display: flex;
+    align-items: baseline;
+    gap: var(--ds-space-2);
+    width: auto;
+    max-width: none;
+    height: var(--ds-text-meta-line);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    font-size: var(--ds-text-compact-size);
+    white-space: nowrap;
+    overflow: hidden;
+    transform: none;
+  }
+  /* The times never shrink. The title gives way last, after the hint and the project and category. */
+  .stripReadout > * { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stripReadout > strong { flex: 0 1 auto; min-width: 3em; }
+  .stripReadout > .stripReadoutTime { flex: none; }
+  .stripReadout > :not(:first-child)::before { content: "· "; }
+  .stripReadout > .stripReadoutHint { flex-shrink: 6; }
   .timelineRow { scroll-margin-block-start: var(--ds-masthead-height); }
 }
 
@@ -3009,7 +3127,7 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   .colorControl {font-size:var(--ds-text-compact-size);}
   .help summary { font-size: 0; gap: 0; width: var(--ds-touch-target); }
   .dayMap { margin-block: var(--ds-space-1); }
-  .dayMap button:nth-of-type(even) span { visibility: hidden; }
+  .stripTick:nth-of-type(even) span { visibility: hidden; }
   .filterBar { padding-inline: var(--ds-space-3); gap: var(--ds-space-2); }
   .filterControlGroup { flex: 1; }
   .filterLabel { position: absolute; clip-path: inset(50%); }
