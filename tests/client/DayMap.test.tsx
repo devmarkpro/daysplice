@@ -213,5 +213,16 @@ it("jumps to the interval the readout names when the pointer sits between pixels
   fireEvent.pointerUp(surface, { pointerId: 1, pointerType: "mouse", clientX: 100.7 });
   // Chromium reports the click itself at a whole pixel, on the Calendar side of the boundary.
   fireEvent.click(surface, { clientX: 100 });
-  expect(onJump).toHaveBeenCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[1] as EditedTimelineSpanV1) }));
+  expect(onJump).toHaveBeenLastCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[1] as EditedTimelineSpanV1) }));
+
+  // A release that made no click, from another button or before the click's task ended, doesn't move a later click.
+  vi.useFakeTimers();
+  fireEvent.pointerUp(surface, { pointerId: 2, pointerType: "mouse", button: 1, clientX: 100.7 });
+  fireEvent.click(surface, { clientX: 100.2 });
+  expect(onJump).toHaveBeenLastCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[0] as EditedTimelineSpanV1) }));
+  fireEvent.pointerUp(surface, { pointerId: 3, pointerType: "mouse", button: 0, clientX: 100.7 });
+  act(() => { vi.advanceTimersByTime(0); });
+  fireEvent.click(surface, { clientX: 100.2 });
+  expect(onJump).toHaveBeenLastCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[0] as EditedTimelineSpanV1) }));
+  vi.useRealTimers();
 });

@@ -620,7 +620,9 @@ export const DayMap = memo(function DayMap({
           setPointing({ input: "pointer", fraction, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
         }}
         onPointerUp={(event) => {
-          releasedX.current = event.clientX;
+          // The click, if any, follows in the same task, so a release it didn't use never reaches a later click.
+          releasedX.current = event.button === 0 ? event.clientX : null;
+          window.setTimeout(() => { releasedX.current = null; }, 0);
           const held = press.current;
           if (held?.pointerId !== event.pointerId) return;
           press.current = null;

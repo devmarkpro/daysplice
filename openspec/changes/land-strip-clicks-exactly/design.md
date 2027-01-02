@@ -18,8 +18,8 @@ In Chromium, pointer events report `clientX` with fractions of a pixel, and `cli
 
 ### Take the position from the release
 
-`pointerup` records its `clientX`, and the click that follows uses it.
-The click only uses a recorded release within a pixel of its own position, so a click that no press came before, or a stale release, falls back to the click's own position.
+A primary-button `pointerup` records its `clientX`, and the click that follows in the same task uses it.
+The record is dropped when that task ends, and the click only uses one within a pixel of its own position, so a click that no press came before, such as one from a test or an assistive tool, uses its own position.
 `pointerdown` would work as well for a click, but the release is where the press ended, which is what the click reports too.
 
 Alternative: hit-test in whole pixels everywhere, including the readout.
