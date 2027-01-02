@@ -6,13 +6,13 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 ## Commands
 
-[CONTRIBUTING.md](CONTRIBUTING.md) owns the build targets, the check commands and the verification matrix. Read it there rather than keeping a copy here.
+[CONTRIBUTING.md](CONTRIBUTING.md) owns the build targets and the check commands. Read them there rather than keeping a copy here.
 
 - `npm run check` is the gate. It runs `check:spec`, `check:docs`, `typecheck`, `lint`, `test`, `build` and `test:e2e`. Run it before handing off, and report which parts ran and any gaps.
+- `daysplice mcp setup [claude|codex|agy|opencode]` prints token-file guidance. Keep the CLI and Settings on `src/shared/mcpSetup.ts`.
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
   Follow [docs/engineering/testing.md](docs/engineering/testing.md#update-a-reference-image) for explicit updates.
   Keep ordinary runs read-only for reference images.
-- A CLI command or an environment variable has one owner: `docs/reference/cli.md` and `docs/reference/configuration.md`. Update the owner, not a copy.
 
 ## OpenSpec workflow
 
@@ -34,7 +34,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Check `fixtures/contracts/watcher-context.v1.json` and keep the field scope separate from packet content.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
-- When adding a command or changing a boundary, update the file that owns that fact: `docs/reference/configuration.md`, `docs/reference/cli.md`, `docs/reference/mcp.md`, `docs/reference/ai.md`, `docs/reference/docker.md`, `docs/guide/` or this guide. Do not keep a second copy of the same table.
+- When adding a command or changing a boundary, update the file that owns that fact. [CONTRIBUTING.md](CONTRIBUTING.md#where-each-fact-is-documented) lists the owners. Do not keep a second copy of the same table.
 
 ## Skills and review
 

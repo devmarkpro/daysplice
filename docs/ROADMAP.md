@@ -21,11 +21,13 @@
 
 ## Where the detail lives
 
-This page lists outcomes in delivery order and nothing else. The settled behavior lives in the shipped specs under [`openspec/specs/`](../openspec/specs/), which are the normative description of what the app does:
+The milestones describe outcomes, not behavior.
+The settled behavior lives in the shipped specs under [`openspec/specs/`](../openspec/specs/), which are the normative description of what the app does:
 
 | Question | Spec |
 | --- | --- |
 | How does editing work, and what do Observed and Edited each promise? | [timeline-editing](../openspec/specs/timeline-editing/spec.md) |
+| How does moving work across days, midnight and daylight-saving changes behave? | [weekly-timeline](../openspec/specs/weekly-timeline/spec.md) |
 | How are projects, categories and overrides stored? | [projects-and-categories](../openspec/specs/projects-and-categories/spec.md) |
 | How does a rule decide an assignment? | [assignment-rules](../openspec/specs/assignment-rules/spec.md) |
 | What does each report answer, and what may it never merge? | [reports](../openspec/specs/reports/spec.md) |
@@ -33,7 +35,7 @@ This page lists outcomes in delivery order and nothing else. The settled behavio
 
 A capability that has not shipped yet has its own change under [`openspec/changes/`](../openspec/changes/), and that change is where its design trade-offs live.
 
-Two rules hold across every milestone. Daysplice keeps a single reporting timezone across clients. The first usable release is read-only day review.
+Across every milestone, Daysplice keeps one reporting timezone for all clients.
 
 ## Agent boundary
 
@@ -48,6 +50,16 @@ Keep a single-install experience possible on macOS, Windows and Linux. The skele
 A future installer should reuse an existing ActivityWatch instance, or offer to manage a bundled copy after explicit consent. Guide the person through OS permissions. Make capture visible, pausable and removable. Preserve existing activity history and never start duplicate watchers.
 
 Both the decision and the audited trade-offs are in [Technology decisions](engineering/stack.md#desktop-options) and the [desktop portability review](engineering/desktop-portability.md).
+
+## Product direction
+
+| Reference | What to borrow |
+| --- | --- |
+| [Dayflow](https://github.com/JerryZLiu/Dayflow) | A readable day of activity cards. Start with app and window events, without taking screenshots. |
+| [Timing](https://timingapp.com/help/quick-start) and [reports](https://timingapp.com/help/reports) | Turn a timeline selection into a project entry. Let users choose the source of report totals. |
+| [Memtime](https://www.memtime.com/how-it-works) | Keep private activity alongside the timesheet and offer different levels of detail. |
+| [Toggl Track](https://support.toggl.com/en-us/article/the-timeline-feature-1txzwm1/) | Create an entry from captured activity in a calendar view. |
+| [ActivityWatch](https://docs.activitywatch.net/en/latest/features/user-interface.html) | Reuse existing capture and device history. Focus this UI on reviewing and correcting the day. |
 
 ## Later or outside the current plan
 

@@ -58,6 +58,7 @@ reviews:
         - Upstream or client data used before it passes a Zod schema.
         - SQL or migrations outside the repository interface, a second process that opens SQLite, or a migration that runs without a backup.
         - An MCP token accepted on a route that changes data from the browser or approves an agent edit, a tool scope that defaults to write access, or an approval that is not bound to one preview, revision and expiry.
+        - A route added, removed or given a different access level without the matching row in docs/reference/http-api.md.
     - path: "src/server/icons/**"
       instructions: |
         This is the bounded app/website icon resolver, disk cache, and outbound fetcher. ESLint restricts outbound `node:https`/`node:http` calls strictly to `src/server/icons/fetcher.ts`.
@@ -169,6 +170,12 @@ reviews:
         - A scenario without an observable result, or one that contradicts docs/engineering/stack.md or a shipped spec without updating it.
         - A task marked complete without the code and test for it in this branch.
         - Editing, storage or agent access described without its undo, privacy and failure behavior.
+    - path: "{README.md,CONTRIBUTING.md,docs/**}"
+      instructions: |
+        Each documented fact has one owner, listed in CONTRIBUTING.md. Flag:
+        - A table, command list or limit copied into a second file instead of linked from its owner.
+        - Implementation detail in README.md or docs/guide/, such as HTTP routes, headers, source paths or internal rules. Those pages describe what a person sees and does.
+        - A claim about defaults, limits, privacy or what leaves the machine that the code or the owning reference page contradicts.
     - path: "{AGENTS.md,.coderabbit.yaml,opencode.json,skills-lock.json,.agents/**,.claude/**,.omp/**}"
       instructions: |
         These files steer coding agents. Flag:
@@ -206,8 +213,8 @@ knowledge_base:
         applyTo: "src/**"
       - files: "{docs/DESIGN.md,docs/engineering/ui-features.md,docs/engineering/reports-ui.md}"
         applyTo: "src/client/**"
-      # Documentation has one owner per fact. Prose changes follow the guide.
-      - files: "{README.md,CONTRIBUTING.md,docs/guide/**,docs/reference/**,docs/engineering/**}"
+      # CONTRIBUTING.md names the one file that owns each documented fact.
+      - files: "CONTRIBUTING.md"
         applyTo: "{README.md,CONTRIBUTING.md,AGENTS.md,docs/**}"
       # Shipped specs become review criteria as soon as a change is archived.
       - files: "openspec/specs/**/*.md"

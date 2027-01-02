@@ -1,12 +1,15 @@
 # Contributing to Daysplice
 
-This page is for people changing the code. If you just want to run Daysplice, read the [README](README.md) instead.
+This page is for people changing the code.
+If you only want to run Daysplice, the [README](README.md) and the [user guide](docs/guide/README.md) are enough.
 
-Read [AGENTS.md](AGENTS.md) before your first pull request. It holds the rules that apply to humans and coding agents alike: data hygiene, privacy boundaries, test requirements and the OpenSpec workflow. This page covers the mechanics.
+[AGENTS.md](AGENTS.md) holds the rules that apply to people and coding agents alike: data hygiene, privacy boundaries, layer rules, test requirements and the OpenSpec workflow.
+Read it before your first pull request.
+This page covers the mechanics.
 
 ## Requirements
 
-Node.js 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) and npm 11 (`11.21.3`).
+Daysplice needs Node.js 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) and npm 11 (`11.21.3`).
 
 ```sh
 npm ci
@@ -15,111 +18,107 @@ npx playwright install chromium
 
 ## Development
 
-Run the Fastify local API (`127.0.0.1:43110`) and the Vite client (`127.0.0.1:5173`, proxying `/api` only) together:
+Run the Fastify API on `127.0.0.1:43110` and the Vite client on `127.0.0.1:5173` together.
+Vite proxies only `/api` to the service.
 
 ```sh
 npm run dev
 ```
 
-Either side can run alone. `npm run dev:server` starts the API in `--no-serve-client` mode so no client build is needed; `npm run dev:client` starts Vite alone, which is enough for the design gallery.
+Either side can run alone.
+`npm run dev:server` starts the API with `--no-serve-client`, so it does not need a client build.
+`npm run dev:client` starts Vite alone, which is enough for the design gallery at `/design/controls`.
 
 ## Build and run
 
-`npm run build` produces the Vite client (`dist/client`), the TypeScript server (`dist/server`), the standalone stdio MCP server (`dist/mcp`) and the `daysplice` CLI (`dist/cli`).
+`npm run build` produces the Vite client (`dist/client`), the service (`dist/server`), the stdio MCP server (`dist/mcp`) and the CLI (`dist/cli`).
+`npm start` then serves the web UI and the API from one loopback process.
 
 ```sh
 npm run build
 npm start
 ```
 
-`npm start` serves the web UI and the `/api/v1/*` routes from one loopback process.
+The CLI is not on your `PATH` in a checkout, so call the built file directly:
 
-Other targets:
+```sh
+./dist/cli/cli/main.js serve --open
+./dist/cli/cli/main.js status --json
+```
+
+The other build targets package Daysplice for distribution:
 
 | Command | Output |
 | --- | --- |
-| `npm run build:bundle` | `dist/client` plus a single minified `dist/bundle/daysplice.cjs` and a minimal runtime `package.json`, for container packaging |
-| `npm run build:docker` | The minimal multi-stage Alpine image `daysplice:local`, non-root UID `10001`, no npm or `node_modules`, about 62 MB compressed |
-| `npm run build:sea` | A self-contained zero-Node executable, `dist/sea/daysplice`, with the client embedded in memory |
-| `npm run mcp` | The standalone read-only stdio MCP server from `dist/mcp` |
+| `npm run build:bundle` | `dist/client` plus one minified `dist/bundle/daysplice.cjs` and a minimal runtime `package.json`, for the container |
+| `npm run build:docker` | The Alpine image `daysplice:local`, running as UID `10001` with no npm or `node_modules` |
+| `npm run build:sea` | A self-contained executable in `dist/sea/` that runs without Node.js, with the client embedded |
 
-`npm run verify:docker` and `npm run verify:sea` exercise those artifacts end to end. They need the matching build first.
+`npm run verify:docker` and `npm run verify:sea` test those artifacts end to end.
+Each needs its build first.
 
 ## Checks
 
-`npm run check` runs everything CI runs:
+`npm run check` is the gate.
+It runs these steps in order and stops at the first failure:
 
-1. `check:spec` validates OpenSpec in strict mode.
-2. `check:docs` fails on a broken relative link or anchor in any Markdown file.
-3. `typecheck` covers domain, contracts, client, server, MCP, CLI and tools.
-4. `lint` enforces the portable layer boundaries.
-5. `test` runs Vitest unit, contract, boundary and service tests.
+1. `check:spec` validates every OpenSpec spec and change in strict mode.
+2. `check:docs` fails on a broken relative link or heading anchor in any Markdown file.
+3. `typecheck` covers all seven TypeScript projects.
+4. `lint` runs ESLint, including the layer import boundaries.
+5. `test` runs the Vitest unit, contract, boundary and service tests.
 6. `build` compiles every target.
 7. `test:e2e` runs Playwright against the built loopback server.
 
-Run it before you hand off a change, and report which parts you ran and any gaps. Never report a check you did not run.
+Each step also runs on its own, for example `npm run lint`.
+`npm run spec -- list` shows the active OpenSpec changes.
 
-Individual pieces:
-
-```sh
-npm run check:spec    # OpenSpec strict validation
-npm run check:docs    # documentation links and anchors
-npm run typecheck     # all seven TypeScript projects
-npm run lint          # ESLint, including import boundaries
-npm run test          # Vitest
-npm run test:e2e      # Playwright
-npm run spec -- list  # active OpenSpec changes
-```
+Run the gate before you hand off a change, and report which parts ran and any gaps.
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same steps inside the pinned Playwright container, on pushes to `main`, on pull requests and on manual dispatch. It never contacts a live ActivityWatch server.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same steps inside the pinned Playwright container on pushes to `main`, on pull requests and on manual dispatch.
+It also builds and verifies the standalone executable, which `npm run check` does not.
+CI never contacts a live ActivityWatch server.
 
-See [Testing](docs/engineering/testing.md) for the container digest, the visual baseline, how to reproduce the Linux run locally and where failure artifacts go.
+[Testing](docs/engineering/testing.md) covers the container digest, the visual baseline, how to reproduce the Linux run locally and where failure artifacts go.
 
-## OpenSpec
+## Behavior changes
 
-Behavior changes are proposed before they are implemented.
-
-1. Read the shipped specs under `openspec/specs/` and the active change under `openspec/changes/`.
-2. Propose the user outcome, the scenarios, the design trade-offs and the testable tasks.
-3. Map each scenario to a test that would fail without the change, and mark tasks complete only when the code and test exist.
-4. Link the issue and the change in the pull request. Keep unrelated changes separate.
-5. After verification, archive the completed change and review the resulting spec diff.
-
-The repository pins the OpenSpec CLI. Use `npm run spec -- <command>` rather than a global install.
-
-## Commands and their documentation
-
-When a command, an environment variable or a boundary changes, update the file that owns it:
-
-| Change | Update |
-| --- | --- |
-| A user-visible control or flow | `docs/guide/` |
-| An environment variable, `config.json` key or data path | `docs/reference/configuration.md` |
-| A CLI command or option | `docs/reference/cli.md` |
-| An MCP tool, scope or bound | `docs/reference/mcp.md` |
-| An AI feature or provider rule | `docs/reference/ai.md` |
-| A container or publishing step | `docs/reference/docker.md` |
-| A design principle, theme or shared control | `docs/DESIGN.md` |
-| A per-feature interaction decision | `docs/engineering/ui-features.md` or `docs/engineering/reports-ui.md` |
-| A milestone, or what a shipped capability promises | `docs/ROADMAP.md` and the spec under `openspec/specs/` |
-| A layer boundary, invariant or test rule | `AGENTS.md` and `.coderabbit.yaml` |
-
-Keep one owner per fact. Do not repeat a table in two files.
+A change to what the app does starts as an OpenSpec change under `openspec/changes/`, and the shipped behavior lives in `openspec/specs/`.
+The workflow is in [AGENTS.md](AGENTS.md#openspec-workflow).
+The repository pins the OpenSpec CLI, so use `npm run spec -- <command>` rather than a global install.
 
 ## Pull requests
 
-- One change per pull request, linked to its issue.
-- Follow the [`review-daysplice-change`](.agents/skills/review-daysplice-change/SKILL.md) skill before you open it. It walks the issue, the scenarios, `npm run check` and a local CodeRabbit review.
-- CodeRabbit does not review automatically while this repository has fewer than ten stars. Comment `@coderabbitai review` to start one.
-- The author owns the diff. Review replies are written in your own words, not generated and pasted.
+Keep one change per pull request and link its issue and OpenSpec change.
+Before you open it, follow the [`review-daysplice-change`](.agents/skills/review-daysplice-change/SKILL.md) skill.
+It walks through the issue, the scenarios, `npm run check` and a local CodeRabbit review.
+CodeRabbit receives the diff, so keep real activity data out of it.
 
 ## Working with coding agents
 
-Antigravity CLI, Claude Code, Codex, OpenCode, Pi and omp all read [AGENTS.md](AGENTS.md) and the same skills in `.agents/skills/`, so switching tools does not change the rules. [Agent setup](.agents/README.md) lists what each tool loads and how to add a skill.
+Antigravity CLI, Claude Code, Codex, OpenCode, Pi and omp all read [AGENTS.md](AGENTS.md) and the same skills in `.agents/skills/`, so switching tools does not change the rules.
+[Agent setup](.agents/README.md) lists what each tool loads and how to add a skill.
 
-Two things to keep in mind when an agent helps:
+## Where each fact is documented
 
-- CodeRabbit receives the diff. Keep real activity data out of it, and out of agent prompts.
-- An agent is not a substitute for running the checks yourself.
+Every fact has one owner.
+When a command, a setting or a boundary changes, update its owner and link to it from anywhere else.
+
+| Change | Owner |
+| --- | --- |
+| A user-visible control or flow | [`docs/guide/`](docs/guide/README.md) |
+| An environment variable, `config.json` key or data path | [`docs/reference/configuration.md`](docs/reference/configuration.md) |
+| A CLI command or option | [`docs/reference/cli.md`](docs/reference/cli.md) |
+| An HTTP route | [`docs/reference/http-api.md`](docs/reference/http-api.md) |
+| An MCP tool, scope or limit | [`docs/reference/mcp.md`](docs/reference/mcp.md) |
+| An AI feature or provider rule | [`docs/reference/ai.md`](docs/reference/ai.md) |
+| A container or publishing step | [`docs/reference/docker.md`](docs/reference/docker.md) |
+| A design principle, the theme or a shared control | [`docs/DESIGN.md`](docs/DESIGN.md) |
+| A decision about one screen | [`docs/engineering/ui-features.md`](docs/engineering/ui-features.md) or [`docs/engineering/reports-ui.md`](docs/engineering/reports-ui.md) |
+| A test rule, the CI setup or the visual baseline | [`docs/engineering/testing.md`](docs/engineering/testing.md) |
+| A technology choice or portability boundary | [`docs/engineering/stack.md`](docs/engineering/stack.md) and [`docs/engineering/desktop-portability.md`](docs/engineering/desktop-portability.md) |
+| A milestone or product direction | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| What a shipped capability promises | The spec under `openspec/specs/` |
+| A rule for contributors and agents | [`AGENTS.md`](AGENTS.md), and `.coderabbit.yaml` when reviewers should enforce it |
