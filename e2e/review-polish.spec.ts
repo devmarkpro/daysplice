@@ -72,3 +72,18 @@ test("centers a secondary button's icon on its label (#137)", async ({ page }) =
   expect(layout?.offset).toBeLessThan(1);
   expect(layout?.gap).toBeGreaterThanOrEqual(6);
 });
+
+test("keeps an expanded interval's Project and Category labels on one line (#159)", async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${server.baseUrl}/demo/day/2026-03-09`);
+    await page.getByRole("button", { name: /Code Studio.*09:00/ }).click();
+    const row = page.getByRole("button", { name: /Code Studio.*09:00/ }).locator("xpath=ancestor::li[1]");
+    for (const name of ["Project", "Category"]) {
+      const label = row.locator("label", { hasText: new RegExp(`^${name}$`) }).first();
+      const lines = await label.evaluate((element) =>
+        Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
+      expect(lines, `${name} at ${String(width)} px`).toBe(1);
+    }
+  }
+});

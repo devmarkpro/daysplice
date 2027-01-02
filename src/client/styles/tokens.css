@@ -198,6 +198,11 @@
     color-mix(in srgb, var(--ds-accent-ink) 78%, transparent) 4px
   );
 
+  /* A collapsed Intervals row's height before it first renders. Each row remembers its real height afterwards. */
+  --ds-timeline-row-estimate: 58px;
+  /* The stretch selected on the Day strip, light enough to keep the marks under it readable. */
+  --ds-strip-range-fill: color-mix(in srgb, var(--ds-accent-apricot) 18%, transparent);
+
   /* Radii and lifted shadows */
   --ds-badge-size: 18px;
   --ds-radius-panel: 8px;
@@ -244,8 +249,6 @@
     var(--ds-sunrise), var(--ds-afterglow) 48%, transparent);
   --ds-soft-accent: color-mix(in srgb, var(--ds-accent-apricot) 8%, var(--ds-surface-slate));
   --ds-accent-edge: color-mix(in srgb, var(--ds-accent-apricot) 26%, var(--ds-divider-quiet));
-  /* The stretch selected on the Day strip, light enough to keep the marks under it readable. */
-  --ds-strip-range-fill: color-mix(in srgb, var(--ds-accent-apricot) 18%, transparent);
   --ds-summary-surface: radial-gradient(ellipse 100% 9rem at 90% 0%,
     var(--ds-soft-accent), transparent), var(--ds-surface-slate);
   --ds-shadow-panel: 0 2px 3px rgb(22 18 33 / 3%), 0 10px 32px rgb(22 18 33 / 4%);

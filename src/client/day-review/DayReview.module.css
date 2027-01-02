@@ -510,6 +510,16 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   gap: var(--ds-space-3);
   align-items: start;
 }
+/* A busy day has thousands of rows, so a settled row at rest skips layout and paint while it is off screen. A row
+   settles after it has laid out once, so the browser remembers its real height and scroll positions stay exact.
+   A row that draws outside its box stays uncontained: a focus or landing ring, a resize grip, an expanded row's
+   pickers, a conflict outline or a drop marker. */
+.timelineRow {
+  contain-intrinsic-size: auto var(--ds-timeline-row-estimate);
+}
+.timelineRow[data-settled]:not(:hover, :focus-within, [data-landed], :has([data-expanded="true"], [data-dragging="true"], [data-conflict-target="true"], > .destinationMarker)) {
+  content-visibility: auto;
+}
 
 .destinationMarker {
   position: absolute;
@@ -2177,6 +2187,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 
 .assignmentLabel {
+  /* The picker beside it takes the spare width, and the card lets long words break, so the label keeps its own. */
+  flex: none;
+  white-space: nowrap;
   font-size: var(--ds-text-meta-size);
   line-height: var(--ds-text-meta-line);
   color: var(--ds-text-secondary);
@@ -3149,7 +3162,10 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     overflow: hidden;
   }
   .quickEdit { min-width: var(--ds-space-8); min-height: var(--ds-space-8); }
-  .cardShell[data-expanded="true"] .assignmentField { min-width: 0; max-width: 100%; }
+  /* The fields stack here, so the labels share the widest label's column and the pickers line up beside it. */
+  .cardShell[data-expanded="true"] .assignmentRow { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .cardShell[data-expanded="true"] .assignmentField { display: contents; }
+  .cardShell[data-expanded="true"] .assignmentOverrideNote { grid-column: 1 / -1; }
   .rulerTick { font-size: var(--ds-text-compact-size); text-align: left; }
   .dateHeading { width: 100%; }
   .dateControls { display: contents; }

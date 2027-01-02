@@ -3,6 +3,8 @@ import { toolIdentity } from "./toolIdentity.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
 import {
   memo,
+  startTransition,
+  useEffect,
   useId,
   useMemo,
   useLayoutEffect,
@@ -163,7 +165,7 @@ export interface TimelineCardListProps {
   readonly selectedInterval?: SelectedIntervalRef | null;
   readonly onSelectInterval?: ((selection: SelectedIntervalRef) => void) | undefined;
   readonly focusOnArrival?: boolean;
-  readonly savedScrollTopRef?: RefObject<{ page: boolean; top: number } | null>;
+  readonly savedScrollTopRef?: RefObject<SavedScrollTop | null>;
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
   /** The Day selection shared with the strip and Sessions. Without it, the list keeps its own. */
@@ -172,6 +174,33 @@ export interface TimelineCardListProps {
 }
 
 type GestureController = ReturnType<typeof useTimelineGesture>;
+
+interface SavedScrollTop {
+  readonly page: boolean;
+  readonly top: number;
+}
+
+/** A position saved when leaving Day applies only to the layout it came from: the page scrolls on a phone. */
+function savedTopFor(
+  savedScrollTopRef: RefObject<SavedScrollTop | null> | undefined,
+  container: HTMLElement,
+): SavedScrollTop | null {
+  const savedTop = savedScrollTopRef?.current ?? null;
+  return savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible") ? savedTop : null;
+}
+
+function restoreSavedTop(savedScrollTopRef: RefObject<SavedScrollTop | null> | undefined, container: HTMLElement): boolean {
+  const savedTop = savedTopFor(savedScrollTopRef, container);
+  if (savedScrollTopRef === undefined || savedTop === null) return false;
+  if (savedTop.page) {
+    // Unlike the desktop list, this is a one-time snapshot taken when leaving Day.
+    savedScrollTopRef.current = null;
+    window.scrollTo(0, savedTop.top);
+  } else {
+    container.scrollTop = savedTop.top;
+  }
+  return true;
+}
 
 function isSpanSelectedInDay(
   span: EditedTimelineSpanV1,
@@ -1801,6 +1830,16 @@ function useRowActions(handlers: TimelineCardEditHandlers | undefined) {
   }, [isMutating, savedEntries, hasOpenWorkBlockEditor, hasUpdateWorkBlock, hasRepairCorrections]);
 }
 
+/**
+ * A busy day mounts its rows in steps, so the list shows at once and input runs between the steps. Every row
+ * still ends up in the page, so Tab, find in page and screen readers reach the whole list.
+ */
+export const STEPPED_ROWS_FROM = 400;
+const FIRST_ROWS = 120;
+const ROWS_PER_STEP = 300;
+/** Rows that mount after the selected one, so landing on it also shows what follows. */
+const ROWS_AFTER_SELECTED = 40;
+
 const noEntries: readonly SavedTimelineEntryV1[] = [];
 const noProjects: readonly ProjectV1[] = [];
 const noCategories: readonly CategoryV1[] = [];
@@ -1840,24 +1879,68 @@ export function TimelineCardList({
   const viewportRef = useRef<HTMLDivElement>(null);
   const pendingArrival = useRef(focusOnArrival ? selectedInterval : null);
   const baseLocalDate = formatLocalDateInTimeZone(Date.parse(rangeStartIso), reportingTimeZone);
+  const [steppedRows, setSteppedRows] = useState(() =>
+    spans.length < STEPPED_ROWS_FROM ? Number.POSITIVE_INFINITY : FIRST_ROWS);
+  const selectedIndex = useMemo(
+    () => (selectedInterval ? spans.findIndex((span) => isSpanSelectedInDay(span, baseLocalDate, selectedInterval)) : -1),
+    [spans, baseLocalDate, selectedInterval],
+  );
+  // The selected row always mounts, so a landing from Find time, Week or the strip finds it in the same render.
+  // Mounted rows stay mounted: moving the selection up or clearing it must not pull rows out from under the reader.
+  const selectedFloor = selectedIndex + 1 + ROWS_AFTER_SELECTED;
+  if (selectedFloor > steppedRows) setSteppedRows(selectedFloor);
+  const mountedRows = Math.min(spans.length, Math.max(steppedRows, selectedFloor));
+  const fillingIn = mountedRows < spans.length;
+  useEffect(() => {
+    if (!fillingIn) return;
+    const timer = window.setTimeout(() => startTransition(() => setSteppedRows((count) => count + ROWS_PER_STEP)), 0);
+    return () => window.clearTimeout(timer);
+  }, [fillingIn, steppedRows]);
+  // A busy day's rows settle two frames after they mount: the first frame lays them out, so the browser records
+  // their real height, and only then may they skip layout off screen. React doesn't own the attribute.
+  const busy = spans.length >= STEPPED_ROWS_FROM;
+  useEffect(() => {
+    if (!busy) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        for (const row of viewportRef.current?.querySelectorAll(`.${styles.timelineRow}:not([data-settled])`) ?? []) {
+          row.setAttribute("data-settled", "");
+        }
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [busy, mountedRows, spans]);
   const projectById = useMemo(() => new Map(projects.map((item) => [item.id, item])), [projects]);
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const isFiltered = hasActiveOrganizationFilter(organizationFilter);
 
+  // A saved position only means something against the full list, so on its first layout a busy day mounts every row
+  // and restores the position after that render, which a layout effect's update still lands before paint.
+  const restoreAfterFill = useRef<boolean | null>(null);
   useLayoutEffect(() => {
     const container = viewportRef.current;
-    if (container === null) {
+    if (container === null) return;
+    if (restoreAfterFill.current === null) {
+      restoreAfterFill.current = fillingIn && savedTopFor(savedScrollTopRef, container) !== null;
+      if (restoreAfterFill.current) setSteppedRows(Number.POSITIVE_INFINITY);
       return;
     }
-    const savedTop = savedScrollTopRef?.current ?? null;
-    if (savedScrollTopRef && savedTop !== null && savedTop.page === (getComputedStyle(container).overflowY === "visible")) {
-      if (savedTop.page) {
-        // Unlike the desktop list, this is a one-time snapshot taken when leaving Day.
-        savedScrollTopRef.current = null;
-        window.scrollTo(0, savedTop.top);
-      } else {
-        container.scrollTop = savedTop.top;
-      }
+    if (restoreAfterFill.current && !fillingIn) {
+      restoreAfterFill.current = false;
+      restoreSavedTop(savedScrollTopRef, container);
+    }
+  }, [savedScrollTopRef, fillingIn]);
+
+  useLayoutEffect(() => {
+    const container = viewportRef.current;
+    if (container === null || restoreAfterFill.current) {
+      return;
+    }
+    if (restoreSavedTop(savedScrollTopRef, container)) {
       return;
     }
     if (!selectedInterval || pendingArrival.current === selectedInterval) return;
@@ -2004,8 +2087,8 @@ export function TimelineCardList({
           }}
         />
       )}
-      <ul className={styles.timelineList} data-filtered={isFiltered}>
-        {rows.map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
+      <ul className={styles.timelineList} data-filtered={isFiltered} aria-busy={fillingIn}>
+        {(fillingIn ? rows.slice(0, mountedRows) : rows).map(({ span, spanKey, onToggle, onToggleBatchSelect }, index) => {
           const isExpanded = expandedKeys.has(spanKey);
           const isSelected = isSpanSelectedInDay(span, baseLocalDate, selectedInterval);
           const isBatchSelected = editHandlers !== undefined && selectedBatchKeys.has(spanKey);
