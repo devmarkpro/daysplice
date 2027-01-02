@@ -1,8 +1,9 @@
 # Reports UI decisions
 
-How each Reports section resolves its own conflicts: what to lead with, what never to merge, and how drill-down returns. Start with [DESIGN.md](../DESIGN.md) for the principles and [ui-features.md](ui-features.md) for Day, Week and the review workspace.
+This page records how each Reports section resolves its own trade-offs: what to lead with, what never to merge and how drill-down returns.
+Start with [DESIGN.md](../DESIGN.md) for the principles and [UI feature decisions](ui-features.md) for Day, Week and the review workspace.
 
-The charting rules in [Charting rules](#charting-rules) apply to every section below.
+The [charting rules](#charting-rules) apply to every section below.
 
 ## Reports workspace
 

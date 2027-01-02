@@ -2,11 +2,13 @@
 
 Daysplice reads its configuration from three places, in this order of priority:
 
-1. Environment variables. They always win.
+1. Environment variables.
+   They always win.
 2. An optional owner-only `config.json` file.
 3. Built-in defaults.
 
-Every value below is server-side. Browser requests can never supply a host, a data directory, a key or a token.
+Every value below is server-side.
+Browser requests can never supply a host, a data directory, a key or a token.
 
 ## Data directory
 
@@ -15,14 +17,17 @@ Daysplice keeps its SQLite database, icon cache and optional `config.json` in on
 | Situation | Default directory |
 | --- | --- |
 | Source checkout (`npm run dev`, `npm start`) | `./data` next to `package.json` |
-| Installed `daysplice` CLI, SEA executable or Docker image | macOS: `~/Library/Application Support/Daysplice`<br>Linux: `$XDG_DATA_HOME/daysplice` or `~/.local/share/daysplice`<br>Windows: `%APPDATA%\Daysplice` |
+| Installed `daysplice` CLI or standalone executable | macOS: `~/Library/Application Support/Daysplice`<br>Linux: `$XDG_DATA_HOME/daysplice` or `~/.local/share/daysplice`<br>Windows: `%APPDATA%\Daysplice` |
 | Docker image | `/data`, mounted as a volume |
 
-Set `DAYSPLICE_DATA_DIR` to move it. On POSIX the directory is created `0700` and the database is written `0600`.
+Set `DAYSPLICE_DATA_DIR` to move it.
+On POSIX the directory is created `0700` and the database is written `0600`.
 
 ## `config.json`
 
-`config.json` holds anything you do not want in a shell profile: the reporting timezone, the ActivityWatch API key and MCP tokens. It must be readable only by its owner (`0600` on POSIX). Daysplice refuses a file with looser permissions.
+`config.json` holds anything you do not want in a shell profile: the reporting timezone, the ActivityWatch API key and MCP tokens.
+It must be readable only by its owner (`0600` on POSIX).
+Daysplice refuses a file with looser permissions.
 
 Inspect and change the non-secret values through the CLI, which validates and writes atomically:
 
@@ -44,7 +49,8 @@ Editable keys:
 | `icons.source` | `auto` / `duckduckgo` / `google` | Which provider a new site icon comes from. `auto` is the default. |
 | `review.foldGapsUnderSeconds` | `0` to `60` seconds, default `1` | Short Unknown gaps at or below this length are folded into their neighbours instead of splitting an interval. |
 
-Values that are not on this list need `config.json` edited by hand or an environment variable. Secrets are never printed by `config show`.
+Values that are not on this list need `config.json` edited by hand or an environment variable.
+Secrets are never printed by `config show`.
 
 ## Environment variables
 
@@ -105,7 +111,9 @@ Runtime preferences you can change without a restart are in **Settings** in the 
 - AI and MCP provider choice
 - Local storage status
 
-Those endpoints reject MCP tokens with `403`. A change made in Settings takes effect for the running process. A change made with `daysplice config set` for a restart-required key takes effect on the next start.
+Those endpoints reject MCP tokens with `403`.
+A change made in Settings takes effect for the running process.
+A change made with `daysplice config set` for a restart-required key takes effect on the next start.
 
 ## Health and diagnosis
 
@@ -114,4 +122,6 @@ daysplice status
 daysplice status --json
 ```
 
-`status` reports the service, ActivityWatch reachability and `config.json` validity without printing a secret. `GET /api/v1/health` reports the service alone and does not contact ActivityWatch. If ActivityWatch is down but the service is up, the app still loads and offers the demo workspace.
+`status` reports the service, ActivityWatch reachability and `config.json` validity without printing a secret.
+`GET /api/v1/health` reports the service alone and does not contact ActivityWatch.
+If ActivityWatch is down but the service is up, the app still loads and offers the demo workspace.

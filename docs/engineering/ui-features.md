@@ -1,8 +1,10 @@
 # UI feature decisions
 
-Per-feature interaction decisions for Daysplice. Start with [DESIGN.md](../DESIGN.md) for the principles, the Daybreak theme and the shared controls. This page records how each screen resolves its own conflicts, so a later change does not reopen a decision by accident.
+This page records how each screen in Daysplice resolves its own trade-offs, so a later change does not reopen a decision by accident.
+Start with [DESIGN.md](../DESIGN.md) for the principles, the Daybreak theme and the shared controls.
 
-Boundaries and invariants still belong in [AGENTS.md](../../AGENTS.md). Visual review criteria still belong in [DESIGN.md](../DESIGN.md#design-review-for-coderabbit-and-contributors).
+Boundaries and invariants belong in [AGENTS.md](../../AGENTS.md).
+Visual review criteria belong in [DESIGN.md](../DESIGN.md#design-review-for-coderabbit-and-contributors).
 
 ## Review workspace
 
@@ -287,6 +289,22 @@ Use labeled checkboxes with touch-sized rows and a responsive grid using `--ds-a
 Keep the raw packet out of the DOM until the person expands it.
 Show the size, excluded time and any compaction next to the preview.
 Only clearing history needs a second click because deleting the run records is permanent.
+
+## Watcher report
+
+Use the Watchers choice in Find time and Week agenda so the selected day, timezone and filters stay in view.
+Use a table with wrapping values, exact durations and the standard pager instead of a stacked chart because field values can overlap.
+Keep instant observations separate from measured time.
+Use the same picker, intent preview and Undo as a batch assignment.
+Leave the table readable in Observed and when coverage is incomplete.
+
+## Watcher context controls
+
+Keep the global watcher switch visible with the other AI Data controls.
+Let people expand the field list and scan one day without contacting a provider.
+Group field controls by watcher and type, with the selected mode next to each name on desktop and below it on narrow screens.
+Reuse the Data panel, Daybreak control tokens and existing draft, save and preview states.
+Signal limited context in the packet inspector without exposing field values until the person expands the JSON.
 
 ## Watcher details
 
