@@ -1,63 +1,72 @@
 # Reports
 
-Reports answers questions about a range, starting with one question at a time. Open `/demo/reports` to explore sample activity without connecting to ActivityWatch.
+Reports answers questions about up to 14 days of activity and links every answer back to the intervals behind it.
+For longer spans, the Month, Quarter, Year and Custom views show totals for up to 366 days.
+Open `/demo/reports` to try it with invented activity, without connecting to ActivityWatch.
 
-## Ranges
-
-| Path | Range |
-| --- | --- |
-| `/day` | Today, or a specific date |
-| `/week/2026-03-09` | A calendar week |
-| `/month/2026-03` | A month |
-| `/quarter/2026-Q1` | A quarter |
-| `/year/2026` | A year |
-| `/custom/2026-02-15/2026-03-20` | Long-range rollup, up to 366 days |
-| `/reports/custom/2026-03-12/2026-03-14` | A detailed report range |
-
-Prefix any path with `/demo` for the synthetic workspace. Back and Forward restore the view, date and filters, and existing `?view=` bookmarks still work.
-
-The same range, timezone, device, project, category and Observed/Edited selection apply everywhere. Unattributed time is shown explicitly rather than being folded into something else.
+The range, time zone, device, project, category and basis you pick apply to every section.
+Unassigned and unattributed time are shown on their own, never folded into something else.
 
 ## Sections
 
-Reports opens with one question. Choose a section such as **Focus** or **Tools**, or use **All sections** to put every chart on one page. A link such as `/demo/reports/week/2026-03-09#focus` opens a section directly.
+Reports shows one section at a time and opens with **Insights**.
+Choose another section from the list, or **All sections** to see every chart on one page.
+A link such as `/demo/reports/week/2026-03-09#focus` opens a section directly.
 
-| Question | View |
+| Section | What it answers |
 | --- | --- |
-| Where did my week go? | Category distribution ring and duration list |
-| When did I do each kind of work? | Weekly category heatmap |
-| When was I focused? | Focus heatmap and daily lines |
-| Which tools dominated each category? | Treemap with apps and sites nested inside categories |
-| How did my time divide across tools? | Sankey from range to categories to apps or sites |
+| **Insights** | Day ribbons show the order of intervals, **Focus rhythm** compares the same time of day across days, and **Compare periods** shows which projects or categories gained or lost time. |
+| **Organize** | How much of the range has a project and a category, and which unassigned groups to organize next. See [Organizing your time](organizing.md#organize-unassigned-work). |
+| **Narrative** | A written review of the range from your own AI CLI. See [Agents and AI](agent-and-ai.md#narrative-reviews). |
+| **Distribution** | Where the time went, as a category ring and a duration list. |
+| **Weekly pattern** | When you did each kind of work, as a heatmap by weekday and hour. |
+| **Focus** | When you were focused, as a heatmap and daily lines. |
+| **Tools** | Which apps and sites dominated each category, as a treemap. |
+| **Time flow** | How the range divided into categories and then tools, as a Sankey chart. |
+| **Graph** | Which apps and sites you switch between, and the groups of tools you work in. |
+| **Breakdown** | Totals by category, project, app and site, or day, with the intervals behind each row. |
 
-Select a category to filter and see its share. Inspect a heatmap cell or a Sankey path to reach the intervals behind it.
+Select a category to filter by it, or inspect a heatmap cell or a Sankey path to reach its intervals.
+Every chart has a table with the same numbers that works from the keyboard.
+Charts don't animate when your system asks for reduced motion.
 
-Every chart has a keyboard-accessible table with the same numbers and a route to the underlying intervals. Charts carry units and no chart animates for people who ask for reduced motion.
+The demo has one week of data, so **Compare periods** offers a three-day example inside that week.
 
-## Rhythm and comparison
+## Focus
 
-- **Day ribbons** show the order of intervals.
-- **Focus rhythm** compares the same time of day across days.
-- **Compare periods** shows which projects or categories gained or lost recorded time.
-
-The demo has one week of data, so its comparison offers a three-day example within that week.
+Daysplice does not treat every app switch as a distraction, and a missing signal stays unknown instead of becoming a zero.
+Open **Labels, thresholds & examples** in **Focus** to set what counts as a flicker, a short switch, a break and a focus run.
+You can also mark categories as Focus or Distraction, and only Distraction categories count as distractions.
+A worked example table shows how the current settings count a sample.
 
 ## Activity graph
 
-Open **Graph** to see which apps and sites you switch between, the groups of tools you work in, and the tools you use on their own. Select a tool for its local graph and supporting intervals, or use the tools and switches tables from the keyboard.
+Open **Graph** to see the apps and sites you switch between, the groups of tools you work in and the tools you use on their own.
+Select a tool to see its own graph and the intervals behind it, or use the tools and switches tables from the keyboard.
+The same data always gives the same picture, and changing a limit starts the remaining tools from their previous positions.
 
-Layout is deterministic: the same data gives the same picture, and positions stay stable when you change the limits.
+## Correct from Reports
 
-## Focus and distraction
+In **Edited**, choose **Edit** beside a supporting interval to correct it without leaving Reports.
+The dialog is the same one Day uses.
 
-Daysplice does not infer distraction from every app switch. Focus labels, thresholds and counting examples are defined before a metric ships. A missing signal stays unknown rather than being guessed.
+## Links and longer ranges
 
-## Editing from Reports
+| Link | Opens |
+| --- | --- |
+| `/reports/day/2026-03-09` | Reports for one day |
+| `/reports/week/2026-03-09` | Reports for the week of that date |
+| `/reports/custom/2026-03-12/2026-03-14` | Reports for up to 14 days |
+| `/month/2026-03` | Month totals |
+| `/quarter/2026-Q1` | Quarter totals |
+| `/year/2026` | Year totals |
+| `/custom/2026-02-15/2026-03-20` | Totals for any range up to 366 days |
 
-In **Edited**, choose **Edit** in the Week inspector, or beside a supporting interval, to make a correction without leaving your view. The dialogs are the same ones Day uses.
+Put `/demo` in front of any link to open it with invented data.
+The longer ranges show totals and breakdowns, not individual intervals.
+Drill into a day, week, month or quarter from there, or choose **Open in Reports** for a Custom range of 14 days or less.
 
 ## Export
 
-On phones, expand the presets and export control in **Custom** for shortcuts, CSV downloads and eligible reports ranges. A CSV export contains the filtered rows you are looking at, not the whole history.
-
-Long ranges up to 366 calendar days are aggregate-only: they return totals and breakdowns, not per-interval rows.
+**Export CSV** downloads the rows you are looking at, with your current filters, not your whole history.
+On a phone, the presets and the export control sit behind one control in **Custom**.

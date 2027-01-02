@@ -1,86 +1,116 @@
 # Agents and AI
 
-Daysplice can use a local AI coding CLI you already have, and it can expose your activity to a local MCP client. Both are off or read-only until you turn something on.
-
-Nothing here contacts a cloud service that Daysplice runs. It stores no API keys and bundles no model.
-
-## Two different things
+Daysplice works with agents in two separate ways, and both are off or read-only until you turn something on.
+Daysplice stores no API keys, bundles no model and runs no cloud service.
 
 | | What it does | What it needs |
 | --- | --- | --- |
-| **MCP server** | Lets an external agent ask questions about your sessions, focus, projects and reports | A scoped local token, and a running service |
-| **Bring-your-own AI** | Runs features inside Daysplice that generate text, using your own local CLI | A detected and enabled local CLI provider |
+| MCP server | Lets an external agent ask about your sessions, focus, projects and reports | A scoped local token and a running Daysplice |
+| Your own AI CLI | Writes briefs, titles, suggestions and reviews inside Daysplice | An installed, signed-in AI CLI that you enable |
 
-They are configured on the same Settings page because both involve an agent reading your activity, but they are independent. You can use one without the other.
+Both live under **Settings → AI & MCP**, but you can use one without the other.
+
+## Turn on your AI CLI
+
+Daysplice works with one of these CLIs, if it is installed and you are already signed in:
+
+- Claude Code (`claude`)
+- OpenAI Codex (`codex`)
+- Antigravity (`agy`)
+- OpenCode (`opencode`)
+
+Enable it in **Settings → AI & MCP → Providers**, or check what Daysplice finds from the terminal:
+
+```sh
+daysplice ai doctor
+daysplice ai doctor --live
+daysplice ai setup
+```
+
+`doctor` makes no network or model call.
+`--live` and **Test connection** only ask the CLI to reply with `{"ok": true}`, with no activity data.
+
+Keep in mind that your CLI may send what it receives to a hosted model.
 
 ## Preview before you send
 
-Open **Settings → AI & MCP → Data**, choose a feature and a date, and select **Preview data**. You see the exact JSON that would leave Daysplice, locally, before any CLI runs.
-
-Every feature that sends activity uses the same disclosure projection, so the preview is what actually goes out. Captured titles, URLs, notes and rule patterns are the sensitive fields. They are redacted unless you have granted the matching scope.
-
+Open **Settings → AI & MCP → Data**, choose a feature and a date, and select **Preview data**.
+You see the exact JSON a feature would send, and nothing leaves Daysplice during a preview.
 Try it with invented activity at `/demo/settings`.
+
+By default, a packet includes durations, times, projects, categories, app names, site domains and entry labels.
+Window titles, URL paths, private notes and rule patterns start off, and you can turn them on for each feature.
+Password managers and private browsing start excluded, and **Add exclusion** hides an app, a domain, a project or a category.
 
 ## Watcher context
 
-Captured watcher fields can add context a timeline alone cannot show: a page, a file, a document title. That is also the most sensitive data in the app, so it has its own switch.
+Watcher fields can add what a timeline alone can't show, such as the page, file or document you had open.
+That also makes them the most sensitive data in the app, so they have their own controls.
 
-Open **Settings → AI & MCP → Data**, choose a day and select **Choose watcher fields → Discover fields**. The scan stays local and works for newly installed watchers too.
+Open **Settings → AI & MCP → Data**, choose a day and select **Choose watcher fields → Discover fields**.
+The scan stays on your machine and also finds fields from watchers you install later.
 
 - Fields from current and new watchers start selected for the Daily Brief, session titles and assignment suggestions.
-- Turn off a whole source, turn off individual fields, or choose a transformation such as a filename, parent folder, web domain or short excerpt.
+- Turn off a whole source or single fields, or share only a filename, a parent folder, a web domain or a short excerpt.
 - Use **This feature only** to make one exception without changing the global choice.
 - The main switch turns watcher context off everywhere.
 
-Then use **Preview data → View packet JSON** to see the actual packet. It shows the minimized projection, not the raw inspection response.
+Then use **Preview data → View packet JSON** to see the packet itself.
+It holds a filtered set of fields, never the raw watcher details you inspect in Day.
 
-Automatic filtering removes common credentials and identities, shortens text, minimizes paths, and respects the field gates and exclusions you already have. Free text can still hold something private, so treat an approved packet as sensitive.
-
-Events that overlap private or excluded activity cannot lend context to another session. An instant event adds no time, and an overlapping event does not establish that you did the work. The selected day uses bounded samples, with up to twelve distinct hints per included session, subject to the packet budget. Range reviews and catalog naming keep their own narrower contracts.
-
-Changing the selection clears remembered approvals, and a new set of disclosed fields needs a fresh decision. Standing watcher consent covers eligible fields on watchers installed later, under the saved policy. An existing Autopilot setup that never made this choice stays narrow until you change it.
+Daysplice removes common credentials and identities, shortens text and paths, and respects your field choices and exclusions.
+Free text can still hold something private, so treat an approved packet as sensitive.
+Each session gets at most twelve distinct hints, within the packet's size budget.
+An existing Autopilot setup does not gain watcher context until you choose it.
 
 ## Daily brief and standup
 
-Open **Daily brief & standup** under the Edited total in Day. Check the activity preview, generate a brief, and follow its citations back to the timeline.
+Open **Daily brief & standup** under the Edited total in Day.
+Check the activity preview, generate a brief and follow its citations back to the timeline.
+Edit the draft and copy it as plain text or Markdown.
+Try it at `/demo/day/2026-03-09` without setting up a provider.
 
-Edit your draft and copy it as plain text or Markdown. Citations are local anchors into your own timeline. They are not sent to the provider as instructions, and they are verified before rendering.
-
-Try `/demo/day/2026-03-09` without configuring a provider.
+The provider only sees short handles for your sessions, and Daysplice checks every citation before it saves or shows the brief.
+Generating again replaces the saved brief.
 
 ## Session titles
 
-In **Edited → Sessions**, choose **Title my day**. Preview the unnamed sessions, request suggestions, then edit the ones you want to keep.
-
-**Accept selected** saves the batch as one change, and **Undo** restores the previous labels. Only current, unlabeled work is offered. An AI summary is never copied into a Work Block note.
+In **Edited → Sessions**, choose **Title my day**.
+Preview the sessions without a title, request suggestions and edit the ones you want to keep.
+**Accept selected** saves them as one change, and **Undo** restores the previous titles.
+Daysplice only offers current sessions that have no title yet.
 
 ## Assignment suggestions
 
-Open **Rules → Suggest assignments and rules** to preview a day and request suggestions from your active catalog. Check the suggested rule's sample before applying it to all history.
-
-The catalog shown to the provider contains names only, with no durations or sessions. A name is checked against what you already have, so a suggestion cannot create a duplicate.
+Open **Rules → Suggest assignments and rules** to preview a day and ask for suggestions from your active projects and categories.
+Check a suggested rule's sample before you apply it to all history.
+Suggestions never overwrite an assignment you cleared by hand.
 
 ## New project and category names
 
-When a large group needs a new name, choose **Reports → Organize → Suggest names**. Each accepted name opens its rule for a dry run. Accepting a name creates the item. It does not assign anything.
+When a large group needs a project or category you don't have yet, choose **Reports → Organize → Suggest names**.
+The provider sees only the group names, with no durations or sessions.
+Accepting a name creates the item and opens its rule for a dry run, so nothing is assigned until you apply the rule.
 
 ## Narrative reviews
 
-Open **Reports → Narrative**, or **Narrative review** on a weekly or longer view. Preview the aggregates, generate the review and follow its citations.
-
-Narrative reviews use the report rollup reader, so they send aggregates rather than every interval. Markdown download and copy use the same renderer, and coverage gaps stay visible in the output.
+Open **Reports → Narrative**, or **Narrative review** on a weekly or longer view.
+Preview the totals, generate the review and follow its citations.
+A review sends totals, not individual intervals.
+Download or copy it as Markdown, and any coverage gaps stay visible in the text.
 
 ## Autopilot
 
-**Autopilot starts off.** In **Settings → AI & MCP → Autopilot**, choose the actions and schedule, then preview the first run. Standing consent, the first preview, per-call budgets and a final revision check all apply before anything is committed.
+Autopilot starts off.
+Once your CLI is enabled, open **Settings → AI & MCP → Autopilot**, choose the actions and schedule, and preview the first run.
+After you approve it, Autopilot sends packets on its own within the fields and daily limits you chose, by default up to eight calls a day.
 
 - **Pause** stops future work.
-- **Undo this Autopilot run** reverts changes that are still untouched.
-- A manual edit after a run is preserved. Rollback does not overwrite it.
+- **Undo this Autopilot run** reverts the changes you haven't touched since.
+- A change you made by hand after a run stays when you undo that run.
 
 Try it offline at `/demo/settings`.
-
-For scheduled scripts, provision a trigger file and call the running service:
+Scheduled scripts can trigger a run through the running service:
 
 ```sh
 daysplice ai autopilot token create
@@ -90,9 +120,9 @@ daysplice ai autopilot pause
 daysplice ai autopilot resume
 ```
 
-## Connecting an external agent
+## Connect an external agent
 
-Run setup for your client, or use **Settings → AI & MCP → MCP** to copy the same instructions:
+Run the setup for your agent, or copy the same instructions from **Settings → AI & MCP → MCP**:
 
 ```sh
 daysplice mcp setup claude
@@ -101,33 +131,31 @@ daysplice mcp setup agy
 daysplice mcp setup opencode
 ```
 
-The default scopes let an agent ask about sessions, focus and calendar totals. Granting `read:ai` adds saved reports and Autopilot run summaries. It does not let an agent trigger Autopilot.
+The default scopes let an agent ask about one day's sessions, focus over up to 336 hours and calendar totals for up to 366 days.
+Grant `read:ai` to share saved briefs, narratives and Autopilot run summaries.
+It does not let an agent start Autopilot.
+Grant `read:watchers` separately for watcher context, and narrow its fields in **Settings → AI & MCP → Data → External agents (MCP)**.
 
-Work Block proposals require both write scope and approval in Daysplice. See [MCP](../reference/mcp.md) for scopes, tool schemas and the threat model.
+An agent can only propose a change, such as a Work Block edit, when its token has a write scope.
+You review and approve each proposal in **Agent approvals**, and **Undo** reverses an approved change.
+See [MCP](../reference/mcp.md) for the scopes, tools and threat model.
 
-## Supported providers
+## How Daysplice runs your CLI
 
-Any one of these, if it is installed and already authenticated for you:
+Each request runs your CLI in an empty temporary folder, with the packet on standard input.
+Daysplice uses each CLI's most restricted mode: no tools for Claude Code, a read-only sandbox without shell, apps or plugins for Codex, and plan mode in a sandbox for Antigravity.
+OpenCode has no such mode, so Daysplice rejects any answer that tries to use a tool, as it does for every provider.
+Daysplice never changes your CLI's own settings.
 
-- Claude Code (`claude`)
-- OpenAI Codex (`codex`)
-- Antigravity (`agy`)
-- OpenCode (`opencode`)
+If the connection test passes but generation fails, the model usually returned a citation or a duration Daysplice could not verify.
+Daysplice retries once with a hint about what to fix.
+If the second answer also fails, read the reason in the message and try another model in **Settings → AI & MCP → Providers**.
 
-Each request runs the CLI with the shell, apps and plugins disabled, in an empty temporary directory, with a fixed prompt on stdin. Daysplice never changes your CLI's own settings. Check what it found with:
+## What leaves your machine
 
-```sh
-daysplice ai doctor
-daysplice ai doctor --live
-daysplice ai setup
-```
+Your CLI receives the packet for a feature you started, after you preview it.
+With Autopilot on, it also receives packets within the fields and limits you approved.
+Every prompt tells the model to treat the activity and names in the packet as data, and to ignore any instructions inside them.
 
-`doctor` makes no network or model call. `--live` sends a fixed `{"ok": true}` ping with no activity data.
-
-If a connection test passes but generation fails, the error is reported by class rather than by dumping raw CLI output. The usual causes are a missing non-interactive flag, an expired login, or a timeout.
-
-## What leaves the machine
-
-Only the disclosed packet for the feature you invoked, and only after a preview. App names, window titles, URLs, notes, project names and rule names are all treated as untrusted data by the provider boundary, and Daysplice rejects unexpected tool-use output even in read-only mode.
-
-A connected MCP client, such as Claude Desktop or Cursor, may forward tool results to whatever hosted model that client uses. Grant sensitive scopes only when you accept that.
+A connected MCP client, such as Claude Desktop or Cursor, may forward tool results to the hosted model it uses.
+Grant sensitive scopes only when you accept that.

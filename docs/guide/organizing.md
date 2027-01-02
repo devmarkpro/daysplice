@@ -1,55 +1,82 @@
 # Organizing your time
 
-Assignment is what turns a timeline into an answer. Daysplice keeps it explicit and previewable: nothing is applied to your history until you see what it matches.
+Projects and categories turn a timeline into answers, such as how long a project took or how much of the week went to meetings.
+Daysplice shows you what a rule would match before it changes any of your history.
 
 ## Projects and categories
 
-**Project** answers "which effort?". **Category** answers "what kind of work?".
+A project answers "which effort?", and a category answers "what kind of work?".
+They are independent, and either can stay empty.
+A meeting for one project and a meeting for another can share the same **Meeting** category.
 
-They are independent, and either can be empty. A meeting for one project and a meeting for another project can share a single **Meeting** category.
+Categories are global and reusable.
+Daysplice starts with Research, Development, Code review, Meeting and Study, and you can add your own.
+An archived item no longer appears when you assign work, but it stays on the intervals that already use it, and filters can still find it.
 
-Categories are reusable and global. Research, Development, Code review, Meeting and Study work as defaults, and you can add your own. Archived items stop appearing in pickers but stay attached to the intervals that already use them.
+## How an assignment is decided
 
-## Explicit assignments, then rules
+For each field, one order decides the assignment:
 
-One order decides every assignment:
+1. An assignment you made by hand wins.
+2. Otherwise, the first enabled rule that matches fills the field.
+3. Otherwise, the interval stays **Unassigned**.
 
-1. An explicit assignment you made wins, per field.
-2. Otherwise the first matching enabled rule fills that field.
-3. Otherwise the interval stays **Unassigned**.
+Assigning a project or category to captured time saves an override for that device and time span.
+It does not create a new time entry.
+**Edited** includes your overrides, while **Observed** keeps the original time and the automatic assignment.
 
-Assigning a category or project to captured time saves a field override for that device and span. It does not freeze a new time entry. **Edited** includes those overrides. **Observed** keeps the original time and automatic classification only.
-
-## Browser website attribution
-
-When ActivityWatch's web watcher matches a confirmed-active browser on the same device, Day cards and Week blocks show the site's host as the main label, with a quiet "via <browser>" note. The sidebar switches from **Applications** to **Apps & sites**, and each site replaces the matching browser app's duration instead of adding to it.
-
-Unmatched intervals, private or incognito tabs, non-web schemes and devices without a web watcher fall back to the browser's app name. Daysplice never infers a URL from a window title. Full URLs stay out of the page until you expand window details, and even then they appear as plain text, never as links.
+Expanded Day rows and the Week inspector show which rule won and which pattern matched.
+Use **Reset to automatic** to remove your override.
 
 ## Rules
 
-Open **Rules**. A visual builder validates inputs as you type and shows a sample match with an explanation.
+Open **Rules** to build a rule.
+The builder checks each condition as you type and lets you test it on a sample right away.
 
-Before applying, you dry-run the ruleset over a range and see counts, conflicts and before/after examples. The dry-run range limits only the preview. Applying the ruleset changes all history and future activity, so Daysplice says so first.
+Before you apply anything, run a dry run over a day, a week or a custom range.
+It shows counts, conflicts and before and after examples, without showing private window titles.
+The dry-run range only limits the preview.
+**Apply ruleset to all history** changes all past and future activity, and Daysplice tells you so before you confirm.
 
-Evaluation happens at read time, so a rule keeps working as new activity arrives. **Undo** restores the previous revision.
+Rules run whenever Daysplice reads your activity, so a rule keeps working as new activity arrives.
+**Undo** restores the previous set of rules and keeps your manual overrides.
 
-## Organize
+To preview rules on another date without leaving the day you are reviewing, change the preview date inside **Rules**.
 
-Most charts need projects and categories. When a lot of time is unassigned, open **Organize** to see how much is organized and the biggest unassigned groups by app, website and repeated title word.
+## Organize unassigned work
 
-Pick a project or category for a group, then choose **Review rule** to dry-run it in the rule builder. The rule builder is still the last step. Accepting a group does not assign anything by itself.
+Most charts need projects and categories.
+When a lot of time is unassigned, open **Reports → Organize** to see how much is organized and the largest unassigned groups by app, website and repeated title word.
 
-## Watcher evidence
+Pick a project or category for a group, then choose **Review rule** to dry-run it in the rule builder.
+Nothing is assigned until you apply the rule there.
 
-Expand a session or interval in Day, or select a block in Week, then choose **Watcher details**. Each event shows its ID, timestamps and the fields that watcher supplied.
+## Websites in the browser
 
-- **Contributing** means the event helped explain Observed time during this interval.
+When ActivityWatch's web watcher matches the active browser on the same device, Day and Week show the site instead of the browser, with a quiet "via <browser>" note.
+The summary then lists **Apps & sites**, and each site's time replaces the browser's time instead of adding to it.
+
+Private or incognito tabs, non-web pages such as `about:` and `file:`, and devices without a web watcher fall back to the browser name.
+Daysplice never guesses a URL from a window title.
+URLs lose their query, fragment and any credentials, stay hidden until you expand the window details, and appear as plain text, never as links.
+
+## Watcher details
+
+Expand a session or interval in Day, or select a block in Week, then choose **Watcher details**.
+Expand an event to see its ID, its timestamps and the fields that watcher recorded.
+Try it with the notebook example at `/demo/day/2026-03-09`.
+
+- **Contributing** means the event helped explain the Observed time in this interval.
 - **Overlapping** means it happened at the same time, not that the work took longer.
-- **Unverified** means Daysplice could not establish which events contributed.
+- **Unverified** means Daysplice could not tell which events contributed.
 
-An overlapping event adds context, not time. Events without a stable ID, or without a reliable timeline match, are marked unverified. The service reads up to 26 hours, 32 buckets and 100 events per bucket, with a 64 KiB budget per bucket. A partial result means some details were unavailable or limited. Narrow the interval to inspect a busy stream.
+An overlapping event adds context, not time.
+Daysplice reads up to 26 hours, 32 watcher buckets and 100 events per bucket for one request.
+A partial result means some details were limited or unavailable, so narrow the interval to inspect a busy stream.
 
-This is the most sensitive screen in the app. Details can include page content, workspace paths and arbitrary text. Daysplice withholds marked private events, minimizes web URLs and masks common credential fields, but it cannot identify every secret in free text.
+Treat watcher details as sensitive.
+They can include page content, workspace paths and any text a watcher recorded.
+Daysplice withholds events marked private, shortens web URLs and masks common credential fields, but it can't recognize every secret in free text.
 
-The inspection response stays local. It is never forwarded to an agent, and it is not what an AI feature sends. If you want a provider to see some of these fields, choose them deliberately in [watcher context](agent-and-ai.md#watcher-context), where the packet is a minimized projection you can preview field by field.
+What you inspect here stays in the app and is never sent to an agent.
+To let an AI provider see some of these fields, choose them in [watcher context](agent-and-ai.md#watcher-context).

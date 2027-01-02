@@ -2,36 +2,34 @@
 
 **Shape your time.**
 
-Daysplice is a local-first web app for reviewing your ActivityWatch history, correcting your day and week, and seeing how your time divides across projects and categories.
+Daysplice is a local web app for reviewing your ActivityWatch history, correcting your day and week, and seeing how your time splits across projects and categories.
 
 ![Daysplice Day view showing a timeline of sessions, an Edited total and an Observed total side by side](docs/images/day-sessions.webp)
 
 ## What it does
 
-Daysplice reads your ActivityWatch history and turns a day of window switches into a week you can understand and correct.
+ActivityWatch records which app and window you used, minute by minute.
+Daysplice turns that record into a day and a week you can read, correct and report on.
 
-**Review.** Sessions, intervals and a week grid read the same calculation, so the number on Day is the number in Reports. Move, resize, split, merge, hide or restore an interval, and undo any single change.
+- Review your time as sessions, intervals or a week grid.
+  All three use the same calculation, so the total on Day is the total in Reports.
+- Correct it by moving, resizing, splitting, merging, hiding or restoring an interval, and undo any single change.
+- Organize it with projects and categories, by hand or with rules you dry-run before applying.
+  A rule keeps working as new activity arrives.
+- Explore it with heatmaps, treemaps, Sankey flows and an activity graph.
+  Every chart has a table and a path back to the intervals behind it.
+- Ask your own agent about it through a local MCP server or your own AI CLI.
+  Both are read-only until you allow more, and you choose which captured fields an agent can see.
 
-**Organize.** Assign projects and categories by hand, or write rules and dry-run them over your history before applying them. A rule keeps working as new activity arrives.
-
-**Ask better questions.** Heatmaps, treemaps, Sankey flows and an activity graph answer where the week went and when you were focused. Every chart has a table and a path back to the intervals behind it.
-
-**Bring your own agent.** A local MCP server and your own AI CLI can answer questions about your time, read-only until you grant more. You choose which captured fields an agent may ever see.
-
-Daysplice adds to ActivityWatch. It does not change it. **Observed** is what the watchers recorded and stays fixed. **Edited** is Observed plus your corrections. The two are never added together.
+Daysplice adds to ActivityWatch and never changes it.
+**Observed** is what the watchers recorded, and it stays fixed.
+**Edited** is Observed plus your corrections.
+The two are shown side by side and never added together.
 
 ## Try it
 
-The fastest way to look around is the synthetic demo, which uses invented data and makes no ActivityWatch requests:
-
-```sh
-docker run -d --name daysplice \
-  -p 127.0.0.1:43110:43110 \
-  -v daysplice-data:/data \
-  devmarkpro/daysplice:latest
-```
-
-Open <http://127.0.0.1:43110/demo>. To read your real history, start it with access to ActivityWatch:
+You need [ActivityWatch](https://activitywatch.net) running on the same machine.
+The quickest start is the Docker image:
 
 ```sh
 docker run -d --name daysplice \
@@ -40,14 +38,19 @@ docker run -d --name daysplice \
   -v daysplice-data:/data \
   -e TZ=Europe/Amsterdam \
   --restart unless-stopped \
-  devmarkpro/daysplice:latest
+  devmarkpro/daysplice:nightly
 ```
 
-Also published at `ghcr.io/devmarkpro/daysplice`. See [Running with Docker](docs/reference/docker.md) for Linux networking, `compose.yaml` and MCP client setup.
+Set `TZ` to your own time zone, then open <http://127.0.0.1:43110>.
+To look around first, open <http://127.0.0.1:43110/demo>, which uses invented data and never contacts ActivityWatch.
+
+`nightly` is built from `main`, and there is no stable release yet.
+On Linux, use host networking instead, as [Running with Docker](docs/reference/docker.md) explains.
+That page also covers `compose.yaml` and connecting an MCP client.
 
 ### From source
 
-Requires Node.js 26 LTS and npm 11.
+Install Node.js 26 LTS and npm 11, then run:
 
 ```sh
 npm ci
@@ -55,14 +58,8 @@ npm run build
 npm start
 ```
 
-Or use the structured CLI:
-
-```sh
-daysplice serve --open
-daysplice status
-```
-
-There is also a self-contained executable with no Node.js dependency. See [the CLI](docs/reference/cli.md#standalone-zero-node-executable-node-26-sea).
+Open <http://127.0.0.1:43110>.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers development mode, the CLI and the standalone executable.
 
 ## Learn how it works
 
@@ -73,34 +70,36 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 | [Organizing your time](docs/guide/organizing.md) | You want projects, categories, rules, website attribution or watcher evidence. |
 | [Reports](docs/guide/reports.md) | You want an answer about a week, month or year, and the intervals behind it. |
 | [Agents and AI](docs/guide/agent-and-ai.md) | You want a local agent, a brief, titles, suggestions or a narrative review, or you are deciding what a provider may see. |
-| [Settings and privacy](docs/guide/settings-and-privacy.md) | You want to know where your data lives and what can leave the machine. |
+| [Settings and privacy](docs/guide/settings-and-privacy.md) | You want to know where your data lives and what can leave your machine. |
 
 ## Reference
 
-| Topic | Document |
+| Topic | Page |
 | --- | --- |
-| Environment variables, `config.json`, data paths | [Configuration](docs/reference/configuration.md) |
-| CLI commands, shell completions, standalone binary | [CLI](docs/reference/cli.md) |
+| Environment variables, `config.json` and data paths | [Configuration](docs/reference/configuration.md) |
+| CLI commands, shell completions and the standalone executable | [CLI](docs/reference/cli.md) |
 | MCP scopes, tools and threat model | [MCP](docs/reference/mcp.md) |
 | AI features, providers, watcher context and isolation rules | [AI](docs/reference/ai.md) |
-| Docker, Compose and publishing | [Docker](docs/reference/docker.md) |
-| Design principles and the Daybreak theme | [Design](docs/DESIGN.md) |
-| Per-feature UI decisions | [UI features](docs/engineering/ui-features.md), [Reports UI](docs/engineering/reports-ui.md) |
-| Testing, CI and the visual baseline | [Testing](docs/engineering/testing.md) |
-| Technology decisions and boundaries | [Stack](docs/engineering/stack.md) |
-| Desktop portability review | [Desktop](docs/engineering/desktop-portability.md) |
-| Milestones and direction | [Roadmap](docs/ROADMAP.md) |
+| Docker, Compose and image tags | [Docker](docs/reference/docker.md) |
 
 ## Privacy
 
-Daysplice listens on loopback only, keeps its database in a local data directory, and has no analytics, telemetry, update check or cloud account. Three things can leave the machine, and each needs you to enable it. An icon lookup sends only a domain. An AI CLI you configured receives one disclosed packet after a preview. A connected MCP client receives the fields you grant it.
+Daysplice listens on loopback only and keeps its database in a local data directory.
+It has no analytics, telemetry, update check or account.
 
-Captured titles, URLs and notes are redacted for agents by default, and the raw watcher inspection response is never forwarded to one. See [Settings and privacy](docs/guide/settings-and-privacy.md).
+Three things can leave your machine:
+
+- Icon lookups send only a domain name, to fetch an icon you don't have cached yet.
+  They are on by default, and you can turn them off in **Settings → Icons & privacy**.
+- An AI CLI you enabled receives a packet after you preview it, or within the limits you approved for Autopilot.
+- An MCP client you connected receives only the fields its token allows.
+
+Window titles, URL paths and notes stay out of agent data by default.
+AI features do include a filtered set of watcher fields by default, and **Preview data** shows exactly what a provider would receive.
+The raw watcher details you inspect in the app are never sent to an agent.
+See [Settings and privacy](docs/guide/settings-and-privacy.md) for the details.
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the check suite, the OpenSpec workflow and how to work with coding agents.
-
-- [Issues](https://github.com/devmarkpro/daysplice/issues) for bugs and proposals.
-- [Milestones](https://github.com/devmarkpro/daysplice/milestones) for delivery order.
-- [AGENTS.md](AGENTS.md) for the rules that apply to humans and agents alike.
+Bugs and ideas go to [GitHub Issues](https://github.com/devmarkpro/daysplice/issues), and the [roadmap](docs/ROADMAP.md) shows where the project is going.
+If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).

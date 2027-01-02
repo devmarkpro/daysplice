@@ -1,68 +1,106 @@
 # Settings and privacy
 
-Daysplice runs on your machine, against your ActivityWatch history, and keeps its own database next to it. This page describes what it stores, what it can send, and how to make it smaller.
+Daysplice runs on your machine, reads your ActivityWatch history and keeps its own database next to it.
+This page covers what it stores, what can leave your machine and how to remove it.
+
+## Settings
+
+Open **Settings** from the header, or **More** on a phone.
+
+| Tab | What it holds |
+| --- | --- |
+| **Appearance** | Theme, accent, surface tone and day spacing. The same choices as the header's **Appearance** dialog. |
+| **Icons & privacy** | Whether to show app and site icons, and whether to fetch missing ones online. |
+| **Review** | How short an Unknown gap must be to fold in **Intervals**. |
+| **Data & storage** | Where your database and settings live on disk. |
+| **AI & MCP** | Your AI CLI, the data each feature may send, Autopilot and MCP setup. |
+
+Settings that are not in the app, such as the reporting time zone, are in the [configuration reference](../reference/configuration.md).
 
 ## Where your data lives
 
-Daysplice writes a SQLite database, an icon cache and an optional `config.json` into one data directory. A source checkout uses `./data`. An installed CLI or executable uses the OS application data directory.
+Daysplice keeps everything in one data directory.
+A source checkout uses `./data`, the Docker image uses its `/data` volume, and an installed CLI uses your system's application data folder.
+**Settings → Data & storage** shows the exact paths, and [Configuration](../reference/configuration.md#data-directory) explains how to move the directory.
 
-See [Configuration](../reference/configuration.md#data-directory) for the exact path per platform and how to move it.
+The directory holds:
 
-ActivityWatch keeps its own database. Daysplice reads it through a bounded adapter and never writes to it. That is why Observed cannot be edited: the source of truth stays where it is.
+- The SQLite database.
+- Backups of the database, taken before each upgrade changes it.
+- The icon cache.
+- An optional `config.json` with your settings, MCP tokens and ActivityWatch key.
+- An optional `autopilot.token` trigger file for scheduled Autopilot runs.
 
-## What Daysplice adds
+Daysplice reads ActivityWatch through its local API and never writes to it.
+That is why you can't edit Observed: the original record stays in ActivityWatch.
 
-Daysplice stores what you create:
+## What Daysplice stores
 
-- Manual entries and corrections.
-- Hidden spans and moved blocks.
-- Project and category assignments.
-- Rule revisions.
-- Saved AI output, such as Daily Briefs and Narrative reviews, with their runs kept separately.
+Daysplice stores what you create, not a copy of your ActivityWatch history:
 
-Every change is a revision, which is what makes **Undo** atomic. Edit history stays local.
+- Manual entries, corrections, hidden spans and Work Blocks.
+- Projects, categories, assignments and rules.
+- Every change as a revision, which is what lets **Undo** reverse it.
+- Agent proposals and their approvals.
+- Your AI data settings, saved briefs, reviews and suggestions, Autopilot settings and a record of each run.
 
-## Read only what you opened
+The icon cache lists the apps and site domains it has icons for.
+Long ranges keep some totals in memory while the service runs, without titles, URLs or notes, and never write them to disk.
 
-Daysplice does not copy ActivityWatch history into its own database. Reads are bounded and on demand, and cached aggregates cover durations only: no titles, URLs or notes. Closing the app leaves no second copy of your activity behind.
+**Watcher details** load only when you open them, and that response stays in the app.
+An AI feature can only send the smaller set of fields you choose in [watcher context](agent-and-ai.md#watcher-context).
 
-**Watcher details** show raw captured fields, so they load only when you ask for them and only in a UI session. That inspection response stays local and is never forwarded to an agent. A separate, smaller projection is what an AI feature can send, and only for the fields you select in [watcher context](../guide/agent-and-ai.md#watcher-context).
+## What can leave your machine
 
-## What can leave the machine
+Daysplice has no analytics, telemetry, update check or account.
+Three things can leave your machine:
 
-Nothing by default. There are exactly three paths out, and each needs you to enable it:
+1. Icon lookups: when an app or site has no cached icon, Daysplice fetches one over HTTPS and sends only the domain, never a title, URL path or query.
+   This is on by default.
+   Turn it off in **Settings → Icons & privacy**, or with `daysplice config set icons.fetchOnline false`.
+2. Your AI CLI: after you preview a feature, Daysplice sends its packet to the CLI you enabled, and with Autopilot on it also sends packets within the limits you approved.
+   That CLI may pass the packet to a hosted model under your own account.
+   See [Agents and AI](agent-and-ai.md).
+3. An MCP client you connected: the agent receives bounded answers to its questions, with sensitive fields hidden unless its token allows them.
 
-1. **Icon lookup.** When an app or site has no cached icon, Daysplice can fetch one over HTTPS. It sends only the domain, never a title, URL path or query. Turn it off in **Settings → Icons & privacy**, or with `daysplice config set icons.fetchOnline false`.
-2. **Bring-your-own AI.** After a preview, Daysplice sends the disclosed packet for the feature you asked for to the local CLI you chose. That CLI may itself be an authenticated cloud client. That decision and that account are yours. See [Agents and AI](agent-and-ai.md).
-3. **An MCP client you connected.** The agent calls tools and receives bounded results that are redacted by default. Granting a scope releases a specific field class.
+## MCP redaction
 
-Daysplice has no analytics, no telemetry, no update check and no Daysplice cloud account.
+These scopes are off for a new token, and each one reveals more:
 
-## Redaction
-
-Sensitive fields are redacted unless you grant the matching scope to a specific token:
-
-| Field | What it can contain |
+| Scope | What it reveals |
 | --- | --- |
-| `titles` | Window titles |
-| `urls` | Full web URLs |
-| `notes` | Manual entry and correction notes, Work Block notes |
-| `rulePatterns` | Assignment rule patterns |
+| `read:titles` | Window titles |
+| `read:urls` | Web URLs, shortened to `scheme://host/path` |
+| `read:notes` | Notes on entries, corrections and Work Blocks |
+| `read:rule-patterns` | The patterns inside your rules |
+| `read:watchers` | A filtered set of watcher fields for a day |
+| `read:ai` | Saved briefs, reviews and Autopilot run summaries |
 
-A redacted field comes back as `null` with an explicit `*Redacted: true` flag, so an agent can tell the difference between "no value" and "not permitted".
+A hidden field comes back empty with a flag that says it was redacted, so an agent can tell "no value" apart from "not allowed".
+[MCP](../reference/mcp.md) lists every scope.
 
-## Leaks free text cannot avoid
+## What filtering can't catch
 
-Filtering handles known fields, not meaning. A title can contain a customer name, a workspace path can contain a directory structure, and a note can contain anything you typed.
+Filtering works on known fields, not on meaning.
+A title can contain a customer's name, a path can reveal how your folders are organized, and a note can contain anything you typed.
+Daysplice masks common credential patterns, but it can't recognize every secret in free text.
+Treat watcher details, and any title or URL scope you grant, as sensitive.
 
-Treat watcher details and any granted title or URL scope as sensitive. Daysplice masks common credential patterns, but it cannot identify every secret in free text.
+## Other programs on your machine
 
-## Local process boundary
+The session and token checks separate the browser, an MCP token and an anonymous caller.
+They don't protect you from another program running as your user, which can read the database file or open the local web UI.
 
-The UI-session and token checks separate the browser, an MCP token, and an anonymous API caller. They do not isolate another process running as you on the same machine. A shell command can read the database file or navigate the loopback UI.
+If that matters to you, run with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET`, and keep sandboxing on for local agents you don't trust.
+See [MCP](../reference/mcp.md) for the full threat model.
 
-If that matters for your threat model, run with `DAYSPLICE_SERVE_CLIENT=false` and a private `DAYSPLICE_UI_BOOTSTRAP_SECRET`, and keep sandboxing enabled for untrusted local agents. See [MCP](../reference/mcp.md) for the full boundary.
+## Removing your data
 
-## Deleting things
+**Undo** reverses one timeline change at a time.
+**Forget AI history** in **Settings → AI & MCP** deletes the AI run records, and **Clear icon cache** in **Settings → Icons & privacy** (or `daysplice icons clear`) removes cached icons.
+Both are permanent.
 
-**Undo** reverses one change at a time. To remove the whole local store, stop the service and delete the data directory. The next start creates a fresh one and reads ActivityWatch again. ActivityWatch itself is untouched.
+To remove everything, stop Daysplice and delete the data directory.
+With Docker, remove the container and then the volume with `docker volume rm daysplice-data`.
+Token files you wrote elsewhere with `--write-token-file`, and a config file set with `DAYSPLICE_CONFIG_PATH`, live outside the data directory, so delete them separately.
+ActivityWatch is not affected.
