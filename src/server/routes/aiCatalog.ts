@@ -1,3 +1,5 @@
+import { CORRECTIONS_PATH, correctionRequest } from "../../contracts/corrections.ts";
+import { correctionQuery, previewCorrections } from "../../shared/corrections.ts";
 import { planStarter, starterQuery } from "../../shared/starter.ts";
 import type { FastifyInstance } from "fastify";
 import {
@@ -56,6 +58,31 @@ export function registerCatalogRoutes(api: FastifyInstance, options: AiPolicyRou
       },
       fail: async (_repo, _source, error) => results(scope, { error }),
     });
+  });
+
+  api.post(CORRECTIONS_PATH, async (request, reply) => {
+    const parsed = correctionRequest.safeParse(request.body);
+    if (!parsed.success) return sendInvalidRequest(reply, "Choose a device and a correction.");
+    const input = parsed.data;
+    const now = options.now();
+    const query = correctionQuery(input, options.reportingTimeZone, now.getTime());
+    const source = await rebuild(query, reply);
+    if (!source) return;
+    const repo = options.getRepositoryForRead();
+    const state = repo?.listDeviceState(input.deviceId, query);
+    const { result, plan } = await previewCorrections(input, source, state?.revision ?? 0,
+      repo?.recentCorrections(input.deviceId) ?? [], state?.fieldOverrides ?? [], now);
+    source.assertCurrent();
+    if (plan) {
+      if (!repo || !state) throw new AiPolicyConflict("packet-changed");
+      try {
+        repo.applyAutopilot(plan.run, plan.changes, state.revision);
+      } catch (error) {
+        if (error instanceof StorageRevisionConflictError || error instanceof RangeError) throw new AiPolicyConflict("packet-changed");
+        throw error;
+      }
+    }
+    return result;
   });
 
   api.post(AI_STARTER_PATH, async (request, reply) => {

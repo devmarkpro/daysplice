@@ -130,12 +130,15 @@ it.each([
     repo.undoLatest();
     expect(repo.listRules().rules).toHaveLength(0);
     const before = repo.listDeviceState(deviceId);
+    const direct = repo.recentCorrections(deviceId);
+    expect(direct).toHaveLength(1);
     const accepted = await post(AI_ASSIGNMENTS_APPLY_PATH, { ...scope, ids: assignments.map((s) => s.id), action: "assign" });
     expect(accepted.statusCode, accepted.body.slice(0, 100)).toBe(200);
     const after = repo.listDeviceState(deviceId);
     expect(after.revision).toBe(before.revision + 1);
     expect(after.workBlocks).toEqual(before.workBlocks);
     expect(after.fieldOverrides).toHaveLength(3);
+    expect(repo.recentCorrections(deviceId)).toEqual(direct);
     expect(after.fieldOverrides).toEqual(expect.arrayContaining([...before.fieldOverrides]));
     repo.undoLatest();
     expect(repo.listDeviceState(deviceId).fieldOverrides).toEqual(before.fieldOverrides);

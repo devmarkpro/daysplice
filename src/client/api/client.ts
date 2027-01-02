@@ -1,3 +1,4 @@
+import { CORRECTIONS_PATH, correctionRequest, correctionResult, type CorrectionRequest, type CorrectionResult } from "../../contracts/corrections.ts";
 import type { z } from "zod";
 import { autopilotPaths, autopilotResponseSchema, type AutoCommand, type AutopilotResponse } from "../../contracts/autopilot.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema, narrativeScopeSchema, generateNarrativeSchema,
@@ -235,6 +236,7 @@ export interface DayspliceClient {
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   readCatalog(scope: CatalogScope, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
+  corrections(input: CorrectionRequest, csrf: string, signal?: AbortSignal): Promise<CorrectionResult>;
   starter(input: StarterRequest, csrf: string, signal?: AbortSignal): Promise<StarterResult>;
   generateCatalog(input: CatalogGeneration, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
   reviewCatalog(input: CatalogReview, csrf: string, signal?: AbortSignal): Promise<CatalogResults>;
@@ -793,6 +795,9 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       });
     },
 
+    corrections: (input, csrf, signal) => requestAndParse({ method: "POST", path: CORRECTIONS_PATH, parse: correctionResult.parse,
+      body: validateInput(correctionRequest, input, "Check the correction."), headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
+      failurePrefix: "Corrections", unexpectedMessage: "Unexpected corrections response." }),
     starter: (input, csrf, signal) => requestAndParse({ method: "POST", path: AI_STARTER_PATH, parse: starterResultSchema.parse,
       body: validateInput(starterSchema, input, "Check your selections."), headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
       failurePrefix: "First week", unexpectedMessage: "Unexpected first week response." }),

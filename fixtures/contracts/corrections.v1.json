@@ -1,0 +1,12 @@
+{
+  "request": { "deviceId": "workstation-alpha", "expectedRevision": 1 },
+  "result": {
+    "suggestions": [
+      { "app": "Studio", "evidenceDays": 2, "site": null, "field": "category", "targetId": "cat-development", "startsOn": "2026-03-16" }
+    ],
+    "hash": null,
+    "count": 0,
+    "durationMs": 0,
+    "applied": false
+  }
+}

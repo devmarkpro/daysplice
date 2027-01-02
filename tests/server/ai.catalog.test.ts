@@ -1,3 +1,4 @@
+import { CORRECTIONS_PATH, correctionResult } from "../../src/contracts/corrections.ts";
 import { afterEach, expect, it } from "vitest";
 import { AI_PACKETS_PREVIEW_ENDPOINT_PATH, SESSION_ENDPOINT_PATH, parseAiPacketPreviewResponseV1, parseUiSessionResponseV1 } from "../../src/contracts/index.ts";
 import {
@@ -28,7 +29,7 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
     [`aw-watcher-afk_${deviceId}`]: [{ id: 1, timestamp: at(0), duration: 3000, data: { status: "not-afk" } }],
   } });
   const executablePath = createFakeAiCliExecutable(dataDir, "fake-codex", { provider: "codex", scenario: "name-catalog" });
-  const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url,
+  const config = resolveServerConfig({ dataDir, serveClient: false, activityWatchUrl: aw.url, now: () => new Date("2026-03-14T12:00:00Z"),
     reportingTimeZone: "UTC", uiBootstrapSecret: "example-bootstrap", ai: { enabled: true, activeProvider: "codex",
       providers: { codex: { executablePath } } } }, {});
   const aiService = createAiService(config, { env: { PATH: "" } });
@@ -43,7 +44,7 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
     { ...scope, filter, expectedRevision: 1, feature: "name-catalog" })).json());
   const read = async () => catalogResultsSchema.parse((await post(AI_CATALOG_PATH, scope)).json());
   try {
-    for (const path of [AI_STARTER_PATH, AI_CATALOG_PATH, AI_CATALOG_GENERATE_PATH, AI_CATALOG_REVIEW_PATH]) {
+    for (const path of [CORRECTIONS_PATH, AI_STARTER_PATH, AI_CATALOG_PATH, AI_CATALOG_GENERATE_PATH, AI_CATALOG_REVIEW_PATH]) {
       expect((await post(path, scope, { authorization: "Bearer dsp_mcp_test" })).statusCode).toBe(403);
       expect((await post(path, scope, { "x-daysplice-csrf": "invalid" })).statusCode).toBe(401);
     }
@@ -154,5 +155,41 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
     expect(capped).toMatchObject({ counts: 60, projectMs: 3600000, categoryMs: 3600000 });
     expect((await post(AI_STARTER_PATH, { ...input, confirm: capped.hash })).statusCode).toBe(200);
     expect(repo.listDeviceState(deviceId).fieldOverrides).toHaveLength(61);
+
+    const corrected = [1, 2, 3].map((day) => ({ start: at(day * 1440), end: at(day * 1440 + 10) }));
+    aw.behavior.eventsByBucket = {
+      [`aw-watcher-window_${deviceId}`]: corrected.map(({ start }, i) => ({ ...original, id: 100 + i, timestamp: start })),
+      [`aw-watcher-afk_${deviceId}`]: corrected.map(({ start }, i) => ({ id: i + 5, timestamp: start, duration: 600, data: { status: "not-afk" } })),
+    };
+    const scan = { deviceId, expectedRevision: 1 };
+    const readMatches = async () => correctionResult.parse((await post(CORRECTIONS_PATH, scan)).json());
+    expect((await readMatches()).suggestions).toEqual([]);
+    const [one, two] = corrected;
+    if (!one || !two) throw new Error("Missing manual ranges");
+    repo.setSpanFieldOverride({ deviceId, ...one, category: { mode: "manual", value: "cat-study" } });
+    expect((await readMatches()).suggestions).toEqual([]);
+    repo.batchAssign({ deviceId, ranges: [{ ...two, category: { mode: "manual", value: "cat-study" } }] });
+    const selection = (await readMatches()).suggestions[0];
+    expect(selection).toMatchObject({ app: "Studio", targetId: "cat-study", startsOn: "2026-03-15" });
+    expect(selection?.evidenceDays).toBe(2);
+    const invalidTarget = { ...selection, targetId: solar[0]?.id };
+    expect((await post(CORRECTIONS_PATH, { ...scan, selection: invalidTarget })).statusCode).toBe(409);
+    const batch = { ...scan, selection };
+    const resultBefore = correctionResult.parse((await post(CORRECTIONS_PATH, batch)).json());
+    expect(resultBefore).toMatchObject({ applied: false, count: 1, durationMs: 600000 });
+    const apply = { ...batch, confirm: resultBefore.hash };
+    const revision = repo.getState().currentRevision;
+    expect((await post(CORRECTIONS_PATH, apply)).statusCode).toBe(200);
+    expect((await post(CORRECTIONS_PATH, apply)).statusCode).toBe(409);
+    const applied = repo.autopilotRuns()[0];
+    if (!applied) throw new Error("Expected a reviewed batch");
+    repo.rollbackAutopilot(applied.id, undefined, revision + 1, false);
+    expect((await readMatches()).suggestions).toEqual([selection]);
+    const last = corrected.at(-1);
+    if (!last) throw new Error("Expected the third day");
+    repo.setSpanFieldOverride({ deviceId, ...last, category: { mode: "manual", value: null } });
+    expect((await readMatches()).suggestions).toEqual([]);
+    repo.undoLatest();
+    expect((await readMatches()).suggestions).toEqual([selection]);
   } finally { repo.close(); }
 });

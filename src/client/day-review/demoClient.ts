@@ -1,3 +1,5 @@
+import { directChoices, type DirectChoice } from "../../domain/corrections.ts";
+import { correctionRequest } from "../../contracts/corrections.ts";
 import denseWeekRaw from "../../../fixtures/synthetic/dense-week.v1.json";
 import type { AutopilotRun } from "../../contracts/autopilot.ts";
 import { approvedPolicy, defaultAutopilot } from "../../domain/autopilot.ts";
@@ -301,6 +303,7 @@ function toUtcIso(raw: string): string {
 }
 
 interface DemoSnapshot {
+  readonly appliedRevision: number;
   readonly autoRuns: AutopilotRun[];
   readonly entries: readonly SavedTimelineEntry[];
   readonly hiddenSpans: readonly HiddenTimelineSpan[];
@@ -406,6 +409,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   const plans = new Map<string, { plan: Plan; originals: CapturedWorkBlock[]; created?: Set<string> }>();
   let pendingRun: { plan: Plan; hash: string; revision: number; consentHash: string | null } | undefined;
   const revisionLog: RevisionSummaryV1[] = [];
+  const corrections = new Map<number, DirectChoice[]>();
   const demoDailyFactsCache = new Map<string, DailyRollupFacts>();
 
   function getEvidenceForLocalDates(
@@ -551,6 +555,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
   }): EditMutationResponseV1 {
     if (params.pushUndo) {
       undoStack.push({
+        appliedRevision: revision + 1,
         autoRuns,
         entries: [...entries],
         hiddenSpans: [...hiddenSpans],
@@ -1027,7 +1032,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       if (command.action === "status") return respond("");
       const { digestJson } = await import("../../shared/aiPreview.ts");
       if (command.action === "settings") {
-        const { next, pendingHash } = await consent(autoSettings, policy, command.input, nextDemoNowIso());
+        const { next, pendingHash } = await consent(autoSettings, policy, command.input, nextDemoNowIso(), DEMO_REPORTING_TIME_ZONE, { projects, categories });
         if (pendingHash) return { ...respond(""), pendingHash };
         pendingRun = undefined;
         autoSettings = next;
@@ -1141,6 +1146,27 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       narratives.set(JSON.stringify(source.key), artifact);
       runs.unshift(run);
       return savedNarrative(artifact, source, true);
+    },
+    async corrections(raw, _csrf, signal) {
+      const { correctionQuery, previewCorrections } = await import("../../shared/corrections.ts");
+      const input = correctionRequest.parse(raw);
+      const base = revision;
+      const now = new Date("2026-03-15T21:00:00.000Z");
+      const source = await rebuildPreview(correctionQuery(input, DEMO_REPORTING_TIME_ZONE, now.getTime()));
+      const choices = revisionLog.slice(0, 200).flatMap((r) => r.deviceId === input.deviceId && !r.sourceSuggestionId && !r.proposalId &&
+        (!r.actorKind || r.actorKind === "ui") ? corrections.get(r.revision) ?? [] : []);
+      const { plan, result } = await previewCorrections(input, source, base, choices,
+        fieldOverrides.filter((o) => o.deviceId === input.deviceId), now);
+      signal?.throwIfAborted();
+      if (base !== revision || policy.policyRevision !== input.expectedRevision) throw new AiPolicyConflict("packet-changed");
+      if (plan) {
+        recordDemoCommit({ deviceId: input.deviceId, operation: "autopilot-apply", autopilotRunId: plan.run.id,
+          nextEntries: entries, nextHidden: hiddenSpans, nextFieldOverrides: [...fieldOverrides, ...plan.changes.overrides],
+          entry: null, hiddenSpan: null, affectedEntryIds: [], affectedHiddenSpanIds: [], pushUndo: true });
+        plans.set(plan.run.id, { plan, originals: [] });
+        autoRuns = [{ ...plan.run, revision, status: "applied" }, ...autoRuns];
+      }
+      return result;
     },
     async starter(raw, _csrf, signal) {
       const { planStarter, starterQuery } = await import("../../shared/starter.ts");
@@ -2350,6 +2376,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         ...plan.upserted,
       ];
 
+      corrections.set(revision + 1, directChoices(plan.resultOverride, request.project?.mode === "manual", request.category?.mode === "manual"));
       return recordDemoCommit({
         operation: "set-field-override",
         deviceId: request.deviceId,
@@ -2581,6 +2608,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
         );
       }
 
+      const batchChoices: DirectChoice[] = [];
       for (const range of normalizedRanges) {
         const plan = planSpanFieldOverrideMutation({
           deviceId: request.deviceId,
@@ -2599,6 +2627,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
           ...plan.upserted,
         ];
         if (plan.resultOverride !== null) {
+          batchChoices.push(...directChoices(plan.resultOverride, range.project?.mode === "manual", range.category?.mode === "manual"));
           lastResultOverride = plan.resultOverride;
         }
       }
@@ -2646,6 +2675,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
             ? workBlocks.map((item) => (item.id === updatedBlock.id ? updatedBlock : item))
             : undefined;
 
+      corrections.set(revision + 1, batchChoices);
       return recordDemoCommit({
         operation: "batch-assign",
         deviceId: request.deviceId,
@@ -3322,6 +3352,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       if (previous === undefined) {
         throw new DayspliceApiError("There are no edits available to undo.", 409, "revision-conflict");
       }
+      corrections.delete(previous.appliedRevision);
       autoRuns = autoRuns.map((r) => previous.autoRuns.find((old) => old.id === r.id) ??
         (r.status === "applied" ? { ...r, status: "undone", items: r.items.map((i) => ({ ...i, reverted: true })) } : r));
       return recordDemoCommit({

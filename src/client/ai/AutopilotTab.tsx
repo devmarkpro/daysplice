@@ -1,3 +1,4 @@
+import { Corrections, signalLabel, type CorrectionCatalog } from "./Corrections.tsx";
 import { StarterPanel, type StarterScope } from "./StarterPanel.tsx";
 import { useLayoutEffect, useState } from "react";
 import { aiDisplayProviderIdV1Schema } from "../../contracts/ai.ts";
@@ -15,7 +16,7 @@ function counts(run: AutopilotRun) {
   return `${run.labels} labels · ${run.assignments} assignments · ${run.rules} rules`;
 }
 
-export function AutopilotTab({ api, date, onDirtyChange, starter, standalone = false }: { starter?: StarterScope | undefined; standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
+export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, standalone = false }: { catalog?: CorrectionCatalog | undefined; starter?: StarterScope | undefined; standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
   const [draft, setDraft] = useState<AutopilotPreferences>();
   const [starterDirty, setStarterDirty] = useState(false);
   useLayoutEffect(() => {
@@ -51,7 +52,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, standalone = f
       const provider = aiDisplayProviderIdV1Schema.safeParse(await api.autoProvider());
       if (!provider.success) throw new Error("Choose and enable a provider in Providers first.");
       const deviceId = await api.autoDevice();
-      setDraft(!full && preferences ? { ...preferences, providerId: provider.data, deviceId } : standardPreferences(deviceId, provider.data, full));
+      setDraft(!full && preferences ? { ...preferences, providerId: provider.data, deviceId, learned: preferences.deviceId === deviceId ? preferences.learned : [] } : standardPreferences(deviceId, provider.data, full));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load your provider."); }
     finally { setBusy(false); }
   }
@@ -99,6 +100,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, standalone = f
         <Subheading>Actions for {draft.deviceId} · {draft.providerId}</Subheading>
         <div className={css.fields}>{(Object.keys(labels) as (keyof typeof labels)[]).map((key) => <label key={key} className={css.check}>
           <input type="checkbox" checked={draft.actions[key]} onChange={(e) => setDraft({ ...draft, actions: { ...draft.actions, [key]: e.target.checked } })} />{labels[key]}</label>)}</div>
+        {catalog && draft.actions.assignments && <Corrections key={draft.deviceId} api={api} draft={draft} catalog={catalog} update={setDraft} />}
         <Subheading>Data and schedule</Subheading>
         <div className={css.fields}>{([['watcherContext', 'Use permitted context from current and new watchers'], ['fullContext', 'Full context: cleaned titles and URL paths'], ['privateNotes', 'Include private notes'], ['onOpen', 'Yesterday when Daysplice opens'], ['nightly', 'Yesterday every night']] as const).map(([key, label]) =>
           <label key={key} className={css.check}><input type="checkbox" checked={draft[key] === true} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
@@ -118,6 +120,9 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, standalone = f
         <Subheading>{rollback ? "Review rollback" : preview ? "What Autopilot would do" : "Allow automatic changes?"}</Subheading>
         {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited or protected items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
           <p>{prefs.providerId} on {prefs.deviceId}: {(Object.keys(labels) as (keyof typeof labels)[]).filter((k) => prefs.actions[k]).map((k) => labels[k]).join(" · ")}.</p>
+          {prefs.actions.assignments && prefs.learned?.map((match) => <p key={signalLabel(match)}>
+            {signalLabel(match)} from {match.startsOn}: {[...(catalog?.projects ?? []), ...(catalog?.categories ?? [])].find((v) => v.id === match.targetId)?.name ?? match.targetId}
+          </p>)}
           <p>On demand{prefs.onOpen && ", on open"}{prefs.nightly && `, nightly at ${prefs.at}`}{!!prefs.periodicMinutes && `, every ${prefs.periodicMinutes} minutes`}. Up to {prefs.callsPerDay} calls and {prefs.bytesPerDay / 1024} KiB per day.</p>
           <p>Shares durations, permitted times, apps, domains and catalog names{prefs.watcherContext && ", permitted fields from current and new watchers"}{prefs.fullContext && ", cleaned window titles and minimized URL paths"}{prefs.privateNotes ? ", including private notes" : ", excluding private notes"}. Your CLI may send these to a hosted model.</p>
           <p>Excludes private browsing, password managers and excluded activity. Never changes captured evidence, entries, notes or manual decisions. Review the first run before any edits.</p>

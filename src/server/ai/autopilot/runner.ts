@@ -60,6 +60,7 @@ export function createAutopilotRunner(options: EvidenceOptions & Pick<AiPolicyRo
     const source = await capture.project(date, "autopilot");
     const stamp = async (value: typeof source, read: typeof capture) => digestJson([config.consentHash, date, value.preview.packetHash,
       value.targets.map((t) => t.targetFingerprint), value.preview.model, input.weekly ?? false,
+      prefs.learned?.length ? value.spans : null,
       prefs.actions.brief ? (await read.project(date, "daily-brief")).preview.packetHash : null]);
     const fingerprint = await stamp(source, capture);
     const history = state();

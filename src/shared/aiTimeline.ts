@@ -71,7 +71,7 @@ export async function projectTimelinePacket(input: TimelineInput) {
     ...(feature === "name-catalog" ? { organizeFilter: query.filter ?? EMPTY_ORGANIZATION_FILTER } : {}) },
   input.providerId, input.model, input.now, watchers);
   const evidenceFingerprint = feature === "daily-brief" ? await digestJson([fingerprint, result.preview.packetHash]) : "";
-  return { ...result, ...(feature === "name-catalog" ? { incomplete: input.incomplete ?? [], protectedBlocks: workBlocks.map(({ start, end }) => ({ start, end })) } : {}), evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
+  return { ...result, ...(input.incomplete ? { incomplete: input.incomplete } : {}), ...(feature === "name-catalog" ? { protectedBlocks: workBlocks.map(({ start, end }) => ({ start, end })) } : {}), evidenceFingerprint, key, targets, spans: result.classificationSpans, rules: input.rules, projects, categories };
 }
 
 export type PacketProjection = Awaited<ReturnType<typeof projectTimelinePacket>> & {

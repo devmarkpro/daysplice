@@ -1,3 +1,4 @@
+import { directChoices, type DirectChoice } from "../../domain/corrections.ts";
 import { randomUUID } from "node:crypto";
 import type { EditOperationV1, RevisionSummaryV1 } from "../../contracts/index.ts";
 import {
@@ -50,6 +51,7 @@ import {
 } from "./repository.ts";
 
 export interface RevisionSnapshot {
+  readonly corrections?: readonly DirectChoice[];
   readonly beforeOwners?: readonly { kind: "label" | "rule" | "assignment"; id: string; runId: string }[];
   readonly beforeEntries: readonly SavedTimelineEntry[];
   readonly afterEntries: readonly SavedTimelineEntry[];
@@ -283,6 +285,7 @@ export function commitRevision(
     readonly afterEntries: readonly SavedTimelineEntry[];
     readonly beforeHiddenSpans: readonly HiddenTimelineSpan[];
     readonly afterHiddenSpans: readonly HiddenTimelineSpan[];
+    readonly corrections?: readonly DirectChoice[];
     readonly beforeProjects?: readonly Project[];
     readonly afterProjects?: readonly Project[];
     readonly beforeCategories?: readonly Category[];
@@ -307,6 +310,7 @@ export function commitRevision(
     createdAt: params.createdAt,
     undoneByRevision: null,
     snapshot: {
+      ...(params.corrections ? { corrections: params.corrections } : {}),
       beforeEntries: params.beforeEntries,
       afterEntries: params.afterEntries,
       beforeHiddenSpans: params.beforeHiddenSpans,
@@ -1197,6 +1201,7 @@ export function executeSetSpanFieldOverride(
   return commitRevision(backend, {
     currentRevision,
     operation: "set-field-override",
+    corrections: directChoices(plan.resultOverride, command.project?.mode === "manual", command.category?.mode === "manual"),
     deviceId: command.deviceId,
     createdAt: nowIso,
     entry: null,
@@ -1491,6 +1496,7 @@ export function executeBatchAssign(
   const initialOverrides = backend.listFieldOverridesForDevice(command.deviceId);
   const initialById = new Map(initialOverrides.map((item) => [item.id, item]));
   const workingById = new Map(initialById);
+  const corrections: DirectChoice[] = [];
   let lastResultOverride: SpanFieldOverride | null = null;
 
   const blockToClear =
@@ -1549,6 +1555,7 @@ export function executeBatchAssign(
       workingById.set(upserted.id, upserted);
     }
     if (plan.resultOverride !== null) {
+      corrections.push(...directChoices(plan.resultOverride, range.project?.mode === "manual", range.category?.mode === "manual"));
       lastResultOverride = plan.resultOverride;
     }
   }
@@ -1604,6 +1611,7 @@ export function executeBatchAssign(
   return commitRevision(backend, {
     currentRevision,
     operation: "batch-assign",
+    corrections,
     deviceId: command.deviceId,
     createdAt: nowIso,
     entry: afterEntries[0] ?? null,

@@ -81,7 +81,7 @@ export function registerAutopilotRoutes(app: FastifyInstance, options: AiPolicyR
       if (preferences && (!config.settings.enabled || config.autopilot?.enabled === false || preferences.providerId !== config.settings.activeProvider)) {
         return sendInvalidRequest(reply, "Enable AI and select this provider in Providers first.");
       }
-      const { next, pendingHash } = await consent(repo.getAutopilot(), repo.getAiPolicy(), parsed.data, now());
+      const { next, pendingHash } = await consent(repo.getAutopilot(), repo.getAiPolicy(), parsed.data, now(), options.reportingTimeZone, repo.listOrganization());
       if (pendingHash) return { ...status("Confirm the actions, schedule and limits."), pendingHash };
       if (repo.getAiPolicy().policyRevision !== next.policyRevision) throw new AiPolicyConflict("packet-changed");
       repo.putAutopilot(next, parsed.data.expectedRevision);

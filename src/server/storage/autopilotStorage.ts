@@ -1,3 +1,4 @@
+import type { DirectChoice } from "../../domain/corrections.ts";
 import { autopilotRunSchema, autopilotSettingsSchema, type AutopilotRun, type AutopilotSettings } from "../../contracts/autopilot.ts";
 import { COMPLETED_WORK_DELAY_MS, defaultAutopilot } from "../../domain/autopilot.ts";
 import { describeChanges } from "../../shared/autopilot.ts";
@@ -25,6 +26,7 @@ export interface AutoChanges {
   rules: AssignmentRule[];
 }
 export interface AutopilotStorage {
+  recentCorrections(deviceId: string): DirectChoice[];
   getAutopilot(): AutopilotSettings;
   putAutopilot(settings: AutopilotSettings, revision: number): void;
   autopilotRuns(): AutopilotRun[];
@@ -63,6 +65,17 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
   const empty = { beforeEntries: [], afterEntries: [], beforeHiddenSpans: [], afterHiddenSpans: [] };
   const methods: AutopilotStorage = {
     getAutopilot, autopilotRuns,
+    recentCorrections(deviceId) {
+      const rows: DirectChoice[] = [];
+      const latest = backend.getCurrentRevision();
+      for (let i = latest; i > Math.max(0, latest - 200); i--) {
+        const revision = store.revision(i);
+        if (!revision || (revision.operation !== "set-field-override" && revision.operation !== "batch-assign") || revision.deviceId !== deviceId || revision.undoneByRevision !== null ||
+          revision.sourceSuggestionId || (revision.actorKind && revision.actorKind !== "ui")) continue;
+        rows.push(...revision.snapshot.corrections ?? []);
+      }
+      return rows;
+    },
     describeAutopilot(run) {
       const snapshot = run.revision ? store.revision(run.revision)?.snapshot : null;
       if (!snapshot) return [];

@@ -147,6 +147,19 @@ See the synthetic example on [desktop](../images/suggested-rules.webp) and [phon
 
 The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
 
+## Learning from corrections
+
+`POST /api/v1/ai/catalog/corrections` checks the last seven local dates against recorded direct field edits in the most recent 200 revisions.
+It requires two separate dates with the same exact app, site and field on one device.
+Older revisions without a direct choice marker, suggestions, automatic assignments and other fields carried through an edit do not count.
+A conflicting choice or an explicit clear blocks a suggestion.
+Private and excluded spans stay out of the check, which runs locally without a provider call.
+
+Up to 20 selected matches belong to the standing agreement.
+New matches start no earlier than the next local date and fill only eligible unassigned time.
+The separate confirmation for this week covers up to 60 intervals from Monday and uses the normal rollback history.
+See `fixtures/contracts/corrections.v1.json`.
+
 ## First week
 
 The first week uses the same group-only naming packet as Organize.
