@@ -138,6 +138,23 @@ it("extends from the landed interval with Shift-click (#156)", () => {
   expect(onJump).toHaveBeenCalledTimes(1);
 });
 
+it("extends a Shift-click to the interval the readout names when the pointer sits between pixels (#161)", () => {
+  const { strip, surface, middles } = renderStrip();
+  const svg = strip.querySelector("svg");
+  if (!svg) throw new Error("No strip drawing");
+  // At 401 px wide, the boundary at 11:00 sits at x = 200.5.
+  svg.getBoundingClientRect = () => ({ left: 0, width: 401, top: 0, height: 24, right: 401, bottom: 24, x: 0, y: 0,
+    toJSON: () => ({}) });
+  fireEvent.click(surface, { clientX: middles[0] ?? 0 });
+  fireEvent.pointerMove(surface, { pointerId: 1, pointerType: "mouse", clientX: 200.7, clientY: 10 });
+  expect(screen.getByTestId("strip-readout").textContent).toContain("Code Studio");
+  fireEvent.pointerDown(surface, { pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, clientX: 200.7, clientY: 10, shiftKey: true });
+  fireEvent.pointerUp(surface, { pointerId: 1, pointerType: "mouse", clientX: 200.7, clientY: 10, shiftKey: true });
+  // Chromium reports the click itself at a whole pixel, on the Team Chat side of the boundary.
+  fireEvent.click(surface, { clientX: 200, shiftKey: true });
+  expect([...selected]).toEqual(keysOf(0, 1, 2));
+});
+
 it("extends with Shift and the arrow keys, announces after a pause and clears on the second Escape (#156)", () => {
   vi.useFakeTimers();
   const { strip, slider } = renderStrip();

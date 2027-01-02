@@ -217,7 +217,8 @@ describe("Custom date range view with adaptive granularity, presets, CSV export,
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/custom/2026-03-09/2026-03-15");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
+    // The view renders after the URL changes, so wait for its filter before reading it.
+    expect(await screen.findByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
     expect(screen.getByTestId("rollup-basis-pill")).toHaveTextContent("Observed");
 
     // Open short 7-day range directly in Reports preserving filter & basis
@@ -225,7 +226,7 @@ describe("Custom date range view with adaptive granularity, presets, CSV export,
     await waitFor(() => {
       expect(window.location.pathname).toBe("/demo/reports/custom/2026-03-09/2026-03-15");
     });
-    expect(screen.getByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
+    expect(await screen.findByLabelText("Filter by project")).toHaveAttribute("data-value", "proj-atlas");
   });
 
   it("handles single-day custom range and keeps Observed vs Edited totals strictly separated", async () => {

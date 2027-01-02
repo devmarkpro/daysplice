@@ -190,3 +190,44 @@ it("selects before it looks up the row, so a row that mounts on selection is fou
   fireEvent.keyDown(slider, { key: "Enter" });
   expect((screen.getByTestId("rows").children[3] as HTMLElement).dataset["landed"]).toBe("true");
 });
+
+it("jumps to the interval the readout names when the pointer sits between pixels (#161)", () => {
+  Element.prototype.scrollIntoView = () => undefined;
+  const onJump = vi.fn();
+  const spans: EditedTimelineSpanV1[] = [
+    { kind: "active", app: "Calendar", sources: [], start: "2026-03-09T09:00:00Z", end: "2026-03-09T10:00:00Z",
+      durationMs: 3_600_000, continuesBefore: false, continuesAfter: false },
+    { kind: "active", app: "Terminal", sources: [], start: "2026-03-09T10:00:00Z", end: "2026-03-09T11:00:00Z",
+      durationMs: 3_600_000, continuesBefore: false, continuesAfter: false },
+  ];
+  render(<DayMap colorBy="tool" categories={[]} panel={panelWithRows(2)} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER}
+    spans={spans} onJump={onJump} />);
+  const svg = screen.getByTestId("day-strip").querySelector("svg");
+  if (!svg) throw new Error("No strip drawing");
+  // At 201 px wide, the boundary at 10:00 sits at x = 100.5.
+  svg.getBoundingClientRect = () => ({ left: 0, width: 201, top: 0, height: 24, right: 201, bottom: 24, x: 0, y: 0, toJSON: () => ({}) });
+  const surface = screen.getByTestId("strip-surface");
+  fireEvent.pointerMove(surface, { clientX: 100.7, pointerType: "mouse" });
+  expect(screen.getByTestId("strip-readout").textContent).toContain("Terminal");
+  fireEvent.pointerDown(surface, { pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, clientX: 100.7 });
+  fireEvent.pointerUp(surface, { pointerId: 1, pointerType: "mouse", clientX: 100.7 });
+  // Chromium reports the click itself at a whole pixel, on the Calendar side of the boundary.
+  fireEvent.click(surface, { clientX: 100 });
+  expect(onJump).toHaveBeenLastCalledWith(expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[1] as EditedTimelineSpanV1) }));
+
+  // A release that made no click, from another button or before the click's task ended, doesn't move a later click.
+  const calendar = expect.objectContaining({ selectionKey: getTimelineSpanSelectionKey(spans[0] as EditedTimelineSpanV1) });
+  vi.useFakeTimers();
+  onJump.mockClear();
+  fireEvent.pointerUp(surface, { pointerId: 2, pointerType: "mouse", button: 1, clientX: 100.7 });
+  fireEvent.click(surface, { clientX: 100.2 });
+  expect(onJump).toHaveBeenCalledTimes(1);
+  expect(onJump).toHaveBeenCalledWith(calendar);
+  onJump.mockClear();
+  fireEvent.pointerUp(surface, { pointerId: 3, pointerType: "mouse", button: 0, clientX: 100.7 });
+  act(() => { vi.advanceTimersByTime(0); });
+  fireEvent.click(surface, { clientX: 100.2 });
+  expect(onJump).toHaveBeenCalledTimes(1);
+  expect(onJump).toHaveBeenCalledWith(calendar);
+  vi.useRealTimers();
+});
