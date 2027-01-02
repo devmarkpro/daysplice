@@ -1,3 +1,4 @@
+import { compareLexicographically } from "./isoInstant.ts";
 import type { WatcherChoice, WatcherMode } from "../contracts/watcherContext.ts";
 import type { WatcherEventV1 } from "../contracts/watcherEvidence.ts";
 
@@ -17,7 +18,7 @@ export function watcherSamples(data: WatcherEventV1["data"]): FieldSample[] {
     if (Array.isArray(value)) {
       for (const item of value.slice(0, 16)) visit(item, `${path}[]`, depth + 1);
     } else if (typeof value === "object") {
-      for (const key of Object.keys(value).sort()) {
+      for (const key of Object.keys(value).sort(compareLexicographically)) {
         if (keyAllowed(key)) visit(value[key] ?? null, path ? `${path}.${key}` : key, depth + 1);
       }
     } else if (path && value !== "[withheld]" && value !== "") {

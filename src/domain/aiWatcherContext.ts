@@ -1,3 +1,4 @@
+import { compareLexicographically } from "./isoInstant.ts";
 import type { AiPacketSessionV1 } from "../contracts/aiPolicy.ts";
 import type { WatcherHint, WatcherMode } from "../contracts/watcherContext.ts";
 import type { WatcherEventV1 } from "../contracts/watcherEvidence.ts";
@@ -123,5 +124,5 @@ export function enrichPacket(result: Packet, input: AiPacketInput, watchers: Wat
   if (scope.size) manifest.disclosedFields.push("watcherContext");
   manifest.utf8Bytes = input.byteLength(JSON.stringify(packet));
   manifest.approxTokens = Math.ceil(manifest.utf8Bytes / 4);
-  return [...scope].sort();
+  return [...scope].sort(compareLexicographically);
 }

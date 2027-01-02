@@ -1,3 +1,4 @@
+import { compareLexicographically } from "../domain/isoInstant.ts";
 import type { WatcherInput } from "../domain/aiWatcherContext.ts";
 import type { WatcherEvidenceV1, WatcherEvidenceQuery } from "../contracts/watcherEvidence.ts";
 import type { AiDisclosurePolicyV1, AiFeatureIdV1 } from "../contracts/aiPolicy.ts";
@@ -22,7 +23,7 @@ export async function watcherCatalog(response: WatcherEvidenceV1) {
   return { limited, sources: sources.map(({ key, client, type, events }) => {
     const names = new Set<string>();
     for (const event of events) for (const field of watcherSamples(event.data)) names.add(field.path);
-    return { key, client, type, fields: [...names].sort() };
+    return { key, client, type, fields: [...names].sort(compareLexicographically) };
   }) };
 }
 export type WatcherCatalog = Awaited<ReturnType<typeof watcherCatalog>>;
