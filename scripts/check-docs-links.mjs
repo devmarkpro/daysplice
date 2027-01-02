@@ -58,9 +58,24 @@ export function slugifyHeading(text) {
     .replace(/ /g, "-");
 }
 
-// Fenced blocks contain examples, not links.
+// Fenced blocks contain examples, not links. Track the fence state per line so
+// the scan stays linear and also handles an unclosed block at the end of a file.
 function stripFencedCode(markdown) {
-  return markdown.replace(/^ {0,3}(?:`{3,}|~{3,})[\s\S]*?^ {0,3}\1$/gm, "");
+  const kept = [];
+  let openFence = null;
+  for (const line of markdown.split("\n")) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (openFence === null) {
+      if (marker) {
+        openFence = marker[1];
+        continue;
+      }
+      kept.push(line);
+    } else if (marker && marker[1][0] === openFence[0] && marker[1].length >= openFence.length) {
+      openFence = null;
+    }
+  }
+  return kept.join("\n");
 }
 
 // Inline code is stripped from link scanning only. Headings keep it, because
@@ -69,12 +84,33 @@ function stripCode(markdown) {
   return stripFencedCode(markdown).replace(/`[^`\n]*`/g, "");
 }
 
+// Reads the text of an ATX heading, or undefined when the line is not one.
+function parseHeading(line) {
+  let index = 0;
+  while (index < 3 && line[index] === " ") {
+    index += 1;
+  }
+  let hashes = 0;
+  while (line[index] === "#") {
+    index += 1;
+    hashes += 1;
+  }
+  if (hashes === 0 || hashes > 6) {
+    return undefined;
+  }
+  if (line[index] !== " " && line[index] !== "\t") {
+    return undefined;
+  }
+  // A closing sequence of hashes is not part of the text.
+  return line.slice(index).trim().replace(/[ \t]+#+$/, "");
+}
+
 function collectAnchors(markdown) {
   const anchors = new Set();
   for (const line of stripFencedCode(markdown).split("\n")) {
-    const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-    if (heading) {
-      anchors.add(slugifyHeading(heading[1]));
+    const heading = parseHeading(line);
+    if (heading !== undefined) {
+      anchors.add(slugifyHeading(heading));
     }
     // HTML anchors are used by generated pages and explicit targets.
     for (const match of line.matchAll(/<a\s+(?:name|id)="([^"]+)"/g)) {
@@ -84,13 +120,48 @@ function collectAnchors(markdown) {
   return anchors;
 }
 
+// Returns the index of the ")" that ends a link destination, or -1. Parentheses
+// inside the destination are balanced, and a title is left to the caller.
+function findDestinationEnd(text, start) {
+  let depth = 0;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "\n") {
+      return -1;
+    }
+    if (character === "(") {
+      depth += 1;
+      continue;
+    }
+    if (character === ")") {
+      if (depth === 0) {
+        return index;
+      }
+      depth -= 1;
+      continue;
+    }
+    if ((character === " " || character === "\t") && depth === 0) {
+      // What follows is an optional title, so the destination ends here.
+      return index;
+    }
+  }
+  return -1;
+}
+
 function collectLinks(markdown) {
   const links = [];
-  for (const match of stripCode(markdown).matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
-    links.push(match[1]);
+  const text = stripCode(markdown);
+  let index = text.indexOf("](");
+  while (index !== -1) {
+    const end = findDestinationEnd(text, index + 2);
+    const raw = text.slice(index + 2, end === -1 ? index + 2 : end).trim();
+    if (raw.length > 0) {
+      links.push(raw);
+    }
+    index = text.indexOf("](", end === -1 ? index + 2 : end + 1);
   }
   // Reference-style definitions, e.g. [label]: ../docs/thing.md
-  for (const match of stripCode(markdown).matchAll(/^ {0,3}\[[^\]]+\]:\s*(\S+)$/gm)) {
+  for (const match of text.matchAll(/^ {0,3}\[[^\]]+\]:\s*(\S+)$/gm)) {
     links.push(match[1]);
   }
   return links;
