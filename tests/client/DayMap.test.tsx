@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createRef } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DayMap } from "../../src/client/day-review/DayMap.tsx";
 import type { EditedTimelineSpanV1 } from "../../src/contracts/index.ts";
@@ -129,4 +129,30 @@ it("keeps solid idle and hatched unknown marks inside one Sessions separator (#1
   expect(slider.getAttribute("max")).toBe("2");
   fireEvent.change(slider, { target: { value: "1" } });
   expect(slider.getAttribute("aria-valuetext")).toBe("Idle 10m · Unknown 10m, 10:00 to 10:20, 20m");
+});
+
+it("lets a mouse take over from a tap's confirmation without the tap's timer clearing it (#145)", () => {
+  vi.useFakeTimers();
+  try {
+    Element.prototype.scrollIntoView = () => undefined;
+    const spans = [
+      { ...base, kind: "idle", start: "2026-03-09T09:00:00Z", end: "2026-03-09T10:00:00Z", durationMs: 3_600_000 },
+      { ...base, kind: "idle", start: "2026-03-09T10:00:00Z", end: "2026-03-09T11:00:00Z", durationMs: 3_600_000 },
+    ] as const;
+    render(<DayMap colorBy="tool" categories={[]} panel={panelWithRows(2)} zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} spans={spans} />);
+    const strip = screen.getByTestId("day-strip");
+    const svg = strip.querySelector("svg");
+    if (!svg) throw new Error("No strip drawing");
+    svg.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 24, right: 200, bottom: 24, x: 0, y: 0, toJSON: () => ({}) });
+
+    fireEvent.pointerDown(strip, { clientX: 50, pointerType: "touch" });
+    fireEvent.click(svg, { clientX: 50 });
+    expect(screen.getByTestId("strip-readout").dataset["input"]).toBe("touch");
+    fireEvent.pointerMove(strip, { clientX: 150, pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(screen.getByTestId("strip-readout").dataset["input"]).toBe("pointer");
+    expect(screen.getByTestId("strip-readout").textContent).toContain("10:00 – 11:00");
+  } finally {
+    vi.useRealTimers();
+  }
 });

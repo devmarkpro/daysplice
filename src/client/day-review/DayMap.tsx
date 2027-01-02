@@ -31,9 +31,10 @@ const HATCH_PX = 6;
 const noProjects: readonly ProjectV1[] = [];
 
 /** What the readout describes, and how the person got there. */
+/** Kept as a position, so the target under a resting pointer follows a change of scale or filter. */
 type Pointing =
-  | { readonly input: "pointer"; readonly target: number; readonly x: number; readonly fraction: number }
-  | { readonly input: "touch"; readonly target: number };
+  | { readonly input: "pointer"; readonly fraction: number; readonly x: number }
+  | { readonly input: "touch"; readonly fraction: number };
 
 type StripFeed = ReturnType<typeof foldSessionGaps<ReturnType<typeof reviewSessions>[number]>>;
 
@@ -106,7 +107,8 @@ export const DayMap = memo(function DayMap({
   );
 
   const [pointing, setPointing] = useState<Pointing | null>(null);
-  const [dismissed, setDismissed] = useState<number | null>(null);
+  // Escape hides the readout for the target under the pointer until the pointer reaches another one.
+  const [dismissed, setDismissed] = useState<{ readonly strip: unknown; readonly target: number } | null>(null);
   // The keyboard position is an instant, so it survives a filter, basis or Sessions change.
   const [activeMs, setActiveMs] = useState<number | null>(null);
   const [keyboard, setKeyboard] = useState(false);
@@ -132,14 +134,16 @@ export const DayMap = memo(function DayMap({
     return () => observer.disconnect();
   }, [strip]);
 
-  const pointedTarget = pointing && pointing.target !== dismissed ? pointing.target : null;
+  const underPointer = strip && pointing ? strip.targetAt(pointing.fraction) : null;
+  const pointedTarget = underPointer !== null && !(dismissed?.strip === strip && dismissed.target === underPointer)
+    ? underPointer : null;
   useEffect(() => {
     if (pointedTarget === null || pointing?.input !== "pointer") return;
     // A readout that appears on hover can be dismissed without moving the pointer.
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setDismissed(pointedTarget); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setDismissed({ strip, target: pointedTarget }); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pointedTarget, pointing?.input]);
+  }, [pointedTarget, pointing?.input, strip]);
 
   const selectedTargets = useMemo(() => {
     if (!strip || selectedKey === undefined) return [];
@@ -304,9 +308,10 @@ export const DayMap = memo(function DayMap({
         // Touch has no hover, and a scroll that starts on the strip should not light it up.
         if (event.pointerType === "touch") return;
         const fraction = fractionAt(event);
-        const target = strip.targetAt(fraction);
-        if (target !== dismissed) setDismissed(null);
-        setPointing({ input: "pointer", target, x: event.clientX - event.currentTarget.getBoundingClientRect().left, fraction });
+        if (dismissed && dismissed.target !== strip.targetAt(fraction)) setDismissed(null);
+        // A mouse or pen takes over from a tap's confirmation at once.
+        window.clearTimeout(touchTimer.current);
+        setPointing({ input: "pointer", fraction, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
       }}
       onPointerLeave={(event) => {
         if (event.pointerType === "touch") return;
@@ -316,14 +321,17 @@ export const DayMap = memo(function DayMap({
       onClick={(event) => {
         // Only a press on the strip jumps by position. The keyboard and screen readers use the input and its button.
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
-        const index = strip.targetAt(fractionAt(event));
-        const target = strip.targets[index];
+        const fraction = fractionAt(event);
+        const target = strip.targets[strip.targetAt(fraction)];
         if (!target) return;
         jump(target);
         if (pointerType.current !== "touch") return;
-        setPointing({ input: "touch", target: index });
+        setPointing({ input: "touch", fraction });
         window.clearTimeout(touchTimer.current);
-        touchTimer.current = window.setTimeout(() => setPointing(null), TOUCH_READOUT_MS);
+        touchTimer.current = window.setTimeout(
+          () => setPointing((current) => (current?.input === "touch" ? null : current)),
+          TOUCH_READOUT_MS,
+        );
       }}
     >
       <svg ref={svgRef} viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">

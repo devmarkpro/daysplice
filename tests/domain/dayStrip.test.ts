@@ -143,6 +143,17 @@ describe("Day strip targets (#145)", () => {
     expect(strip.targets).toHaveLength(4);
   });
 
+  it("lands the padding after the end on the final session slice when a Work Block splits the last capture", () => {
+    const spans = [active("09:05", "10:55", "Code Studio")];
+    const { overview } = stripFor(spans);
+    // Both sessions point at the same capture, as a Work Block boundary at 10:00 splits it.
+    const strip = dayStripTargets(overview, [
+      { kind: "session", startMs: Date.parse(at("09:05")), endMs: Date.parse(at("10:00")), first: 0 },
+      { kind: "session", startMs: Date.parse(at("10:00")), endMs: Date.parse(at("10:55")), first: 0 },
+    ]);
+    expect(strip.targets.at(-1)).toMatchObject({ kind: "uncovered", leadsTo: "last", spanIndex: 0, landMs: Date.parse(at("10:00")) });
+  });
+
   it("builds targets for a dense day in linear time", () => {
     // 20,000 two-second captures, each followed by two seconds with nothing recorded, fill 22 hours.
     const base = Date.parse(at("00:00"));

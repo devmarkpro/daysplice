@@ -143,11 +143,14 @@ export function dayStripTargets<T extends EditedTimelineSpan>(
       spanIndex: item.first, landMs: item.startMs, row: item.row, leadsTo: null });
     cursorMs = Math.max(cursorMs, item.endMs);
   }
-  const lastIndex = segments.length - 1;
-  const lastSpanStart = spanBounds[lastIndex]?.[0];
-  if (cursorMs < stripEndMs && lastSpanStart !== undefined) {
+  // The padding after the end leads to the last row. A Work Block can slice the last capture into several
+  // sessions, so in Sessions it lands on the final slice rather than on the capture's own start.
+  const lastRow = rows ? targets.findLast((target) => target.kind !== "uncovered") : undefined;
+  const lastIndex = lastRow?.spanIndex ?? segments.length - 1;
+  const lastLandMs = lastRow?.landMs ?? spanBounds[lastIndex]?.[0];
+  if (cursorMs < stripEndMs && lastLandMs !== undefined) {
     targets.push({ kind: "uncovered", from: fraction(cursorMs), to: 1, startMs: cursorMs, endMs: stripEndMs,
-      spanIndex: lastIndex, landMs: lastSpanStart, row: -1, leadsTo: "last" });
+      spanIndex: lastIndex, landMs: lastLandMs, row: -1, leadsTo: "last" });
   }
 
   function targetAt(at: number) {

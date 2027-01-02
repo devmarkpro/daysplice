@@ -2925,11 +2925,12 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     overflow: hidden;
     transform: none;
   }
-  .stripReadout > * { flex: none; }
-  .stripReadout > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* The times never shrink. The title gives way last, after the hint and the project and category. */
+  .stripReadout > * { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stripReadout > strong { flex: 0 1 auto; min-width: 3em; }
+  .stripReadout > .stripReadoutTime { flex: none; }
   .stripReadout > :not(:first-child)::before { content: "· "; }
-  /* The hint is last and gives way first, so the title and times stay readable on a narrow strip. */
-  .stripReadout > .stripReadoutHint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stripReadout > .stripReadoutHint { flex-shrink: 6; }
   .timelineRow { scroll-margin-block-start: var(--ds-masthead-height); }
 }
 
