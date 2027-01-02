@@ -29,8 +29,11 @@ import {
   matchesOrganizationFilter,
   planRangeSelection,
   reviewLabel,
+  describeStripSelection,
   reviewSessions,
   reviewWeek,
+  selectionBands,
+  stripSpanBounds,
   SUB_SECOND_FLICKER_MS,
   type CollapsedMemberItem,
   type EditedTimelineSpan,
@@ -48,6 +51,7 @@ import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import { toolIdentity } from "./toolIdentity.ts";
+import { getTimelineRowKey, type DaySelection } from "./daySelection.ts";
 import type { SelectedIntervalRef, WeekScrollPosition } from "./WeekTimelineGrid.tsx";
 import styles from "./DayReview.module.css";
 import css from "./SessionReview.module.css";
@@ -826,6 +830,53 @@ function Chapter({
   );
 }
 
+/**
+ * Sessions pins one session at a time as a Work Block, and a batch holds one pin, so a stretch picked on
+ * the strip is assigned in Intervals. The notice keeps the selection visible here and leads there.
+ */
+function SelectionNotice({ spans, selection, zone, date, busy, onAssign, onClear }: {
+  spans: readonly EditedTimelineSpanV1[];
+  selection: DaySelection;
+  zone: string;
+  date: string;
+  /** A save is running, so the Intervals bar can't take the selection yet. */
+  busy: boolean;
+  onAssign: (() => void) | undefined;
+  onClear: (() => void) | undefined;
+}) {
+  const summary = useMemo(() => {
+    const bounds = stripSpanBounds(spans);
+    const indexes = spans.flatMap((span, index) => (selection.has(getTimelineRowKey(span)) ? [index] : []));
+    const picked = new Set(indexes);
+    const bands = selectionBands(bounds, (index) => picked.has(index));
+    const first = bands[0];
+    const last = bands.at(-1);
+    if (!first || !last) return null;
+    return describeStripSelection({ startMs: first.startMs, endMs: last.endMs }, indexes, bounds, { zone, localDate: date });
+  }, [spans, selection, zone, date]);
+  if (summary === null) return null;
+  return (
+    <div className={`${batchCss.panel} ${batchCss.sticky}`} role="region" aria-label="Selected intervals"
+      data-testid="sessions-selection-notice">
+      <div className={batchCss.summaryRow}>
+        <strong className={batchCss.summaryTitle}>
+          {summary.intervals} {summary.intervals === 1 ? "interval" : "intervals"} selected
+        </strong>
+        <p className={batchCss.summaryMeta}>
+          {summary.time}{summary.activityMs > 0 ? ` · ${formatDurationMs(summary.activityMs)} active` : ""}
+        </p>
+      </div>
+      <div className={batchCss.actions}>
+        <p className={batchCss.note}>Sessions assigns one session at a time, so a stretch is assigned in Intervals.</p>
+        {onAssign && (
+          <button type="button" className={batchCss.applyButton} disabled={busy} onClick={onAssign}>Assign in Intervals</button>
+        )}
+        {onClear && <button type="button" className={batchCss.secondaryButton} onClick={onClear}>Clear</button>}
+      </div>
+    </div>
+  );
+}
+
 export function DaySessions(
   props: SharedProps & {
     date: string;
@@ -833,6 +884,10 @@ export function DaySessions(
     onAnchor: (value: string | null) => void;
     scrollRef: RefObject<{ page: boolean; top: number } | null>;
     onScrollPosition: (top: number) => void;
+    /** Intervals picked on the strip, which Intervals assigns. */
+    selection?: DaySelection | undefined;
+    onAssignSelection?: (() => void) | undefined;
+    onClearSelection?: (() => void) | undefined;
   },
 ) {
   const { spans, date, filter, scrollRef, workBlocks, observedSpans, rangeStartIso, rangeEndIso } =
@@ -902,6 +957,10 @@ export function DaySessions(
         props.onScrollPosition(e.currentTarget.scrollTop);
       }}
     >
+      {props.selection !== undefined && props.selection.size > 0 && (
+        <SelectionNotice spans={spans} selection={props.selection} zone={props.zone} date={date}
+          busy={props.handlers?.isMutating ?? false} onAssign={props.onAssignSelection} onClear={props.onClearSelection} />
+      )}
       <div className={css.heading}>
         <strong>{groups.filter((group) => group.totals.active > 0 || group.block !== undefined).length} work sessions</strong>
         <span>{spans.length} intervals</span>

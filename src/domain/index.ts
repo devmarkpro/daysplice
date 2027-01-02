@@ -386,6 +386,7 @@ export {
   dayStripTargets,
   describeStripTarget,
   sessionStripRows,
+  stripClock,
   type DayStrip,
   type DayStripReadout,
   type DayStripRow,
@@ -393,6 +394,16 @@ export {
   type DayStripTarget,
   type DescribeStripOptions,
 } from "./dayStrip.ts";
+export {
+  describeStripSelection,
+  selectionBands,
+  stripSpanBounds,
+  stripStretch,
+  type DayStripStretch,
+  type StripBand,
+  type StripSelectionSummary,
+  type StripSpanBounds,
+} from "./dayStripSelection.ts";
 export { periodContext, dayRibbons, ribbonLegend, ribbonGroup, type RibbonKey, focusRhythm, previousPeriod, comparePeriods, cumulativeTime, type ComparisonKey } from "./reportInsights.ts";
 export {
   foldSessionGaps,

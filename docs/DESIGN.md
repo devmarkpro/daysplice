@@ -264,6 +264,14 @@ An uncovered stretch leads to the first, next or last activity.
 The strip is one keyboard stop: the arrow keys step through the same targets, Page Up and Page Down move by a label, Enter jumps, and a **Jump to the chosen time** button follows it for touch screen readers.
 On a phone, a tap jumps and the readout confirms where for 2.5 seconds.
 A short outline shows where you landed.
+In Edited, dragging across the strip, Shift-clicking a second point or pressing Shift with the same keys selects the intervals in that stretch, and a new stretch replaces the selection.
+The stretch snaps to whole intervals, the same ones the Intervals checkboxes tick, and the strip shows the selected intervals as apricot bands with a light fill, drawn over the marks like a chart brush.
+While dragging, the readout shows the stretch and "Release to select", and a status message says what was selected.
+Escape cancels a drag, and on the focused strip it hides the readout first and then clears the selection.
+On touch only a mostly sideways swipe selects, so a vertical swipe still scrolls the page.
+The Intervals batch bar assigns the selection, and offers **Add entry** when the selection is one stretch of idle, unknown or hidden time.
+**Sessions** pins one session at a time, so it shows a strip selection in a notice with **Assign in Intervals**.
+Where the strip sticks to the top of a phone, the batch bar sticks just below it.
 **Color by** switches the strip, Day rows and Week blocks together.
 Tool colors match the application list, with the accent for manual time.
 Category colors match the category list, with a neutral color for unassigned time.

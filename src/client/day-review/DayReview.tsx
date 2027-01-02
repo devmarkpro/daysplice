@@ -77,6 +77,7 @@ import { OrganizationFilterBar } from "./OrganizationControls.tsx";
 import { OrganizationPanel } from "./OrganizationPanel.tsx";
 import { RulesPanel } from "./RulesPanel.tsx";
 import { TimelineCardList, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
+import { EMPTY_DAY_SELECTION, type DaySelection } from "./daySelection.ts";
 import { WorkBlockEditor, type WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import {
   isLongRangeHorizonView,
@@ -554,6 +555,36 @@ export function DayReview({
     rangeStartMs: Date.parse(readyTimeline.range.start),
     rangeEndMs: Date.parse(readyTimeline.range.end),
   }, [readyTimeline, review.viewBasis]);
+  // The strip, the Intervals checkboxes and Sessions share one selection for a day on one device and basis.
+  // It belongs to that scope, so moving to another day, device or basis starts empty without an effect.
+  const selectionScope = readyTimeline === null || review.rangeView !== "day"
+    ? null
+    : `${review.mode}:${review.viewBasis}:${readyTimeline.device.deviceId}:${readyTimeline.range.start}`;
+  const [selectionState, setSelectionState] = useState<{ readonly scope: string | null; readonly selection: DaySelection }>(
+    { scope: null, selection: EMPTY_DAY_SELECTION },
+  );
+  const daySelection = selectionScope !== null && selectionState.scope === selectionScope
+    ? selectionState.selection : EMPTY_DAY_SELECTION;
+  const updateDaySelection = useCallback((update: (current: DaySelection) => DaySelection) => {
+    setSelectionState((state) => ({
+      scope: selectionScope,
+      selection: update(state.scope === selectionScope ? state.selection : EMPTY_DAY_SELECTION),
+    }));
+  }, [selectionScope]);
+  const canSelect = selectionScope !== null && review.viewBasis === "edited";
+  const stripSelection = useMemo(
+    () => (canSelect ? { keys: daySelection, onChange: (keys: DaySelection) => updateDaySelection(() => keys) } : undefined),
+    [canSelect, daySelection, updateDaySelection],
+  );
+  // Assign in Intervals unmounts the Sessions notice it was pressed in, so focus moves to the batch bar.
+  const focusSelectionBar = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusSelectionBar.current || overview) return;
+    focusSelectionBar.current = false;
+    panelRef.current
+      ?.querySelector<HTMLElement>('[data-testid="intervals-batch-assign-bar"] :is(input, select, button):not(:disabled)')
+      ?.focus();
+  });
   const showTitles = titlesOpen && review.rangeView === "day" && review.viewBasis === "edited";
   const inspectRequested = useRef(false);
   function changeScale(grouped: boolean) {
@@ -1975,7 +2006,9 @@ export function DayReview({
         {overview && review.rangeView === "week" && slicedWeek ? (
           <WeekOverview inspectorHost={hideSummary?null:inspectorHost} selectedDate={review.selectedDate} key={groupKey} {...groupedProps} week={slicedWeek} basis={review.viewBasis} today={review.todayDate} onDate={handleSelectDate} scrollRef={weekScrollPosRef} onScrollPosition={pos=>{weekScrollPosRef.current=pos}} />
         ) : overview && review.rangeView === "day" && review.selectedDate && !showEmptyState ? (
-          <DaySessions anchor={dayAnchor} onAnchor={setDayAnchor} key={groupKey} {...groupedProps} date={review.selectedDate} scrollRef={dayScrollYRef} onScrollPosition={top=>{dayScrollYRef.current={page:false,top}}} />
+          <DaySessions anchor={dayAnchor} onAnchor={setDayAnchor} key={groupKey} {...groupedProps} date={review.selectedDate} scrollRef={dayScrollYRef} onScrollPosition={top=>{dayScrollYRef.current={page:false,top}}}
+            selection={daySelection} onAssignSelection={() => { focusSelectionBar.current = true; changeScale(false); }}
+            onClearSelection={() => updateDaySelection(() => EMPTY_DAY_SELECTION)} />
         ) : review.rangeView === "week" && slicedWeek !== null && review.selectedDate !== null ? (
           <WeekTimelineGrid
             inspectorHost={hideSummary ? null : inspectorHost}
@@ -2047,6 +2080,8 @@ export function DayReview({
               dayScrollYRef.current = { page: false, top: scrollTop };
             }}
             editHandlers={editHandlers}
+            selection={daySelection}
+            onSelectionChange={updateDaySelection}
           />
         )}
       </>
@@ -2722,6 +2757,7 @@ export function DayReview({
                 categories={catalogCategories}
                 projects={catalogProjects}
                 sessionOptions={stripSessionOptions}
+                selection={stripSelection}
               />
             )}
             {!isSettingsView && (showFilters || filtered) && (readyTimeline !== null || readyReport !== null || readyRollup !== null) && (

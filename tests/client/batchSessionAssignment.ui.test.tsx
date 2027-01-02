@@ -14,6 +14,7 @@ import {
   TimelineCardList,
   type TimelineCardEditHandlers,
 } from "../../src/client/day-review/TimelineCardList.tsx";
+import { getTimelineRowKey } from "../../src/client/day-review/daySelection.ts";
 
 afterEach(() => {
   cleanup();
@@ -422,6 +423,50 @@ describe("batch session & multi-interval UI controls (#88)", () => {
       project: { mode: "manual", value: "proj-atlas" },
       category: { mode: "manual", value: "cat-research" },
     });
+  });
+
+  it("leaves a sub-second unknown flicker out of the summary, as the Day list folds it away (#156)", () => {
+    const unknown = (startMs: number, endMs: number): EditedTimelineSpanV1 => ({
+      kind: "unknown", reason: "missing-window-data", sources: [], sourceEventIds: [], start: iso(startMs), end: iso(endMs),
+      durationMs: endMs - startMs, continuesBefore: false, continuesAfter: false,
+    });
+    const summary = (spans: EditedTimelineSpan[]) => {
+      render(
+        <BatchAssignControls heading="Batch assign selected intervals" scopeLabel="2 selected intervals" variant="sticky"
+          plan={planRangeSelection({ spans })} projects={PROJECTS} categories={CATEGORIES} isMutating={false}
+          includedEntryIds={new Set()} onApply={vi.fn()} />,
+      );
+      const text = screen.getByTestId("batch-assign-controls").textContent ?? "";
+      cleanup();
+      return text;
+    };
+    expect(summary([makeActiveV1(0, 60_000), unknown(60_000, 60_400)])).not.toContain("unknown unchanged");
+    expect(summary([makeActiveV1(0, 60_000), unknown(60_000, 120_000)])).toContain("1m unknown unchanged");
+  });
+
+  it("shows a strip selection in Sessions and hands it to Intervals once no save is running (#156)", () => {
+    const spans: EditedTimelineSpanV1[] = [makeActiveV1(0, 30 * 60_000), makeActiveV1(30 * 60_000, 60 * 60_000, { app: "Notebook" })];
+    const selection = new Set(spans.map((span) => getTimelineRowKey(span)));
+    const onAssign = vi.fn();
+    const onClear = vi.fn();
+    const sessions = (isMutating: boolean) => (
+      <DaySessions spans={spans} date="2026-03-09" zone="UTC" filter={EMPTY_ORGANIZATION_FILTER} projects={PROJECTS}
+        categories={CATEGORIES} basis="edited" colorBy="tool" handlers={{ ...makeStubHandlers(), isMutating }}
+        anchor={null} onAnchor={vi.fn()} onInspect={vi.fn()} scrollRef={{ current: null }} onScrollPosition={vi.fn()}
+        selection={selection} onAssignSelection={onAssign} onClearSelection={onClear} />
+    );
+    const { rerender } = render(sessions(true));
+    const notice = screen.getByTestId("sessions-selection-notice");
+    expect(notice.textContent).toContain("2 intervals selected");
+    expect(notice.textContent).toContain("09:00 – 10:00 · 1h active");
+    // While a save runs, the Intervals controls are disabled, so the hand-over waits.
+    const assign = screen.getByRole("button", { name: "Assign in Intervals" });
+    expect(assign).toHaveProperty("disabled", true);
+    rerender(sessions(false));
+    fireEvent.click(screen.getByRole("button", { name: "Assign in Intervals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(onAssign).toHaveBeenCalledTimes(1);
+    expect(onClear).toHaveBeenCalledTimes(1);
   });
 
   it("hides multi-select checkboxes in Observed view (when editHandlers is undefined)", () => {
