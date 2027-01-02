@@ -101,8 +101,22 @@ function parseHeading(line) {
   if (line[index] !== " " && line[index] !== "\t") {
     return undefined;
   }
-  // A closing sequence of hashes is not part of the text.
-  return line.slice(index).trim().replace(/[ \t]+#+$/, "");
+  // A closing sequence of hashes is not part of the text. Trim it by index so a
+  // heading made of hashes cannot backtrack a repeated group.
+  let text = line.slice(index).trim();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") {
+    end -= 1;
+  }
+  if (end < text.length) {
+    const beforeHashes = text.slice(0, end);
+    const trimmed = beforeHashes.trimEnd();
+    // Closing hashes only count when whitespace separates them from the text.
+    if (trimmed.length < beforeHashes.length) {
+      text = trimmed;
+    }
+  }
+  return text;
 }
 
 function collectAnchors(markdown) {
