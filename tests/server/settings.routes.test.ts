@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_ICON_SETTINGS_V1,
   DEFAULT_MCP_READ_SCOPES,
+  DEFAULT_REVIEW_SETTINGS_V1,
   parseApiErrorResponseV1,
   parseSettingsResponseV1,
   parseUiSessionResponseV1,
@@ -528,5 +529,101 @@ describe("Settings API routes (/api/v1/settings) (#115)", () => {
       icons?: Record<string, unknown>;
     };
     expect(rawDisk.icons).toEqual({ source: "google" });
+  });
+
+  it("persists review.foldGapsUnderSeconds, syncs live from config.json, and refuses 61 and 2.5 with a range message (#163)", async () => {
+    const dataDir = harness.createTempDir();
+    const configPath = path.join(dataDir, "config.json");
+    const bootstrapSecret = "settings-review-bootstrap-163";
+
+    const service = harness.trackService(
+      createDayspliceService(
+        resolveServerConfig(
+          {
+            port: 0,
+            dataDir,
+            serveClient: false,
+            uiBootstrapSecret: bootstrapSecret,
+          },
+          {},
+        ),
+      ),
+    );
+    const { baseUrl } = await service.start();
+    const { cookie, csrfToken } = await openUiSessionViaBootstrap(baseUrl, bootstrapSecret);
+
+    // Default is 1 second
+    const initialRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, { headers: { cookie } });
+    expect(initialRes.status).toBe(200);
+    expect(parseSettingsResponseV1(await initialRes.json()).settings.review).toEqual(
+      DEFAULT_REVIEW_SETTINGS_V1,
+    );
+
+    // PATCH changes to 10 seconds and persists to 0600 config.json
+    const patchRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: baseUrl,
+        cookie,
+        [UI_CSRF_HEADER_NAME]: csrfToken,
+      },
+      body: JSON.stringify({ review: { foldGapsUnderSeconds: 10 } }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(parseSettingsResponseV1(await patchRes.json()).settings.review).toEqual({
+      foldGapsUnderSeconds: 10,
+    });
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual({
+      review: { foldGapsUnderSeconds: 10 },
+    });
+
+    // Out-of-range and fractional values are refused with a clear range message and keep 10 saved
+    for (const badValue of [61, 2.5, -1]) {
+      const badRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: baseUrl,
+          cookie,
+          [UI_CSRF_HEADER_NAME]: csrfToken,
+        },
+        body: JSON.stringify({ review: { foldGapsUnderSeconds: badValue } }),
+      });
+      expect(badRes.status).toBe(400);
+      const err = parseApiErrorResponseV1(await badRes.json());
+      expect(err.code).toBe("invalid-request");
+      expect(err.message).toMatch(/whole number of seconds from 0 to 60/i);
+    }
+
+    const afterBadRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, { headers: { cookie } });
+    expect(parseSettingsResponseV1(await afterBadRes.json()).settings.review).toEqual({
+      foldGapsUnderSeconds: 10,
+    });
+
+    // External CLI update to 0 syncs live on next GET without clobbering on unrelated icon PATCH
+    updateLocalConfigFile(configPath, (existing) => ({
+      ...existing,
+      review: { foldGapsUnderSeconds: 0 },
+    }));
+    const syncedRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, { headers: { cookie } });
+    expect(parseSettingsResponseV1(await syncedRes.json()).settings.review).toEqual({
+      foldGapsUnderSeconds: 0,
+    });
+
+    const iconPatchRes = await fetch(`${baseUrl}${SETTINGS_ENDPOINT_PATH}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: baseUrl,
+        cookie,
+        [UI_CSRF_HEADER_NAME]: csrfToken,
+      },
+      body: JSON.stringify({ icons: { fetchOnline: false } }),
+    });
+    expect(iconPatchRes.status).toBe(200);
+    const afterIconPatch = parseSettingsResponseV1(await iconPatchRes.json());
+    expect(afterIconPatch.settings.review).toEqual({ foldGapsUnderSeconds: 0 });
+    expect(afterIconPatch.settings.icons.fetchOnline).toBe(false);
   });
 });

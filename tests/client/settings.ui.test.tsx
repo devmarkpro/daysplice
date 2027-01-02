@@ -5,11 +5,13 @@ import {
   createDayspliceClient,
   type ClientTransport,
   type TransportRequest,
+  type TransportResponse,
 } from "../../src/client/api/index.ts";
 import { App } from "../../src/client/App.tsx";
 import { storageKey as appearanceStorageKey } from "../../src/client/appearance/appearance.ts";
 import {
   DEFAULT_ICON_SETTINGS_V1,
+  DEFAULT_REVIEW_SETTINGS_V1,
   DEVICES_ENDPOINT_PATH,
   HEALTH_ENDPOINT_PATH,
   ICON_CACHE_ENDPOINT_PATH,
@@ -18,6 +20,7 @@ import {
   SETTINGS_ENDPOINT_PATH,
   type IconFailedLookupCountV1,
   type IconSettingsV1,
+  type ReviewSettingsV1,
 } from "../../src/contracts/index.ts";
 
 afterEach(() => {
@@ -34,6 +37,7 @@ function createSettingsLiveTransport(options: {
   readonly failedLookups?: readonly IconFailedLookupCountV1[];
 } = {}): ClientTransport {
   let icons: IconSettingsV1 = { ...DEFAULT_ICON_SETTINGS_V1 };
+  let review: ReviewSettingsV1 = { ...DEFAULT_REVIEW_SETTINGS_V1 };
   let failedLookups = options.failedLookups ?? [];
   let shouldFailPatch = options.failNextPatch === true;
   let cacheVersion = 0;
@@ -58,7 +62,7 @@ function createSettingsLiveTransport(options: {
 
   const buildPayload = () => ({
     contractVersion: "1.0",
-    settings: { icons: { ...icons } },
+    settings: { icons: { ...icons }, review: { ...review } },
     service: {
       appVersion: "0.1.0",
       host: "127.0.0.1",
@@ -146,11 +150,18 @@ function createSettingsLiveTransport(options: {
             },
           };
         }
-        const body = req.body as { readonly icons?: Partial<IconSettingsV1> };
+        const body = req.body as {
+          readonly icons?: Partial<IconSettingsV1>;
+          readonly review?: Partial<ReviewSettingsV1>;
+        };
         icons = {
           enabled: body.icons?.enabled ?? icons.enabled,
           fetchOnline: body.icons?.fetchOnline ?? icons.fetchOnline,
           source: body.icons?.source ?? icons.source,
+        };
+        review = {
+          foldGapsUnderSeconds:
+            body.review?.foldGapsUnderSeconds ?? review.foldGapsUnderSeconds,
         };
         return { status: 200, body: buildPayload() };
       }
@@ -371,5 +382,138 @@ describe("SettingsView and /settings workspace integration (#115)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("validates and saves review.foldGapsUnderSeconds in Live and Demo Settings (#163)", async () => {
+    const requests: TransportRequest[] = [];
+    const client = createDayspliceClient(
+      createSettingsLiveTransport({
+        onRequest: (req) => requests.push(req),
+      }),
+    );
+
+    window.history.replaceState(null, "", "/settings");
+    render(<App client={client} initialMode="live" initialRangeView="settings" />);
+
+    const input = (await screen.findByLabelText("Fold Unknown gaps shorter than")) as HTMLInputElement;
+    expect(input.value).toBe("1");
+
+    // Out-of-range (61) and fractional (2.5) values are refused without PATCH, keeping entered text for fixing
+    for (const bad of ["61", "2.5"]) {
+      fireEvent.change(input, { target: { value: bad } });
+      fireEvent.click(screen.getByRole("button", { name: "Save review settings" }));
+      const fieldError = await screen.findByTestId("settings-review-field-error");
+      expect(fieldError.textContent).toMatch(/whole number of seconds from 0 to 60/i);
+      expect(input.value).toBe(bad);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+    }
+    expect(
+      requests.filter((req) => req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH"),
+    ).toHaveLength(0);
+
+    // Valid value 10 saves via partial PATCH and clears dirty badge
+    fireEvent.change(input, { target: { value: "10" } });
+    expect(screen.getByTestId("settings-review-dirty-badge")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save review settings" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-review-save-status").textContent).toContain(
+        "Saved review preferences",
+      );
+    });
+    expect(screen.queryByTestId("settings-review-dirty-badge")).toBeNull();
+    expect(
+      requests.filter((req) => req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH").at(-1)?.body,
+    ).toEqual({ review: { foldGapsUnderSeconds: 10 } });
+
+    // Demo keeps a change in memory with zero network calls
+    cleanup();
+    const demoLiveRequests: TransportRequest[] = [];
+    const demoLiveClient = createDayspliceClient(
+      createSettingsLiveTransport({
+        onRequest: (req) => demoLiveRequests.push(req),
+      }),
+    );
+    window.history.replaceState(null, "", "/demo/settings");
+    render(<App client={demoLiveClient} initialMode="demo" initialRangeView="settings" />);
+    const demoInput = (await screen.findByLabelText("Fold Unknown gaps shorter than")) as HTMLInputElement;
+    expect(demoInput.value).toBe("1");
+    fireEvent.change(demoInput, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save review settings" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-review-save-status").textContent).toContain(
+        "Demo review preferences updated in memory",
+      );
+    });
+    expect(demoLiveRequests).toEqual([]);
+  });
+
+  it("preserves edits made to Review or Icons while the other section save is in flight (#163)", async () => {
+    const pendingPatches: (() => void)[] = [];
+    const baseTransport = createSettingsLiveTransport();
+    const delayedTransport: ClientTransport = {
+      async request(req: TransportRequest): Promise<TransportResponse> {
+        const res = await baseTransport.request(req);
+        if (req.path === SETTINGS_ENDPOINT_PATH && req.method === "PATCH") {
+          await new Promise<void>((resolve) => {
+            pendingPatches.push(resolve);
+          });
+        }
+        return res;
+      },
+    };
+
+    window.history.replaceState(null, "", "/settings");
+    render(
+      <App
+        client={createDayspliceClient(delayedTransport)}
+        initialMode="live"
+        initialRangeView="settings"
+      />,
+    );
+
+    const foldInput = (await screen.findByLabelText("Fold Unknown gaps shorter than")) as HTMLInputElement;
+    const fetchOnlineGroup = screen.getByRole("group", { name: "Fetch icons online" });
+    const fetchOnlineOn = within(fetchOnlineGroup).getByRole("button", { name: "On" });
+    const fetchOnlineOff = within(fetchOnlineGroup).getByRole("button", { name: "Off" });
+    expect(fetchOnlineOn).toHaveAttribute("aria-pressed", "true");
+    expect(foldInput.value).toBe("1");
+
+    // 1. Start saving Icons while Review is clean, then edit Review before Icons finishes.
+    fireEvent.click(fetchOnlineOff);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(pendingPatches).toHaveLength(1);
+    });
+    fireEvent.change(foldInput, { target: { value: "12" } });
+    // Review save stays serialized while Icons save is pending.
+    expect(screen.getByRole("button", { name: "Save review settings" })).toBeDisabled();
+    const finishIconsSave = pendingPatches.shift();
+    if (finishIconsSave === undefined) throw new Error("Expected pending Icons PATCH");
+    finishIconsSave();
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-save-status").textContent).toContain("Saved icon preferences");
+    });
+    expect(foldInput.value).toBe("12");
+    expect(screen.getByTestId("settings-review-dirty-badge")).toBeTruthy();
+
+    // 2. Now start saving Review while Icons is clean, then edit Icons before Review finishes.
+    fireEvent.click(screen.getByRole("button", { name: "Save review settings" }));
+    await waitFor(() => {
+      expect(pendingPatches).toHaveLength(1);
+    });
+    fireEvent.click(fetchOnlineOn);
+    expect(fetchOnlineOn).toHaveAttribute("aria-pressed", "true");
+    // Icons save stays serialized while Review save is pending.
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    const finishReviewSave = pendingPatches.shift();
+    if (finishReviewSave === undefined) throw new Error("Expected pending Review PATCH");
+    finishReviewSave();
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-review-save-status").textContent).toContain(
+        "Saved review preferences",
+      );
+    });
+    expect(fetchOnlineOn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("settings-dirty-badge")).toBeTruthy();
   });
 });

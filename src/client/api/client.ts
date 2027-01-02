@@ -88,6 +88,7 @@ import {
   parseUiSessionResponseV1,
   patchAiProviderSettingsRequestV1Schema,
   patchSettingsRequestV1Schema,
+  getPatchSettingsValidationMessage,
   previewRulesRequestV1Schema,
   rejectAgentProposalRequestV1Schema,
   repairCorrectionsToWorkBlocksRequestV1Schema,
@@ -693,11 +694,15 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
       csrfToken: string,
       signal?: AbortSignal,
     ): Promise<SettingsResponseV1> {
-      const validated = validateInput(
-        patchSettingsRequestV1Schema,
-        request,
-        "Invalid settings update payload.",
-      );
+      const parsed = patchSettingsRequestV1Schema.safeParse(request);
+      if (!parsed.success) {
+        throw new DayspliceApiError(
+          getPatchSettingsValidationMessage(parsed.error, "Invalid settings update payload."),
+          400,
+          "invalid-request",
+        );
+      }
+      const validated = parsed.data;
       return requestAndParse({
         method: "PATCH",
         path: SETTINGS_ENDPOINT_PATH,

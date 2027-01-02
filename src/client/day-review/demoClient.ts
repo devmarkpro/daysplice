@@ -34,7 +34,9 @@ import {
   createWorkBlockRequestV1Schema,
   DEFAULT_AI_PROVIDER_SETTINGS_V1,
   DEFAULT_ICON_SETTINGS_V1,
+  DEFAULT_REVIEW_SETTINGS_V1,
   deleteWorkBlockRequestV1Schema,
+  getPatchSettingsValidationMessage,
   iconCacheRefreshRequestV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   mergeWorkBlocksRequestV1Schema,
@@ -821,6 +823,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
 
   let demoSettings: AppSettingsV1 = {
     icons: { ...DEFAULT_ICON_SETTINGS_V1 },
+    review: { ...DEFAULT_REVIEW_SETTINGS_V1 },
   };
   let demoAiSettings: AiProviderSettingsV1 = {
     enabled: DEFAULT_AI_PROVIDER_SETTINGS_V1.enabled,
@@ -908,6 +911,7 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       contractVersion: CONTRACT_VERSION,
       settings: {
         icons: { ...demoSettings.icons },
+        review: { ...demoSettings.review },
       },
       service: {
         appVersion: "demo",
@@ -3313,16 +3317,24 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     },
 
     async updateSettings(rawRequest: PatchSettingsRequestV1): Promise<SettingsResponseV1> {
-      const request = parseDemoRequest(
-        patchSettingsRequestV1Schema,
-        rawRequest,
-        "Invalid settings update payload.",
-      );
+      const parsed = patchSettingsRequestV1Schema.safeParse(rawRequest);
+      if (!parsed.success) {
+        throw new DayspliceApiError(
+          getPatchSettingsValidationMessage(parsed.error, "Invalid settings update payload."),
+          400,
+          "invalid-request",
+        );
+      }
+      const request = parsed.data;
       demoSettings = {
         icons: {
           enabled: request.icons?.enabled ?? demoSettings.icons.enabled,
           fetchOnline: request.icons?.fetchOnline ?? demoSettings.icons.fetchOnline,
           source: request.icons?.source ?? demoSettings.icons.source,
+        },
+        review: {
+          foldGapsUnderSeconds:
+            request.review?.foldGapsUnderSeconds ?? demoSettings.review.foldGapsUnderSeconds,
         },
       };
       return buildDemoSettingsResponse();

@@ -289,7 +289,7 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
           handlerId: "config.get",
           summary: "Print the effective value of one allowlisted setting key.",
           description:
-            "Prints the effective resolved value of a non-secret setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source). Use --json to include configuredValue and source (config, env, or default).",
+            "Prints the effective resolved value of a non-secret setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source, review.foldGapsUnderSeconds). Use --json to include configuredValue and source (config, env, or default).",
           options: [],
           positionals: [
             {
@@ -297,12 +297,12 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
               required: true,
               enumValues: CONFIG_SETTING_KEYS,
               description:
-                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source).",
+                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source, review.foldGapsUnderSeconds).",
             },
           ],
           examples: [
             "daysplice config get icons.fetchOnline",
-            "daysplice config get icons.source --json",
+            "daysplice config get review.foldGapsUnderSeconds --json",
             "daysplice config get reportingTimeZone",
           ],
         },
@@ -319,18 +319,18 @@ export const CLI_COMMAND_TREE: CliCommandSpec = {
               required: true,
               enumValues: CONFIG_SETTING_KEYS,
               description:
-                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source).",
+                "Allowlisted dot-path setting key (reportingTimeZone, activityWatchUrl, icons.enabled, icons.fetchOnline, icons.source, review.foldGapsUnderSeconds).",
             },
             {
               name: "value",
               required: true,
               description:
-                "Typed setting value (boolean true/false, icon source auto|duckduckgo|google, valid IANA timezone, or loopback ActivityWatch URL).",
+                "Typed setting value (boolean true/false, icon source auto|duckduckgo|google, whole seconds 0-60 for review.foldGapsUnderSeconds, valid IANA timezone, or loopback ActivityWatch URL).",
             },
           ],
           examples: [
             "daysplice config set icons.fetchOnline false",
-            "daysplice config set icons.source duckduckgo",
+            "daysplice config set review.foldGapsUnderSeconds 0",
             "daysplice config set reportingTimeZone Europe/Amsterdam",
           ],
         },

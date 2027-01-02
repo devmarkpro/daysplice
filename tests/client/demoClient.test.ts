@@ -205,9 +205,10 @@ describe("synthetic demo client", () => {
       fetchOnline: true,
       source: "auto",
     });
+    expect(initial.settings.review).toEqual({ foldGapsUnderSeconds: 1 });
 
     const updated = await client.updateSettings(
-      { icons: { fetchOnline: false, source: "duckduckgo" } },
+      { icons: { fetchOnline: false, source: "duckduckgo" }, review: { foldGapsUnderSeconds: 10 } },
       "demo-csrf",
     );
     expect(updated.settings.icons).toEqual({
@@ -215,9 +216,14 @@ describe("synthetic demo client", () => {
       fetchOnline: false,
       source: "duckduckgo",
     });
+    expect(updated.settings.review).toEqual({ foldGapsUnderSeconds: 10 });
 
     const reread = await client.getSettings();
     expect(reread.settings.icons).toEqual(updated.settings.icons);
+    expect(reread.settings.review).toEqual({ foldGapsUnderSeconds: 10 });
+    await expect(
+      client.updateSettings({ review: { foldGapsUnderSeconds: 61 } }, "demo-csrf"),
+    ).rejects.toThrow(/whole number of seconds from 0 to 60/i);
 
     const cacheStatus = await client.getIconCacheStatus();
     expect(cacheStatus.entryCount).toBeGreaterThan(0);

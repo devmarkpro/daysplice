@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   CONTRACT_VERSION,
+  getPatchSettingsValidationMessage,
   parseApiErrorResponseV1,
   parseSettingsResponseV1,
   patchSettingsRequestV1Schema,
@@ -87,8 +88,10 @@ export function registerSettingsRoutes(
             parseApiErrorResponseV1({
               contractVersion: CONTRACT_VERSION,
               code: "invalid-request",
-              message:
-                "Invalid settings update payload. Only editable runtime preferences (icons.enabled, icons.fetchOnline, icons.source) can be modified from the UI.",
+              message: getPatchSettingsValidationMessage(
+                parsed.error,
+                "Invalid settings update payload. Only editable runtime preferences (icons.enabled, icons.fetchOnline, icons.source, review.foldGapsUnderSeconds) can be modified from the UI.",
+              ),
             }),
           );
         }

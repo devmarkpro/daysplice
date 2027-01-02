@@ -568,4 +568,95 @@ describe("CLI commands: config get / set / unset (#115)", () => {
       expect(symlinkCap.getStderr()).toMatch(/symbolic link/i);
     }
   });
+
+  it("reads, sets, unsets, and validates review.foldGapsUnderSeconds from the CLI (#163)", async () => {
+    const dataDir = harness.createTempDir();
+    const configPath = path.join(dataDir, "config.json");
+
+    // Default reads 1
+    const defaultGet = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "get", "review.foldGapsUnderSeconds", "--data-dir", dataDir, "--json"],
+        defaultGet.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(defaultGet.getStdout())).toMatchObject({
+      key: "review.foldGapsUnderSeconds",
+      value: 1,
+      configuredValue: null,
+      source: "default",
+    });
+
+    // Set to 0 and read back with --json
+    const setZero = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "set", "review.foldGapsUnderSeconds", "0", "--data-dir", dataDir],
+        setZero.io,
+      ),
+    ).toBe(0);
+    expect(setZero.getStdout()).toContain("review.foldGapsUnderSeconds = 0");
+
+    const getZero = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "get", "review.foldGapsUnderSeconds", "--data-dir", dataDir, "--json"],
+        getZero.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(getZero.getStdout())).toMatchObject({
+      key: "review.foldGapsUnderSeconds",
+      value: 0,
+      configuredValue: 0,
+      source: "config",
+    });
+
+    // Refuse 61, 2.5, -1 and non-numbers with a message naming whole seconds from 0 to 60, keeping 0 saved
+    for (const argv of [
+      ["config", "set", "review.foldGapsUnderSeconds", "61", "--data-dir", dataDir],
+      ["config", "set", "review.foldGapsUnderSeconds", "2.5", "--data-dir", dataDir],
+      ["config", "set", "--data-dir", dataDir, "--", "review.foldGapsUnderSeconds", "-1"],
+      ["config", "set", "review.foldGapsUnderSeconds", "abc", "--data-dir", dataDir],
+    ]) {
+      const bad = createBufferedIo({ env: {} });
+      expect(await runCli(argv, bad.io)).toBe(2);
+      expect(bad.getStderr()).toMatch(/whole number of seconds from 0 to 60/i);
+    }
+    const stillZero = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "get", "review.foldGapsUnderSeconds", "--data-dir", dataDir],
+        stillZero.io,
+      ),
+    ).toBe(0);
+    expect(stillZero.getStdout()).toBe("0\n");
+
+    // config show includes review.foldGapsUnderSeconds
+    const showCap = createBufferedIo({ env: {} });
+    expect(await runCli(["config", "show", "--data-dir", dataDir, "--json"], showCap.io)).toBe(0);
+    expect(
+      (JSON.parse(showCap.getStdout()) as { service: { review: { foldGapsUnderSeconds: number } } })
+        .service.review,
+    ).toEqual({ foldGapsUnderSeconds: 0 });
+
+    // Unset restores default 1 and removes empty review block
+    const unsetCap = createBufferedIo({ env: {} });
+    expect(
+      await runCli(
+        ["config", "unset", "review.foldGapsUnderSeconds", "--data-dir", dataDir, "--json"],
+        unsetCap.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(unsetCap.getStdout())).toMatchObject({
+      key: "review.foldGapsUnderSeconds",
+      value: 1,
+      configuredValue: null,
+      source: "default",
+      removed: true,
+    });
+    expect(
+      (JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>)["review"],
+    ).toBeUndefined();
+  });
 });

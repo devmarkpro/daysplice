@@ -1,6 +1,10 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  FOLD_GAPS_UNDER_SECONDS_ERROR,
+  foldGapsUnderSecondsV1Schema,
   ICON_SOURCES,
+  MAX_FOLD_GAPS_UNDER_SECONDS,
+  MIN_FOLD_GAPS_UNDER_SECONDS,
   type AiDisplayProviderIdV1,
   type AiProvidersResponseV1,
   type AiProviderTestResponseV1,
@@ -72,14 +76,28 @@ export interface SettingsViewProps {
   readonly onDirtyChange: (dirty: boolean) => void;
 }
 
-type SettingsSectionId = "appearance" | "icons" | "storage" | "ai-mcp";
+type SettingsSectionId = "appearance" | "icons" | "review" | "storage" | "ai-mcp";
 
 const SECTIONS: readonly { readonly id: SettingsSectionId; readonly label: string }[] = [
   { id: "appearance", label: "Appearance" },
   { id: "icons", label: "Icons & privacy" },
+  { id: "review", label: "Review" },
   { id: "storage", label: "Data & storage" },
   { id: "ai-mcp", label: "AI & MCP" },
 ];
+
+function parseFoldGapsInput(
+  raw: string,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly message: string } {
+  const trimmed = raw.trim();
+  const parsed = /^\d+$/.test(trimmed)
+    ? foldGapsUnderSecondsV1Schema.safeParse(Number(trimmed))
+    : null;
+  if (parsed === null || !parsed.success) {
+    return { ok: false, message: FOLD_GAPS_UNDER_SECONDS_ERROR };
+  }
+  return { ok: true, value: parsed.data };
+}
 
 const ICON_SOURCE_LABELS: Readonly<Record<IconSourceV1, string>> = {
   auto: "Auto",
@@ -166,10 +184,18 @@ export function SettingsView({
     | { readonly status: "error"; readonly message: string }
   >({ status: "loading" });
 
+  const foldGapsInputId = useId();
+  const foldGapsHintId = useId();
+  const foldGapsErrorId = useId();
   const [draftIcons, setDraftIcons] = useState<IconSettingsV1 | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [draftFoldGapsInput, setDraftFoldGapsInput] = useState<string | null>(null);
+  const [reviewTouched, setReviewTouched] = useState(false);
+  const [isSavingReview, setIsSavingReview] = useState(false);
+  const [reviewSaveError, setReviewSaveError] = useState<string | null>(null);
+  const [reviewSaveMessage, setReviewSaveMessage] = useState<string | null>(null);
 
   const [cacheStatus, setCacheStatus] = useState<IconCacheStatusResponseV1 | null>(null);
   const [cacheBusy, setCacheBusy] = useState<"refresh" | "clear" | null>(null);
@@ -178,6 +204,8 @@ export function SettingsView({
   const [aiDirty, setAiDirty] = useState(false);
   const [policyDirty, setPolicyDirty] = useState(false);
   const cacheStatusSeqRef = useRef(0);
+  const iconsDraftVersionRef = useRef(0);
+  const reviewDraftVersionRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -188,6 +216,8 @@ export function SettingsView({
         if (!controller.signal.aborted) {
           setLoadState({ status: "ready", data });
           setDraftIcons({ ...data.settings.icons });
+          setDraftFoldGapsInput(String(data.settings.review.foldGapsUnderSeconds));
+          setReviewTouched(false);
         }
       } catch (error: unknown) {
         if (controller.signal.aborted) {
@@ -225,13 +255,25 @@ export function SettingsView({
 
   const savedIcons = loadState.status === "ready" ? loadState.data.settings.icons : null;
   const isDirty = savedIcons !== null && draftIcons !== null && !iconsEqual(savedIcons, draftIcons);
-  const anyDirty = isDirty || aiDirty || policyDirty;
+  const savedReview = loadState.status === "ready" ? loadState.data.settings.review : null;
+  const parsedFoldDraft =
+    draftFoldGapsInput === null ? null : parseFoldGapsInput(draftFoldGapsInput);
+  const reviewValidationError =
+    reviewTouched && parsedFoldDraft !== null && !parsedFoldDraft.ok
+      ? parsedFoldDraft.message
+      : null;
+  const isReviewDirty =
+    savedReview !== null &&
+    parsedFoldDraft !== null &&
+    (!parsedFoldDraft.ok || parsedFoldDraft.value !== savedReview.foldGapsUnderSeconds);
+  const isSavingSettings = isSaving || isSavingReview;
+  const anyDirty = isDirty || isReviewDirty || aiDirty || policyDirty;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange(anyDirty);
   }, [anyDirty, onDirtyChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       onDirtyChange(false);
     };
@@ -247,13 +289,14 @@ export function SettingsView({
   }
 
   function updateDraftIcons(partial: Partial<IconSettingsV1>): void {
+    iconsDraftVersionRef.current += 1;
     setDraftIcons((current) => (current === null ? null : { ...current, ...partial }));
     setSaveError(null);
     setSaveMessage(null);
   }
 
   async function handleSaveIcons(): Promise<void> {
-    if (draftIcons === null || savedIcons === null || isSaving || !isDirty) {
+    if (draftIcons === null || savedIcons === null || isSavingSettings || !isDirty) {
       return;
     }
     const changedIcons: {
@@ -271,6 +314,8 @@ export function SettingsView({
       changedIcons.source = draftIcons.source;
     }
     const iconPatch: PartialIconSettingsV1 = changedIcons;
+    const reviewDirtyAtStart = isReviewDirty;
+    const reviewVersionAtStart = reviewDraftVersionRef.current;
 
     setIsSaving(true);
     setSaveError(null);
@@ -280,6 +325,9 @@ export function SettingsView({
     if (result.ok) {
       setLoadState({ status: "ready", data: result.response });
       setDraftIcons({ ...result.response.settings.icons });
+      if (!reviewDirtyAtStart && reviewDraftVersionRef.current === reviewVersionAtStart) {
+        setDraftFoldGapsInput(String(result.response.settings.review.foldGapsUnderSeconds));
+      }
       setSaveMessage(
         mode === "demo"
           ? "Demo icon preferences updated in memory."
@@ -294,9 +342,76 @@ export function SettingsView({
     if (savedIcons === null) {
       return;
     }
+    iconsDraftVersionRef.current += 1;
     setDraftIcons({ ...savedIcons });
     setSaveError(null);
     setSaveMessage(null);
+  }
+
+  async function handleSaveReview(): Promise<void> {
+    if (
+      draftFoldGapsInput === null ||
+      savedReview === null ||
+      isSavingSettings ||
+      !isReviewDirty
+    ) {
+      return;
+    }
+    const parsed = parseFoldGapsInput(draftFoldGapsInput);
+    if (!parsed.ok) {
+      setReviewTouched(true);
+      setReviewSaveError(null);
+      setReviewSaveMessage(null);
+      return;
+    }
+    const iconsDirtyAtStart = isDirty;
+    const iconsVersionAtStart = iconsDraftVersionRef.current;
+
+    setIsSavingReview(true);
+    setReviewSaveError(null);
+    setReviewSaveMessage(null);
+    const result = await updateSettings({
+      review: { foldGapsUnderSeconds: parsed.value },
+    });
+    setIsSavingReview(false);
+    if (result.ok) {
+      setLoadState({ status: "ready", data: result.response });
+      setDraftFoldGapsInput(String(result.response.settings.review.foldGapsUnderSeconds));
+      setReviewTouched(false);
+      if (!iconsDirtyAtStart && iconsDraftVersionRef.current === iconsVersionAtStart) {
+        setDraftIcons({ ...result.response.settings.icons });
+      }
+      setReviewSaveMessage(
+        mode === "demo"
+          ? "Demo review preferences updated in memory."
+          : "Saved review preferences to owner-only config.json.",
+      );
+    } else {
+      setReviewSaveError(result.message);
+    }
+  }
+
+  function handleResetReview(): void {
+    if (savedReview === null) {
+      return;
+    }
+    reviewDraftVersionRef.current += 1;
+    setDraftFoldGapsInput(String(savedReview.foldGapsUnderSeconds));
+    setReviewTouched(false);
+    setReviewSaveError(null);
+    setReviewSaveMessage(null);
+  }
+
+  function handleRetryLoadSettings(): void {
+    setLoadState({ status: "loading" });
+    setDraftIcons(null);
+    setDraftFoldGapsInput(null);
+    setReviewTouched(false);
+    setSaveError(null);
+    setSaveMessage(null);
+    setReviewSaveError(null);
+    setReviewSaveMessage(null);
+    setReloadCount((c) => c + 1);
   }
 
   async function handleRefreshIconCache(): Promise<void> {
@@ -544,13 +659,7 @@ export function SettingsView({
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => {
-                  setLoadState({ status: "loading" });
-                  setDraftIcons(null);
-                  setSaveError(null);
-                  setSaveMessage(null);
-                  setReloadCount((c) => c + 1);
-                }}
+                onClick={handleRetryLoadSettings}
               >
                 Retry
               </button>
@@ -639,7 +748,7 @@ export function SettingsView({
                   <button
                     type="button"
                     className={styles.secondaryButton}
-                    disabled={isSaving}
+                    disabled={isSavingSettings}
                     onClick={() => void handleSaveIcons()}
                   >
                     Retry save
@@ -671,7 +780,7 @@ export function SettingsView({
                   <button
                     type="button"
                     className={styles.primaryButton}
-                    disabled={!isDirty || isSaving}
+                    disabled={!isDirty || isSavingSettings}
                     onClick={() => void handleSaveIcons()}
                   >
                     {isSaving ? "Saving…" : "Save changes"}
@@ -740,7 +849,172 @@ export function SettingsView({
           )}
         </section>
 
-        {/* 3. Data & storage */}
+        {/* 3. Review */}
+        <section
+          id="settings-section-review"
+          className={styles.card}
+          aria-labelledby="settings-review-heading"
+        >
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 id="settings-review-heading" className={styles.cardTitle}>
+                Review
+              </h2>
+              <p className={styles.cardLead}>
+                Control how Intervals displays captured gaps, persisted in owner-only{" "}
+                <code className={styles.inlineCode}>config.json</code>.
+              </p>
+            </div>
+            {isReviewDirty && (
+              <span
+                className={styles.statusBadge}
+                data-tone="accent"
+                data-testid="settings-review-dirty-badge"
+              >
+                Unsaved changes
+              </span>
+            )}
+          </div>
+
+          {mode === "demo" && (
+            <div className={styles.noticeBanner} role="note">
+              <span>
+                Demo mode keeps review preference changes in memory for this visit and makes zero
+                API or network requests.
+              </span>
+            </div>
+          )}
+
+          {loadState.status === "loading" && (
+            <p className={styles.fieldHint} role="status">
+              Loading settings…
+            </p>
+          )}
+
+          {loadState.status === "error" && (
+            <div className={styles.errorBanner} role="alert">
+              <span>{loadState.message}</span>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={handleRetryLoadSettings}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loadState.status === "ready" && draftFoldGapsInput !== null && (
+            <>
+              <div className={styles.fieldGroup}>
+                <label htmlFor={foldGapsInputId} className={styles.fieldLabel}>
+                  Fold Unknown gaps shorter than
+                </label>
+                <div className={styles.numberFieldRow}>
+                  <input
+                    id={foldGapsInputId}
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_FOLD_GAPS_UNDER_SECONDS}
+                    max={MAX_FOLD_GAPS_UNDER_SECONDS}
+                    step={1}
+                    className={styles.numberInput}
+                    value={draftFoldGapsInput}
+                    disabled={isSavingReview}
+                    aria-invalid={reviewValidationError !== null}
+                    aria-describedby={
+                      reviewValidationError !== null
+                        ? `${foldGapsErrorId} ${foldGapsHintId}`
+                        : foldGapsHintId
+                    }
+                    onChange={(event) => {
+                      reviewDraftVersionRef.current += 1;
+                      setDraftFoldGapsInput(event.target.value);
+                      setReviewSaveError(null);
+                      setReviewSaveMessage(null);
+                    }}
+                    onBlur={() => setReviewTouched(true)}
+                  />
+                  <span className={styles.fieldUnit}>seconds</span>
+                </div>
+                {reviewValidationError !== null && (
+                  <p
+                    id={foldGapsErrorId}
+                    className={styles.fieldError}
+                    role="alert"
+                    data-testid="settings-review-field-error"
+                  >
+                    <DayReviewIcon name="alert" />
+                    <span>{reviewValidationError}</span>
+                  </p>
+                )}
+                <p id={foldGapsHintId} className={styles.fieldHint}>
+                  Hides Unknown cards with no window data shorter than this limit in Intervals
+                  without changing totals. 0 folds nothing. Whole seconds from 0 to 60. CLI:{" "}
+                  <code className={styles.inlineCode}>
+                    daysplice config set review.foldGapsUnderSeconds 0
+                  </code>
+                </p>
+              </div>
+
+              {reviewSaveError !== null && (
+                <div
+                  className={styles.errorBanner}
+                  role="alert"
+                  data-testid="settings-review-save-error"
+                >
+                  <span>{reviewSaveError}</span>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    disabled={isSavingSettings}
+                    onClick={() => void handleSaveReview()}
+                  >
+                    Retry save
+                  </button>
+                </div>
+              )}
+
+              <div className={styles.footerRow}>
+                <div>
+                  {reviewSaveMessage !== null ? (
+                    <p
+                      className={styles.statusText}
+                      role="status"
+                      data-testid="settings-review-save-status"
+                    >
+                      {reviewSaveMessage}
+                    </p>
+                  ) : (
+                    <span className={styles.fieldHint}>
+                      {isReviewDirty ? "Save to persist to config.json." : "Up to date."}
+                    </span>
+                  )}
+                </div>
+                <div className={styles.actionGroup}>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    disabled={!isReviewDirty || isSavingReview}
+                    onClick={handleResetReview}
+                  >
+                    Reset review changes
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={!isReviewDirty || isSavingSettings}
+                    onClick={() => void handleSaveReview()}
+                  >
+                    {isSavingReview ? "Saving…" : "Save review settings"}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* 4. Data & storage */}
         <section
           id="settings-section-storage"
           className={styles.card}
