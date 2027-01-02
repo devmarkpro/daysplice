@@ -1,3 +1,4 @@
+import { learnedMatches } from "./corrections.ts";
 import { z } from "zod";
 import { aiDisplayProviderIdV1Schema } from "./ai.ts";
 import { isoCalendarDateV1Schema } from "./timeline.ts";
@@ -10,6 +11,7 @@ const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const actions = z.strictObject({ titles: z.boolean(), assignments: z.boolean(), rules: z.boolean(), brief: z.boolean(), weekly: z.boolean() });
 export const autopilotPreferences = z.strictObject({
   deviceId: z.string().min(1).max(256), providerId: aiDisplayProviderIdV1Schema, actions,
+  learned: learnedMatches.optional(),
   watcherContext: z.boolean().optional(), fullContext: z.boolean(), privateNotes: z.boolean(), onOpen: z.boolean(), nightly: z.boolean(),
   at: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), periodicMinutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(120)]),
   callsPerDay: z.number().int().min(1).max(24), bytesPerDay: z.number().int().min(4096).max(2097152),

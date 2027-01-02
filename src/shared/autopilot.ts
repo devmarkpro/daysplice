@@ -1,17 +1,28 @@
+import { formatLocalDateInTimeZone } from "../domain/timeZone.ts";
+import { learnedTargets, sameSignal } from "../domain/corrections.ts";
 import type { AutopilotPreferences, AutopilotResponse, AutopilotRun, AutopilotSettings, OrganizeOutput, SaveAutopilot } from "../contracts/autopilot.ts";
 import { CONTRACT_VERSION, type AiDisclosurePolicyV1 } from "../contracts/index.ts";
 import { filterActions } from "../domain/autopilot.ts";
 import { planTitleBlocks, type AcceptedTitle } from "../domain/aiTitles.ts";
 import { unassignedCaptures } from "../domain/aiSuggestions.ts";
-import type { CapturedWorkBlock, SpanFieldOverride, AssignmentRule } from "../domain/index.ts";
+import type { Project, Category, CapturedWorkBlock, SpanFieldOverride, AssignmentRule } from "../domain/index.ts";
 import { AiPolicyConflict } from "./aiPolicy.ts";
 import type { PacketProjection } from "./aiTimeline.ts";
 
-export async function consent(settings: AutopilotSettings, policy: AiDisclosurePolicyV1, input: SaveAutopilot, now: string) {
+export async function consent(settings: AutopilotSettings, policy: AiDisclosurePolicyV1, input: SaveAutopilot, now: string, zone: string,
+  catalog: { projects: readonly Project[]; categories: readonly Category[] }) {
   if (settings.revision !== input.expectedRevision) throw new AiPolicyConflict("revision-conflict");
   const { digestJson } = await import("./aiPreview.ts");
   const revision = settings.revision + 1;
   const preferences = input.preferences;
+  const today = formatLocalDateInTimeZone(Date.parse(now), zone);
+  for (const match of preferences?.learned ?? []) {
+    const items = match.field === "project" ? catalog.projects : catalog.categories;
+    if (!items.some((item) => item.id === match.targetId && !item.archivedAt)) throw new AiPolicyConflict("packet-changed");
+    const saved = settings.preferences?.deviceId === preferences?.deviceId && settings.preferences?.learned?.some((m) =>
+      sameSignal(m, match) && m.startsOn === match.startsOn && m.targetId === match.targetId);
+    if (!saved && match.startsOn <= today) throw new AiPolicyConflict("packet-changed");
+  }
   const consentHash = preferences ? await digestJson({ revision, policyRevision: policy.policyRevision, preferences }) : null;
   if (input.consentHash && consentHash !== input.consentHash) throw new AiPolicyConflict("packet-changed");
   const next: AutopilotSettings = { preferences, revision, policyRevision: policy.policyRevision, consentHash,
@@ -70,6 +81,12 @@ export async function planAutomaticChanges(source: PacketProjection, prefs: Auto
   const { after: blocks } = planTitleBlocks(accepted, existing.workBlocks, now, () => `blk-${crypto.randomUUID()}`);
   blocks.forEach((block, i) => run.items.push({ id: block.id, kind: "label", fingerprint: accepted[i]?.suggestion.targetFingerprint ?? run.fingerprint, reverted: false }));
   const byRange = new Map<string, SpanFieldOverride>();
+  function assign(start: string, end: string, field: "project" | "category", value: string) {
+    const key = `${start}/${end}`;
+    const item = byRange.get(key) ?? { id: `ovr-${crypto.randomUUID()}`, start, end, deviceId, projectOverridden: false,
+      categoryOverridden: false, projectId: null, categoryId: null, createdAt: now, updatedAt: now, sourceAnchors: [] };
+    byRange.set(key, { ...item, [`${field}Overridden`]: true, [`${field}Id`]: value });
+  }
   for (const { handle, choice } of filtered.assignments) {
     const bounds = source.classificationBounds.get(handle);
     const value = source.choices.get(choice);
@@ -77,10 +94,15 @@ export async function planAutomaticChanges(source: PacketProjection, prefs: Auto
     const field = choice.startsWith("p") ? "project" : "category";
     for (const span of unassignedCaptures(source.spans, { ...bounds, field })) {
       if (existing.fieldOverrides.some((o) => o.deviceId === deviceId && o.start < span.end && span.start < o.end)) continue;
-      const key = `${span.start}/${span.end}`;
-      const item = byRange.get(key) ?? { id: `ovr-${crypto.randomUUID()}`, start: span.start, end: span.end, deviceId,
-        projectOverridden: false, projectId: null, categoryOverridden: false, categoryId: null, createdAt: now, updatedAt: now, sourceAnchors: [] };
-      byRange.set(key, field === "project" ? { ...item, projectOverridden: true, projectId: value } : { ...item, categoryOverridden: true, categoryId: value });
+      assign(span.start, span.end, field, value);
+    }
+  }
+  if (prefs.actions.assignments && prefs.learned?.length && !source.incomplete?.length) {
+    const occupied = existing.fieldOverrides.filter((o) => o.deviceId === deviceId);
+    const matches = learnedTargets(source.spans, prefs.learned, occupied, new Set(source.choices.values()),
+      packet.reportingTimeZone, Date.parse(now));
+    for (const { start, end, field, value } of matches) {
+      assign(start, end, field, value);
     }
   }
   const overrides: SpanFieldOverride[] = [];

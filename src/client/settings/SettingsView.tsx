@@ -1,3 +1,4 @@
+import type { CorrectionCatalog } from "../ai/Corrections.tsx";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FOLD_GAPS_UNDER_SECONDS_ERROR,
@@ -36,6 +37,7 @@ import type { ReviewMode } from "../day-review/useDayReview.ts";
 import styles from "./SettingsView.module.css";
 
 export interface SettingsViewProps {
+  readonly catalog?: CorrectionCatalog;
   readonly aiData?: DayReviewController["aiData"];
   readonly previewDate?: string | null;
   readonly basis?: TimelineViewBasis;
@@ -167,7 +169,7 @@ export function SettingsView({
   loadIconCacheStatus,
   refreshIconCache,
   clearIconCache,
-  aiData, previewDate = null, basis = "edited",
+  aiData, catalog, previewDate = null, basis = "edited",
   loadAiProviders,
   updateAiProviderSettings,
   testAiProvider,
@@ -1151,7 +1153,7 @@ export function SettingsView({
             </div>
           </div>
 
-          <AiSettingsTabs api={aiData} date={previewDate} basis={basis} onDirtyChange={setPolicyDirty}
+          <AiSettingsTabs catalog={catalog} api={aiData} date={previewDate} basis={basis} onDirtyChange={setPolicyDirty}
             providers={loadAiProviders !== undefined &&
             updateAiProviderSettings !== undefined &&
             testAiProvider !== undefined && (

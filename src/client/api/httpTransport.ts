@@ -1,3 +1,4 @@
+import { CORRECTIONS_PATH } from "../../contracts/corrections.ts";
 import { autopilotPaths } from "../../contracts/autopilot.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../../contracts/aiBrief.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../../contracts/aiNarrative.ts";
@@ -61,6 +62,7 @@ const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
   [AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_PATH],
   [AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_GENERATE_PATH],
   [AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_APPLY_PATH],
+  [CORRECTIONS_PATH, CORRECTIONS_PATH],
   [AI_STARTER_PATH, AI_STARTER_PATH],
   [AI_CATALOG_PATH, AI_CATALOG_PATH],
   [AI_CATALOG_GENERATE_PATH, AI_CATALOG_GENERATE_PATH],

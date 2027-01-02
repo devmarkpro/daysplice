@@ -135,6 +135,17 @@ daysplice ai autopilot pause
 daysplice ai autopilot resume
 ```
 
+### Learn from corrections
+
+Open **Organize → Set up Autopilot** or **Change settings** and choose **Find repeated corrections** under assignments.
+If you assigned the same app or site to the same project or category on separate days, Daysplice can offer that match for future work.
+Check it, adjust the target if needed and review the permissions and start date before enabling it.
+Uncheck it and save to stop using it.
+
+**Fix similar this week** shows the matching unassigned time before you apply it.
+This is a separate change you can undo from Run history.
+Neither action creates a rule for all history.
+
 ## Connect an external agent
 
 Run the setup for your agent, or copy the same instructions from **Settings → AI & MCP → MCP**:

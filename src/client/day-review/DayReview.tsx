@@ -1806,7 +1806,7 @@ export function DayReview({
   function renderMainContent() {
     if (review.rangeView === "organize") {
       return <div className={styles.organizeHome}>
-        <AutopilotTab standalone starter={review.selectedDeviceId && review.todayDate && reportingTimeZone
+        <AutopilotTab standalone catalog={{ today: review.todayDate, projects: catalogProjects, categories: catalogCategories }} starter={review.selectedDeviceId && review.todayDate && reportingTimeZone
           ? { deviceId: review.selectedDeviceId, today: review.todayDate, zone: reportingTimeZone } : undefined} key={`${review.mode}:${settingsResetVersion}`} api={review.aiData}
           date={review.selectedDate} onDirtyChange={handleSettingsDirtyChange} />
         <aside className={styles.organizeLibrary} aria-label="Organization tools">
@@ -1835,6 +1835,7 @@ export function DayReview({
           clearIconCache={review.clearIconCache}
           loadAiProviders={review.loadAiProviders}
           aiData={review.aiData}
+          catalog={{ today: review.todayDate, projects: catalogProjects, categories: catalogCategories }}
           previewDate={review.selectedDate}
           basis={review.viewBasis}
           updateAiProviderSettings={review.updateAiProviderSettings}

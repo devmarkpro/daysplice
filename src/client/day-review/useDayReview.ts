@@ -161,6 +161,7 @@ export interface DayReviewController {
     autoProvider: () => Promise<string | null>;
     readNarrative: (scope: Parameters<DayspliceClient["readNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readNarrative"]>;
     generateNarrative: (input: Parameters<DayspliceClient["generateNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateNarrative"]>;
+    corrections: (input: Parameters<DayspliceClient["corrections"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["corrections"]>;
     starter: (input: Parameters<DayspliceClient["starter"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["starter"]>;
     readCatalog: (scope: Parameters<DayspliceClient["readCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readCatalog"]>;
     generateCatalog: (input: Parameters<DayspliceClient["generateCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateCatalog"]>;
@@ -778,7 +779,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     version: number;
     resource: AsyncResource<OrganizationResponseV1>;
   }>();
-  const loadCatalog = rangeView === "organize" && health.status === "ready";
+  const loadCatalog = isToolView(rangeView) && health.status === "ready";
   useEffect(() => {
     if (!loadCatalog) return;
     const controller = new AbortController();
@@ -1222,7 +1223,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           : isDayRefreshing;
   const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
-  const fallbackCatalogSource = organizationData ??
+  const fallbackCatalogSource = (catalogEntry?.resource.status === "ready" ? catalogEntry.resource.data : null) ??
     (rangeView === "reports" && reportSummary?.status === "ready" ? reportSummary.data : null) ??
     (isLongRangeHorizonView(rangeView) && rollupSummary?.status === "ready"
       ? rollupSummary.data
@@ -1864,6 +1865,11 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     autoProvider: async () => mode === "demo" ? "demo" : (await runWithCsrfRetry(() => activeClient.getAiProviders())).settings.activeProvider,
     readNarrative: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readNarrative(scope, csrf, signal), signal),
     generateNarrative: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateNarrative(input, csrf, signal), signal),
+    async corrections(input, signal) {
+      const result = await runWithCsrfRetry((csrf) => activeClient.corrections(input, csrf, signal), signal);
+      if (result.applied) setMutationRefresh((n) => n + 1);
+      return result;
+    },
     async starter(input, signal) {
       const result = await runWithCsrfRetry((csrf) => activeClient.starter(input, csrf, signal), signal);
       if (result.applied) setMutationRefresh((n) => n + 1);
