@@ -1,0 +1,38 @@
+.trigger { min-height: var(--ds-touch-target); width: fit-content; }
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: calc(100dvh - var(--ds-space-8) - env(safe-area-inset-bottom));
+  overflow-wrap: anywhere; font-size: var(--ds-text-body-size); line-height: 1.5; }
+.panel header { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+.panel button, .panel summary { min-height: var(--ds-touch-target); }
+.panel summary { padding-block: var(--ds-space-3); cursor: pointer; }
+.panel summary:focus-visible { outline: var(--ds-focus-ring); outline-offset: var(--ds-focus-offset); }
+.heading {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  background: var(--ds-surface-slate);
+  border-bottom: 1px solid var(--ds-divider-quiet);
+}
+.heading h2 { margin: 0; font-size: var(--ds-text-section-size); }
+.body { overflow: auto; overscroll-behavior: contain; display: grid; gap: var(--ds-space-3); padding: var(--ds-space-4); grid-template-columns: minmax(0, 1fr); }
+.body p, .group header span { margin: 0; color: var(--ds-text-secondary); font-size: var(--ds-text-meta-size); }
+.body strong, .event summary { font-variant-numeric: tabular-nums; }
+.group { padding: var(--ds-space-3); border-radius: var(--ds-radius-panel); background: var(--ds-bg-ink); }
+.group header h3 { margin: 0; font-size: inherit; }
+.group header span { flex: none; }
+.group p { margin-block-end: var(--ds-space-2); }
+.event { border-top: 1px solid var(--ds-divider-quiet); font-size: var(--ds-text-meta-size); }
+.event summary { display: flex; align-items: center; gap: var(--ds-space-2); flex-wrap: wrap; }
+.event summary span[data-role] { white-space: nowrap; font-weight: 650; }
+.event summary span[data-role="contributing"] { color: var(--ds-accent-apricot); }
+.fields { margin: 0 0 var(--ds-space-3); }
+.fields div { display: grid; gap: var(--ds-space-2); padding-block: var(--ds-space-2); grid-template-columns: 28% minmax(0, 1fr); }
+.fields dt { color: var(--ds-text-secondary); }
+.fields dd { margin: 0; white-space: pre-wrap; user-select: text; }
+.empty { color: var(--ds-text-secondary); }
+@media (max-width: 540px) {
+  .fields div { grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-1); }
+  .event summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--ds-space-1) var(--ds-space-2); }
+  .event summary span { grid-column: 2; }
+  .event summary::before { grid-row: 1 / 3; }
+}

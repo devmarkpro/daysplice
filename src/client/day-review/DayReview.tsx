@@ -3,6 +3,7 @@ import { DiscardDialog } from "./useToolDismiss.tsx";
 import { CalendarNavigation, RangePicker, usePhoneNavigation } from "./CalendarNavigation.tsx";
 import { AppearanceContext } from "../appearance/appearance.ts";
 import { AppearanceControl } from "../appearance/AppearanceControl.tsx";
+import { WatcherAccess } from "./WatcherDetails.tsx";
 import { IconsProvider } from "../icons/IconsContext.tsx";
 import { ReportEditContext } from "../reports/ReportEditButton.tsx";
 import { useReportEdit } from "./useReportEdit.ts";
@@ -2285,6 +2286,9 @@ export function DayReview({
     return created ?? { error: `Saved. Select the ${kind} from the refreshed list.`, saved: true };
   };
 
+  const watcherAccess = useMemo(() => ({
+    deviceId: review.selectedDeviceId, mode: review.mode, load: review.loadWatcherEvidence,
+  }), [review.selectedDeviceId, review.mode, review.loadWatcherEvidence]);
   const iconsContextValue = useMemo(
     () => ({
       mode: review.mode,
@@ -2296,6 +2300,7 @@ export function DayReview({
   );
 
   return (
+    <WatcherAccess.Provider value={sessionLost ? null : watcherAccess}>
     <IconsProvider value={iconsContextValue}>
     <OrganizationCreation.Provider value={createForPicker}>
     <div className={styles.page} data-approvals={approvalsPanelOpen}>
@@ -2953,5 +2958,6 @@ export function DayReview({
     </div>
     </OrganizationCreation.Provider>
     </IconsProvider>
+    </WatcherAccess.Provider>
   );
 }

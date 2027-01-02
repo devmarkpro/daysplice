@@ -70,3 +70,18 @@ describe("development workload examples", () => {
     expect(day.observed.spans[0]).toMatchObject({ app: expect.stringContaining("設計レビュー") });
   });
 });
+
+it("distinguishes missing source coverage from the watcher event cap", async () => {
+  const query = { deviceId, start: "2026-03-09T13:00:00.000Z", end: "2026-03-09T14:00:00.000Z" };
+  const client = createWorkloadClient("partial");
+  const partial = await client.getWatcherEvidence(query);
+  expect(partial.incomplete).toBe(true);
+  expect(partial.buckets[0]?.status).toBe("ok");
+  expect((await client.getWatcherEvidence({ ...query, end: "2026-03-09T13:30:00.000Z" })).incomplete).toBe(false);
+  const offset = await client.getWatcherEvidence({ ...query, start: "2026-03-09T14:00:00.000+01:00" });
+  expect(offset.buckets.find((b) => b.client === "Notebook")?.events[0]?.start).toBe(query.start);
+  const dense = await createWorkloadClient("dense").getWatcherEvidence(query);
+  expect(dense.incomplete).toBe(true);
+  expect(dense.buckets[0]?.events).toHaveLength(100);
+  expect(dense.buckets[0]?.status).toBe("partial");
+});

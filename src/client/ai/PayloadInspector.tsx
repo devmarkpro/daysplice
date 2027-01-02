@@ -47,7 +47,7 @@ export function PayloadInspector({ preview, busy, onRemember }: {
     {manifest.compactionSteps.length > 0 && <p>To fit the limit: {manifest.compactionSteps.map((step) => steps[step]).join(". ")}. {manifest.compactedSessionCount} sessions grouped.</p>}
     <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>View packet JSON</summary>
-      {expanded && <><pre className={styles.commandBox} tabIndex={0}>{JSON.stringify(packet)}</pre><p>SHA-256: {preview.packetHash}</p></>}
+      {expanded && <><pre className={styles.commandBox}>{JSON.stringify(packet)}</pre><p>SHA-256: {preview.packetHash}</p></>}
     </details>
     {providerId && packet.feature !== "autopilot" && <label className={css.check}>
       <input type="checkbox" checked={rememberedApprovalActive} disabled={busy}

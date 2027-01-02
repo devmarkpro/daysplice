@@ -1,3 +1,4 @@
+import { WatcherDetails } from "./WatcherDetails.tsx";
 import { useTimelineCallback } from "./useTimelineCallback.ts";
 import { toolIdentity } from "./toolIdentity.ts";
 import { ToolIcon } from "../ui/ToolIcon.tsx";
@@ -777,6 +778,9 @@ function WeekSelectionInspector({
         </div>
       )}
 
+      {(span.kind === "active" || span.kind === "unknown" || span.kind === "idle") && (
+        <WatcherDetails start={span.start} end={span.end} zone={reportingTimeZone} />
+      )}
       {(hasPrivateSources || hasPrivateNote) && (
         <div className={styles.weekInspectorPrivacy}>
           <button
