@@ -36,7 +36,7 @@ Its `aria-valuetext` SHALL carry the readout's description.
 - **THEN** the `aria-valuetext` reads "Idle 1h 37m · Unknown 2m, 10:23 to 12:02, 1h 39m" and the separator takes focus with the landing marker
 
 ### Requirement: Use the Day strip on touch
-On touch, a tap SHALL jump and show the readout in the strip's label row for 2.5 seconds without covering the list.
+On touch, a tap SHALL jump and show the readout for 2.5 seconds without covering the list, in the strip's label row on a phone.
 A jump button SHALL follow the strip for touch screen readers, which have no Enter key.
 
 #### Scenario: Phone
