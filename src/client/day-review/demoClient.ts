@@ -9,6 +9,11 @@ import { computeFocusAnalysis } from "../../domain/focusMetrics.ts";
 import { assignmentReviewSchema, type AssignmentProposal, type AssignmentOutput } from "../../contracts/aiAssignments.ts";
 import { planAssignments } from "../../domain/aiSuggestions.ts";
 import { assignmentResults, assignmentRows, sampleQuery } from "../../shared/assignments.ts";
+import {
+  catalogGenerationSchema, catalogReviewSchema, catalogScopeSchema, type CatalogOutput, type CatalogResults, type CatalogSuggestion,
+} from "../../contracts/aiCatalog.ts";
+import type { AiPacketV1 } from "../../contracts/aiPolicy.ts";
+import { catalogResults, catalogRows } from "../../shared/catalogSuggestions.ts";
 import { titleReviewSchema, type TitleSuggestion } from "../../contracts/aiTitles.ts";
 import { planTitleBlocks, selectTitles } from "../../domain/aiTitles.ts";
 import { titleResults, titleRows, verifyTitleScope } from "../../shared/titles.ts";
@@ -163,6 +168,7 @@ import {
   type SavedTimelineEntry,
   type SpanFieldOverride,
 } from "../../domain/index.ts";
+import { EMPTY_ORGANIZATION_FILTER, suggestOrganizationColor } from "../../domain/organization.ts";
 import {
   DayspliceApiError,
   type DayspliceClient,
@@ -304,6 +310,38 @@ interface DemoSnapshot {
  * Pure local synthetic DayspliceClient powered by fixtures/synthetic/dense-week.v1.json
  * and the shared domain reconstruction engine. Never sends any network or ActivityWatch traffic.
  */
+// The demo names groups from their labels, like a cautious provider, and never calls one.
+const DEMO_CATEGORY_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/chat|mail|call|meet/i, "Communication"], [/design|canvas/i, "Design"], [/code|studio|terminal/i, "Engineering"],
+  [/docs|notebook|notes|reader/i, "Writing"], [/calendar/i, "Planning"],
+];
+
+/** App and site groups carry no topic, so the demo guesses a kind of ongoing work from the tool. */
+const DEMO_PROJECT_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/call|meet/i, "Client meetings"], [/chat|mail/i, "Team updates"], [/design|canvas/i, "Brand refresh"],
+];
+
+function demoCatalogNames(packet: AiPacketV1): CatalogOutput {
+  const taken = new Set((packet.catalog ?? []).map((item) => item.name.toLowerCase()));
+  const suggestions: CatalogOutput["suggestions"] = [];
+  for (const group of packet.groups ?? []) {
+    const plain = /^[\p{L} &'-]{2,40}$/u.test(group.label);
+    const project = group.kind === "title"
+      ? (plain ? group.label : null)
+      : DEMO_PROJECT_NAMES.find(([pattern]) => pattern.test(group.label))?.[1] ?? null;
+    const category = group.kind !== "title" ? DEMO_CATEGORY_NAMES.find(([pattern]) => pattern.test(group.label))?.[1] ?? null : null;
+    if (project && group.unassigned.includes("project") && !taken.has(project.toLowerCase())) {
+      const rationale = group.kind === "title" ? `Titles in this group mention ${project}.` : "Time in this app looks like an ongoing piece of work.";
+      suggestions.push({ group: group.handle, field: "project", name: project, rationale });
+    }
+    if (category && group.unassigned.includes("category") && !taken.has(category.toLowerCase())) {
+      const rationale = plain ? `${group.label} is used for this kind of work.` : "The app in this group fits this kind of work.";
+      suggestions.push({ group: group.handle, field: "category", name: category, rationale });
+    }
+  }
+  return { suggestions };
+}
+
 export function createDemoClient({ sampleRules = false, evidence: exampleEvidence, extraProjects = [] }: {
   readonly sampleRules?: boolean;
   readonly evidence?: typeof buildDemoEvidenceForDevice;
@@ -951,6 +989,10 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
     return result;
   }
 
+  const catalogSuggestions = new Map<string, CatalogSuggestion>();
+  const catalogView = (scope: Parameters<typeof catalogResults>[1], created: CatalogResults["created"] = null) =>
+    catalogResults([...catalogSuggestions.values()], scope, { projects, categories }, { enabled: true, created });
+
   const assignmentProposals = new Map<string, AssignmentProposal>();
   const scopeRows = ({ deviceId, date }: { deviceId: string; date: string }) => [...assignmentProposals.values()]
     .filter((r) => r.deviceId === deviceId && r.date === date);
@@ -1088,6 +1130,47 @@ export function createDemoClient({ sampleRules = false, evidence: exampleEvidenc
       narratives.set(JSON.stringify(source.key), artifact);
       runs.unshift(run);
       return savedNarrative(artifact, source, true);
+    },
+    async readCatalog(scope) { return catalogView(catalogScopeSchema.parse(scope)); },
+    async generateCatalog(raw, _csrf, signal) {
+      const { approval, filter, ...scope } = catalogGenerationSchema.parse(raw);
+      const binding = previews.consume("demo", approval, Date.now());
+      const { query } = binding;
+      const approved = query.filter ?? EMPTY_ORGANIZATION_FILTER;
+      if (query.feature !== "name-catalog" || query.deviceId !== scope.deviceId || query.start !== scope.start ||
+        query.end !== scope.end || approved.projectId !== filter.projectId || approved.categoryId !== filter.categoryId ||
+        query.basis === "observed") throw new AiPolicyConflict("packet-changed");
+      const source = await rebuildPreview(query);
+      binding.verify(source.preview, Date.now());
+      const output = demoCatalogNames(source.preview.packet);
+      const { digestJson } = await import("../../shared/aiPreview.ts");
+      const run = briefRun(source, { id: crypto.randomUUID(), providerVersion: "synthetic-1.0", effort: demoPreference.effort,
+        status: "ok", errorCode: null, outputHash: await digestJson(output), latencyMs: 0, createdAt: new Date().toISOString() });
+      const rows = await catalogRows(source, output, run.id, scope, [...catalogSuggestions.values()]);
+      signal?.throwIfAborted();
+      policy = setInspectorPreference(policy, source.preview, approval.remember, run.createdAt).policy;
+      runs.unshift(run);
+      for (const row of rows) catalogSuggestions.set(row.id, row);
+      return catalogView(scope);
+    },
+    async reviewCatalog(raw) {
+      const { action, ids, ...scope } = catalogReviewSchema.parse(raw);
+      const selected = catalogView(scope).items.filter((row) => ids.includes(row.id));
+      const row = selected[0];
+      if (!row || selected.length !== ids.length) throw new DayspliceApiError("Refresh the suggestions.", 409, "suggestion-stale");
+      let created: CatalogResults["created"] = null;
+      if (action === "accept") {
+        const active = (row.field === "project" ? projects : categories).filter((item) => !item.archivedAt);
+        const request = { name: row.name, color: suggestOrganizationColor(row.name, active.map((item) => item.color)), expectedRevision: revision };
+        const response = row.field === "project" ? await client.createProject(request, "demo") : await client.createCategory(request, "demo");
+        const item = row.field === "project" ? response.project : response.category;
+        if (!item) throw new DayspliceApiError("Refresh the suggestions.", 409, "suggestion-stale");
+        const latest = revisionLog[0];
+        if (latest) revisionLog[0] = { ...latest, sourceSuggestionId: row.id, sourceProvider: "demo" };
+        created = { field: row.field, id: item.id, name: item.name, color: item.color, condition: row.group.condition };
+      }
+      for (const chosen of selected) catalogSuggestions.set(chosen.id, { ...chosen, status: action === "accept" ? "accepted" : "dismissed" });
+      return catalogView(scope, created);
     },
     async readAssignments(scope) { return (await inspectAssignments(scope)).result; },
     async generateAssignments(input, _csrf, signal) {

@@ -1,12 +1,14 @@
-import type {
-  AiDisclosureFieldKeyV1, AiDisclosureFieldsV1, AiDisclosurePolicyV1, AiFeatureIdV1,
-  AiPacketFactV1, AiPacketManifestV1, AiPacketSessionV1, AiPacketV1,
+import {
+  AI_MAX_CATALOG_GROUPS,
+  type AiDisclosureFieldKeyV1, type AiDisclosureFieldsV1, type AiDisclosurePolicyV1, type AiFeatureIdV1,
+  type AiPacketFactV1, type AiPacketGroupV1, type AiPacketManifestV1, type AiPacketSessionV1, type AiPacketV1,
 } from "../contracts/aiPolicy.ts";
 import { sanitizeWebUrl } from "./browserAttribution.ts";
 import { computeEditedTimelineTotals, type EditedTimelineSpan } from "./editedTimeline.ts";
 import { formatExactLocalTimeInTimeZone } from "./format.ts";
 import { compareLexicographically } from "./isoInstant.ts";
-import { EMPTY_ORGANIZATION_FILTER } from "./organization.ts";
+import { organizeUnassignedTime, type OrganizeCondition, type OrganizeGroup } from "./organizeTime.ts";
+import { EMPTY_ORGANIZATION_FILTER, matchesOrganizationFilter, type TimelineOrganizationFilter } from "./organization.ts";
 import { reviewSessions } from "./reviewSessions.ts";
 import { addCalendarDays, formatLocalDateInTimeZone, getLocalDayRange } from "./timeZone.ts";
 import { clipEditedSpanToDay } from "./weeklyTimeline.ts";
@@ -28,6 +30,8 @@ export interface AiPacketInput {
   hiddenStrings: readonly string[];
   distractionStarts?: ReadonlySet<string>;
   titleTargets?: ReadonlyMap<string, { end: string; activeMs: number; workBlockId: string | null }>;
+  /** The report filter whose unassigned groups `name-catalog` names. */
+  organizeFilter?: TimelineOrganizationFilter;
   registrableDomain: (host: string) => string | null;
   byteLength: (serialized: string) => number;
 }
@@ -225,8 +229,10 @@ function chapterFor(spans: Active[], block: CapturedWorkBlock | undefined, field
   return chapter;
 }
 
-function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
-  const filter = projection(input, fields);
+type Projection = ReturnType<typeof projection>;
+
+/** Leaves out excluded and private activity, and counts what was left out for the manifest. */
+function includedSpans(input: AiPacketInput, filter: Projection) {
   const counts = { excludedSpanCount: 0, includedSpanCount: 0, excludedDurationMs: 0,
     omittedDurationMs: 0, privateActivityDurationMs: 0, privateBrowsingDurationMs: 0 };
   const visible: EditedTimelineSpan[] = [];
@@ -245,13 +251,56 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
     }
     visible.push(span);
   }
-  const chapters: Chapter[] = [];
-  const localDates: string[] = [];
+  return { visible, counts };
+}
+
+function localDatesOf(input: AiPacketInput) {
   const zone = input.reportingTimeZone;
   const last = formatLocalDateInTimeZone(Date.parse(input.rangeEnd) - 1, zone);
-  const blocks = input.basis === "edited" ? input.workBlocks.filter((b) => !b.hidden && !filter.excludedBlocks.has(b.id)) : [];
+  const dates: string[] = [];
   for (let date = formatLocalDateInTimeZone(Date.parse(input.rangeStart), zone); date <= last; date = addCalendarDays(date, 1)) {
-    localDates.push(date);
+    dates.push(date);
+  }
+  return dates;
+}
+
+/** Active catalog names the policy shares, as short handles; archived and changed names stay local. */
+function catalogChoices(input: AiPacketInput, fields: AiDisclosureFieldsV1, filter: Projection) {
+  const catalog: { id: string; name: string; localId: string }[] = [];
+  for (const [items, prefix] of [[fields.projects ? input.projects : [], "p"], [fields.categories ? input.categories : [], "c"]] as const) {
+    let i = 0;
+    for (const item of items) {
+      if (item.archivedAt || i >= 32) continue;
+      const name = filter.safe(item.name, 120);
+      if (!name || name !== item.name) continue;
+      catalog.push({ id: `${prefix}${++i}`, name, localId: item.id });
+    }
+  }
+  return catalog;
+}
+
+/** Keeps catalog names within a quarter of the packet, so they never crowd out the activity. */
+function visibleCatalogOf(catalog: readonly { id: string; name: string }[], input: AiPacketInput) {
+  const visible: { id: string; name: string }[] = [];
+  let bytes = 0;
+  for (const { id, name } of catalog) {
+    const size = input.byteLength(JSON.stringify({ id, name })) + 1;
+    if (bytes + size <= input.policy.maxPacketBytes / 4) {
+      visible.push({ id, name });
+      bytes += size;
+    }
+  }
+  return visible;
+}
+
+function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
+  const filter = projection(input, fields);
+  const { visible, counts } = includedSpans(input, filter);
+  const chapters: Chapter[] = [];
+  const localDates = localDatesOf(input);
+  const zone = input.reportingTimeZone;
+  const blocks = input.basis === "edited" ? input.workBlocks.filter((b) => !b.hidden && !filter.excludedBlocks.has(b.id)) : [];
+  for (const date of localDates) {
     const day = getLocalDayRange(date, zone);
     const pieces = visible.flatMap((span) => clipEditedSpanToDay(span, day)?.span ?? []);
     for (const group of reviewSessions(pieces, date, EMPTY_ORGANIZATION_FILTER, { workBlocks: blocks })) {
@@ -268,19 +317,121 @@ function collectChapters(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
       }
     }
   }
-  const catalog: { id: string; name: string; localId: string }[] = [];
-  if (input.feature === "classify-rules" || input.feature === "autopilot") {
-    for (const [items, prefix] of [[fields.projects ? input.projects : [], "p"], [fields.categories ? input.categories : [], "c"]] as const) {
-      let i = 0;
-      for (const item of items) {
-        if (item.archivedAt || i >= 32) continue;
-        const name = filter.safe(item.name, 120);
-        if (!name || name !== item.name) continue;
-        catalog.push({ id: `${prefix}${++i}`, name, localId: item.id });
-      }
-    }
-  }
+  const catalog = input.feature === "classify-rules" || input.feature === "autopilot" ? catalogChoices(input, fields, filter) : [];
   return { chapters, localDates, counts, catalog, visible };
+}
+
+/** What a `name-catalog` group handle stands for on this device; none of it enters the packet. */
+export interface CatalogGroupTarget {
+  readonly key: string;
+  readonly kind: OrganizeGroup["kind"];
+  readonly condition: OrganizeCondition;
+}
+
+/** Groups measured before dropping those whose label the policy can't share. */
+const CATALOG_CANDIDATE_GROUPS = 24;
+const CATALOG_SAMPLE_TITLES = 3;
+
+function sharedLabel(value: string, filter: Projection) {
+  // A label the cleaning would change names something else, so it isn't sent at all.
+  const label = filter.safe(value, 200);
+  return label === value ? label : "";
+}
+
+function catalogLabel(group: OrganizeGroup, fields: AiDisclosureFieldsV1, filter: Projection, domain: AiPacketInput["registrableDomain"]) {
+  if (group.kind === "app") return fields.appNames ? sharedLabel(group.label, filter) : "";
+  if (group.kind === "title") return fields.windowTitles ? sharedLabel(group.label, filter) : "";
+  if (!fields.siteDomains) return "";
+  // Like session tools, a website is named by its registrable domain, never a private subdomain.
+  const registrable = domain(hostOf(group.label));
+  return registrable ? sharedLabel(registrable, filter) : "";
+}
+
+/**
+ * The largest unassigned Organize groups whose labels the policy lets us send, limited to groups
+ * Organize itself lists so every suggestion lands on a card the person can see.
+ */
+function catalogGroups(input: AiPacketInput, fields: AiDisclosureFieldsV1, filter: Projection, visible: readonly EditedTimelineSpan[]) {
+  const scope = input.organizeFilter ?? EMPTY_ORGANIZATION_FILTER;
+  const listed = new Set(organizeUnassignedTime(input.spans.filter((span) => matchesOrganizationFilter(span, scope)))
+    .groups.map((group) => group.key));
+  // Each title is cleaned before grouping, because a word split out of an address or a path would
+  // otherwise pass the cleaning on its own. Titles the policy can't share are blanked entirely.
+  const spans = visible.filter((span) => matchesOrganizationFilter(span, scope)).map((span): EditedTimelineSpan =>
+    span.kind !== "active" ? span : {
+      ...span,
+      sources: span.sources.map((source) => ({
+        ...source,
+        title: fields.windowTitles && filter.mayShareTitle(source) ? filter.safe(source.title, 120, sanitizeAiTitle) : "",
+      })),
+    });
+  const entries: { label: string; titles: string[]; unassigned: AiPacketGroupV1["unassigned"]; target: CatalogGroupTarget }[] = [];
+  const labels = new Set<string>();
+  for (const group of organizeUnassignedTime(spans, { maxGroups: CATALOG_CANDIDATE_GROUPS }).groups) {
+    if (entries.length >= AI_MAX_CATALOG_GROUPS) break;
+    const label = catalogLabel(group, fields, filter, input.registrableDomain);
+    // Like the assignment packet, a field is asked for only when the policy shares that kind of item.
+    const unassigned: AiPacketGroupV1["unassigned"] = [
+      ...(fields.projects && group.missingProjectMs > 0 ? ["project" as const] : []),
+      ...(fields.categories && group.missingCategoryMs > 0 ? ["category" as const] : []),
+    ];
+    // Two websites under one registrable domain would go out with the same label, so only the larger one does.
+    const labelKey = `${group.kind}:${label.toLowerCase()}`;
+    if (!label || unassigned.length === 0 || !listed.has(group.key) || labels.has(labelKey)) continue;
+    labels.add(labelKey);
+    const titles = [...new Set(group.samples.map((sample) => sample.title).filter(Boolean))].slice(0, CATALOG_SAMPLE_TITLES);
+    entries.push({ label, titles, unassigned, target: { key: group.key, kind: group.kind, condition: group.condition } });
+  }
+  return entries;
+}
+
+/** The `name-catalog` packet: groups to name and the shared catalog to avoid, with no sessions, facts or durations. */
+function buildCatalogPacket(input: AiPacketInput, fields: AiDisclosureFieldsV1) {
+  const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
+  const filter = projection(input, fields);
+  const { visible, counts } = includedSpans(input, filter);
+  const groups = catalogGroups(input, fields, filter, visible);
+  const visibleCatalog = visibleCatalogOf(catalogChoices(input, fields, filter), input);
+  const localDates = localDatesOf(input);
+  const steps: AiPacketManifestV1["compactionSteps"] = [];
+
+  function render(keep: number, withTitles: boolean) {
+    const disclosed = new Set<AiDisclosureFieldKeyV1>();
+    const packetGroups: AiPacketGroupV1[] = [];
+    const targets = new Map<string, CatalogGroupTarget>();
+    for (const { label, titles, unassigned, target } of groups.slice(0, keep)) {
+      const handle = `g${packetGroups.length + 1}`;
+      disclosed.add(target.kind === "app" ? "appNames" : target.kind === "site" ? "siteDomains" : "windowTitles");
+      const shared = withTitles ? titles : [];
+      if (shared.length) disclosed.add("windowTitles");
+      packetGroups.push({ handle, kind: target.kind, label, ...(shared.length ? { titles: shared } : {}), unassigned });
+      targets.set(handle, target);
+    }
+    for (const item of visibleCatalog) disclosed.add(item.id.startsWith("p") ? "projects" : "categories");
+    // The range bounds are the only clock times a naming packet carries.
+    if (fields.clockTimes) disclosed.add("clockTimes");
+    const packet: AiPacketV1 = { schemaVersion: 1, feature, deviceLabel: "Device A", basis, reportingTimeZone,
+      range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates },
+      facts: [], sessions: [], catalog: visibleCatalog, groups: packetGroups };
+    const utf8Bytes = input.byteLength(JSON.stringify(packet));
+    const manifest: AiPacketManifestV1 = { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
+      ...counts, includedSessionCount: 0, compactedSessionCount: 0,
+      utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: policy.maxPacketBytes, compactionSteps: [...steps] };
+    return { packet, manifest, targets };
+  }
+
+  let keep = groups.length;
+  let result = render(keep, true);
+  if (result.manifest.utf8Bytes > policy.maxPacketBytes && groups.some((g) => g.titles.length)) {
+    steps.push("dropped-titles");
+    result = render(keep, false);
+  }
+  while (result.manifest.utf8Bytes > policy.maxPacketBytes && keep > 0) {
+    if (!steps.includes("limited-groups")) steps.push("limited-groups");
+    result = render(--keep, false);
+  }
+  if (result.manifest.utf8Bytes > policy.maxPacketBytes) throw new RangeError("Choose a shorter preview range.");
+  return result;
 }
 
 export function buildAiPacket(input: AiPacketInput): {
@@ -288,21 +439,19 @@ export function buildAiPacket(input: AiPacketInput): {
   classificationBounds: Map<string, { start: string; end: string }>;
   classificationSpans: readonly EditedTimelineSpan[];
   choices: Map<string, string>;
+  catalogGroups: Map<string, CatalogGroupTarget>;
 } {
   const { policy, feature, basis, reportingTimeZone, rangeStart, rangeEnd } = input;
   const fields = disclosureFor(policy, feature);
+  if (feature === "name-catalog") {
+    const { packet, manifest, targets } = buildCatalogPacket(input, fields);
+    return { packet, manifest, anchors: [], classificationBounds: new Map(), classificationSpans: [], choices: new Map(),
+      catalogGroups: targets };
+  }
   const { chapters, localDates, counts, catalog, visible } = collectChapters(input, fields);
   const classify = feature === "classify-rules" || feature === "autopilot";
   const choices = new Map(catalog.map((c) => [c.id, c.localId]));
-  const visibleCatalog: { id: string; name: string }[] = [];
-  let catalogBytes = 0;
-  for (const { id, name } of catalog) {
-    const bytes = input.byteLength(JSON.stringify({ id, name })) + 1;
-    if (catalogBytes + bytes <= policy.maxPacketBytes / 4) {
-      visibleCatalog.push({ id, name });
-      catalogBytes += bytes;
-    }
-  }
+  const visibleCatalog = visibleCatalogOf(catalog, input);
   const totals = computeEditedTimelineTotals(input.spans);
   const steps: AiPacketManifestV1["compactionSteps"] = [];
   const max = policy.maxPacketBytes;
@@ -370,7 +519,8 @@ export function buildAiPacket(input: AiPacketInput): {
       range: { ...(fields.clockTimes ? { start: rangeStart, end: rangeEnd } : {}), localDates }, facts, sessions,
       ...(classify ? { catalog: visibleCatalog } : {}) };
     const utf8Bytes = input.byteLength(JSON.stringify(packet));
-    return { packet, anchors, classificationBounds, classificationSpans: classify ? visible : [], choices, manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
+    return { packet, anchors, classificationBounds, classificationSpans: classify ? visible : [], choices,
+      catalogGroups: new Map<string, CatalogGroupTarget>(), manifest: { policyRevision: policy.policyRevision, disclosedFields: [...disclosed],
       ...counts, includedSessionCount: sessions.length, compactedSessionCount: chapters.length - sessions.length,
       utf8Bytes, approxTokens: Math.ceil(utf8Bytes / 4), maxPacketBytes: max, compactionSteps: steps } };
   }

@@ -282,3 +282,120 @@
     grid-row: 2;
   }
 }
+
+/*
+ * AI names use the soft accent and the sparkle, like the inline session title, so generated text
+ * reads as a suggestion and never as data. The light stays off the coverage meter and share bars.
+ */
+.names {
+  --names-indent: calc(var(--ds-control-height) + var(--ds-space-3));
+  display: grid;
+  gap: var(--ds-space-2);
+  margin: 0;
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-accent-edge);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-soft-accent);
+  container-type: inline-size;
+}
+.namesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ds-space-2) var(--ds-space-3);
+}
+.namesIcon,
+.suggestionIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--ds-radius-icon);
+  background: color-mix(in srgb, var(--ds-accent-apricot) 18%, var(--ds-surface-slate));
+  color: var(--ds-text-primary);
+}
+.namesIcon {
+  width: var(--ds-control-height);
+  height: var(--ds-control-height);
+}
+.namesText {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+.namesText h3 {
+  margin: 0;
+  font-size: var(--ds-text-body-size);
+}
+.namesText p,
+.namesNote {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+.namesActions,
+.suggestionActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+.names .error {
+  margin-block: 0;
+}
+/* Notes and the preview line up with the heading text, under the sparkle. */
+.names > :not(.namesHead) {
+  margin-inline-start: var(--names-indent);
+}
+
+.suggestions {
+  display: grid;
+  gap: var(--ds-space-2);
+  margin-inline-start: var(--icon-column);
+}
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-inline-start: var(--ds-space-1) solid var(--ds-accent-apricot);
+  border-radius: var(--ds-radius-small);
+  background: var(--ds-soft-accent);
+}
+.suggestionIcon {
+  width: var(--ds-space-6);
+  height: var(--ds-space-6);
+}
+.suggestionText {
+  display: grid;
+  flex: 1 1 16rem;
+  gap: var(--ds-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggestionText span {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+}
+@container (max-width: 560px) {
+  .suggestions {
+    margin-inline-start: 0;
+  }
+  .suggestionActions {
+    flex: 1 1 100%;
+  }
+  .suggestionActions > button {
+    flex: 1 1 100%;
+  }
+}
+@container (max-width: 480px) {
+  .names > :not(.namesHead) {
+    margin-inline-start: 0;
+  }
+  .namesActions {
+    flex-basis: 100%;
+  }
+  .namesActions > button {
+    flex: 1 1 auto;
+  }
+}

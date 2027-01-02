@@ -10,6 +10,7 @@ import { projectTimelinePacket } from "../../shared/aiTimeline.ts";
 import { registerBriefRoutes } from "./aiBrief.ts";
 import { registerTitleRoutes } from "./aiTitles.ts";
 import { registerAssignmentRoutes } from "./aiAssignments.ts";
+import { registerCatalogRoutes } from "./aiCatalog.ts";
 import type { ReportRouteOptions } from "./reports.ts";
 import { rebuildNarrative, registerNarrativeRoutes } from "./aiNarrative.ts";
 import type { AiService } from "../ai/index.ts";
@@ -87,6 +88,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     registerNarrativeRoutes(api, options, previews, rebuild);
     registerTitleRoutes(api, options, previews, rebuild);
     registerAssignmentRoutes(api, options, previews, rebuild);
+    registerCatalogRoutes(api, options, previews, rebuild);
     api.get(AI_POLICY_ENDPOINT_PATH, async () => policyResponse(current()));
     api.put(AI_POLICY_ENDPOINT_PATH, async (request, reply) => {
       const parsed = putAiDisclosurePolicyRequestV1Schema.safeParse(request.body);

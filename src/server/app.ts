@@ -55,6 +55,7 @@ import { autopilotPaths } from "../contracts/autopilot.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../contracts/aiNarrative.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH } from "../contracts/aiTitles.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../contracts/aiAssignments.ts";
+import { AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH } from "../contracts/aiCatalog.ts";
 import {
   createMcpTokenManager,
   createUiSessionManager,
@@ -406,6 +407,7 @@ function getAllowedApiMethods(pathname: string): readonly string[] {
   if (pathname === NARRATIVE_PATH || pathname === NARRATIVE_GENERATE_PATH) return ["POST"];
   if ([AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH].includes(pathname)) return ["POST"];
   if ([AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH].includes(pathname)) return ["POST"];
+  if ([AI_CATALOG_PATH, AI_CATALOG_GENERATE_PATH, AI_CATALOG_REVIEW_PATH].includes(pathname)) return ["POST"];
   if (pathname === AI_RUNS_ENDPOINT_PATH) return ["GET", "HEAD", "DELETE"];
   if (pathname === AI_PACKETS_PREVIEW_ENDPOINT_PATH || pathname === AI_PACKETS_VERIFY_ENDPOINT_PATH) return ["POST"];
   if (pathname === SESSION_ENDPOINT_PATH) {

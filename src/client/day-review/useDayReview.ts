@@ -155,6 +155,9 @@ export interface DayReviewController {
     autoProvider: () => Promise<string | null>;
     readNarrative: (scope: Parameters<DayspliceClient["readNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readNarrative"]>;
     generateNarrative: (input: Parameters<DayspliceClient["generateNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateNarrative"]>;
+    readCatalog: (scope: Parameters<DayspliceClient["readCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readCatalog"]>;
+    generateCatalog: (input: Parameters<DayspliceClient["generateCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateCatalog"]>;
+    reviewCatalog: (input: Parameters<DayspliceClient["reviewCatalog"]>[0]) => ReturnType<DayspliceClient["reviewCatalog"]>;
     readAssignments: (scope: Parameters<DayspliceClient["readAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readAssignments"]>;
     generateAssignments: (input: Parameters<DayspliceClient["generateAssignments"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateAssignments"]>;
     reviewAssignments: (input: Parameters<DayspliceClient["reviewAssignments"]>[0]) => ReturnType<DayspliceClient["reviewAssignments"]>;
@@ -1815,6 +1818,19 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     autoProvider: async () => mode === "demo" ? "demo" : (await runWithCsrfRetry(() => activeClient.getAiProviders())).settings.activeProvider,
     readNarrative: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readNarrative(scope, csrf, signal), signal),
     generateNarrative: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateNarrative(input, csrf, signal), signal),
+    readCatalog: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readCatalog(scope, csrf, signal), signal),
+    generateCatalog: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateCatalog(input, csrf, signal), signal),
+    async reviewCatalog(input) {
+      setIsMutating(true);
+      try {
+        const result = await runWithCsrfRetry((csrf) => activeClient.reviewCatalog(input, csrf));
+        if (result.created) {
+          announce(`Created ${result.created.field} “${result.created.name}”. Undo removes it.`);
+          setMutationRefresh((n) => n + 1);
+        }
+        return result;
+      } finally { setIsMutating(false); }
+    },
     readAssignments: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readAssignments(scope, csrf, signal), signal),
     generateAssignments: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateAssignments(input, csrf, signal), signal),
     async reviewAssignments(input) {

@@ -125,6 +125,29 @@ See the synthetic example on [desktop](images/suggested-rules.webp) and [phone](
 
 The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
 
+## New project and category names
+
+Assignment suggestions choose from projects and categories you already have.
+When a large unassigned group needs a new one, open **Reports → Organize** and choose **Suggest names**.
+Check the preview, then choose **Send and get names**.
+With a remembered approval, the request goes as soon as the preview is ready.
+
+The packet has up to eight of the groups Organize lists, with the fields each one is missing and the active catalog names to avoid.
+It has no durations, times or sessions, because the order already shows size.
+A group goes out only when its label is allowed: app names for an app, site domains for a website and cleaned window titles for a title word.
+A website goes out as its registrable domain, and each domain goes out once.
+Title word groups also carry up to three cleaned sample titles.
+When Data settings keep window titles on this device, the panel says title word groups weren't sent.
+
+Each name appears on the group it names, with a short reason.
+**Create and review rule** creates the project or category with a distinct color as one revision, then opens the rule builder with the group's rule and the new item.
+Nothing is assigned until you apply that rule after its dry run.
+**Dismiss** hides the name for that device and range, even after you change filters or data settings.
+Daysplice drops a name that matches an existing project or category, archived ones included, and retries once when the answer names a group it didn't send, repeats a field, reuses a catalog name or adds figures.
+
+The UI uses `POST /api/v1/ai/catalog`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-catalog.v1.json`.
+Suggestions live in `ai_suggestions` with the `catalog` kind, so they need no migration.
+
 ## Session titles
 
 Choose **Day → Edited → Sessions → Title my day**. Select **Preview sessions** to see what your CLI would receive and **Suggest titles** to run it.

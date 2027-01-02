@@ -641,6 +641,7 @@ export function DayReview({
     refreshVersion: rulesRefreshVersion,
     busy: isEditBusy,
     applied: appliedHere,
+    names: review.aiData,
     onReviewRule: (request) => {
       leaveToolMenu(true);
       closeEditor({ restoreFocus: false });

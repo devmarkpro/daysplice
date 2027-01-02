@@ -31,6 +31,8 @@ Use [Markdown export](docs/AI.md#narrative-reviews) to share it.
 
 Open **Rules → Suggest assignments and rules** to preview a day and request suggestions from the active catalog.
 Check the suggested rule's sample before applying it to all history. See [assignment suggestions](docs/AI.md#assignment-suggestions).
+When a large group needs a new project or category, choose **Reports → Organize → Suggest names**.
+Each accepted name opens its rule for a dry run. See [new project and category names](docs/AI.md#new-project-and-category-names).
 
 ## Name the sessions in a day
 

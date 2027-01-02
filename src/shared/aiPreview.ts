@@ -22,9 +22,9 @@ export async function projectPacket(
   input: Omit<AiPacketInput, "registrableDomain" | "byteLength">,
   providerId: AiDisplayProviderIdV1 | null, model: string | null, nowMs: number,
 ) {
-  const { packet, manifest, anchors, choices, classificationBounds, classificationSpans } = buildAiPacket({ ...input, registrableDomain, byteLength: (s) => encoder.encode(s).length });
+  const { packet, manifest, anchors, choices, classificationBounds, classificationSpans, catalogGroups } = buildAiPacket({ ...input, registrableDomain, byteLength: (s) => encoder.encode(s).length });
   const preview = await signPreview(packet, manifest, input.policy, providerId, model, nowMs);
-  return { preview, anchors, choices, classificationBounds, classificationSpans };
+  return { preview, anchors, choices, classificationBounds, classificationSpans, catalogGroups };
 }
 
 export async function signPreview(packet: AiPacketPreviewResponseV1["packet"], manifest: AiPacketPreviewResponseV1["manifest"],

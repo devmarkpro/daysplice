@@ -22,6 +22,7 @@ import { ToolIcon } from "../ui/ToolIcon.tsx";
 import dayStyles from "../day-review/DayReview.module.css";
 import reportStyles from "./ReportsWorkspace.module.css";
 import css from "./OrganizeSection.module.css";
+import { NamesPanel, SuggestedName, useCatalogNames, type CatalogNames, type OrganizeNamesApi } from "./OrganizeNames.tsx";
 
 export interface OrganizeRuleRequest {
   readonly draft: AssignmentRuleDraftInputV1;
@@ -44,6 +45,8 @@ export interface OrganizeApi {
   readonly applied: { readonly ruleName: string; readonly revision: number; readonly focus: boolean } | null;
   readonly onUndo: () => void;
   readonly onAppliedFocused: () => void;
+  /** AI names for new projects and categories; absent where the AI routes aren't available. */
+  readonly names: OrganizeNamesApi | null;
 }
 
 const KIND_LABEL = { site: "Website", app: "App", title: "Title word" } as const;
@@ -81,6 +84,7 @@ function GroupRow({
   range,
   assignableMs,
   refreshing,
+  names,
 }: {
   readonly group: OrganizeGroup;
   readonly api: OrganizeApi;
@@ -89,6 +93,7 @@ function GroupRow({
   readonly assignableMs: number;
   /** The groups came from an older timeline and are about to change. */
   readonly refreshing: boolean;
+  readonly names: CatalogNames;
 }) {
   const headingId = useId();
   const projectId = useId();
@@ -109,6 +114,10 @@ function GroupRow({
     if (id !== "") setShowHint(false);
   }
 
+  const [deciding, setDeciding] = useState(false);
+  const suggestions = names.suggestionsFor(group.key).filter((row) =>
+    row.field === "project" ? group.missingProjectMs > 0 : group.missingCategoryMs > 0);
+
   function review() {
     // The button stays enabled so a press explains what is missing instead of doing nothing.
     if (!chosen) {
@@ -116,6 +125,24 @@ function GroupRow({
       document.getElementById(projectId)?.focus();
       return;
     }
+    openRule(targets);
+  }
+
+  async function decide(action: "accept" | "dismiss", row: (typeof suggestions)[number]) {
+    setDeciding(true);
+    try {
+      const created = await names.decide(action, row);
+      if (!created) return;
+      // The new item fills its field, and a choice the person already made for the other field stays.
+      const next = { ...targets, [created.field]: created.id };
+      setTargets(next);
+      openRule(next);
+    } finally {
+      setDeciding(false);
+    }
+  }
+
+  function openRule(chosenTargets: { readonly project: string; readonly category: string }) {
     api.onReviewRule({
       startDate: range.startDate,
       endDate: range.endDate,
@@ -126,8 +153,8 @@ function GroupRow({
         priority: 0,
         matchMode: "all",
         conditions: [{ ...group.condition }],
-        projectId: targets.project || null,
-        categoryId: targets.category || null,
+        projectId: chosenTargets.project || null,
+        categoryId: chosenTargets.category || null,
       },
     });
   }
@@ -153,6 +180,14 @@ function GroupRow({
         </span>
         <span>{share}% of assignable time</span>
       </div>
+      {suggestions.length > 0 && (
+        <div className={css.suggestions}>
+          {suggestions.map((row) => (
+            <SuggestedName key={row.id} row={row} busy={api.busy || refreshing || deciding}
+              onAccept={() => void decide("accept", row)} onDismiss={() => void decide("dismiss", row)} />
+          ))}
+        </div>
+      )}
       <div className={css.groupBody}>
         <p className={css.ruleText}>
           <span className={css.ruleLabel}>When</span>
@@ -225,6 +260,7 @@ export function OrganizeSection({ api, report }: { readonly api: OrganizeApi; re
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const { loadEditedTimeline } = api;
+  const names = useCatalogNames(api.names, report, api.refreshVersion);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -365,6 +401,8 @@ export function OrganizeSection({ api, report }: { readonly api: OrganizeApi; re
             </p>
           ) : (
             <>
+              {api.names && <NamesPanel names={names} demo={api.names.demo} groupCount={result.groups.length}
+                hasTitleGroups={result.groups.some((group) => group.kind === "title")} />}
               <p className={reportStyles.metaText}>
                 Largest groups first. A capture can be in an app group and a title word group, so the shares can add
                 up to more than 100%.
@@ -372,7 +410,7 @@ export function OrganizeSection({ api, report }: { readonly api: OrganizeApi; re
               <ol className={css.groups}>
                 {result.groups.map((group) => (
                   <GroupRow key={group.key} group={group} api={api} zone={zone} range={range}
-                    assignableMs={result.coverage.ruleReadyMs} refreshing={stale} />
+                    assignableMs={result.coverage.ruleReadyMs} refreshing={stale} names={names} />
                 ))}
               </ol>
             </>

@@ -332,6 +332,7 @@ Enter applies a keyboard change and Escape cancels it.
 ## Assignment suggestions
 
 Keep suggested assignments and rules inside Rules. Sort assignments by eligible time and use checkboxes to review a selection.
+New project and category names belong to Organize in Reports, next to the groups they name.
 Show each rule's match count, changes and manual conflicts, with dated examples under **Before and after**.
 Keep the all-history confirmation next to **Accept rule**. Send edits to the existing rule builder.
 
@@ -474,7 +475,16 @@ Filter by an Unassigned project to organize only the time without one.
 - After the rule applies, the builder closes and a status in Organize names the rule with **Undo** and takes focus.
   It only shows while the timeline is still at the revision that rule made.
   After Undo, focus moves to the section heading.
-- Sample titles render only when a person opens **Sample captures**, and nothing in Organize leaves the browser.
+- Sample titles render only when a person opens **Sample captures**.
+  Nothing in Organize leaves the browser unless the person approves an AI names preview.
+- **Name new projects and categories** sits between the meter and the groups, with the soft accent and the sparkle used for the inline session title.
+  Keep that light off the meter and the share bars, so a suggestion never reads as data.
+  **Suggest names** and **Send and get names** share one place, and **Cancel** keeps its own place through every step, so a late click never lands on Send.
+  The preview, notes and errors line up with the heading text and drop the indent under 480 px of panel width.
+- A suggested name sits on its group's card, above the rule line, with the rationale, **Create and review rule** and **Dismiss**.
+  Both are secondary buttons, because a card can hold two suggestions beside **Review rule**.
+  Under 560 px of card width the buttons stack at full width.
+  After a send, a status says how many names wait on the groups below, because they are often below the fold.
 
 Give dense treemaps and flow diagrams a full-width view.
 Let people switch views while keeping filters.

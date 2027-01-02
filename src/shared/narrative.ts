@@ -39,7 +39,7 @@ export async function projectNarrative(scope: NarrativeScope, policy: AiDisclosu
     compactionSteps: skipped ? ["limited-aggregates"] : [] }, policy, provider.id, provider.model, provider.now);
   const evidenceFingerprint = await digestJson([periodQuery(scope), report.revision, report.byDay, previous.byDay, preview.packetHash, policy.policyRevision]);
   const key = { deviceId: scope.deviceId, rangeStart: range.start, rangeEnd: range.end, basis: scope.basis };
-  return { preview, key, evidenceFingerprint, anchors: [], targets: [], spans: [], classificationSpans: [], rules: [], projects: [], categories: [],
+  return { preview, key, evidenceFingerprint, anchors: [], targets: [], spans: [], classificationSpans: [], catalogGroups: new Map(), rules: [], projects: [], categories: [],
     choices: new Map<string, string>(), classificationBounds: new Map<string, {start: string; end: string}>(),
     narrative: { citations, missingCoverage, key, revision: report.revision,
       title: `${scope.basis === "edited" ? "Edited" : "Observed"} review · ${range.startDate} to ${range.endDate}` } };

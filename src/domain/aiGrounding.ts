@@ -53,7 +53,7 @@ function hasLiteralMeasurement(text: string) {
     normalized.split(/[^\p{L}]+/u).some((word) => numberWords.has(word));
 }
 
-export type GroundingIssue = "fact" | "prose" | "measurement" | "citation" | "distraction" | "blocker" | "assignment" | "rule" | "bounds";
+export type GroundingIssue = "fact" | "prose" | "measurement" | "citation" | "distraction" | "blocker" | "assignment" | "rule" | "bounds" | "catalog";
 
 function nameInWord(word: string) {
   let start = 0;
