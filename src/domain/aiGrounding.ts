@@ -29,7 +29,7 @@ export function renderAiText(text: string, facts: readonly AiPacketFactV1[]) {
 }
 
 function isPlain(text: string) {
-  return !/[<>[\]{}\r\n`*]|(?:https?:|www\.|mailto:|javascript:)|[\w-]+\.[a-z]{2,}\b/iu.test(text)
+  return !/[<>[\]{}\r\n`*]|(?:https?:|www\.|mailto:|javascript:)|[\w-]\.[a-z]{2,}\b/iu.test(text)
     && !/^(?:#|>|[-+])\s/u.test(text);
 }
 
