@@ -5,6 +5,7 @@ import {
   describeStripSelection,
   EMPTY_ORGANIZATION_FILTER,
   foldSessionGaps,
+  intervalStripRows,
   reviewSessions,
   selectionBands,
   sessionStripRows,
@@ -93,6 +94,34 @@ describe("Day strip stretches (#156)", () => {
     expect(stretch?.spanIndexes).toEqual([0, 2]);
     const selected = new Set(stretch?.spanIndexes);
     expect(selectionBands(bounds, (index) => selected.has(index))).toHaveLength(1);
+  });
+
+  it("treats a folded 400 ms gap like a seam so a stretch counts two intervals and makes one band (#163)", () => {
+    const gap: EditedTimelineSpan = {
+      ...unknown("09:10", "09:10"),
+      end: new Date(Date.parse(at("09:10")) + 400).toISOString(),
+      durationMs: 400,
+    };
+    const spans = [
+      active("09:00", "09:10", "Notebook"),
+      gap,
+      { ...active("09:10", "09:20", "Terminal"), start: gap.end, durationMs: 10 * MINUTE - 400 },
+    ];
+    const overview = dayOverview(spans, "UTC");
+    if (!overview) throw new Error("No overview");
+    const strip = dayStripTargets(overview, intervalStripRows(spans, 1000));
+    const bounds = stripSpanBounds(spans, 1000);
+    const stretch = stripStretch(strip.targets, bounds, targetAt(strip, "09:05"), targetAt(strip, "09:15"));
+    expect(stretch?.spanIndexes).toEqual([0, 2]);
+    const selected = new Set(stretch?.spanIndexes);
+    expect(selectionBands(bounds, (index) => selected.has(index))).toEqual([
+      { startMs: Date.parse(at("09:00")), endMs: Date.parse(at("09:20")) },
+    ]);
+    // With foldBelowMs = 0 (Show gaps), the 400 ms gap is selected as a third interval.
+    const unfoldedBounds = stripSpanBounds(spans, 0);
+    expect(
+      stripStretch(intervalsStrip(spans).targets, unfoldedBounds, targetAt(intervalsStrip(spans), "09:05"), targetAt(intervalsStrip(spans), "09:15"))?.spanIndexes,
+    ).toEqual([0, 1, 2]);
   });
 
   it("ends a band at an unselected interval", () => {

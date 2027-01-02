@@ -957,6 +957,41 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   cursor: default;
 }
 
+.foldedGapsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  margin: 0 0 var(--ds-space-2);
+  padding: var(--ds-space-1) 0 var(--ds-space-2);
+  border-bottom: 1px solid var(--ds-divider-quiet);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.foldedGapsText {
+  flex: 1 1 12rem;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.foldedGapsButton {
+  flex: none;
+  min-height: 28px;
+  touch-action: manipulation;
+  scroll-margin-block-start: var(--ds-masthead-height);
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .foldedGapsButton {
+    min-height: var(--ds-touch-target);
+    padding-inline: var(--ds-space-3);
+  }
+}
+
 .entryNoteBlock {
   display: flex;
   flex-direction: column;

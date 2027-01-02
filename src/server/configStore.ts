@@ -479,6 +479,7 @@ function normalizeLocalConfigForWrite(
     activityWatchApiKey?: string;
     mcpTokens?: NonNullable<LocalConfigFileData["mcpTokens"]>;
     icons?: NonNullable<LocalConfigFileData["icons"]>;
+    review?: NonNullable<LocalConfigFileData["review"]>;
     ai?: NonNullable<LocalConfigFileData["ai"]>;
   } = {};
 
@@ -514,6 +515,9 @@ function normalizeLocalConfigForWrite(
     if (Object.keys(cleanIcons).length > 0) {
       next.icons = cleanIcons;
     }
+  }
+  if (candidate.review?.foldGapsUnderSeconds !== undefined) {
+    next.review = { foldGapsUnderSeconds: candidate.review.foldGapsUnderSeconds };
   }
   if (candidate.ai !== undefined) {
     next.ai = candidate.ai;

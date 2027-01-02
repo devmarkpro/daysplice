@@ -245,7 +245,7 @@ Open `http://127.0.0.1:43110` for live day, week, and reports review, `http://12
 | `DAYSPLICE_PORT` | `43110` | Local service port (`0` selects an ephemeral port for standalone/single-process runs; `npm run dev` requires `1`–`65535`). |
 | `DAYSPLICE_CLIENT_PORT` | `5173` | Vite dev server port during `npm run dev`. |
 | `DAYSPLICE_DATA_DIR` | `./data` in a source checkout; OS app data dir in standalone `daysplice` CLI | Injectable local data directory path (also checked for optional owner-only `config.json`). |
-| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, `mcpTokens`, and `icons`. |
+| `DAYSPLICE_CONFIG_PATH` | `<dataDir>/config.json` (if present) | Optional explicit owner-only JSON config file (`0600` on POSIX) supporting `reportingTimeZone`, `activityWatchUrl`, `activityWatchApiKey`, `mcpTokens`, `icons`, `review`, and `ai`. |
 | `DAYSPLICE_MCP_TOKEN` | None | Optional single local MCP Bearer token (min 32 chars) registered on Fastify or consumed by the stdio MCP process (`DAYSPLICE_MCP_TOKEN_FILE` preferred for MCP). |
 | `DAYSPLICE_MCP_SCOPES` | Safe read-only defaults | Optional comma-separated user-granted scopes for `DAYSPLICE_MCP_TOKEN` on Fastify (sensitive scopes stay OFF unless explicitly listed). |
 | `DAYSPLICE_MCP_TOKEN_FILE` | None | Recommended owner-only (`0600` on POSIX) token file path read by the stdio MCP server (`npm run mcp`). |

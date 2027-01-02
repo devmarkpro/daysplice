@@ -12,14 +12,17 @@ import {
   DEFAULT_AI_PROVIDER_CATALOG_V1,
   DEFAULT_AI_PROVIDER_SETTINGS_V1,
   DEFAULT_ICON_SETTINGS_V1,
+  DEFAULT_REVIEW_SETTINGS_V1,
   aiEffortLevelV1Schema,
   aiModelIdV1Schema,
   aiProviderIdV1Schema,
+  foldGapsUnderSecondsV1Schema,
   iconSourceV1Schema,
   MCP_DEFAULT_PROPOSAL_TTL_MS,
   MCP_MAX_PROPOSAL_TTL_MS,
   MCP_MIN_PROPOSAL_TTL_MS,
   partialIconSettingsV1Schema,
+  partialReviewSettingsV1Schema,
   type AiEffortLevelV1,
   type AiModelIdV1,
   type AiProviderIdV1,
@@ -27,6 +30,8 @@ import {
   type IconSettingsV1,
   type IconSourceV1,
   type PartialIconSettingsV1,
+  type PartialReviewSettingsV1,
+  type ReviewSettingsV1,
 } from "../contracts/index.ts";
 import { assertValidReportingTimeZone } from "../domain/index.ts";
 import {
@@ -101,6 +106,7 @@ export const localConfigFileSchema = z.strictObject({
   activityWatchApiKey: z.string().optional(),
   mcpTokens: z.array(mcpTokenConfigEntrySchema).max(32).optional(),
   icons: partialIconSettingsV1Schema.optional(),
+  review: partialReviewSettingsV1Schema.optional(),
   ai: localAiConfigFileSchema.optional(),
 });
 
@@ -145,6 +151,8 @@ export interface ServerConfig {
   readonly mcpAllowWriteProposals: boolean;
   readonly icons: IconSettingsV1;
   readonly iconOverrides: PartialIconSettingsV1;
+  readonly review: ReviewSettingsV1;
+  readonly reviewOverrides: PartialReviewSettingsV1;
   readonly ai: AiServerConfig;
   readonly aiOverrides?: LocalAiConfigFileData;
   readonly activityWatch: ActivityWatchAdapterConfig;
@@ -178,6 +186,7 @@ export interface ServerConfigOverrides {
   readonly mcpProposalTtlMs?: number;
   readonly mcpAllowWriteProposals?: boolean;
   readonly icons?: PartialIconSettingsV1;
+  readonly review?: PartialReviewSettingsV1;
   readonly ai?: LocalAiConfigFileData;
   readonly activityWatch?: Partial<ActivityWatchAdapterConfig>;
   readonly rollup?: Partial<RollupConfig>;
@@ -544,6 +553,7 @@ export interface LocalConfigFileData {
   readonly activityWatchApiKey?: string;
   readonly mcpTokens?: readonly McpTokenConfigInput[];
   readonly icons?: PartialIconSettingsV1;
+  readonly review?: PartialReviewSettingsV1;
   readonly ai?: LocalAiConfigFileData;
 }
 
@@ -649,7 +659,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
   const parsed = localConfigFileSchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new Error(
-      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens, icons, ai).`,
+      `Local config file "${filePath}" does not match the allowed schema (reportingTimeZone, activityWatchUrl, activityWatchApiKey, mcpTokens, icons, review, ai).`,
     );
   }
 
@@ -659,6 +669,7 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
     activityWatchApiKey?: string;
     mcpTokens?: readonly McpTokenConfigInput[];
     icons?: PartialIconSettingsV1;
+    review?: PartialReviewSettingsV1;
     ai?: LocalAiConfigFileData;
   } = {};
   if (parsed.data.reportingTimeZone !== undefined) {
@@ -691,6 +702,9 @@ export function parseLocalConfigFileJson(rawText: string, filePath: string): Loc
     if (Object.keys(cleanIcons).length > 0) {
       result.icons = cleanIcons;
     }
+  }
+  if (parsed.data.review?.foldGapsUnderSeconds !== undefined) {
+    result.review = { foldGapsUnderSeconds: parsed.data.review.foldGapsUnderSeconds };
   }
   if (parsed.data.ai !== undefined) {
     result.ai = parsed.data.ai;
@@ -817,6 +831,28 @@ export function resolveIconSettings(
 ): IconSettingsV1 {
   const pinned = resolvePinnedIconOverrides(overrides, env);
   return applyIconSettingsPrecedence(pinned, localConfigIcons);
+}
+
+export function resolvePinnedReviewOverrides(
+  overrides: PartialReviewSettingsV1 | undefined,
+): PartialReviewSettingsV1 {
+  const foldGapsUnderSeconds =
+    overrides?.foldGapsUnderSeconds !== undefined
+      ? foldGapsUnderSecondsV1Schema.parse(overrides.foldGapsUnderSeconds)
+      : undefined;
+  return foldGapsUnderSeconds !== undefined ? { foldGapsUnderSeconds } : {};
+}
+
+export function applyReviewSettingsPrecedence(
+  pinnedOverrides: PartialReviewSettingsV1,
+  localConfigReview: PartialReviewSettingsV1 | undefined,
+): ReviewSettingsV1 {
+  return {
+    foldGapsUnderSeconds:
+      pinnedOverrides.foldGapsUnderSeconds ??
+      localConfigReview?.foldGapsUnderSeconds ??
+      DEFAULT_REVIEW_SETTINGS_V1.foldGapsUnderSeconds,
+  };
 }
 
 function resolveActivityWatchAdapterConfig(
@@ -1195,6 +1231,8 @@ export function resolveServerConfig(
     );
   const iconOverrides = resolvePinnedIconOverrides(overrides.icons, env);
   const icons = applyIconSettingsPrecedence(iconOverrides, localConfig.icons);
+  const reviewOverrides = resolvePinnedReviewOverrides(overrides.review);
+  const review = applyReviewSettingsPrecedence(reviewOverrides, localConfig.review);
   const ai = resolveAiServerConfig(localConfig.ai, overrides.ai);
   const activityWatch = resolveActivityWatchAdapterConfig(overrides.activityWatch, env);
   const rollup = resolveRollupConfig(overrides.rollup, env);
@@ -1219,6 +1257,8 @@ export function resolveServerConfig(
     mcpAllowWriteProposals,
     icons,
     iconOverrides,
+    review,
+    reviewOverrides,
     ai,
     ...(overrides.ai !== undefined ? { aiOverrides: overrides.ai } : {}),
     activityWatch,

@@ -1,6 +1,7 @@
 import {
   configSettingKeyV1Schema,
   CONTRACT_VERSION,
+  foldGapsUnderSecondsV1Schema,
   ICON_SOURCES,
   iconSourceV1Schema,
   type ConfigSettingKeyV1,
@@ -32,13 +33,13 @@ import {
 } from "../context.ts";
 import type { ParsedOptionValue } from "../parser.ts";
 
-type ConfigScalarValue = string | boolean;
+type ConfigScalarValue = string | boolean | number;
 
 function isRestartRequiredKey(key: ConfigSettingKeyV1): boolean {
   return key === "reportingTimeZone" || key === "activityWatchUrl";
 }
 
-function getEnvVarForKey(key: ConfigSettingKeyV1): string {
+function getEnvVarForKey(key: ConfigSettingKeyV1): string | null {
   switch (key) {
     case "reportingTimeZone":
       return "DAYSPLICE_TIMEZONE";
@@ -50,6 +51,8 @@ function getEnvVarForKey(key: ConfigSettingKeyV1): string {
       return "DAYSPLICE_ICONS_FETCH_ONLINE";
     case "icons.source":
       return "DAYSPLICE_ICONS_SOURCE";
+    case "review.foldGapsUnderSeconds":
+      return null;
   }
 }
 
@@ -71,6 +74,8 @@ function readConfiguredValue(
       return fileData.icons?.fetchOnline ?? null;
     case "icons.source":
       return fileData.icons?.source ?? null;
+    case "review.foldGapsUnderSeconds":
+      return fileData.review?.foldGapsUnderSeconds ?? null;
   }
 }
 
@@ -86,6 +91,8 @@ function readEffectiveValue(serverConfig: ServerConfig, key: ConfigSettingKeyV1)
       return serverConfig.icons.fetchOnline;
     case "icons.source":
       return serverConfig.icons.source;
+    case "review.foldGapsUnderSeconds":
+      return serverConfig.review.foldGapsUnderSeconds;
   }
 }
 
@@ -95,9 +102,11 @@ function resolveValueSource(
   env: Readonly<Record<string, string | undefined>>,
 ): ConfigSettingValueSourceV1 {
   const envName = getEnvVarForKey(key);
-  const envRaw = env[envName];
-  if (envRaw !== undefined && envRaw.trim().length > 0) {
-    return "env";
+  if (envName !== null) {
+    const envRaw = env[envName];
+    if (envRaw !== undefined && envRaw.trim().length > 0) {
+      return "env";
+    }
   }
   if (configuredValue !== null) {
     return "config";
@@ -123,6 +132,19 @@ function parseStrictIconSourceSetting(rawValue: string, key: ConfigSettingKeyV1)
   if (!parsed.success) {
     throw new CliUsageError(
       `Invalid value "${rawValue}" for "${key}": expected one of ${ICON_SOURCES.join(", ")}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function parseStrictFoldGapsUnderSecondsSetting(rawValue: string, key: ConfigSettingKeyV1): number {
+  const trimmed = rawValue.trim();
+  const parsed = /^\d+$/.test(trimmed)
+    ? foldGapsUnderSecondsV1Schema.safeParse(Number(trimmed))
+    : null;
+  if (parsed === null || !parsed.success) {
+    throw new CliUsageError(
+      `Invalid value "${rawValue}" for "${key}": expected a whole number of seconds from 0 to 60.`,
     );
   }
   return parsed.data;
@@ -166,6 +188,8 @@ function validateAndParseSettingValue(
       return parseStrictBooleanSetting(trimmed, key);
     case "icons.source":
       return parseStrictIconSourceSetting(trimmed, key);
+    case "review.foldGapsUnderSeconds":
+      return parseStrictFoldGapsUnderSecondsSetting(trimmed, key);
   }
 }
 
@@ -201,6 +225,14 @@ function applyKeyUpdate(
         icons: {
           ...existing.icons,
           source: value as IconSourceV1,
+        },
+      };
+    case "review.foldGapsUnderSeconds":
+      return {
+        ...existing,
+        review: {
+          ...existing.review,
+          foldGapsUnderSeconds: Number(value),
         },
       };
   }
@@ -254,6 +286,18 @@ function applyKeyUnset(
       const { icons: _oldIcons, ...rest } = existing;
       return {
         next: Object.keys(restIcons).length > 0 ? { ...rest, icons: restIcons } : rest,
+        removed: true,
+      };
+    }
+    case "review.foldGapsUnderSeconds": {
+      const removed = existing.review?.foldGapsUnderSeconds !== undefined;
+      if (!removed || existing.review === undefined) {
+        return { next: existing, removed: false };
+      }
+      const { foldGapsUnderSeconds: _removed, ...restReview } = existing.review;
+      const { review: _oldReview, ...rest } = existing;
+      return {
+        next: Object.keys(restReview).length > 0 ? { ...rest, review: restReview } : rest,
         removed: true,
       };
     }
@@ -326,6 +370,7 @@ export function runConfigShowCommand(
             mcpProposalTtlMs: publicConfig.mcpProposalTtlMs,
             mcpAllowWriteProposals: publicConfig.mcpAllowWriteProposals,
             icons: publicConfig.icons,
+            review: publicConfig.review,
             ai: publicConfig.ai,
             logger: publicConfig.logger,
           },
@@ -363,6 +408,7 @@ export function runConfigShowCommand(
       `  MCP HTTP mode:     ${payload.service.mcpAllowWriteProposals ? "read + UI-approved write proposals" : "read-only"}`,
       `  Proposal TTL:      ${String(payload.service.mcpProposalTtlMs)} ms`,
       `  Icons:             ${payload.service.icons.enabled ? "enabled" : "disabled"} (online fetch: ${payload.service.icons.fetchOnline ? "on" : "off"}, source: ${payload.service.icons.source})`,
+      `  Intervals gaps:    ${payload.service.review.foldGapsUnderSeconds === 0 ? "show all Unknown gaps (0s)" : `fold Unknown gaps under ${String(payload.service.review.foldGapsUnderSeconds)}s`}`,
       `  Local AI CLI:      ${payload.service.ai.enabled ? "enabled" : "disabled"} (active: ${payload.service.ai.activeProvider ?? "none"}, timeout: ${String(payload.service.ai.timeoutMs)} ms)`,
     );
   }
@@ -489,9 +535,10 @@ export function runConfigSetCommand(
   const lines = [
     `Updated ${key} = ${String(configuredValue)} in ${inspected.configPath} (mode 0600).`,
   ];
-  if (source === "env") {
+  const envVar = getEnvVarForKey(key);
+  if (source === "env" && envVar !== null) {
     lines.push(
-      `Note: environment variable ${getEnvVarForKey(key)} currently overrides this setting (effective value: ${String(effectiveValue)}).`,
+      `Note: environment variable ${envVar} currently overrides this setting (effective value: ${String(effectiveValue)}).`,
     );
   }
   if (restartRequired) {

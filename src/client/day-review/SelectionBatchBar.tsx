@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { CapturedWorkBlockV1, CategoryV1, EditedTimelineSpanV1, ProjectV1 } from "../../contracts/index.ts";
 import {
   checkSelectionContiguityForWorkBlock,
+  isFoldedGap,
   planRangeSelection,
   reviewLabel,
   selectionBands,
@@ -10,12 +11,19 @@ import {
 } from "../../domain/index.ts";
 import { BatchAssignControls } from "./BatchAssignControls.tsx";
 import batchCss from "./BatchAssignControls.module.css";
-import { getTimelineRowKey, type DaySelection } from "./daySelection.ts";
+import {
+  getTimelineRowKey,
+  isSpanSelectedInDay,
+  type DaySelection,
+} from "./daySelection.ts";
 import type { TimelineCardEditHandlers } from "./TimelineCardList.tsx";
+import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
 
 export interface SelectionBatchBarProps {
   readonly spans: readonly EditedTimelineSpanV1[];
   readonly selection: DaySelection;
+  readonly foldBelowMs?: number;
+  readonly selectedInterval?: SelectedIntervalRef | null | undefined;
   readonly workBlocks: readonly CapturedWorkBlockV1[];
   readonly deviceId: string;
   readonly projects: readonly ProjectV1[];
@@ -34,6 +42,8 @@ export interface SelectionBatchBarProps {
 export function SelectionBatchBar({
   spans,
   selection,
+  foldBelowMs = 0,
+  selectedInterval = null,
   workBlocks,
   deviceId,
   projects,
@@ -45,8 +55,16 @@ export function SelectionBatchBar({
   testId,
 }: SelectionBatchBarProps) {
   const selectedSpans = useMemo(
-    () => (selection.size === 0 ? [] : spans.filter((span) => selection.has(getTimelineRowKey(span)))),
-    [selection, spans],
+    () =>
+      selection.size === 0
+        ? []
+        : spans.filter(
+            (span) =>
+              (!isFoldedGap(span, foldBelowMs) ||
+                isSpanSelectedInDay(span, localDate, selectedInterval)) &&
+              selection.has(getTimelineRowKey(span)),
+          ),
+    [selection, spans, foldBelowMs, localDate, selectedInterval],
   );
   const plan = useMemo(
     () => planRangeSelection({ spans: selectedSpans, contextSpans: spans }),
@@ -54,15 +72,16 @@ export function SelectionBatchBar({
   );
   const includedEntryIds = useMemo(() => new Set(plan.entries.map((entry) => entry.entryId)), [plan]);
 
-  // The selection is one stretch when its intervals follow each other with only unrecorded time between them.
+  // The selection is one stretch when its intervals follow each other with only unrecorded time,
+  // watcher seams or folded gaps between them.
   const stretch = useMemo(() => {
     if (selection.size === 0) return null;
-    const bands = selectionBands(stripSpanBounds(spans), (index) => {
+    const bands = selectionBands(stripSpanBounds(spans, foldBelowMs), (index) => {
       const span = spans[index];
       return span !== undefined && selection.has(getTimelineRowKey(span));
     });
     return bands.length === 1 ? bands[0] ?? null : null;
-  }, [selection, spans]);
+  }, [selection, spans, foldBelowMs]);
   const stretchLabel = stretch === null
     ? null
     : `${stripClock(stretch.startMs, zone, localDate)} – ${stripClock(stretch.endMs, zone, localDate, "end")}`;

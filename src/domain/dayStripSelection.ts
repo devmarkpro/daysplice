@@ -1,5 +1,6 @@
 import { stripClock, type DayStripTarget } from "./dayStrip.ts";
 import type { EditedTimelineSpan } from "./editedTimeline.ts";
+import { isFoldedGap } from "./foldedGaps.ts";
 import { formatDurationMs } from "./format.ts";
 import { parseIsoInstantMs } from "./isoInstant.ts";
 import { isWatcherSeam } from "./reviewSessions.ts";
@@ -8,17 +9,20 @@ import { isWatcherSeam } from "./reviewSessions.ts";
 export interface StripSpanBounds {
   readonly startMs: number;
   readonly endMs: number;
-  /** A watcher seam is never selected and never splits a band. */
+  /** A watcher seam or folded gap is never selected and never splits a band. */
   readonly seam: boolean;
   /** An app, site or manual entry, as opposed to idle, unknown or hidden time. */
   readonly activity: boolean;
 }
 
-export function stripSpanBounds(spans: readonly EditedTimelineSpan[]): StripSpanBounds[] {
+export function stripSpanBounds(
+  spans: readonly EditedTimelineSpan[],
+  foldBelowMs = 0,
+): StripSpanBounds[] {
   return spans.map((span) => ({
     startMs: parseIsoInstantMs(span.start),
     endMs: parseIsoInstantMs(span.end),
-    seam: isWatcherSeam(span),
+    seam: isWatcherSeam(span) || isFoldedGap(span, foldBelowMs),
     activity: span.kind === "active" || span.kind === "manual-entry",
   }));
 }

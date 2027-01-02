@@ -1,5 +1,9 @@
 import type { EditedTimelineSpanV1 } from "../../contracts/index.ts";
-import { getTimelineSpanSelectionKey } from "../../domain/index.ts";
+import {
+  getTimelineSpanContinuationGroupId,
+  getTimelineSpanSelectionKey,
+} from "../../domain/index.ts";
+import type { SelectedIntervalRef } from "./WeekTimelineGrid.tsx";
 
 /** The key of an Intervals row, which batch selection, gestures and expanded rows all use. */
 export function getTimelineRowKey(span: EditedTimelineSpanV1): string {
@@ -18,6 +22,27 @@ export function getTimelineRowKey(span: EditedTimelineSpanV1): string {
     return `unknown:${span.reason}:${span.start}:${span.end}`;
   }
   return `idle:${span.start}:${span.end}`;
+}
+
+export function isSpanSelectedInDay(
+  span: EditedTimelineSpanV1,
+  baseLocalDate: string,
+  selectedInterval: SelectedIntervalRef | null | undefined,
+): boolean {
+  if (selectedInterval === null || selectedInterval === undefined) {
+    return false;
+  }
+  if (selectedInterval.localDate !== baseLocalDate) {
+    return false;
+  }
+  const key = getTimelineSpanSelectionKey(span);
+  if (key === selectedInterval.selectionKey) {
+    return true;
+  }
+  return (
+    span.kind !== "hidden" &&
+    getTimelineSpanContinuationGroupId(span) === selectedInterval.continuationGroupId
+  );
 }
 
 /**

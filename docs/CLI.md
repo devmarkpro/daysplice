@@ -126,13 +126,15 @@ daysplice config get icons.fetchOnline
 daysplice config get icons.fetchOnline --json
 daysplice config set icons.fetchOnline false
 daysplice config set icons.source duckduckgo
+daysplice config set review.foldGapsUnderSeconds 0
 daysplice config set reportingTimeZone Europe/Amsterdam
 daysplice config unset icons.fetchOnline
+daysplice config unset review.foldGapsUnderSeconds
 ```
 
-- **Allowlisted dot-path keys:** `reportingTimeZone` (valid IANA timezone), `activityWatchUrl` (loopback `http://` or `https://` URL), `icons.enabled` (`true` | `false`), `icons.fetchOnline` (`true` | `false`), and `icons.source` (`auto` | `duckduckgo` | `google`).
+- **Allowlisted dot-path keys:** `reportingTimeZone` (valid IANA timezone), `activityWatchUrl` (loopback `http://` or `https://` URL), `icons.enabled` (`true` | `false`), `icons.fetchOnline` (`true` | `false`), `icons.source` (`auto` | `duckduckgo` | `google`), and `review.foldGapsUnderSeconds` (whole number of seconds from `0` to `60`, default `1`; `0` folds nothing in **Intervals**).
 - **Secret isolation:** Attempts to read, set, or unset secret keys (`activityWatchApiKey`, `mcpTokens`) or unknown keys fail with exit code `2` without modifying `config.json`.
-- **Precedence:** CLI flags > environment variables (`DAYSPLICE_TIMEZONE`, `DAYSPLICE_AW_URL`, `DAYSPLICE_ICONS_ENABLED`, `DAYSPLICE_ICONS_FETCH_ONLINE`, `DAYSPLICE_ICONS_SOURCE`) > `config.json` > built-in defaults. Runtime icon preferences sync automatically with a running `daysplice serve` process; startup settings (`reportingTimeZone`, `activityWatchUrl`) take effect after restarting `daysplice serve`.
+- **Precedence:** CLI flags > environment variables (`DAYSPLICE_TIMEZONE`, `DAYSPLICE_AW_URL`, `DAYSPLICE_ICONS_ENABLED`, `DAYSPLICE_ICONS_FETCH_ONLINE`, `DAYSPLICE_ICONS_SOURCE`) > `config.json` > built-in defaults. Runtime icon and review preferences sync automatically with a running `daysplice serve` process; startup settings (`reportingTimeZone`, `activityWatchUrl`) take effect after restarting `daysplice serve`.
 
 ### `daysplice icons status`, `refresh`, and `clear`
 

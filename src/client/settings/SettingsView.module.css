@@ -101,12 +101,72 @@
   min-width: 0;
 }
 
-.fieldGroup legend {
+.fieldGroup legend,
+.fieldLabel {
   font-size: var(--ds-text-meta-size);
   line-height: var(--ds-text-meta-line);
   font-weight: 600;
   color: var(--ds-text-primary);
   margin-bottom: var(--ds-space-1);
+}
+
+.numberFieldRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.numberInput {
+  width: 6rem;
+  max-width: 100%;
+  min-height: var(--ds-control-height);
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border: 1px solid var(--ds-divider-quiet);
+  border-radius: var(--ds-radius-block);
+  background: var(--ds-bg-ink);
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--ds-text-body-size);
+  line-height: var(--ds-text-body-line);
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+
+.numberInput:hover:enabled {
+  border-color: var(--ds-edge-strong);
+}
+
+.numberInput[aria-invalid="true"] {
+  border-color: var(--ds-status-error);
+}
+
+.numberInput:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fieldUnit {
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  color: var(--ds-text-secondary);
+}
+
+.fieldError {
+  margin: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-text-meta-size);
+  line-height: var(--ds-text-meta-line);
+  color: var(--ds-status-error);
+  font-weight: 550;
+}
+
+.fieldError > svg {
+  flex: none;
+  margin-top: var(--ds-space-half);
 }
 
 .fieldHint {
@@ -406,6 +466,13 @@
 
   .sectionNavButton {
     width: auto;
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .numberInput {
+    min-height: var(--ds-touch-target);
+    font-size: 1rem;
   }
 }
 

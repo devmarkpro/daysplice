@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { createStandardWebBuckets, startFakeActivityWatch } from "../tests/helpers/fakeActivityWatch.ts";
 import { startBuiltLoopbackServer } from "./server.ts";
@@ -6,12 +9,12 @@ const CAPTURES = 5000;
 const CAPTURE_SECONDS = 8;
 const DAY_START = Date.UTC(2026, 2, 9, 9);
 
-/** A busy synthetic day: 5,000 back-to-back eight-second captures from 09:00 to about 20:07. */
+/** A busy synthetic day: 5,000 eight-second captures separated by 1 ms watcher seams from 09:00 to about 20:07. */
 function busyDay() {
   const windows = Array.from({ length: CAPTURES }, (_, index) => ({
     id: index + 1,
     timestamp: new Date(DAY_START + index * CAPTURE_SECONDS * 1000).toISOString(),
-    duration: CAPTURE_SECONDS,
+    duration: index < CAPTURES - 1 ? CAPTURE_SECONDS - 0.001 : CAPTURE_SECONDS,
     data: { app: index % 2 ? "Studio" : "Notebook", title: `Synthetic task ${String(index)}` },
   }));
   return startFakeActivityWatch({
@@ -49,6 +52,9 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
       });
       await page.getByRole("button", { name: "Intervals", exact: true }).click();
       const timeline = page.getByRole("region", { name: "Day timeline" });
+      await expect(timeline.getByTestId("folded-gaps-bar")).toContainText(
+        "4,999 gaps under a second folded, 5s in all",
+      );
       await expect(timeline.getByRole("list")).toHaveAttribute("aria-busy", "true");
 
       // While the list fills in, a click on the strip just after 20:00 lands on the interval under the pointer.
@@ -134,5 +140,135 @@ test("a busy day's Intervals shows at once, fills in and lands far down the list
     }
   } finally {
     await fake.close();
+  }
+});
+
+test("Intervals folds short Unknown gaps, shows them on demand, jumps past folded time and follows Settings (#163)", async ({
+  page,
+}) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "daysplice-e2e-fold-gaps-"));
+  const fake = await startFakeActivityWatch({
+    buckets: createStandardWebBuckets("work-mac"),
+    clipEventsToQueryRange: true,
+    eventsByBucket: {
+      "aw-watcher-window_work-mac": [
+        {
+          id: 1,
+          timestamp: "2026-03-09T09:00:00.000Z",
+          duration: 600,
+          data: { app: "Notebook", title: "Synthetic notes" },
+        },
+        // 400 ms gap with no window data between 09:10:00.000 and 09:10:00.400
+        {
+          id: 2,
+          timestamp: "2026-03-09T09:10:00.400Z",
+          duration: 599.6,
+          data: { app: "Terminal", title: "Synthetic build" },
+        },
+        // 4 s gap with no window data between 09:20:00.000 and 09:20:04.000
+        {
+          id: 3,
+          timestamp: "2026-03-09T09:20:04.000Z",
+          duration: 596,
+          data: { app: "Studio", title: "Synthetic code" },
+        },
+      ],
+      "aw-watcher-afk_work-mac": [
+        {
+          id: 1,
+          timestamp: "2026-03-09T09:00:00.000Z",
+          duration: 1800,
+          data: { status: "not-afk" },
+        },
+      ],
+      "aw-watcher-web-chrome_work-mac": [],
+    },
+  });
+
+  try {
+    const server = await startBuiltLoopbackServer({
+      dataDir,
+      activityWatchUrl: fake.url,
+      reportingTimeZone: "UTC",
+    });
+    try {
+      await page.goto(`${server.baseUrl}/day/2026-03-09?device=work-mac`);
+      const timeline = page.getByRole("region", { name: "Day timeline" });
+      await expect(timeline).toBeVisible();
+
+      // Default 1 s setting folds the 400 ms gap and keeps the 4 s gap, without changing the Unknown total.
+      const rows = timeline.locator("li[data-span-index]");
+      await expect(rows).toHaveCount(4);
+      const bar = timeline.getByTestId("folded-gaps-bar");
+      await expect(bar).toContainText("1 gap under a second folded, <1s in all");
+      const showButton = bar.getByRole("button", { name: "Show gaps", exact: true });
+      await expect(showButton).toBeVisible();
+      expect(await showButton.getAttribute("aria-pressed")).toBeNull();
+      await expect(page.getByTestId("edited-unknown-total")).toContainText("4s");
+
+      // Clicking the strip strictly inside the 400 ms folded gap between Notebook and Terminal lands on Terminal.
+      const strip = page.getByTestId("day-strip");
+      const notebookMark = strip.locator('rect[data-kind="active"]').nth(0);
+      const terminalMark = strip.locator('rect[data-kind="active"]').nth(1);
+      const [svgBox, notebookX, notebookWidth, terminalX] = await Promise.all([
+        strip.locator("svg").boundingBox(),
+        notebookMark.getAttribute("x"),
+        notebookMark.getAttribute("width"),
+        terminalMark.getAttribute("x"),
+      ]);
+      if (!svgBox || notebookX === null || notebookWidth === null || terminalX === null) {
+        throw new Error("Expected Day strip SVG and Notebook/Terminal marks.");
+      }
+      const gapMidSvgX = (Number(notebookX) + Number(notebookWidth) + Number(terminalX)) / 2;
+      await page.mouse.click(svgBox.x + (gapMidSvgX / 1000) * svgBox.width, svgBox.y + svgBox.height / 2);
+      await expect(timeline.locator('li[data-landed="true"]:has([data-selected="true"])')).toContainText("Terminal");
+
+      // Show gaps brings the 400 ms Unknown card into place; Fold gaps hides it again.
+      await showButton.click();
+      await expect(rows).toHaveCount(5);
+      const foldButton = bar.getByRole("button", { name: "Fold gaps", exact: true });
+      await expect(foldButton).toBeVisible();
+      expect(await foldButton.getAttribute("aria-pressed")).toBeNull();
+      await foldButton.click();
+      await expect(rows).toHaveCount(4);
+
+      // Change Fold Unknown gaps shorter than in Settings: refuse 61, then save 10 and verify persistence.
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const input = page.getByLabel("Fold Unknown gaps shorter than");
+      await expect(input).toHaveValue("1");
+
+      await input.fill("61");
+      await page.getByRole("button", { name: "Save review settings", exact: true }).click();
+      await expect(page.getByTestId("settings-review-field-error")).toContainText(
+        /whole number of seconds from 0 to 60/i,
+      );
+
+      await input.fill("10");
+      await page.getByRole("button", { name: "Save review settings", exact: true }).click();
+      await expect(page.getByTestId("settings-review-save-status")).toContainText(
+        "Saved review preferences",
+      );
+
+      const disk = JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8")) as {
+        review?: { foldGapsUnderSeconds?: number };
+      };
+      expect(disk.review?.foldGapsUnderSeconds).toBe(10);
+
+      // Return to Intervals: both the 400 ms and 4 s gaps are now folded.
+      await page.getByRole("button", { name: "← Back to review", exact: true }).click();
+      await expect(rows).toHaveCount(3);
+      await expect(bar).toContainText("2 gaps under 10 seconds folded, 4s in all");
+
+      // On a 390 px phone, the Show gaps button reaches a 44 px touch target with zero horizontal overflow.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const phoneButtonBox = await bar.getByRole("button", { name: "Show gaps", exact: true }).boundingBox();
+      expect(phoneButtonBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fake.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

@@ -12,6 +12,8 @@ import {
   formatLocalDateInTimeZone,
   getSpanOrganization,
   getTimelineSpanContinuationGroupId, getTimelineSpanSelectionKey,
+  intervalStripRows,
+  isFoldedGap,
   matchesOrganizationFilter,
   reviewSessions,
   selectionBands,
@@ -89,6 +91,7 @@ function segmentColor(span: EditedTimelineSpan, colorBy: "category" | "tool", co
 
 export const DayMap = memo(function DayMap({
   grouped,
+  foldBelowMs = 0,
   spans,
   zone,
   filter,
@@ -104,6 +107,7 @@ export const DayMap = memo(function DayMap({
   readonly selectedKey?: string | undefined;
   readonly onJump?: (selection: SelectedIntervalRef) => void;
   readonly grouped?: boolean;
+  readonly foldBelowMs?: number;
   readonly spans: readonly EditedTimelineSpanV1[];
   readonly zone: string;
   readonly filter: TimelineOrganizationFilter;
@@ -135,8 +139,17 @@ export const DayMap = memo(function DayMap({
       .filter((item) => item.kind === "gap" || item.group.members.length > 0);
   }, [overview, grouped, localDate, spans, filter, sessionOptions]);
   const strip = useMemo(
-    () => overview && dayStripTargets(overview, feed ? sessionStripRows(feed) : undefined),
-    [overview, feed],
+    () =>
+      overview &&
+      dayStripTargets(
+        overview,
+        feed
+          ? sessionStripRows(feed)
+          : foldBelowMs > 0
+            ? intervalStripRows(spans, foldBelowMs)
+            : undefined,
+      ),
+    [overview, feed, spans, foldBelowMs],
   );
 
   const [pointing, setPointing] = useState<Pointing | null>(null);
@@ -155,7 +168,7 @@ export const DayMap = memo(function DayMap({
   useEffect(() => () => clearMarker.current?.(), [overview]);
   useEffect(() => () => window.clearTimeout(touchTimer.current), []);
 
-  const bounds = useMemo(() => stripSpanBounds(spans), [spans]);
+  const bounds = useMemo(() => stripSpanBounds(spans, foldBelowMs), [spans, foldBelowMs]);
   const rowKeys = useMemo(() => spans.map(getTimelineRowKey), [spans]);
   const selectedKeys = selection?.keys;
   const bands = useMemo(
@@ -340,7 +353,7 @@ export const DayMap = memo(function DayMap({
         />
       );
     };
-    return strip.targets.flatMap((target, index) => {
+    const targetMarks = strip.targets.flatMap((target, index) => {
       const item = feed?.[target.row];
       // A separator is one target, but its idle and unknown parts keep their own marks.
       if (target.kind === "gap" && item?.kind === "gap") {
@@ -349,9 +362,20 @@ export const DayMap = memo(function DayMap({
       const span = toneSpan(target, feed, spans, colorBy);
       if (!span) return [];
       const match = item?.kind === "session" ? item.group.totals.matching > 0 : matchesOrganizationFilter(span, filter);
-      return [mark(String(index), span, target.from, target.to, match)];
+      // An Intervals target may absorb folded gaps for hit-testing, while its mark keeps the span's true bounds.
+      const from = target.kind === "interval" ? at(span.start) : target.from;
+      const to = target.kind === "interval" ? at(span.end) : target.to;
+      return [mark(String(index), span, from, to, match)];
     });
-  }, [strip, overview, feed, filter, colorBy, colors, spans, hatchId]);
+    // Folded gaps of a second or more (when the fold limit is above 1 s) keep their thin Unknown hatch on the strip.
+    if (feed || foldBelowMs <= 1000) return targetMarks;
+    const foldedUnknownMarks = spans.flatMap((span, index) =>
+      span.durationMs >= 1000 && isFoldedGap(span, foldBelowMs)
+        ? [mark(`folded:${String(index)}`, span, at(span.start), at(span.end), true)]
+        : [],
+    );
+    return [...targetMarks, ...foldedUnknownMarks];
+  }, [strip, overview, feed, filter, colorBy, colors, spans, hatchId, foldBelowMs]);
 
   if (!overview || !strip) return null;
   const { ticks } = overview;
@@ -368,11 +392,18 @@ export const DayMap = memo(function DayMap({
   function jump(target: DayStripTarget) {
     const index = target.spanIndex;
     const targetMs = target.landMs;
-    const listRows = () => panel.current?.querySelectorAll<HTMLElement>(`.${styles.timelineRow}`);
+    const listRow = () =>
+      panel.current?.querySelector<HTMLElement>(
+        `.${styles.timelineRow}[data-span-index="${String(index)}"]`,
+      );
+    const hasListRows = () =>
+      panel.current !== null &&
+      (panel.current.querySelector(`.${styles.timelineRow}`) !== null ||
+        panel.current.querySelector(`.${styles.timelineList}`) !== null);
     const chapters = Array.from(panel.current?.querySelectorAll<HTMLElement>("[data-story-end]") ?? []);
     setActiveMs(target.kind === "uncovered" ? target.landMs : target.startMs);
     setAnchorMs(target.kind === "uncovered" ? target.landMs : target.startMs);
-    if (!listRows()?.length && chapters.length === 0) return;
+    if (!hasListRows() && chapters.length === 0) return;
     const span = spans[index];
     if (span && Date.parse(span.start) <= targetMs && targetMs < Date.parse(span.end)) {
       // A busy Intervals list mounts its rows in steps and always mounts the selected one, so selecting first
@@ -388,7 +419,7 @@ export const DayMap = memo(function DayMap({
         const endMs = Number(el.dataset["storyEndMs"]);
         return Number.isFinite(endMs) ? endMs > targetMs : Number(el.dataset["storyEnd"]) > index;
       }) ?? chapters.at(-1);
-    const row = listRows()?.[index] ?? chapter;
+    const row = listRow() ?? chapter;
     if (!row) return;
     clearMarker.current?.();
     row.dataset["landed"] = "true";

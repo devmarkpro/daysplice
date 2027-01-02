@@ -26,6 +26,7 @@ import {
   getSpanOrganization,
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
+  isFoldedGap,
   isWatcherSeam,
   matchesOrganizationFilter,
   planRangeSelection,
@@ -52,7 +53,7 @@ import { ToolIconStack, type ToolIconStackItem } from "../ui/ToolIconStack.tsx";
 import { getOrganizationToneVar } from "./organizationColors.ts";
 import { toMinimalSourceAnchors, type TimelineCardEditHandlers } from "./TimelineCardList.tsx";
 import { toolIdentity } from "./toolIdentity.ts";
-import { getTimelineRowKey, type DaySelection } from "./daySelection.ts";
+import { getTimelineRowKey, isSpanSelectedInDay, type DaySelection } from "./daySelection.ts";
 import type { SelectedIntervalRef, WeekScrollPosition } from "./WeekTimelineGrid.tsx";
 import styles from "./DayReview.module.css";
 import css from "./SessionReview.module.css";
@@ -81,6 +82,7 @@ interface SharedProps {
   rangeStartIso?: string;
   rangeEndIso?: string;
   rangeIncomplete?: boolean;
+  foldBelowMs?: number;
 }
 type Group = ReturnType<typeof reviewSessions>[number];
 function tone(span: EditedTimelineSpan, props: SharedProps) {
@@ -275,8 +277,10 @@ function Members({
       )}
       {seamNote && seams > 0 && (
         <p>
-          {seams} one-millisecond {seams === 1 ? "gap" : "gaps"} excluded from active time. See Intervals
-          for raw evidence.
+          {seams} one-millisecond {seams === 1 ? "gap" : "gaps"} excluded from active time.{" "}
+          {(props.foldBelowMs ?? 0) > 0
+            ? "See Intervals and choose Show gaps for raw evidence."
+            : "See Intervals for raw evidence."}
         </p>
       )}
       <EvidencePager label="Interval" state={page} />
@@ -846,9 +850,21 @@ function Chapter({
  * Sessions pins one session at a time as a Work Block, and a batch holds one pin, so a stretch picked on
  * the strip is assigned in Intervals. The notice keeps the selection visible here and leads there.
  */
-function SelectionNotice({ spans, selection, zone, date, busy, onAssign, onClear }: {
+function SelectionNotice({
+  spans,
+  selection,
+  foldBelowMs = 0,
+  selectedInterval = null,
+  zone,
+  date,
+  busy,
+  onAssign,
+  onClear,
+}: {
   spans: readonly EditedTimelineSpanV1[];
   selection: DaySelection;
+  foldBelowMs?: number;
+  selectedInterval?: SelectedIntervalRef | null | undefined;
   zone: string;
   date: string;
   /** A save is running, so the Intervals bar can't take the selection yet. */
@@ -857,15 +873,31 @@ function SelectionNotice({ spans, selection, zone, date, busy, onAssign, onClear
   onClear: (() => void) | undefined;
 }) {
   const summary = useMemo(() => {
-    const bounds = stripSpanBounds(spans);
-    const indexes = spans.flatMap((span, index) => (selection.has(getTimelineRowKey(span)) ? [index] : []));
+    const bounds = stripSpanBounds(spans, foldBelowMs);
+    const revealed = (span: EditedTimelineSpanV1) =>
+      isSpanSelectedInDay(span, date, selectedInterval);
+    const indexes = spans.flatMap((span, index) => (
+      (!isFoldedGap(span, foldBelowMs) || revealed(span)) && selection.has(getTimelineRowKey(span))
+        ? [index]
+        : []
+    ));
+    if (indexes.length === 0) return null;
+    const effectiveBounds = bounds.map((bound, index) => {
+      const span = spans[index];
+      return bound.seam && span !== undefined && revealed(span) ? { ...bound, seam: false } : bound;
+    });
     const picked = new Set(indexes);
-    const bands = selectionBands(bounds, (index) => picked.has(index));
+    const bands = selectionBands(effectiveBounds, (index) => picked.has(index));
     const first = bands[0];
     const last = bands.at(-1);
     if (!first || !last) return null;
-    return describeStripSelection({ startMs: first.startMs, endMs: last.endMs }, indexes, bounds, { zone, localDate: date });
-  }, [spans, selection, zone, date]);
+    return describeStripSelection(
+      { startMs: first.startMs, endMs: last.endMs },
+      indexes,
+      effectiveBounds,
+      { zone, localDate: date },
+    );
+  }, [spans, selection, foldBelowMs, selectedInterval, zone, date]);
   if (summary === null) return null;
   return (
     <div className={`${batchCss.panel} ${batchCss.sticky}`} role="region" aria-label="Selected intervals"
@@ -898,6 +930,7 @@ export function DaySessions(
     onScrollPosition: (top: number) => void;
     /** Intervals picked on the strip, which Intervals assigns. */
     selection?: DaySelection | undefined;
+    selectedInterval?: SelectedIntervalRef | null | undefined;
     onAssignSelection?: (() => void) | undefined;
     onClearSelection?: (() => void) | undefined;
   },
@@ -970,7 +1003,7 @@ export function DaySessions(
       }}
     >
       {props.selection !== undefined && props.selection.size > 0 && (
-        <SelectionNotice spans={spans} selection={props.selection} zone={props.zone} date={date}
+        <SelectionNotice spans={spans} selection={props.selection} foldBelowMs={props.foldBelowMs ?? 0} selectedInterval={props.selectedInterval} zone={props.zone} date={date}
           busy={props.handlers?.isMutating ?? false} onAssign={props.onAssignSelection} onClear={props.onClearSelection} />
       )}
       <div className={css.heading}>

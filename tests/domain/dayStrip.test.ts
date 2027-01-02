@@ -5,6 +5,7 @@ import {
   describeStripTarget,
   EMPTY_ORGANIZATION_FILTER,
   foldSessionGaps,
+  intervalStripRows,
   reviewSessions,
   sessionStripRows,
   type ActiveObservedSpan,
@@ -185,6 +186,65 @@ describe("Day strip targets (#145)", () => {
     if (!second) throw new Error("No second target");
     const readout = describeStripTarget(second, spans, { ...options(), zone: "America/New_York", localDate: "2026-11-01" });
     expect(readout.time).toBe("01:00 (later) – 02:30 · 1h 30m");
+  });
+
+  it("folds short Unknown gaps out of Intervals strip rows, lands jumps on the next shown row and skips stops (#163)", () => {
+    const gap = {
+      ...unknown("09:10", "09:10"),
+      end: new Date(Date.parse(at("09:10")) + 400).toISOString(),
+      durationMs: 400,
+    };
+    const midnightSeam = {
+      ...unknown("09:20", "09:20"),
+      start: "2026-03-09T23:59:59.999Z",
+      end: "2026-03-10T00:00:00.000Z",
+      durationMs: 1,
+      continuesAfter: true,
+    };
+    const spans: EditedTimelineSpan[] = [
+      active("09:00", "09:10", "Notebook"),
+      gap,
+      {
+        ...active("09:10", "09:20", "Terminal"),
+        start: gap.end,
+        durationMs: 10 * MINUTE - 400,
+      },
+      midnightSeam,
+    ];
+    const overview = dayOverview(spans, "UTC");
+    if (!overview) throw new Error("No overview");
+    const rows = intervalStripRows(spans, 1000);
+    // The 400 ms gap folds; the midnight continuation seam stays as a row with seam: true.
+    expect(rows.map((row) => [row.kind, row.first, row.seam])).toEqual([
+      ["interval", 0, false],
+      ["interval", 2, false],
+      ["interval", 3, true],
+    ]);
+    const strip = dayStripTargets(overview, rows);
+    const intervalTargets = strip.targets.filter((target) => target.kind === "interval");
+    expect(intervalTargets.map((target) => target.spanIndex)).toEqual([0, 2, 3]);
+    // Pointing inside the 400 ms folded gap hits Terminal and lands at Terminal's start.
+    const insideGap = (Date.parse(at("09:10")) + 200 - overview.startMs) / (overview.endMs - overview.startMs);
+    const landed = strip.targets[strip.targetAt(insideGap)];
+    expect(landed).toMatchObject({ kind: "interval", spanIndex: 2, landMs: Date.parse(gap.end) });
+    // Keyboard stops skip both the folded gap and the kept midnight watcher seam.
+    expect(strip.stops.map((stop) => strip.targets[stop]?.spanIndex)).toEqual([0, 2]);
+
+    // At a 10 s fold limit, a 4 s folded gap before an 8 s capture must not inflate the readout's duration.
+    const shortSpans: EditedTimelineSpan[] = [
+      { ...active("09:00", "09:00", "Notebook"), end: "2026-03-09T09:00:08.000Z", durationMs: 8_000 },
+      { ...unknown("09:00", "09:00"), start: "2026-03-09T09:00:08.000Z", end: "2026-03-09T09:00:12.000Z", durationMs: 4_000 },
+      { ...active("09:00", "09:00", "Terminal"), start: "2026-03-09T09:00:12.000Z", end: "2026-03-09T09:00:20.000Z", durationMs: 8_000 },
+    ];
+    const shortOverview = dayOverview(shortSpans, "UTC");
+    if (!shortOverview) throw new Error("No overview");
+    const shortStrip = dayStripTargets(shortOverview, intervalStripRows(shortSpans, 10_000));
+    const terminalTarget = shortStrip.targets.find((target) => target.kind === "interval" && target.spanIndex === 2);
+    if (!terminalTarget) throw new Error("No terminal target");
+    expect(describeStripTarget(terminalTarget, shortSpans, options())).toMatchObject({
+      title: "Terminal",
+      time: "09:00 – 09:00 · 8s",
+    });
   });
 });
 
