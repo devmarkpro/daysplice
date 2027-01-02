@@ -92,6 +92,8 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
 
     const current = rerun.items.find((row) => row.name === "Studio Work") ?? studio;
     const before = repo.getState().currentRevision;
+    const rulesBefore = repo.listRules().rules;
+    const colorsBefore = repo.listOrganization().categories.filter((item) => !item.archivedAt).map((item) => item.color);
     const accepted = await post(AI_CATALOG_REVIEW_PATH, { ...scope, action: "accept", ids: [current.id] });
     expect(accepted.statusCode, accepted.body.slice(0, 200)).toBe(200);
     const result = catalogResultsSchema.parse(accepted.json());
@@ -99,6 +101,9 @@ it.each([{ sqlite: false }, { sqlite: true }])("names groups, drops local names,
     expect(repo.getState().currentRevision).toBe(before + 1);
     expect(repo.listOrganization().categories.map((item) => item.name)).toContain("Studio Work");
     expect(repo.listRevisions().revisions[0]?.sourceSuggestionId).toBe(current.id);
+    // A distinct color, and accepting a name assigns nothing: the rule builder does that after a dry run.
+    expect(colorsBefore).not.toContain(result.created?.color);
+    expect(repo.listRules().rules).toEqual(rulesBefore);
     expect(result.items.map((row) => row.name)).toEqual(["Notes Work"]);
     expect((await post(AI_CATALOG_REVIEW_PATH, { ...scope, action: "accept", ids: [current.id] })).statusCode).toBe(409);
     expect((await post(AI_CATALOG_REVIEW_PATH, { ...scope, action: "accept", ids: [current.id, notes.id] })).statusCode).toBe(400);

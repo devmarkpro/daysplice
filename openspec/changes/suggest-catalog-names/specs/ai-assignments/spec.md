@@ -20,9 +20,9 @@ Accepting a suggested name SHALL create the project or category with a distinct 
 A dismissed suggestion SHALL stay dismissed for its device and range, whatever the filter or data settings.
 
 #### Scenario: Accept a suggestion
-- **GIVEN** a suggested project name for a title word group
+- **GIVEN** a suggested category name for an app group
 - **WHEN** the person accepts it
-- **THEN** the project exists with a distinct color, one revision records the suggestion, and nothing is assigned yet
+- **THEN** the category exists with a distinct color, one revision records the suggestion, and nothing is assigned yet
 
 #### Scenario: Dismiss a suggestion
 - **GIVEN** a dismissed suggestion for a range
