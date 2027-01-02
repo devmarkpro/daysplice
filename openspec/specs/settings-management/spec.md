@@ -26,3 +26,20 @@ The web client SHALL provide a **Settings** view at `/settings` and `/demo/setti
 #### Scenario: Navigating to Settings, editing Appearance and Icons & privacy, guarding unsaved drafts, and verifying responsive Demo parity
 - **WHEN** a person navigates from a filtered Day or Month view to **Settings** (live or `/demo/settings`, or legacy `/?view=settings`), changes Appearance and edits **Icons & privacy**, attempts to navigate away or press browser Back before saving, keeps editing then saves, reloads, and navigates Back/Forward across `1440px`, `1024px`, `961px`, `390px`, and `195px` viewports in light, dark, and custom-accent themes
 - **THEN** the unsaved draft prompts with **Keep editing** focused first and keeps the draft and URL intact when kept, saving persists the changes (in `config.json` in live mode; in-memory with zero `/api/*` requests in `/demo`), **Data & storage** displays resolved secret-free paths without leaking secrets, **← Back to review** and Back/Forward restore the originating view, date, device, basis, and filters cleanly, and every viewport remains keyboard-accessible and overflow-free
+
+### Requirement: Set how short a gap folds in Intervals
+The app settings SHALL include `review.foldGapsUnderSeconds`, a whole number from 0 to 60 that defaults to 1, where 0 folds nothing.
+The Settings view, `PATCH /api/v1/settings` and `daysplice config get`, `set` and `unset` SHALL read and change it, a value outside the range SHALL be refused with a clear message, and Demo SHALL keep a change in memory.
+
+#### Scenario: Change the limit in Settings
+- **GIVEN** the default of 1 second
+- **WHEN** a person sets **Fold Unknown gaps shorter than** to 10 seconds in Settings and opens **Intervals**
+- **THEN** the setting is saved to `config.json` and Unknown gaps without window data under 10 seconds are folded
+
+#### Scenario: Change the limit from the CLI
+- **WHEN** a person runs `daysplice config set review.foldGapsUnderSeconds 0` and then `daysplice config get review.foldGapsUnderSeconds --json`
+- **THEN** the value reads 0, and **Intervals** folds nothing
+
+#### Scenario: Refuse a value outside the range
+- **WHEN** a person sets the limit to 61 or to 2.5
+- **THEN** the change is refused with a message naming the range of whole seconds from 0 to 60, and the saved value stays the same
