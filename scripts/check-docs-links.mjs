@@ -4,9 +4,15 @@
 // Documentation is split across CONTRIBUTING.md, docs/guide, docs/reference,
 // docs/engineering and AGENTS.md. Moving a page is cheap; leaving a broken link
 // behind is not, so this check runs in CI next to the type and lint checks.
+//
+// Parsing uses a CommonMark parser and GitHub's own slugger, so code spans, fences,
+// Setext headings, reference definitions and repeated headings behave as on GitHub.
 
 import fs from "node:fs";
 import path from "node:path";
+import GithubSlugger from "github-slugger";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { toString } from "mdast-util-to-string";
 
 const repoRoot = process.cwd();
 
@@ -29,6 +35,8 @@ const IGNORED_DIRECTORY_PREFIXES = ["openspec/changes/archive"];
 // Relative links only. External URLs are not fetched from CI.
 const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
+const HTML_ANCHOR = /<a\s[^>]*\b(?:id|name)="([^"]+)"/g;
+
 function listMarkdownFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     if (IGNORED_DIRECTORIES.has(entry.name)) {
@@ -48,186 +56,49 @@ function listMarkdownFiles(directory) {
   });
 }
 
-const WORD_CHARACTER = /[\p{L}\p{M}\p{N}]/u;
-
-// An underscore run inside a word, as in snake_case, is text. A run at either edge
-// of a word is emphasis and disappears when GitHub renders the heading. Scanning
-// runs by index keeps this linear for any input.
-function stripEmphasisUnderscores(text) {
-  let result = "";
-  let index = 0;
-  while (index < text.length) {
-    if (text[index] !== "_") {
-      result += text[index];
-      index += 1;
-      continue;
-    }
-    let end = index;
-    while (text[end] === "_") {
-      end += 1;
-    }
-    const insideWord = index > 0 && WORD_CHARACTER.test(text[index - 1]) && end < text.length && WORD_CHARACTER.test(text[end]);
-    if (insideWord) {
-      result += text.slice(index, end);
-    }
-    index = end;
+function walk(node, visit) {
+  visit(node);
+  for (const child of node.children ?? []) {
+    walk(child, visit);
   }
-  return result;
 }
 
-// GitHub builds an anchor from the rendered heading text, so Markdown syntax goes
-// first. Code keeps its underscores, while underscores around a word are emphasis.
-function renderHeadingText(text) {
-  return text
-    .split(/(`[^`]*`)/)
-    .map((part) => {
-      if (part.startsWith("`") && part.endsWith("`") && part.length > 1) {
-        return part.slice(1, -1);
-      }
-      const withoutMarkup = part
-        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/<[^>]+>/g, "")
-        .replace(/[*~]/g, "");
-      return stripEmphasisUnderscores(withoutMarkup);
-    })
-    .join("");
-}
-
-// Matches github-slugger: lowercase, keep letters, marks, numbers, underscores,
-// hyphens and spaces, then turn each space into a hyphen.
-function slugifyHeading(text) {
-  return renderHeadingText(text.trim())
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
-    .replace(/ /g, "-");
-}
-
-// Fenced blocks contain examples, not links. Track the fence state per line so
-// the scan stays linear and also handles an unclosed block at the end of a file.
-function stripFencedCode(markdown) {
-  const kept = [];
-  let openFence = null;
-  for (const line of markdown.split("\n")) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (openFence === null) {
-      if (marker) {
-        openFence = marker[1];
-        continue;
-      }
-      kept.push(line);
-    } else if (marker && marker[1][0] === openFence[0] && marker[1].length >= openFence.length) {
-      openFence = null;
-    }
-  }
-  return kept.join("\n");
-}
-
-// Inline code is stripped from link scanning only. Headings keep it, because
-// GitHub includes the code text in the anchor it generates.
-function stripCode(markdown) {
-  return stripFencedCode(markdown).replace(/`[^`\n]*`/g, "");
-}
-
-// Reads the text of an ATX heading, or undefined when the line is not one.
-function parseHeading(line) {
-  let index = 0;
-  while (index < 3 && line[index] === " ") {
-    index += 1;
-  }
-  let hashes = 0;
-  while (line[index] === "#") {
-    index += 1;
-    hashes += 1;
-  }
-  if (hashes === 0 || hashes > 6) {
-    return undefined;
-  }
-  if (line[index] !== " " && line[index] !== "\t") {
-    return undefined;
-  }
-  // A closing sequence of hashes is not part of the text. Trim it by index so a
-  // heading made of hashes cannot backtrack a repeated group.
-  let text = line.slice(index).trim();
-  let end = text.length;
-  while (end > 0 && text[end - 1] === "#") {
-    end -= 1;
-  }
-  if (end < text.length) {
-    const beforeHashes = text.slice(0, end);
-    const trimmed = beforeHashes.trimEnd();
-    // Closing hashes only count when whitespace separates them from the text.
-    if (trimmed.length < beforeHashes.length) {
-      text = trimmed;
-    }
-  }
-  return text;
-}
-
+// Heading anchors come from the rendered heading text, exactly as GitHub builds
+// them, and explicit HTML ids keep their literal value.
 function collectAnchors(markdown) {
   const anchors = new Set();
-  // GitHub suffixes a repeated heading with -1, -2 and so on.
-  const seen = new Map();
-  for (const line of stripFencedCode(markdown).split("\n")) {
-    const heading = parseHeading(line);
-    if (heading !== undefined) {
-      const slug = slugifyHeading(heading);
-      const count = seen.get(slug) ?? 0;
-      seen.set(slug, count + 1);
-      anchors.add(count === 0 ? slug : `${slug}-${count}`);
+  const slugger = new GithubSlugger();
+  walk(fromMarkdown(markdown), (node) => {
+    if (node.type === "heading") {
+      anchors.add(slugger.slug(toString(node)));
+    } else if (node.type === "html") {
+      for (const match of node.value.matchAll(HTML_ANCHOR)) {
+        anchors.add(match[1]);
+      }
     }
-    // HTML anchors are used by generated pages and explicit targets.
-    for (const match of line.matchAll(/<a\s+(?:name|id)="([^"]+)"/g)) {
-      anchors.add(slugifyHeading(match[1]));
-    }
-  }
+  });
   return anchors;
 }
 
-// Returns the index of the ")" that ends a link destination, or -1. Parentheses
-// inside the destination are balanced, and a title is left to the caller.
-function findDestinationEnd(text, start) {
-  let depth = 0;
-  for (let index = start; index < text.length; index += 1) {
-    const character = text[index];
-    if (character === "\n") {
-      return -1;
-    }
-    if (character === "(") {
-      depth += 1;
-      continue;
-    }
-    if (character === ")") {
-      if (depth === 0) {
-        return index;
-      }
-      depth -= 1;
-      continue;
-    }
-    if ((character === " " || character === "\t") && depth === 0) {
-      // What follows is an optional title, so the destination ends here.
-      return index;
-    }
-  }
-  return -1;
-}
-
+// Inline links, images and reference definitions. Code is never parsed as a link,
+// so examples inside code spans and fences are skipped automatically.
 function collectLinks(markdown) {
   const links = [];
-  const text = stripCode(markdown);
-  let index = text.indexOf("](");
-  while (index !== -1) {
-    const end = findDestinationEnd(text, index + 2);
-    const raw = text.slice(index + 2, end === -1 ? index + 2 : end).trim();
-    if (raw.length > 0) {
-      links.push(raw);
+  walk(fromMarkdown(markdown), (node) => {
+    if ((node.type === "link" || node.type === "image" || node.type === "definition") && node.url) {
+      links.push(node.url);
     }
-    index = text.indexOf("](", end === -1 ? index + 2 : end + 1);
-  }
-  // Reference-style definitions, e.g. [label]: ../docs/thing.md
-  for (const match of text.matchAll(/^ {0,3}\[[^\]]+\]:\s*(\S+)$/gm)) {
-    links.push(match[1]);
-  }
+  });
   return links;
+}
+
+// The parser percent-encodes destinations, so a path with a space reads as %20.
+function decode(value, decoder) {
+  try {
+    return decoder(value);
+  } catch {
+    return value;
+  }
 }
 
 function check() {
@@ -238,10 +109,8 @@ function check() {
   const anchorsFor = (relativePath) => {
     if (!anchorCache.has(relativePath)) {
       const absolutePath = path.join(repoRoot, relativePath);
-      anchorCache.set(
-        relativePath,
-        fs.existsSync(absolutePath) ? collectAnchors(fs.readFileSync(absolutePath, "utf8")) : undefined,
-      );
+      const isMarkdownFile = relativePath.endsWith(".md") && fs.statSync(absolutePath).isFile();
+      anchorCache.set(relativePath, isMarkdownFile ? collectAnchors(fs.readFileSync(absolutePath, "utf8")) : undefined);
     }
     return anchorCache.get(relativePath);
   };
@@ -252,18 +121,21 @@ function check() {
       if (EXTERNAL.test(link)) {
         continue;
       }
-      const [target, anchor] = link.split("#");
+      const hashIndex = link.indexOf("#");
+      const target = decode(hashIndex === -1 ? link : link.slice(0, hashIndex), decodeURI);
+      const anchor = hashIndex === -1 ? "" : decode(link.slice(hashIndex + 1), decodeURIComponent);
       const targetFile = target === "" ? file : path.posix.relative(repoRoot, path.posix.join(path.posix.dirname(file), target));
 
       if (!fs.existsSync(path.join(repoRoot, targetFile))) {
         problems.push(`${file} -> ${link} (missing file ${targetFile})`);
         continue;
       }
-      if (!anchor) {
+      if (anchor === "") {
         continue;
       }
       const anchors = anchorsFor(targetFile);
-      if (anchors && !anchors.has(anchor.toLowerCase())) {
+      // GitHub resolves a heading fragment regardless of case.
+      if (anchors && !anchors.has(anchor) && !anchors.has(anchor.toLowerCase())) {
         problems.push(`${file} -> ${link} (missing anchor #${anchor} in ${targetFile})`);
       }
     }

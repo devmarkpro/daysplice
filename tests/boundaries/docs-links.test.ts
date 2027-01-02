@@ -72,6 +72,44 @@ describe("documentation link check", () => {
     expect(result.status).toBe(0);
   });
 
+  it("reserves generated suffixes for repeated headings, as GitHub does", () => {
+    const result = checkTree({
+      "README.md": "Jump to [the third one](#setup-1-1).\n\n## Setup\n\n## Setup\n\n## Setup-1\n",
+    });
+
+    expect(result.output).toContain("Documentation links resolve.");
+    expect(result.status).toBe(0);
+  });
+
+  it("finds Setext headings and keeps explicit HTML anchors literal", () => {
+    const result = checkTree({
+      "README.md": "See [setup](#setup) and [details](#setup.details).\n\nSetup\n-----\n\n<a id=\"setup.details\"></a>\n",
+    });
+
+    expect(result.output).toContain("Documentation links resolve.");
+    expect(result.status).toBe(0);
+  });
+
+  it("reads angle-bracket destinations and reference definitions with a title", () => {
+    const result = checkTree({
+      "README.md": "See [the guide](<docs/guide.md>) and [the old page][old].\n\n[old]: docs/old.md \"Old page\"\n",
+      "docs/guide.md": "# Guide\n",
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("README.md -> docs/old.md (missing file docs/old.md)");
+    expect(result.output).not.toContain("docs/guide.md (missing");
+  });
+
+  it("ignores links inside multi-backtick code spans and fences with trailing text", () => {
+    const result = checkTree({
+      "README.md": "Example: ``[x](missing-inline.md)``\n\n~~~md\n~~~ not a closing fence\n[y](missing-fenced.md)\n~~~\n",
+    });
+
+    expect(result.output).toContain("Documentation links resolve.");
+    expect(result.status).toBe(0);
+  });
+
   it("ignores links inside code and in archived OpenSpec changes", () => {
     const result = checkTree({
       "README.md": "Example: `[x](missing-inline.md)`\n\n```md\n[y](missing-fenced.md)\n```\n",
