@@ -1,8 +1,8 @@
 import { autopilotRunSchema, autopilotSettingsSchema, type AutopilotRun, type AutopilotSettings } from "../../contracts/autopilot.ts";
-import { defaultAutopilot } from "../../domain/autopilot.ts";
+import { COMPLETED_WORK_DELAY_MS, defaultAutopilot } from "../../domain/autopilot.ts";
 import { describeChanges } from "../../shared/autopilot.ts";
-import { validateAssignmentRuleset, type AssignmentRule, type CapturedWorkBlock, type SpanFieldOverride } from "../../domain/index.ts";
-import { checkExpectedRevision, commitRevision, executeUndoLatest, type MutationBackend, type RevisionSnapshot, type StoredRevisionRecord } from "./mutationEngine.ts";
+import { validateAssignmentRuleset, type AssignmentRule, type Project, type Category, type CapturedWorkBlock, type SpanFieldOverride } from "../../domain/index.ts";
+import { assertUniqueCatalogName, checkExpectedRevision, commitRevision, executeUndoLatest, type MutationBackend, type RevisionSnapshot, type StoredRevisionRecord } from "./mutationEngine.ts";
 import type { UndoRevisionCommand } from "./repository.ts";
 
 type Kind = AutopilotRun["items"][number]["kind"];
@@ -18,6 +18,8 @@ interface Store {
   withdraw(runId: string, restore: boolean): void;
 }
 export interface AutoChanges {
+  projects?: Project[];
+  categories?: Category[];
   blocks: CapturedWorkBlock[];
   overrides: SpanFieldOverride[];
   rules: AssignmentRule[];
@@ -79,7 +81,17 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
     applyAutopilot: (run, changes, revision) => transaction(() => {
       checkExpectedRevision(backend, revision);
       const { deviceId } = run;
-      const { blocks, overrides, rules } = changes;
+      const { blocks, overrides, rules, projects = [], categories = [] } = changes;
+      for (const item of projects) {
+        if (backend.getProjectById(item.id) || !overrides.some((o) => o.projectId === item.id)) throw new RangeError("Invalid project.");
+        assertUniqueCatalogName(backend.listProjects(), item.name, "project");
+        backend.upsertProject(item);
+      }
+      for (const item of categories) {
+        if (backend.getCategoryById(item.id) || !overrides.some((o) => o.categoryId === item.id)) throw new RangeError("Invalid category.");
+        assertUniqueCatalogName(backend.listCategories(), item.name, "category");
+        backend.upsertCategory(item);
+      }
       if (!(blocks.length || overrides.length || rules.length)) throw new RangeError("No timeline changes to commit.");
       const existing = backend.listWorkBlocksForDevice(deviceId);
       const original: CapturedWorkBlock[] = [];
@@ -94,7 +106,7 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
       for (const block of blocks) {
         const old = backend.getWorkBlockById(block.id);
         if (!owners.has(`label:${block.id}`) || block.deviceId !== deviceId || block.hidden || !block.label.trim() || block.label.length > 60 ||
-          Date.parse(block.end) > now().getTime() - 1200000 || !(Date.parse(block.start) < Date.parse(block.end))) throw new RangeError("Invalid block.");
+          Date.parse(block.end) > now().getTime() - COMPLETED_WORK_DELAY_MS || !(Date.parse(block.start) < Date.parse(block.end))) throw new RangeError("Invalid block.");
         if (old) {
           if (old.label.trim() || old.hidden || old.deviceId !== deviceId || old.start !== block.start || old.end !== block.end) throw new RangeError("Block changed.");
           original.push(old);
@@ -109,7 +121,7 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
       }
       for (const override of overrides) {
         if (!owners.has(`assignment:${override.id}`) || override.deviceId !== deviceId || backend.getFieldOverrideById(override.id) ||
-          existingOverrides.some((o) => overlaps(o, override)) || Date.parse(override.end) > now().getTime() - 1200000 ||
+          existingOverrides.some((o) => overlaps(o, override)) || Date.parse(override.end) > now().getTime() - COMPLETED_WORK_DELAY_MS ||
           !(Date.parse(override.start) < Date.parse(override.end)) || (!override.projectOverridden && !override.categoryOverridden) ||
           backend.listEntriesForDevice(deviceId).some((e) => overlaps(e, override)) ||
           (override.projectOverridden && (!override.projectId || backend.getProjectById(override.projectId)?.archivedAt !== null)) ||
@@ -124,7 +136,7 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
         backend.upsertRule(rule);
         store.stamp("rule", rule.id, run.id);
       }
-      const applied = commit(run, { ...empty, beforeWorkBlocks: original, afterWorkBlocks: blocks,
+      const applied = commit(run, { ...empty, afterProjects: projects, afterCategories: categories, beforeWorkBlocks: original, afterWorkBlocks: blocks,
         beforeFieldOverrides: [], afterFieldOverrides: overrides, beforeRules: [], afterRules: rules }, false);
       return save({ ...run, revision: applied, status: "applied" });
     }),
@@ -140,8 +152,12 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
       if (!target || target.undoneByRevision !== null || target.autopilotRunId !== id) throw new RangeError("This run is not reversible.");
       const requested = run.items.filter((i) => !i.reverted && (!items || items.includes(i.id)));
       const eligible = new Set(requested.filter((i) => store.owner(i.kind, i.id) === id).map((i) => i.id));
-      const retained = requested.length - eligible.size;
       const snap = target.snapshot;
+      // Catalog IDs can be referenced from any device. Only remove them with the untouched batch.
+      const removeCatalog = !items && revision === run.revision && eligible.size === run.items.length;
+      const projects = snap.afterProjects ?? [];
+      const categories = snap.afterCategories ?? [];
+      const retained = requested.length - eligible.size + (removeCatalog ? 0 : projects.length + categories.length);
       const blocks = snap.afterWorkBlocks?.filter((b) => eligible.has(b.id)) ?? [];
       const originals = snap.beforeWorkBlocks?.filter((b) => eligible.has(b.id)) ?? [];
       const overrides = snap.afterFieldOverrides?.filter((o) => eligible.has(o.id)) ?? [];
@@ -152,7 +168,12 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
       for (const original of originals) backend.upsertWorkBlock(original);
       for (const override of overrides) backend.deleteFieldOverrideById(override.id);
       for (const rule of rules) backend.deleteRuleById(rule.id);
-      const rollbackRevision = commit(run, { ...empty, beforeWorkBlocks: blocks, afterWorkBlocks: originals,
+      if (removeCatalog) {
+        for (const item of projects) backend.deleteProjectById(item.id);
+        for (const item of categories) backend.deleteCategoryById(item.id);
+      }
+      const rollbackRevision = commit(run, { ...empty,
+        ...(removeCatalog ? { beforeProjects: projects, beforeCategories: categories } : {}), beforeWorkBlocks: blocks, afterWorkBlocks: originals,
         beforeFieldOverrides: overrides, afterFieldOverrides: [], beforeRules: rules, afterRules: [] }, true);
       const complete = !items || updated.items.every((i) => i.reverted);
       if (complete) {

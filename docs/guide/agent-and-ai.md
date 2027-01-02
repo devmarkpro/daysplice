@@ -99,6 +99,18 @@ Preview the totals, generate the review and follow its citations.
 A review sends totals, not individual intervals.
 Download or copy it as Markdown, and any coverage gaps stay visible in the text.
 
+## Organize my first week
+
+Open **Organize → Organize my first week** to start with the last seven completed days on the selected device.
+Review the groups, then choose **Send groups for naming** to ask your CLI for names.
+Keep or edit the names, type an existing one to reuse it or leave a field empty to skip it.
+Choose **Preview assignments** to see how much time would gain a project and how much would gain a category.
+An interval can gain both, so don't add the two totals.
+
+**Apply reviewed week** saves one change without turning on Autopilot.
+Use **Undo this Autopilot run** to reverse it.
+If you edited something afterward, Daysplice keeps your edits and the new catalog items because other work could now use them.
+
 ## Autopilot
 
 Autopilot starts off.

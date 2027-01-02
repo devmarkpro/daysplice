@@ -99,3 +99,20 @@ export const catalogReviewSchema = z.strictObject({
   }
 });
 export type CatalogReview = z.infer<typeof catalogReviewSchema>;
+
+export const AI_STARTER_PATH = `${AI_CATALOG_PATH}/starter`;
+const starterChoice = z.strictObject({
+  group: groupHandle, field,
+  name: z.string().trim().min(2).max(AI_CATALOG_NAME_MAX_CHARS).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+});
+export const starterSchema = z.strictObject({
+  ...scopeShape, expectedRevision: z.number().int().nonnegative(), packetHash: digest,
+  choices: z.array(starterChoice).min(1).max(AI_MAX_CATALOG_GROUPS * 2), confirm: digest.optional(),
+}).superRefine(checkRange);
+export type StarterRequest = z.infer<typeof starterSchema>;
+export const starterResultSchema = z.strictObject({
+  hash: digest, applied: z.boolean(), counts: z.number().int().nonnegative(),
+  projectMs: z.number().nonnegative(), categoryMs: z.number().nonnegative(),
+  changes: z.array(starterChoice.extend({ create: z.boolean(), color: organizationColorV1Schema.optional(), durationMs: z.number().positive() })),
+});
+export type StarterResult = z.infer<typeof starterResultSchema>;

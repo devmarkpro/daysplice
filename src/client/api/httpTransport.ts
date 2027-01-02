@@ -2,7 +2,7 @@ import { autopilotPaths } from "../../contracts/autopilot.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../../contracts/aiBrief.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../../contracts/aiAssignments.ts";
-import { AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH } from "../../contracts/aiCatalog.ts";
+import { AI_CATALOG_GENERATE_PATH, AI_CATALOG_PATH, AI_CATALOG_REVIEW_PATH, AI_STARTER_PATH } from "../../contracts/aiCatalog.ts";
 import { AI_TITLES_PATH, AI_TITLES_GENERATE_PATH, AI_TITLES_REVIEW_PATH } from "../../contracts/aiTitles.ts";
 import {
   AI_PROVIDER_IDS,
@@ -61,6 +61,7 @@ const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
   [AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_PATH],
   [AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_GENERATE_PATH],
   [AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_APPLY_PATH],
+  [AI_STARTER_PATH, AI_STARTER_PATH],
   [AI_CATALOG_PATH, AI_CATALOG_PATH],
   [AI_CATALOG_GENERATE_PATH, AI_CATALOG_GENERATE_PATH],
   [AI_CATALOG_REVIEW_PATH, AI_CATALOG_REVIEW_PATH],

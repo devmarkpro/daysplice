@@ -153,7 +153,7 @@ export function assertValidCategoryRef(
   return found.id;
 }
 
-function assertUniqueCatalogName(
+export function assertUniqueCatalogName(
   existing: readonly { readonly id: string; readonly name: string }[],
   nextName: string,
   entityLabel: string,

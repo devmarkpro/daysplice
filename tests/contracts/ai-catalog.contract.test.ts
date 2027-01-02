@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import fixture from "../../fixtures/contracts/ai-catalog.v1.json" with { type: "json" };
 import {
+  starterSchema, starterResultSchema,
   catalogGenerationSchema,
   catalogOutputSchema,
   catalogResultsSchema,
@@ -33,4 +34,14 @@ it("rejects a scope with a filter, a reversed range and names the provider can't
   expect(output({ name: "n".repeat(61) })).toBe(false);
   expect(output({ group: "s1" })).toBe(false);
   expect(output({ field: "tag" })).toBe(false);
+});
+
+it("binds first-week approval to a preview and keeps local intervals out of the public contract", () => {
+  const { starterRequest, starterResult } = fixture;
+  expect(starterSchema.parse(starterRequest)).toEqual(starterRequest);
+  expect(starterResultSchema.parse(starterResult)).toEqual(starterResult);
+  expect(starterSchema.safeParse({ ...starterRequest, confirm: "stale" }).success).toBe(false);
+  expect(starterSchema.safeParse({ ...starterRequest, choices: [] }).success).toBe(false);
+  expect(starterResultSchema.safeParse({ ...starterResult, intervals: [] }).success).toBe(false);
+  expect(starterResultSchema.safeParse({ ...starterResult, categoryMs: -1 }).success).toBe(false);
 });

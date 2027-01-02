@@ -161,6 +161,7 @@ export interface DayReviewController {
     autoProvider: () => Promise<string | null>;
     readNarrative: (scope: Parameters<DayspliceClient["readNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readNarrative"]>;
     generateNarrative: (input: Parameters<DayspliceClient["generateNarrative"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateNarrative"]>;
+    starter: (input: Parameters<DayspliceClient["starter"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["starter"]>;
     readCatalog: (scope: Parameters<DayspliceClient["readCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["readCatalog"]>;
     generateCatalog: (input: Parameters<DayspliceClient["generateCatalog"]>[0], signal: AbortSignal) => ReturnType<DayspliceClient["generateCatalog"]>;
     reviewCatalog: (input: Parameters<DayspliceClient["reviewCatalog"]>[0]) => ReturnType<DayspliceClient["reviewCatalog"]>;
@@ -1863,6 +1864,11 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     autoProvider: async () => mode === "demo" ? "demo" : (await runWithCsrfRetry(() => activeClient.getAiProviders())).settings.activeProvider,
     readNarrative: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readNarrative(scope, csrf, signal), signal),
     generateNarrative: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateNarrative(input, csrf, signal), signal),
+    async starter(input, signal) {
+      const result = await runWithCsrfRetry((csrf) => activeClient.starter(input, csrf, signal), signal);
+      if (result.applied) setMutationRefresh((n) => n + 1);
+      return result;
+    },
     readCatalog: (scope, signal) => runWithCsrfRetry((csrf) => activeClient.readCatalog(scope, csrf, signal), signal),
     generateCatalog: (input, signal) => runWithCsrfRetry((csrf) => activeClient.generateCatalog(input, csrf, signal), signal),
     async reviewCatalog(input) {

@@ -54,7 +54,10 @@ export interface OrganizeResult {
   readonly groups: readonly OrganizeGroup[];
 }
 
+export type GroupInterval = Pick<Piece, "start" | "end" | "missingProject" | "missingCategory">;
+
 export interface OrganizeOptions {
+  readonly onGroup?: (key: string, intervals: readonly GroupInterval[]) => void;
   readonly maxGroups?: number;
   readonly minGroupMs?: number;
 }
@@ -402,5 +405,12 @@ export function organizeUnassignedTime(
   const ranked = [...measured.values()].sort(
     (a, b) => b.group.durationMs - a.group.durationMs || a.group.key.localeCompare(b.group.key),
   );
-  return { coverage, groups: withoutRepeatedTitleWords(ranked, maxGroups).map((entry) => entry.group) };
+  const selected = withoutRepeatedTitleWords(ranked, maxGroups);
+  if (options.onGroup) {
+    for (const { group, matched } of selected) {
+      options.onGroup(group.key, [...matched].map(({ start, end, missingProject, missingCategory }) =>
+        ({ start, end, missingProject, missingCategory })));
+    }
+  }
+  return { coverage, groups: selected.map((entry) => entry.group) };
 }

@@ -138,5 +138,36 @@
         "value": "Notebook"
       }
     }
+  },
+  "starterRequest": {
+    "deviceId": "workstation-alpha",
+    "start": "2026-03-09T00:00:00.000Z",
+    "end": "2026-03-16T00:00:00.000Z",
+    "expectedRevision": 1,
+    "packetHash": "402c2e4d959dea02f5d32fa47c7e2fabd7a87c907e6d79512f40620ad4b913d3",
+    "choices": [
+      {
+        "group": "g1",
+        "field": "category",
+        "name": "Planning"
+      }
+    ]
+  },
+  "starterResult": {
+    "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "applied": false,
+    "counts": 2,
+    "projectMs": 0,
+    "categoryMs": 1200000,
+    "changes": [
+      {
+        "group": "g1",
+        "field": "category",
+        "name": "Planning",
+        "create": true,
+        "color": "mint",
+        "durationMs": 1200000
+      }
+    ]
   }
 }

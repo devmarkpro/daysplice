@@ -86,3 +86,12 @@ export function catalogResults(rows: readonly CatalogSuggestion[], scope: Catalo
     created: options.created ?? null, items: [...latest.values()],
   };
 }
+
+/** Handles are local to one packet: a previously stored g1 may now be g3 or absent. */
+export function currentCatalogRows(results: CatalogResults, source: PacketProjection): CatalogResults {
+  const handles = new Map([...source.catalogGroups].map(([handle, target]) => [target.key, handle]));
+  return { ...results, items: results.items.flatMap((row) => {
+    const handle = handles.get(row.group.key);
+    return handle ? [{ ...row, handle }] : [];
+  }) };
+}

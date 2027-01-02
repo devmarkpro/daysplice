@@ -147,6 +147,15 @@ See the synthetic example on [desktop](../images/suggested-rules.webp) and [phon
 
 The UI uses `POST /api/v1/ai/assignments`, `/generate` and `/review` under that path. See `fixtures/contracts/ai-assignments.v1.json`.
 
+## First week
+
+The first week uses the same group-only naming packet as Organize.
+Daysplice keeps the matching intervals local, skips ambiguous fields, manual overrides and Work Blocks, and requires two matching intervals for a new name.
+A batch covers up to 60 intervals ending at least 20 minutes ago and creates no rules.
+The UI sends the selected names to `POST /api/v1/ai/catalog/starter` for a local preview, then confirms its hash.
+Changes to the approved packet, policy, provider, model, matched intervals or revision invalidate the proposal.
+No trigger token or MCP scope grants access.
+
 ## New project and category names
 
 Assignment suggestions choose from projects and categories you already have.
