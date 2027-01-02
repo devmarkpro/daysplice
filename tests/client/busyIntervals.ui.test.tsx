@@ -84,7 +84,9 @@ it("mounts the selected row far down a busy day straight away (#159)", () => {
   const spans = busyDay(1000);
   const { rows } = renderList(spans, { selectedIndex: 900 });
   expect(rows().length).toBeLessThan(spans.length);
-  expect(rows()[900]?.querySelector('[data-selected="true"]')).not.toBeNull();
+  const selectedRow = rows()[900];
+  expect(selectedRow).toBeDefined();
+  expect(selectedRow?.querySelector('[data-selected="true"]')).toBeInstanceOf(HTMLElement);
 });
 
 it("mounts every row before it restores a saved scroll position (#159)", () => {
@@ -93,5 +95,6 @@ it("mounts every row before it restores a saved scroll position (#159)", () => {
   const spans = busyDay(1000);
   const { rows } = renderList(spans, { savedTop: 40_000 });
   expect(rows()).toHaveLength(spans.length);
+  // jsdom computes overflow-y as "visible", the phone layout, so the page position is the one restored.
   expect(scrollTo).toHaveBeenCalledWith(0, 40_000);
 });
