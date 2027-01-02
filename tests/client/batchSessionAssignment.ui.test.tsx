@@ -424,6 +424,25 @@ describe("batch session & multi-interval UI controls (#88)", () => {
     });
   });
 
+  it("leaves a sub-second unknown flicker out of the summary, as the Day list folds it away (#156)", () => {
+    const unknown = (startMs: number, endMs: number): EditedTimelineSpanV1 => ({
+      kind: "unknown", reason: "missing-window-data", sources: [], sourceEventIds: [], start: iso(startMs), end: iso(endMs),
+      durationMs: endMs - startMs, continuesBefore: false, continuesAfter: false,
+    });
+    const summary = (spans: EditedTimelineSpan[]) => {
+      render(
+        <BatchAssignControls heading="Batch assign selected intervals" scopeLabel="2 selected intervals" variant="sticky"
+          plan={planRangeSelection({ spans })} projects={PROJECTS} categories={CATEGORIES} isMutating={false}
+          includedEntryIds={new Set()} onApply={vi.fn()} />,
+      );
+      const text = screen.getByTestId("batch-assign-controls").textContent ?? "";
+      cleanup();
+      return text;
+    };
+    expect(summary([makeActiveV1(0, 60_000), unknown(60_000, 60_400)])).not.toContain("unknown unchanged");
+    expect(summary([makeActiveV1(0, 60_000), unknown(60_000, 120_000)])).toContain("1m unknown unchanged");
+  });
+
   it("hides multi-select checkboxes in Observed view (when editHandlers is undefined)", () => {
     const spans: EditedTimelineSpanV1[] = [makeActiveV1(0, 20 * 60_000, { app: "Studio" })];
     render(

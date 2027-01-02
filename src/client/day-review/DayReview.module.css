@@ -414,6 +414,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   z-index: 1;
   inset: 0;
   cursor: pointer;
+  /* A sideways drag selects a stretch, while a vertical swipe still scrolls and a pinch still zooms. */
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
 }
 /* For touch screen readers, which reach it by swiping. It shows only if it takes focus. */
 .stripJump:not(:focus-visible) {

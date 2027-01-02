@@ -15,7 +15,7 @@ test("pointing at the Day strip reads out what is there without covering it (#14
 
   const codeStudio = await stripPoint(page, "08:00", "10:00", 0.75);
   await page.mouse.move(codeStudio.x, codeStudio.y);
-  await expect(readout).toHaveText(["Code StudioAtlas · Development09:00 – 09:55 · 55mClick to jump"]);
+  await expect(readout).toHaveText(["Code StudioAtlas · Development09:00 – 09:55 · 55mClick to jump, drag to select"]);
   await expect(page.getByTestId("pointed-time-mark")).toBeVisible();
   // Nothing on the strip takes a background on hover, so every mark stays visible.
   for (const tick of await strip.locator("[data-tick]").all()) {

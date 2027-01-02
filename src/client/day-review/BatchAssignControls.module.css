@@ -19,6 +19,12 @@
   box-shadow: var(--ds-shadow-panel, 0 8px 20px rgba(0, 0, 0, 0.14));
   border-color: var(--ds-accent-apricot);
 }
+/* Where the Day strip sticks to the top, the bar sticks just below it instead of covering it. */
+@media (max-width: 960px), (max-height: 679px) {
+  .sticky {
+    top: var(--day-strip-height, 0px);
+  }
+}
 
 .summaryRow {
   display: flex;

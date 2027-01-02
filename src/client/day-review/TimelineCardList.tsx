@@ -34,7 +34,6 @@ import type {
 import {
   canMergeSavedEntry,
   canSplitSavedEntry,
-  checkSelectionContiguityForWorkBlock,
   computeGestureDestinationSlotIndex,
   DEFAULT_GESTURE_SNAP_MS,
   EMPTY_ORGANIZATION_FILTER,
@@ -49,14 +48,12 @@ import {
   getTimelineSpanSelectionKey,
   hasActiveOrganizationFilter,
   matchesOrganizationFilter,
-  planRangeSelection,
-  reviewLabel,
   type TimelineGestureKind,
   type TimelineGesturePreview,
   type TimelineOrganizationFilter,
 } from "../../domain/index.ts";
-import { BatchAssignControls } from "./BatchAssignControls.tsx";
-import batchCss from "./BatchAssignControls.module.css";
+import { EMPTY_DAY_SELECTION, getTimelineRowKey, type DaySelection } from "./daySelection.ts";
+import { SelectionBatchBar } from "./SelectionBatchBar.tsx";
 import type { WorkBlockEditorTarget } from "./WorkBlockEditor.tsx";
 import styles from "./DayReview.module.css";
 import { DayReviewIcon } from "./Icons.tsx";
@@ -169,27 +166,12 @@ export interface TimelineCardListProps {
   readonly savedScrollTopRef?: RefObject<{ page: boolean; top: number } | null>;
   readonly onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   readonly editHandlers?: TimelineCardEditHandlers | undefined;
+  /** The Day selection shared with the strip and Sessions. Without it, the list keeps its own. */
+  readonly selection?: DaySelection | undefined;
+  readonly onSelectionChange?: ((update: (current: DaySelection) => DaySelection) => void) | undefined;
 }
 
 type GestureController = ReturnType<typeof useTimelineGesture>;
-
-function getSpanKey(span: EditedTimelineSpanV1): string {
-  if (span.kind === "manual-entry") {
-    return `manual:${span.entryId}`;
-  }
-  if (span.kind === "hidden") {
-    return getTimelineSpanSelectionKey(span);
-  }
-  if (span.kind === "active") {
-    return span.site !== undefined
-      ? `active:${span.start}:${span.end}:${span.app}:${span.site}`
-      : `active:${span.start}:${span.end}:${span.app}`;
-  }
-  if (span.kind === "unknown") {
-    return `unknown:${span.reason}:${span.start}:${span.end}`;
-  }
-  return `idle:${span.start}:${span.end}`;
-}
 
 function isSpanSelectedInDay(
   span: EditedTimelineSpanV1,
@@ -1841,10 +1823,15 @@ export function TimelineCardList({
   focusOnArrival,
   onScrollTopChange,
   editHandlers: handlers,
+  selection: sharedSelection,
+  onSelectionChange,
 }: TimelineCardListProps) {
   const editHandlers = useRowActions(handlers);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectedBatchKeys, setSelectedBatchKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [ownSelection, setOwnSelection] = useState<DaySelection>(EMPTY_DAY_SELECTION);
+  const selection = sharedSelection ?? ownSelection;
+  const updateSelection = onSelectionChange ?? setOwnSelection;
+  const selectedBatchKeys = selection;
   const batchAnchorIndexRef = useRef<number | null>(null);
   const spansRef = useRef(spans);
   useLayoutEffect(() => {
@@ -1909,7 +1896,7 @@ export function TimelineCardList({
   const activeGesture = gesture.activeGesture;
   const draggedIndex =
     activeGesture !== null
-      ? spans.findIndex((span) => getSpanKey(span) === activeGesture.target.spanKey)
+      ? spans.findIndex((span) => getTimelineRowKey(span) === activeGesture.target.spanKey)
       : -1;
   const destinationSlotIndex =
     activeGesture !== null
@@ -1944,7 +1931,7 @@ export function TimelineCardList({
   const rows = useMemo(
     () =>
       spans.map((span, index) => {
-        const spanKey = getSpanKey(span);
+        const spanKey = getTimelineRowKey(span);
         function onToggle() {
           select({
             localDate: baseLocalDate,
@@ -1961,7 +1948,7 @@ export function TimelineCardList({
         function onToggleBatchSelect(shiftKey: boolean) {
           const anchor = batchAnchorIndexRef.current;
           batchAnchorIndexRef.current = index;
-          setSelectedBatchKeys((current) => {
+          updateSelection((current) => {
             const next = new Set(current);
             if (shiftKey && anchor !== null && anchor >= 0 && anchor < spansRef.current.length) {
               const lo = Math.min(anchor, index);
@@ -1970,7 +1957,7 @@ export function TimelineCardList({
               for (let i = lo; i <= hi; i += 1) {
                 const target = spansRef.current[i];
                 if (target !== undefined) {
-                  const key = getSpanKey(target);
+                  const key = getTimelineRowKey(target);
                   if (adding) next.add(key);
                   else next.delete(key);
                 }
@@ -1985,57 +1972,8 @@ export function TimelineCardList({
         }
         return { span, spanKey, onToggle, onToggleBatchSelect };
       }),
-    [spans, baseLocalDate, select],
+    [spans, baseLocalDate, select, updateSelection],
   );
-
-  const selectedBatchSpans = useMemo(
-    () =>
-      editHandlers === undefined || selectedBatchKeys.size === 0
-        ? []
-        : spans.filter((span) => selectedBatchKeys.has(getSpanKey(span))),
-    [editHandlers, selectedBatchKeys, spans],
-  );
-
-  const batchSelectionPlan = useMemo(
-    () =>
-      selectedBatchSpans.length > 0
-        ? planRangeSelection({ spans: selectedBatchSpans, contextSpans: spans })
-        : null,
-    [selectedBatchSpans, spans],
-  );
-
-  const includedBatchEntryIds = useMemo(
-    () => new Set((batchSelectionPlan?.entries ?? []).map((entry) => entry.entryId)),
-    [batchSelectionPlan],
-  );
-
-  const firstSelectedSpan = selectedBatchSpans[0];
-  const batchScopeLabel =
-    selectedBatchSpans.length === 1 && firstSelectedSpan !== undefined
-      ? `1 selected interval (${reviewLabel(firstSelectedSpan)})`
-      : `${String(selectedBatchSpans.length)} selected intervals`;
-
-  const groupContiguity = useMemo(
-    () =>
-      selectedBatchSpans.length > 0 && editHandlers?.onOpenWorkBlockEditor !== undefined
-        ? checkSelectionContiguityForWorkBlock({
-            selectedSpans: selectedBatchSpans,
-            allDaySpans: spans,
-            existingWorkBlocks: workBlocks,
-            deviceId,
-          })
-        : null,
-    [selectedBatchSpans, editHandlers, spans, workBlocks, deviceId],
-  );
-
-  const groupAsBlockNote =
-    groupContiguity !== null && !groupContiguity.canGroup
-      ? groupContiguity.reason === "scattered"
-        ? `Scattered selection (${String(groupContiguity.unselectedActiveCount)} unselected active ${groupContiguity.unselectedActiveCount === 1 ? "capture" : "captures"} in between): batch-assign works as-is; select contiguous captures to group as a Work Block.`
-        : groupContiguity.reason === "overlaps-existing-block"
-          ? "Selection overlaps an existing Work Block; use batch assign here or edit the block from Sessions."
-          : undefined
-      : undefined;
 
   return (
     <div
@@ -2048,45 +1986,20 @@ export function TimelineCardList({
         gesture.handleViewportScroll();
       }}
     >
-      {editHandlers !== undefined && batchSelectionPlan !== null && (
-        <BatchAssignControls
-          heading="Batch assign selected intervals"
-          scopeLabel={batchScopeLabel}
-          variant="sticky"
-          plan={batchSelectionPlan}
-          contextSpans={spans}
+      {editHandlers !== undefined && (
+        <SelectionBatchBar
+          spans={spans}
+          selection={selection}
+          workBlocks={workBlocks}
+          deviceId={deviceId}
           projects={projects}
           categories={categories}
-          isMutating={editHandlers.isMutating}
-          includedEntryIds={includedBatchEntryIds}
-          selectedRowCount={selectedBatchSpans.length}
+          zone={reportingTimeZone}
+          localDate={baseLocalDate}
+          editHandlers={editHandlers}
           testId="intervals-batch-assign-bar"
-          {...(groupAsBlockNote !== undefined ? { extraNote: groupAsBlockNote } : {})}
-          {...(groupContiguity?.canGroup === true &&
-          editHandlers.onOpenWorkBlockEditor !== undefined
-            ? {
-                extraActions: (
-                  <button
-                    type="button"
-                    className={batchCss.secondaryButton}
-                    disabled={editHandlers.isMutating}
-                    onClick={(event) =>
-                      editHandlers.onOpenWorkBlockEditor?.(event.currentTarget, {
-                        mode: "create",
-                        originLabel: `From ${batchScopeLabel}`,
-                        startIso: groupContiguity.start,
-                        endIso: groupContiguity.end,
-                      })
-                    }
-                  >
-                    Group as Work Block
-                  </button>
-                ),
-              }
-            : {})}
-          onApply={(submission) => editHandlers.onBatchAssign(submission)}
-          onClearSelection={() => {
-            setSelectedBatchKeys(new Set());
+          onClear={() => {
+            updateSelection(() => EMPTY_DAY_SELECTION);
             batchAnchorIndexRef.current = null;
           }}
         />

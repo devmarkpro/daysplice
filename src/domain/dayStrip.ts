@@ -4,6 +4,7 @@ import { parseIsoInstantMs } from "./isoInstant.ts";
 import { getSpanOrganization, matchesOrganizationFilter, type TimelineOrganizationFilter } from "./organization.ts";
 import type { dayOverview } from "./reviewOverview.ts";
 import { isWatcherSeam, reviewLabel, type ReviewMember, type SessionFeedItem, type SessionGapPart } from "./reviewSessions.ts";
+import { getLocalDayRange } from "./timeZone.ts";
 
 export type DayOverview<T extends EditedTimelineSpan> = NonNullable<ReturnType<typeof dayOverview<T>>>;
 
@@ -234,6 +235,8 @@ export interface DescribeStripOptions {
   readonly names: { readonly categories: ReadonlyMap<string, string>; readonly projects: ReadonlyMap<string, string> };
   /** How the person reached the target, which decides the hint. */
   readonly input: "pointer" | "keyboard" | "touch";
+  /** The strip can select a stretch, so the pointer hint mentions dragging. */
+  readonly selectable?: boolean;
 }
 
 const GAP_NAMES = { idle: "Idle", unknown: "Unknown" } as const;
@@ -251,6 +254,18 @@ function organizationText(span: EditedTimelineSpan, names: DescribeStripOptions[
 const isActivity = (span: EditedTimelineSpan) => span.kind === "active" || span.kind === "manual-entry";
 
 /**
+ * A clock time on the strip, rounded down to the minute. A glance needs minutes: the duration carries the
+ * precision, and the list keeps exact seconds. A repeated hour or another day says which one it is, and the
+ * end of a stretch at midnight reads 24:00, as the list shows it.
+ */
+export function stripClock(instantMs: number, zone: string, localDate: string, edge: "start" | "end" = "start") {
+  const iso = new Date(Math.floor(instantMs / 60_000) * 60_000).toISOString();
+  return edge === "end"
+    ? formatLocalDateTimePreview(iso, zone, localDate, { isRangeEnd: true, rangeEndIso: getLocalDayRange(localDate, zone).end })
+    : formatLocalDateTimePreview(iso, zone, localDate);
+}
+
+/**
  * Builds the readout for a target. The visible card and the screen reader text come from the same
  * values, so they can't drift apart. It names apps, sites and entries only, never window titles or URLs.
  */
@@ -261,10 +276,7 @@ export function describeStripTarget(
   row?: DayStripRowSummary,
 ): DayStripReadout {
   const { zone, localDate, filter, names, input } = options;
-  // A glance needs minutes. The duration carries the precision, and the list keeps exact seconds.
-  const clock = (instantMs: number) =>
-    formatLocalDateTimePreview(new Date(Math.floor(instantMs / 60_000) * 60_000).toISOString(), zone, localDate);
-  const range = `${clock(target.startMs)} – ${clock(target.endMs)}`;
+  const range = `${stripClock(target.startMs, zone, localDate)} – ${stripClock(target.endMs, zone, localDate, "end")}`;
   let title = "";
   let detail = "";
   let length = formatDurationMs(target.endMs - target.startMs);
@@ -296,7 +308,8 @@ export function describeStripTarget(
   // The padded stretch after the last activity can be in the future, so it gives no duration.
   const time = target.leadsTo === "last" ? range : `${range} · ${length}`;
   const action = input === "keyboard" ? "Press Enter to jump" : "Click to jump";
-  const hint = input === "touch" ? "" : target.leadsTo ? `${action} to ${UNCOVERED_HINTS[target.leadsTo]}` : action;
+  const jump = target.leadsTo ? `${action} to ${UNCOVERED_HINTS[target.leadsTo]}` : action;
+  const hint = input === "touch" ? "" : input === "pointer" && options.selectable ? `${jump}, drag to select` : jump;
   const spoken = [title, time.replace(" – ", " to ").replaceAll(" · ", ", "), detail, outsideFilter ? "outside the filter" : ""]
     .filter(Boolean).join(", ");
   return { title, detail, time, outsideFilter, hint, spoken };

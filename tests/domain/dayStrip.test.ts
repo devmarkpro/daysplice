@@ -203,6 +203,13 @@ describe("Day strip readout (#145)", () => {
     });
     expect(describeStripTarget(target, day, options("keyboard")).hint).toBe("Press Enter to jump");
     expect(describeStripTarget(target, day, options("touch")).hint).toBe("");
+    // Where the strip can select, the pointer hint says so (#156). The keyboard hint lives in its description.
+    expect(describeStripTarget(target, day, { ...options(), selectable: true }).hint).toBe("Click to jump, drag to select");
+    expect(describeStripTarget(target, day, { ...options("keyboard"), selectable: true }).hint).toBe("Press Enter to jump");
+    const gap = strip.targets[5];
+    if (!gap) throw new Error("No gap");
+    expect(describeStripTarget(gap, day, { ...options(), selectable: true }).hint)
+      .toBe("Click to jump to the next activity, drag to select");
   });
 
   it("reads clock times to the minute, as the rest of Day shows durations", () => {

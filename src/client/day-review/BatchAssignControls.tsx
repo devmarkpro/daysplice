@@ -11,6 +11,7 @@ import {
   buildBatchAssignPlan,
   formatDurationMs,
   formatLocalDateTimePreview,
+  SUB_SECOND_FLICKER_MS,
   type BatchFieldIntent,
   type EditedTimelineSpan,
   type FieldSelectionSummary,
@@ -156,8 +157,9 @@ function buildSummaryParts(
   if (plan.unchangedIdleMs > 0) {
     parts.push(`${formatDurationMs(plan.unchangedIdleMs)} idle unchanged`);
   }
+  // Watcher seams and sub-second flickers are noise the Day list folds away, so the summary leaves them out.
   const substantiveUnknownMs = Math.max(0, plan.unchangedUnknownMs - plan.seamCount);
-  if (substantiveUnknownMs > 0) {
+  if (substantiveUnknownMs >= SUB_SECOND_FLICKER_MS) {
     parts.push(`${formatDurationMs(substantiveUnknownMs)} unknown unchanged`);
   }
   if (plan.unchangedHiddenMs > 0) {
