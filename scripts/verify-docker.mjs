@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { httpRequest, startSyntheticActivityWatch } from "./lib/verifyHelpers.mjs";
+import { httpRequest, startSyntheticActivityWatch, verifyReadTools } from "./lib/verifyHelpers.mjs";
 
 const execFileAsync = promisify(execFile);
 const IMAGE_TAG = process.argv[2] ?? process.env["DAYSPLICE_DOCKER_IMAGE"] ?? "daysplice:local";
@@ -349,7 +349,7 @@ async function verifyReadOnlyTransports(containerName, baseUrl, roSecret, privat
         stderr: "pipe",
       }),
     );
-    assert.equal((await stdioClient.listTools()).tools.length, 13);
+    await verifyReadTools(stdioClient);
     const stdioCaps = (
       await stdioClient.callTool({ name: "daysplice_get_capabilities", arguments: {} })
     ).structuredContent;
@@ -405,7 +405,7 @@ async function verifyReadOnlyTransports(containerName, baseUrl, roSecret, privat
         requestInit: { headers: { Authorization: `Bearer ${roSecret}` } },
       }),
     );
-    assert.equal((await httpClient.listTools()).tools.length, 13);
+    await verifyReadTools(httpClient);
     const httpTl = (
       await httpClient.callTool({
         name: "daysplice_get_edited_timeline",
