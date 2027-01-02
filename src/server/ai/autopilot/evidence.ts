@@ -35,7 +35,8 @@ export function autoEvidence(options: EvidenceOptions, repo: TimelineStorageRepo
       rangeDurationMs: edited.rangeDurationMs, reportingTimeZone, filter: EMPTY_ORGANIZATION_FILTER });
     const incomplete = [...e.incompleteRanges, ...(e.webIncompleteRanges ?? [])];
     const hiddenStrings = [...options.aiHiddenStrings, deviceId, e.device.hostname];
-    const project = (date: string, feature: "autopilot" | "daily-brief", original = false) => projectTimelinePacket({
+    const project = (date: string, feature: "autopilot" | "daily-brief", original = false, historical = false) => projectTimelinePacket({
+      readWatchers: historical ? undefined : options.activityWatchAdapter.readWatcherEvidence, signal,
       ...state, edited, rules, reportingTimeZone, incomplete, hiddenStrings, providerId, model, now: options.now().getTime(),
       query: { deviceId, date, feature, expectedRevision: policy.policyRevision }, policy: original ? repo.getAiPolicy() : policy,
     });
@@ -81,7 +82,7 @@ export function autoEvidence(options: EvidenceOptions, repo: TimelineStorageRepo
       const day = addCalendarDays(date, -i);
       const { state, input, edited, project, e } = await capture(day);
       if (e.truncated) continue;
-      if (output.rules.length) seen.push((await project(day, "autopilot")).preview.packet);
+      if (output.rules.length) seen.push((await project(day, "autopilot", false, true)).preview.packet);
       for (const s of edited.spans) {
         if (s.kind !== "active" || s.privateBrowsing) continue;
         for (const [field, id, origin] of [["p", s.projectId, s.projectSource], ["c", s.categoryId, s.categorySource]] as const) {

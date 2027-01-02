@@ -1,0 +1,9 @@
+{
+  "choice": { "source": "all", "feature": "session-titles", "mode": "off" },
+  "hint": {
+    "watcher": "Notebook",
+    "type": "notebook.page",
+    "relation": "overlapping",
+    "fields": { "document.name": "Sketch", "draft": true, "page": 2 }
+  }
+}

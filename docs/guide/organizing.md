@@ -50,4 +50,6 @@ Expand a session or interval in Day, or select a block in Week, then choose **Wa
 
 An overlapping event adds context, not time. Events without a stable ID, or without a reliable timeline match, are marked unverified. The service reads up to 26 hours, 32 buckets and 100 events per bucket, with a 64 KiB budget per bucket. A partial result means some details were unavailable or limited. Narrow the interval to inspect a busy stream.
 
-This is the most sensitive screen in the app. Details can include page content, workspace paths and arbitrary text. Daysplice withholds marked private events, minimizes web URLs and masks common credential fields, but it cannot identify every secret in free text. The extra fields are never copied to saved edits, reports, exports, AI or MCP.
+This is the most sensitive screen in the app. Details can include page content, workspace paths and arbitrary text. Daysplice withholds marked private events, minimizes web URLs and masks common credential fields, but it cannot identify every secret in free text.
+
+The inspection response stays local. It is never forwarded to an agent, and it is not what an AI feature sends. If you want a provider to see some of these fields, choose them deliberately in [watcher context](agent-and-ai.md#watcher-context), where the packet is a minimized projection you can preview field by field.

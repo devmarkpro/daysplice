@@ -47,6 +47,7 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     const titles = () => scope ? options.getRepositoryForRead()?.listTitles(scope) ?? [] : [];
     const snapshot = titles();
     const result = await projectTimelinePacket({
+      readWatchers: options.activityWatchAdapter.readWatcherEvidence,
       policy, query: { ...query, basis }, reportingTimeZone: options.reportingTimeZone,
       edited: read.edited, rules: options.getRepositoryForRead()?.listRules().rules ?? [],
       providerId: id, model: id ? settings.providers[id].model : null, now: now(),

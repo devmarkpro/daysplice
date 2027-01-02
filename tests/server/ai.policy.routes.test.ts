@@ -118,3 +118,32 @@ it("rebuilds a single-use preview against the original session, evidence, provid
   expect((await app.inject({ method: "DELETE", url: runsPath, headers })).json().removedCount).toBe(1);
   expect(repo.listAiRuns().totalCount).toBe(0);
 });
+
+it("binds unfamiliar watcher fields to approved packets and opt-outs", async () => {
+  const { aw, preview, query, verify, repo, log } = await setup();
+  const { deviceId } = query;
+  const previous = await preview();
+  expect((await verify(previous)).statusCode).toBe(200);
+  const custom = { id: "plugin", client: "Notebook", type: "sketch.v5", hostname: deviceId };
+  aw.behavior.buckets = { ...aw.behavior.buckets, plugin: custom };
+  const item = { id: 24, timestamp: "2026-03-09T09:10:00Z", duration: 0,
+    data: { file: "/private/Atlas/Sketch.ts", info: { language: "Graphite" }, auth_token: "never-send", title: "not-enabled", count: 0 } };
+  aw.behavior.eventsByBucket = { ...aw.behavior.eventsByBucket, plugin: [item, { ...item, id: 25 },
+    { ...item, id: 26, timestamp: "2026-03-09T09:30:00Z", data: { note: "miss", marker: "boundary" } }] };
+  const next = await preview();
+  expect(next.rememberedApprovalActive).toBe(false);
+  const hints = next.packet.sessions.flatMap((s) => s.watcherContext ?? []).filter((h) => h.watcher === "Notebook");
+  expect(hints).toEqual([{ watcher: "Notebook", type: "sketch.v5", relation: "overlapping",
+    fields: { file: "Sketch.ts", "info.language": "Graphite", count: 0 } }]);
+  const text = JSON.stringify(next.packet);
+  expect(next.manifest.utf8Bytes).toBe(Buffer.byteLength(text));
+  expect(text).not.toMatch(/never-send|boundary|not-enabled|private\/Atlas|dev-synthetic/);
+  expect(next.packet.facts).toEqual(previous.packet.facts);
+  item.data.info.language = "Pencil";
+  expect((await verify(next)).statusCode).toBe(409);
+  const { rememberedApprovals: _approvals, updatedAt: _at, policyRevision, ...policy } = repo.getAiPolicy();
+  const saved = repo.putAiPolicy({ ...policy, expectedRevision: policyRevision, watcherContext: false });
+  const disabled = await preview({ expectedRevision: saved.policy.policyRevision });
+  expect(disabled.packet.sessions.every((s) => !s.watcherContext)).toBe(true);
+  expect(log.getText()).not.toMatch(/Graphite|Sketch\.ts|Pencil/);
+});

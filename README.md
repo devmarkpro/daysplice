@@ -16,7 +16,7 @@ Daysplice reads your ActivityWatch history and turns a day of window switches in
 
 **Ask better questions.** Heatmaps, treemaps, Sankey flows and an activity graph answer where the week went and when you were focused. Every chart has a table and a path back to the intervals behind it.
 
-**Bring your own agent.** A local MCP server and your own AI CLI can answer questions about your time, read-only until you grant more.
+**Bring your own agent.** A local MCP server and your own AI CLI can answer questions about your time, read-only until you grant more. You choose which captured fields an agent may ever see.
 
 Daysplice adds to ActivityWatch. It does not change it. **Observed** is what the watchers recorded and stays fixed. **Edited** is Observed plus your corrections. The two are never added together.
 
@@ -72,7 +72,7 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 | [Find time and review queue](docs/guide/find-time.md) | You know roughly when something happened, or want Daysplice to point at what needs attention. |
 | [Organizing your time](docs/guide/organizing.md) | You want projects, categories, rules, website attribution or watcher evidence. |
 | [Reports](docs/guide/reports.md) | You want an answer about a week, month or year, and the intervals behind it. |
-| [Agents and AI](docs/guide/agent-and-ai.md) | You want a local agent, or a brief, titles, suggestions or a narrative review. |
+| [Agents and AI](docs/guide/agent-and-ai.md) | You want a local agent, a brief, titles, suggestions or a narrative review, or you are deciding what a provider may see. |
 | [Settings and privacy](docs/guide/settings-and-privacy.md) | You want to know where your data lives and what can leave the machine. |
 
 ## Reference
@@ -82,7 +82,7 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 | Environment variables, `config.json`, data paths | [Configuration](docs/reference/configuration.md) |
 | CLI commands, shell completions, standalone binary | [CLI](docs/reference/cli.md) |
 | MCP scopes, tools and threat model | [MCP](docs/reference/mcp.md) |
-| AI features, providers and isolation rules | [AI](docs/reference/ai.md) |
+| AI features, providers, watcher context and isolation rules | [AI](docs/reference/ai.md) |
 | Docker, Compose and publishing | [Docker](docs/reference/docker.md) |
 | Design principles and the Daybreak theme | [Design](docs/DESIGN.md) |
 | Per-feature UI decisions | [UI features](docs/engineering/ui-features.md), [Reports UI](docs/engineering/reports-ui.md) |
@@ -95,7 +95,7 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 
 Daysplice listens on loopback only, keeps its database in a local data directory, and has no analytics, telemetry, update check or cloud account. Three things can leave the machine, and each needs you to enable it. An icon lookup sends only a domain. An AI CLI you configured receives one disclosed packet after a preview. A connected MCP client receives the fields you grant it.
 
-Captured titles, URLs and notes are redacted for agents by default. See [Settings and privacy](docs/guide/settings-and-privacy.md).
+Captured titles, URLs and notes are redacted for agents by default, and the raw watcher inspection response is never forwarded to one. See [Settings and privacy](docs/guide/settings-and-privacy.md).
 
 ## Contributing
 

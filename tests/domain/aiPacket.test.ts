@@ -170,6 +170,14 @@ describe("disclosure projection", () => {
     expect(a.manifest.utf8Bytes).toBeLessThanOrEqual(4096);
     expect(a.manifest.compactionSteps).toEqual(["dropped-titles", "capped-top-tools"]);
     expect(a.manifest.disclosedFields).not.toContain("windowTitles");
+    const compact = await buildPacketPreview(input, "claude", "sonnet", 1, { limited: true, sources: [
+      { key: "a".repeat(64), client: "Browser", type: "tab", events: [
+        { id: "2", start, end, role: "overlapping", data: { title: "Removed title", url: "https://example.org/removed" } },
+      ] },
+    ] });
+    expect(compact.manifest.watcherLimited).toBe(true);
+    expect(JSON.stringify(compact.packet)).not.toMatch(/Removed title|\/removed/);
+    expect(compact.packet.facts).toEqual(a.packet.facts);
     const facts = new Map(a.packet.facts.map((f) => [f.id, f]));
     expect(a.packet.sessions.reduce((n, s) => n + (facts.get(s.durationFactId)?.durationMs ?? 0), 0)).toBe(3_600_000);
     for (const s of a.packet.sessions) for (const tool of s.tools) expect(facts.has(tool.durationFactId)).toBe(true);
@@ -196,4 +204,59 @@ describe("disclosure projection", () => {
     expect(result.packet.range.localDates).toEqual([date]);
     expect(result.packet.facts.find((f) => f.label === "s1 active")?.durationMs).toBe(day.durationMs);
   });
+});
+
+it("adds bounded, transformed context without borrowing private or idle observations", async () => {
+  const spans = [span(0, "Studio", "draft"), { ...span(1, "Browser", "private"), privateBrowsing: true },
+    span(2, "Bitwarden", "vault"), span(4, "Studio", "draft"), {
+      kind: "hidden" as const, start: instant(5), end: instant(6), durationMs: 1000, hiddenSpanId: "hidden",
+      originalStart: instant(5), originalEnd: instant(6), linkedEntryId: null, sourceAnchors: [], sourceStatus: "none" as const,
+      reason: "deleted" as const, continuesBefore: false, continuesAfter: false,
+    }];
+  const source = "a".repeat(64);
+  const event = (index: number, value: string) => ({ id: String(index), start: instant(index), end: instant(index),
+    role: "overlapping" as const, data: { name: value, path: "/fixtures/Workspace/Sketch.md" } });
+  const watchers = { limited: false, sources: [{ key: source, client: "Extension", type: "notes", events: [
+    event(0, "Visible"), event(1, "Redacted"), event(2, "Vault"), event(3, "Between"),
+    { ...event(0, "Straddles"), end: instant(2) },
+    { ...event(4, "HiddenMirror"), end: instant(6) },
+    ...Array.from({ length: 50 }, (_, i) => event(4, `Comment ${i} ${"word ".repeat(40)}`)),
+  ] }] };
+  const options = { ...base, spans, policy: { ...policy, maxPacketBytes: 4096,
+    watcherChoices: [{ source, field: "path", mode: "directory" as const }] } };
+  const baseline = await buildPacketPreview(options, "claude", null, 0);
+  const result = await buildPacketPreview(options, "claude", null, 0, watchers);
+  const json = JSON.stringify(result.packet);
+  expect(json).toContain("Visible");
+  expect(json).toContain("Workspace");
+  expect(json).not.toMatch(/Redacted|Straddles|Between|Vault|HiddenMirror|fixtures|Sketch.md/);
+  expect(result.packet.facts).toEqual(baseline.packet.facts);
+  expect(result.manifest.watcherLimited).toBe(true);
+  expect(result.manifest.utf8Bytes).toBe(Buffer.byteLength(json));
+  expect(result.manifest.utf8Bytes).toBeLessThanOrEqual(4096);
+});
+
+it("requires a new scope for another bucket and blocks title aliases and source opt-outs", async () => {
+  const source = { key: "a".repeat(64), client: "Observer", type: "notebook.page", events: [
+    { id: "1", start, end: instant(1), role: "overlapping" as const,
+      data: { tabTitle: "Never share", "window-title": "Never share", language: "Graphite" } },
+  ] };
+  const options = { ...base, spans: [span(0, "Studio", "draft")] };
+  const read = (sources: (typeof source)[], current = policy) => buildPacketPreview({ ...options, policy: current }, "claude", null, 0, { limited: false, sources });
+  const first = await read([source]);
+  expect(JSON.stringify(first.packet)).not.toContain("Never share");
+  expect(first.manifest.watcherScope).toBeTruthy();
+  const legacy = { ...policy, rememberedApprovals: [{ providerId: "claude" as const, feature: "daily-brief" as const,
+    policyRevision: 1, approvedAt: start }] };
+  expect((await read([source], legacy)).rememberedApprovalActive).toBe(false);
+  expect((await read([], legacy)).rememberedApprovalActive).toBe(true);
+  const remembered = { ...policy, rememberedApprovals: legacy.rememberedApprovals.map((a) => ({ ...a, watcherScope: first.manifest.watcherScope })) };
+  expect((await read([source], remembered)).rememberedApprovalActive).toBe(true);
+  const second = { ...source, key: "b".repeat(64), events: source.events.map((e) => ({ ...e, data: { ...e.data, language: "Ink" } })) };
+  expect((await read([source, second], remembered)).rememberedApprovalActive).toBe(false);
+  for (const key of ["all", source.key]) {
+    const off = await read([source], { ...policy, watcherChoices: [{ source: key, mode: "off" },
+      { source: source.key, field: "language", mode: "short" }] });
+    expect(off.packet.sessions[0]?.watcherContext).toBeUndefined();
+  }
 });

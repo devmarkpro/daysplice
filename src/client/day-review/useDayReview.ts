@@ -1,3 +1,4 @@
+import { watcherCatalog, type WatcherCatalog } from "../../shared/watcherContext.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AutoCommand, AutopilotResponse } from "../../contracts/autopilot.ts";
 import { DEFAULT_ICON_SETTINGS_V1, DEFAULT_REVIEW_SETTINGS_V1 } from "../../contracts/index.ts";
@@ -64,6 +65,7 @@ import {
   createDefaultGlobalCategories,
   formatLocalDateInTimeZone,
   getLocalWeekRange,
+  getLocalDayRange,
   getMonthKeyForDate,
   getQuarterKeyForDate,
   getYearKeyForDate,
@@ -150,6 +152,7 @@ interface MutationCallbacks {
 export interface DayReviewController {
   readonly aiData: {
     demo: boolean;
+    watchers: (day: string, signal: AbortSignal) => Promise<WatcherCatalog>;
     autoDevice: () => Promise<string>;
     autopilot: (command: AutoCommand, signal?: AbortSignal) => Promise<AutopilotResponse>;
     autoStatus: AutopilotResponse | null;
@@ -1813,6 +1816,14 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }, [autopilot, mutationRefresh, mode, health.status, sessionLost]);
   const aiActions = useMemo<Omit<DayReviewController["aiData"], "autoStatus">>(() => ({
     demo: mode === "demo", autopilot,
+    async watchers(day, signal) {
+      const devices = await activeClient.getDevices(signal);
+      const deviceId = selectedDeviceId ?? chooseDefaultDeviceId(devices.devices, preferred);
+      if (!deviceId) throw new Error("Choose a device.");
+      const bounds = getLocalDayRange(day, devices.reportingTimeZone);
+      const query = { deviceId, start: new Date(bounds.startMs).toISOString(), end: new Date(bounds.endMs).toISOString() };
+      return watcherCatalog(await activeClient.getWatcherEvidence(query, signal));
+    },
     async autoDevice() {
       const deviceId = selectedDeviceId ?? chooseDefaultDeviceId((await activeClient.getDevices()).devices, preferred);
       if (!deviceId) throw new Error("Connect a device before enabling Autopilot.");

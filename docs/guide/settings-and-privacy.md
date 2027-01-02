@@ -26,7 +26,7 @@ Every change is a revision, which is what makes **Undo** atomic. Edit history st
 
 Daysplice does not copy ActivityWatch history into its own database. Reads are bounded and on demand, and cached aggregates cover durations only: no titles, URLs or notes. Closing the app leaves no second copy of your activity behind.
 
-**Watcher details** show raw captured fields, so they load only when you ask for them and only in a UI session. They are never fed into saved edits, reports, exports, AI or MCP.
+**Watcher details** show raw captured fields, so they load only when you ask for them and only in a UI session. That inspection response stays local and is never forwarded to an agent. A separate, smaller projection is what an AI feature can send, and only for the fields you select in [watcher context](../guide/agent-and-ai.md#watcher-context).
 
 ## What can leave the machine
 

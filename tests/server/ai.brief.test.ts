@@ -60,7 +60,7 @@ async function setup(scenario: FakeAiCliScenario, { sqlite = false, bounded = fa
     return { ...scope, approval: { previewId, packetHash, remember: true },
       style: { language: "English", length: "short", instructions: "Synthetic style only" } };
   }
-  return { dataDir, repo, post, request, log, headers, pidFilePath, executablePath, app, origin, token, config, aiService };
+  return { aw, dataDir, repo, post, request, log, headers, pidFilePath, executablePath, app, origin, token, config, aiService };
 }
 
 it("keeps aggregate review available when the optional focus read exceeds the upstream limit", async () => {
@@ -74,9 +74,14 @@ it("keeps aggregate review available when the optional focus read exceeds the up
 });
 
 it.each(["open", "periodic", "nightly"] as const)("runs %s on the injected local clock, then stops", async (trigger) => {
-  const { repo, config, aiService, app } = await setup("autopilot");
+  const { repo, config, aiService, app, aw } = await setup("autopilot");
+  aw.behavior.buckets = { ...aw.behavior.buckets, studio: { id: "studio", client: "Draft", type: "work", hostname: scope.deviceId } };
+  aw.behavior.eventsByBucket = { ...aw.behavior.eventsByBucket, studio: [
+    { id: 2, timestamp: "2026-03-09T09:10:00Z", duration: 20, data: { task: "Storyboard" } },
+  ] };
   let clock = Date.parse(trigger === "periodic" ? "2026-03-09T12:00:00Z" : "2026-03-10T01:00:00Z");
   const preferences = standardPreferences(scope.deviceId, "claude");
+  if (trigger === "periodic") delete preferences.watcherContext;
   preferences.onOpen = trigger === "open";
   preferences.periodicMinutes = trigger === "periodic" ? 30 : 0;
   preferences.nightly = trigger === "nightly";
@@ -93,6 +98,7 @@ it.each(["open", "periodic", "nightly"] as const)("runs %s on the injected local
     clock += trigger === "nightly" ? 3600000 : 1;
     await runner.tick();
     expect(call.mock.calls[0]?.[0].priority).toBe("background");
+    expect(call.mock.calls[0]?.[0].promptText.includes("Storyboard")).toBe(trigger !== "periodic");
     expect(repo.autopilotRuns()[0]).toMatchObject({ status: "applied", date: scope.date, trigger });
     runner.opened();
     clock += 1800001;
@@ -365,5 +371,24 @@ it("backs up the policy database before migration 007", async () => {
     } finally { backup.close(); }
     expect(repo.getBrief(key)).toBeNull();
     expect(repo.getAiPolicy().policyRevision).toBe(2);
+  } finally { repo.close(); }
+});
+
+it.each(["codex", "claude"] as const)("passes only approved watcher hints to the fake %s CLI", async (provider) => {
+  const { aw, post, request, aiService, repo, log } = await setup("brief-domain", { provider });
+  const calls = vi.spyOn(aiService, "runStructured");
+  aw.behavior.buckets = { ...aw.behavior.buckets, extra: { id: "extra", client: "Builder", type: "task.run", hostname: scope.deviceId } };
+  aw.behavior.eventsByBucket = { ...aw.behavior.eventsByBucket, extra: [
+    { id: 44, timestamp: "2026-03-09T09:11:00Z", duration: 80, data: { cwd: "/synthetic/Armature", secret: "not-permitted" } },
+  ] };
+  try {
+    const approval = await request();
+    const result = await post(AI_GENERATE_BRIEF_PATH, approval);
+    expect(result.statusCode).toBe(200);
+    const prompt = calls.mock.calls[0]?.[0].promptText.split("Activity: ")[1] ?? "";
+    expect(prompt).toContain("Armature");
+    expect(prompt).not.toMatch(/synthetic\/|not-permitted/);
+    expect(createHash("sha256").update(prompt).digest("hex")).toBe(approval.approval.packetHash);
+    expect(JSON.stringify(repo.listAiRuns()) + log.getText()).not.toContain("Armature");
   } finally { repo.close(); }
 });

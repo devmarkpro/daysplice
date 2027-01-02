@@ -5,7 +5,7 @@ import styles from "../settings/SettingsView.module.css";
 import css from "./AiData.module.css";
 
 export const fieldLabels: Record<AiDisclosureFieldKeyV1, string> = {
-  appNames: "App names", siteDomains: "Site domains", workBlockLabels: "Block and entry labels",
+  watcherContext: "Watcher context", appNames: "App names", siteDomains: "Site domains", workBlockLabels: "Block and entry labels",
   projects: "Projects", categories: "Categories", clockTimes: "Clock times", windowTitles: "Cleaned window titles",
   minimizedUrlPaths: "URL paths", privateNotes: "Private notes", rulePatterns: "Matched rule patterns",
 };
@@ -39,6 +39,7 @@ export function PayloadInspector({ preview, busy, onRemember }: {
         {" "}No durations, sessions or activity times. {manifest.excludedSpanCount} intervals excluded ({formatDurationMs(manifest.excludedDurationMs)}).</p>
       : <p>{manifest.includedSessionCount} sessions from {manifest.includedSpanCount} included intervals.
         {" "}{manifest.excludedSpanCount} excluded ({formatDurationMs(manifest.excludedDurationMs)}).</p>}
+    {manifest.watcherLimited && <p role="status">Some watcher details were unavailable or shortened to fit this preview.</p>}
     <p>Includes: {included.length ? included.join(", ") : "group handles only"}.</p>
     {packet.catalog && (packet.groups
       ? <p>{packet.catalog.length} existing names to avoid.</p>

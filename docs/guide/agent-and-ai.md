@@ -21,6 +21,25 @@ Every feature that sends activity uses the same disclosure projection, so the pr
 
 Try it with invented activity at `/demo/settings`.
 
+## Watcher context
+
+Captured watcher fields can add context a timeline alone cannot show: a page, a file, a document title. That is also the most sensitive data in the app, so it has its own switch.
+
+Open **Settings → AI & MCP → Data**, choose a day and select **Choose watcher fields → Discover fields**. The scan stays local and works for newly installed watchers too.
+
+- Fields from current and new watchers start selected for the Daily Brief, session titles and assignment suggestions.
+- Turn off a whole source, turn off individual fields, or choose a transformation such as a filename, parent folder, web domain or short excerpt.
+- Use **This feature only** to make one exception without changing the global choice.
+- The main switch turns watcher context off everywhere.
+
+Then use **Preview data → View packet JSON** to see the actual packet. It shows the minimized projection, not the raw inspection response.
+
+Automatic filtering removes common credentials and identities, shortens text, minimizes paths, and respects the field gates and exclusions you already have. Free text can still hold something private, so treat an approved packet as sensitive.
+
+Events that overlap private or excluded activity cannot lend context to another session. An instant event adds no time, and an overlapping event does not establish that you did the work. The selected day uses bounded samples, with up to twelve distinct hints per included session, subject to the packet budget. Range reviews and catalog naming keep their own narrower contracts.
+
+Changing the selection clears remembered approvals, and a new set of disclosed fields needs a fresh decision. Standing watcher consent covers eligible fields on watchers installed later, under the saved policy. An existing Autopilot setup that never made this choice stays narrow until you change it.
+
 ## Daily brief and standup
 
 Open **Daily brief & standup** under the Edited total in Day. Check the activity preview, generate a brief, and follow its citations back to the timeline.

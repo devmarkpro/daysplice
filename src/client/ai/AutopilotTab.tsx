@@ -84,8 +84,8 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
         <div className={css.fields}>{(Object.keys(labels) as (keyof typeof labels)[]).map((key) => <label key={key} className={css.check}>
           <input type="checkbox" checked={draft.actions[key]} onChange={(e) => setDraft({ ...draft, actions: { ...draft.actions, [key]: e.target.checked } })} />{labels[key]}</label>)}</div>
         <h4>Data and schedule</h4>
-        <div className={css.fields}>{([['fullContext', 'Full context: cleaned titles and URL paths'], ['privateNotes', 'Include private notes'], ['onOpen', 'Yesterday when Daysplice opens'], ['nightly', 'Yesterday every night']] as const).map(([key, label]) =>
-          <label key={key} className={css.check}><input type="checkbox" checked={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
+        <div className={css.fields}>{([['watcherContext', 'Use permitted context from current and new watchers'], ['fullContext', 'Full context: cleaned titles and URL paths'], ['privateNotes', 'Include private notes'], ['onOpen', 'Yesterday when Daysplice opens'], ['nightly', 'Yesterday every night']] as const).map(([key, label]) =>
+          <label key={key} className={css.check}><input type="checkbox" checked={draft[key] === true} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
         <div className={css.grid}>
           {draft.nightly && <label>Nightly time (reporting zone)<input type="time" value={draft.at} onChange={(e) => setDraft({ ...draft, at: e.target.value })} /></label>}
           <label>Completed sessions<select value={draft.periodicMinutes} onChange={(e) => setDraft({ ...draft, periodicMinutes: Number(e.target.value) as AutopilotPreferences["periodicMinutes"] })}>
@@ -103,7 +103,7 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
         {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
           <p>{prefs.providerId} on {prefs.deviceId}: {(Object.keys(labels) as (keyof typeof labels)[]).filter((k) => prefs.actions[k]).map((k) => labels[k]).join(" · ")}.</p>
           <p>On demand{prefs.onOpen && ", on open"}{prefs.nightly && `, nightly at ${prefs.at}`}{!!prefs.periodicMinutes && `, every ${prefs.periodicMinutes} minutes`}. Up to {prefs.callsPerDay} calls and {prefs.bytesPerDay / 1024} KiB per day.</p>
-          <p>Shares durations, permitted times, apps, domains and catalog names{prefs.fullContext && ", cleaned window titles and minimized URL paths"}{prefs.privateNotes ? ", including private notes" : ", excluding private notes"}. Your CLI may send these to a hosted model.</p>
+          <p>Shares durations, permitted times, apps, domains and catalog names{prefs.watcherContext && ", permitted fields from current and new watchers"}{prefs.fullContext && ", cleaned window titles and minimized URL paths"}{prefs.privateNotes ? ", including private notes" : ", excluding private notes"}. Your CLI may send these to a hosted model.</p>
           <p>Excludes private browsing, password managers and excluded activity. Never changes captured evidence, entries, notes or manual decisions. Review the first run before any edits.</p>
         </>}
         {preview && pending.data.details?.filter((detail) => detail.runId === preview.id && (!rollback || (pending.command.action === "rollback" &&

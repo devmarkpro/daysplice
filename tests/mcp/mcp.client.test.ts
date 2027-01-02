@@ -406,7 +406,7 @@ describe("Real MCP client interoperability, UI parity, redaction, scope enforcem
     const range = await client.callTool({ name: "daysplice_list_ai_artifacts", arguments: { deviceId, startDate: date, endDate: date } });
     expect(range.structuredContent).toMatchObject({ artifacts: [{ kind: "range-review", stale: true, text: expect.stringContaining("Active time: 1h") }] });
     const titled = await connectInMemoryMcpClient({ serviceUrl: address.baseUrl, token: titles.token });
-    for (const field of ["privateNotes", "windowTitles", "minimizedUrlPaths", "rulePatterns"] as const) {
+    for (const field of ["privateNotes", "windowTitles", "minimizedUrlPaths", "rulePatterns", "watcherContext"] as const) {
       const runId = `restricted-${field}`;
       const restricted = { ...brief, runId, disclosedFields: [], brief: { ...brief.brief, highlights: [{ text: "Confidential design memo", citations: ["s1"] }] } };
       repo.saveBrief(key, restricted, { ...run, id: runId, disclosedFields: [field] });

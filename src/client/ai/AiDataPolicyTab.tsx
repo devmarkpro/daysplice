@@ -8,6 +8,7 @@ import {
 import styles from "../settings/SettingsView.module.css";
 import type { AiDataApi } from "./AiSettingsTabs.tsx";
 import { PayloadInspector, featureLabels, fieldLabels } from "./PayloadInspector.tsx";
+import { WatcherSettings } from "./WatcherSettings.tsx";
 import css from "./AiData.module.css";
 
 interface Props {
@@ -20,7 +21,8 @@ interface Props {
 
 function editable(policy: AiDisclosurePolicyV1): PutAiDisclosurePolicyRequestV1 {
   const { policyRevision, fields, exclusions, featureOverrides, privateBrowsingMode, maxPacketBytes } = policy;
-  return { expectedRevision: policyRevision, fields, exclusions, featureOverrides, privateBrowsingMode, maxPacketBytes };
+  return { expectedRevision: policyRevision, fields, exclusions, featureOverrides, privateBrowsingMode, maxPacketBytes,
+    watcherChoices: policy.watcherChoices, watcherContext: policy.watcherContext };
 }
 
 function Exclusions({ rules, change }: { rules: AiExclusionRuleV1[]; change: (rules: AiExclusionRuleV1[]) => void }) {
@@ -160,11 +162,12 @@ function PolicyEditor({ api, date, basis, previewEpoch, onDirtyChange, initial, 
       <label className={css.check}><input type="checkbox" checked={effective.privateNotes} onChange={(e) =>
         change({ featureOverrides: { ...draft.featureOverrides, [feature]: { ...draft.featureOverrides[feature], privateNotes: e.currentTarget.checked } } })} />
         Private notes for {featureLabels[feature]} only</label>
-      {draft.featureOverrides[feature] && <button type="button" className={styles.secondaryButton} onClick={() => {
+      {(draft.featureOverrides[feature] || draft.watcherChoices?.some((c) => c.feature === feature)) && <button type="button" className={styles.secondaryButton} onClick={() => {
         const { [feature]: _removed, ...rest } = draft.featureOverrides;
-        change({ featureOverrides: rest });
+        change({ featureOverrides: rest, watcherChoices: draft.watcherChoices?.filter((c) => c.feature !== feature) });
       }}>Use defaults for {featureLabels[feature]}</button>}
     </div>
+    <WatcherSettings discover={api.watchers} day={day} policy={draft} custom={custom} feature={feature} change={change} />
     <label>Private browsing<select value={draft.privateBrowsingMode} onChange={(e) => change({ privateBrowsingMode: e.currentTarget.value === "private" ? "private" : "omit" })}>
       <option value="omit">Omit</option><option value="private">Count as private browsing</option>
     </select></label>
