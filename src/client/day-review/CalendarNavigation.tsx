@@ -1,3 +1,4 @@
+import { isToolView } from "./workspaceRoute.ts";
 import { usePhoneLayout } from "../ui/usePhoneLayout.ts";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DayReviewIcon } from "./Icons.tsx";
@@ -13,7 +14,7 @@ export function usePhoneNavigation() {
 }
 
 const ranges = {
-  day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year", custom: "Custom", reports: "Reports", settings: "Settings",
+  day: "Day", week: "Week", month: "Month", quarter: "Quarter", year: "Year", custom: "Custom", reports: "Reports", organize: "Organize", settings: "Settings",
 } as const;
 const longer = ["month", "quarter", "year", "custom"] as const;
 
@@ -47,11 +48,11 @@ interface NavigationProps extends RangeProps {
 }
 
 export function CalendarNavigation({ phone, current, onRange, moreRef, open, onOpen, tools, device, pending, returnView }: NavigationProps) {
-  const initialReview = returnView && returnView !== "reports" && returnView !== "settings" ? returnView : "day";
+  const initialReview = returnView && returnView !== "reports" && !isToolView(returnView) ? returnView : "day";
   const previousReview = useRef<TimelineRangeView>(initialReview);
   useEffect(() => {
-    if (current !== "reports" && current !== "settings") previousReview.current = current;
-    else if (returnView && returnView !== "reports" && returnView !== "settings") previousReview.current = returnView;
+    if (current !== "reports" && !isToolView(current)) previousReview.current = current;
+    else if (returnView && returnView !== "reports" && !isToolView(returnView)) previousReview.current = returnView;
   }, [current, returnView]);
 
   function rangeButton(range: TimelineRangeView) {
@@ -61,6 +62,7 @@ export function CalendarNavigation({ phone, current, onRange, moreRef, open, onO
         onRange(range);
       }}>
         {(range === "day" || range === "week" || range === "reports") && <DayReviewIcon name={range} />}
+        {range === "organize" && <DayReviewIcon name="sparkle" />}
         {ranges[range]}
       </button>
     );
@@ -69,11 +71,12 @@ export function CalendarNavigation({ phone, current, onRange, moreRef, open, onO
     <>
       <div className={styles.navigation} role="group" aria-label={phone ? "Calendar range" : "Workspace"}>
         {phone ? <>{rangeButton("day")}{rangeButton("week")}</> : (
-          <button type="button" aria-pressed={current !== "reports" && current !== "settings"} onClick={() => onRange(previousReview.current)}>
+          <button type="button" aria-pressed={current !== "reports" && !isToolView(current)} onClick={() => onRange(previousReview.current)}>
             <DayReviewIcon name="day" />Review
           </button>
         )}
         {rangeButton("reports")}
+        {rangeButton("organize")}
         {phone && (
           <button ref={moreRef} type="button" aria-haspopup="dialog" aria-expanded={open}
             aria-current={current === "settings" || longer.some((range) => range === current) ? "true" : undefined}

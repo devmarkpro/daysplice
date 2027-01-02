@@ -34,6 +34,7 @@ import type {
   PatchAiProviderSettingsRequestV1,
   PatchSettingsRequestV1,
   PreviewRulesRequestV1,
+  OrganizationResponseV1,
   ProjectV1,
   RejectAgentProposalRequestV1,
   RejectAgentProposalResponseV1,
@@ -81,7 +82,7 @@ import {
   type DayspliceClient,
   type RollupSummaryQuery,
 } from "../api/index.ts";
-import { parseWorkspaceRoute, type WorkspaceRoute } from "./workspaceRoute.ts";
+import { isToolView, parseWorkspaceRoute, type WorkspaceRoute } from "./workspaceRoute.ts";
 import {
   readHistoryReturnMetadata,
   useWorkspaceHistory,
@@ -100,6 +101,7 @@ export type TimelineRangeView =
   | "year"
   | "custom"
   | "reports"
+  | "organize"
   | "settings";
 
 export function isLongRangeHorizonView(view: TimelineRangeView): view is LongRangeHorizon {
@@ -207,6 +209,7 @@ export interface DayReviewController {
   readonly customEndDate: string;
   readonly customRangeError: string | null;
   readonly setCustomDates: (startDate: string, endDate: string) => void;
+  readonly organization: AsyncResource<OrganizationResponseV1> | null;
   readonly catalogProjects: readonly ProjectV1[];
   readonly catalogCategories: readonly CategoryV1[];
   readonly selectedDeviceId: string | null;
@@ -456,7 +459,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   );
   const [reportPreset, setReportPresetState] = useState<ReportRangePreset>(
     () =>
-      urlDefaults.rangeView === "settings" && initialHistoryMeta.reportPreset !== null
+      isToolView(urlDefaults.rangeView) && initialHistoryMeta.reportPreset !== null
         ? initialHistoryMeta.reportPreset
         : (urlDefaults.reportPreset ?? "week"),
   );
@@ -467,10 +470,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   }>(() => {
     const start =
       urlDefaults.reportStart ??
-      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.reportStart : null);
+      (isToolView(urlDefaults.rangeView) ? initialHistoryMeta.reportStart : null);
     const end =
       urlDefaults.reportEnd ??
-      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.reportEnd : null);
+      (isToolView(urlDefaults.rangeView) ? initialHistoryMeta.reportEnd : null);
     return {
       touched: start !== null && end !== null,
       startDate: start ?? "",
@@ -491,10 +494,10 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
   >(() => {
     const customStart =
       urlDefaults.customStart ??
-      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.customStart : null);
+      (isToolView(urlDefaults.rangeView) ? initialHistoryMeta.customStart : null);
     const customEnd =
       urlDefaults.customEnd ??
-      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.customEnd : null);
+      (isToolView(urlDefaults.rangeView) ? initialHistoryMeta.customEnd : null);
     const urlCustom = {
       touched: customStart !== null && customEnd !== null,
       startDate: customStart ?? "",
@@ -551,7 +554,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
         : null;
     const validUrl =
       urlDefaults.date ??
-      (urlDefaults.rangeView === "settings" ? initialHistoryMeta.anchor : null);
+      (isToolView(urlDefaults.rangeView) ? initialHistoryMeta.anchor : null);
     return {
       live: validInitial ?? (urlDefaults.mode !== "demo" ? validUrl : null),
       demo: validInitial ?? (urlDefaults.mode === "demo" ? validUrl : null),
@@ -766,6 +769,31 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     selectedDeviceId !== null && weekRange !== null
       ? `${scopeKey}:${selectedDeviceId}:${weekRange.weekStartDate}`
       : "";
+
+  // The catalog belongs to Daysplice. An empty or offline watcher must not block local edits.
+  const [catalog, setCatalog] = useState<{
+    client: DayspliceClient;
+    scope: string;
+    version: number;
+    resource: AsyncResource<OrganizationResponseV1>;
+  }>();
+  const loadCatalog = rangeView === "organize" && health.status === "ready";
+  useEffect(() => {
+    if (!loadCatalog) return;
+    const controller = new AbortController();
+    const publish = (resource: AsyncResource<OrganizationResponseV1>) => {
+      if (!controller.signal.aborted) setCatalog({ client: activeClient, scope: scopeKey, version: mutationRefresh, resource });
+    };
+    void activeClient.getOrganization(controller.signal).then(
+      (data) => publish({ status: "ready", data }),
+      (error: unknown) => publish({ status: "error", error: toLoadError(error, "Unable to load projects and categories.") }),
+    );
+    return () => controller.abort();
+  }, [activeClient, loadCatalog, scopeKey, mutationRefresh]);
+  const catalogEntry = loadCatalog && catalog?.client === activeClient && catalog.scope === scopeKey ? catalog : null;
+  const organization: AsyncResource<OrganizationResponseV1> | null = rangeView === "organize"
+    ? catalogEntry?.resource ?? { status: "loading" } : null;
+  const organizationData = organization?.status === "ready" ? organization.data : null;
 
   // 3a. Load single-day Observed + Edited timeline when in Day view
   useEffect(() => {
@@ -1183,7 +1211,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     isRollupRefreshing = matchesBase && rollupEntry.refreshVersion !== mutationRefresh;
   }
 
-  const isRefreshing =
+  const isRefreshing = rangeView === "organize" ? catalogEntry?.version !== mutationRefresh :
     rangeView === "reports"
       ? isReportRefreshing
       : isLongRangeHorizonView(rangeView)
@@ -1193,7 +1221,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           : isDayRefreshing;
   const activeTimelineResource = rangeView === "week" ? weekTimeline : timeline;
 
-  const fallbackCatalogSource =
+  const fallbackCatalogSource = organizationData ??
     (rangeView === "reports" && reportSummary?.status === "ready" ? reportSummary.data : null) ??
     (isLongRangeHorizonView(rangeView) && rollupSummary?.status === "ready"
       ? rollupSummary.data
@@ -1223,7 +1251,9 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   // Retry is enabled by this commit. A passive effect can leave the previous revision visible to that click.
   useLayoutEffect(() => {
-    if (rangeView === "reports") {
+    if (rangeView === "organize") {
+      currentRevisionRef.current = organizationData?.revision;
+    } else if (rangeView === "reports") {
       currentRevisionRef.current =
         reportSummary?.status === "ready" ? reportSummary.data.revision : undefined;
     } else if (isLongRangeHorizonView(rangeView)) {
@@ -1235,7 +1265,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
           ? activeTimelineResource.data.revision
           : undefined;
     }
-  }, [rangeView, activeTimelineResource, reportSummary, rollupSummary]);
+  }, [rangeView, activeTimelineResource, reportSummary, rollupSummary, organizationData]);
 
   const announce = useCallback((text: string) => {
     announcementIdRef.current += 1;
@@ -1723,7 +1753,8 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
 
   // Reconcile active filters whenever the loaded catalog updates (for example, after Undo removes
   // a newly created project or category), preserving archived IDs and __unassigned__.
-  const latestCatalogData =
+  const currentOrganization = catalogEntry?.version === mutationRefresh ? organizationData : null;
+  const latestCatalogData = rangeView === "organize" ? currentOrganization :
     rangeView === "reports"
       ? reportSummary?.status === "ready"
         ? reportSummary.data
@@ -2442,7 +2473,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     setOrganizationFilter({ projectId: route.projectFilter, categoryId: route.categoryFilter });
     setPreferredDeviceByMode((current) => ({ ...current, [route.mode]: route.device }));
     setDateByMode((current) => ({ ...current, [route.mode]: route.date }));
-    if (route.rangeView === "settings") {
+    if (isToolView(route.rangeView)) {
       if (historyMeta.reportPreset !== null) {
         setReportPreset(historyMeta.reportPreset);
       }
@@ -2639,6 +2670,7 @@ export function useDayReview(options: UseDayReviewOptions): DayReviewController 
     customEndDate: effectiveCustomEndDate,
     customRangeError,
     setCustomDates,
+    organization,
     catalogProjects,
     catalogCategories,
     selectedDeviceId,

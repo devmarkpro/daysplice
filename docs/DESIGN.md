@@ -111,7 +111,8 @@ Keep shared control styles in `src/client/ui` and extend `tests/boundaries/daybr
 Open Day on a phone and keep the date, active total, basis and first activity in reach.
 Tap the total to focus the matching breakdown below the list.
 Show the full day total even while filtering and label matching time separately.
-Keep Day, Week and Reports visible and put longer ranges, device and organization tools in More.
+Keep Day, Week, Reports and Organize visible and put longer ranges and device selection in More.
+Keep the manual tools in reach inside Organize and in More on the review screens.
 At high zoom or low height the navigation returns to the page flow so it cannot cover the workspace.
 
 After `npm run build`, run `npm run test:e2e -- -g 'fragmented phone|phone basis'`.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { aiDisplayProviderIdV1Schema } from "../../contracts/ai.ts";
 import { autopilotPreferences, type AutoCommand, type AutopilotPreferences, type AutopilotResponse, type AutopilotRun } from "../../contracts/autopilot.ts";
 import { standardPreferences } from "../../domain/autopilot.ts";
@@ -14,9 +14,14 @@ function counts(run: AutopilotRun) {
   return `${run.labels} labels · ${run.assignments} assignments · ${run.rules} rules`;
 }
 
-export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
+export function AutopilotTab({ api, date, onDirtyChange, standalone = false }: { standalone?: boolean; api: AiDataApi; date: string | null; onDirtyChange: (value: boolean) => void }) {
   const [draft, setDraft] = useState<AutopilotPreferences>();
-  useEffect(() => { onDirtyChange(!!draft); }, [draft, onDirtyChange]);
+  useLayoutEffect(() => {
+    onDirtyChange(!!draft);
+    return () => onDirtyChange(false);
+  }, [draft, onDirtyChange]);
+  const Heading = standalone ? "h2" : "h3";
+  const Subheading = standalone ? "h3" : "h4";
   const [pending, setPending] = useState<{ command: AutoCommand; data: AutopilotResponse }>();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -36,6 +41,8 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
     <button className={secondary} disabled={busy} onClick={() => void perform({ action: "status" })}>Refresh</button></div>;
   const { settings, runs } = data;
   const { state, preferences, revision } = settings;
+  const exceptions = runs.filter((run) => run.status === "quarantined" || run.status === "failed" ||
+    (run.status === "applied" && (run.rejected > 0 || run.reason === "needs-review")));
   async function configure(full: boolean) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -57,7 +64,13 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
     if (command.action === "rollback") void perform({ ...command, input: { ...command.input, confirm: hash } });
   }
   return <div className={css.panel}>
-    <h3>Autopilot · {state}</h3>
+    <Heading>Autopilot · {state}</Heading>
+    {runs[0] && <p>Latest activity: {runs[0].date} · {runs[0].status}</p>}
+    {exceptions.length > 0 && <details className={css.preview}>
+      <summary>Needs you ({exceptions.length})</summary>
+      <p>Review the affected runs below. Check provider settings after failures and resume only when ready.</p>
+      {exceptions.map((run) => <p key={run.id}>{run.date} · {run.reason ?? "Check rejected changes"}</p>)}
+    </details>}
     <p>Organize completed work automatically. Turning it off keeps earlier changes. You can still undo a run.</p>
     {api.demo && <p>Demo uses invented sessions. Scheduled runs require the local service.</p>}
     {error && <div className={styles.errorBanner} role="alert">{error}</div>}
@@ -71,7 +84,7 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
             <button className={secondary} onClick={() => void perform({ action: "settings", input: { expectedRevision: revision, preferences: null } })}>Turn off</button></>}
         </div>
         {state === "active" && <div className={css.preview}>
-          <h4>{settings.firstRun ? "Preview your first run" : "Run on demand"}</h4>
+          <Subheading>{settings.firstRun ? "Preview your first run" : "Run on demand"}</Subheading>
           <p>{preferences?.providerId} · {preferences?.deviceId}. {settings.firstRun ? "Preview before applying changes." : "Runs apply approved changes automatically."}</p>
           <label>Day (blank for yesterday)<input type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label>
           <div className={css.line}><button className={primary} onClick={() => void perform({ action: "run", input: { date: day || "yesterday" } })}>
@@ -80,10 +93,10 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
         </div>}
       </>}
       {draft && !pending && <>
-        <h4>Actions for {draft.deviceId} · {draft.providerId}</h4>
+        <Subheading>Actions for {draft.deviceId} · {draft.providerId}</Subheading>
         <div className={css.fields}>{(Object.keys(labels) as (keyof typeof labels)[]).map((key) => <label key={key} className={css.check}>
           <input type="checkbox" checked={draft.actions[key]} onChange={(e) => setDraft({ ...draft, actions: { ...draft.actions, [key]: e.target.checked } })} />{labels[key]}</label>)}</div>
-        <h4>Data and schedule</h4>
+        <Subheading>Data and schedule</Subheading>
         <div className={css.fields}>{([['watcherContext', 'Use permitted context from current and new watchers'], ['fullContext', 'Full context: cleaned titles and URL paths'], ['privateNotes', 'Include private notes'], ['onOpen', 'Yesterday when Daysplice opens'], ['nightly', 'Yesterday every night']] as const).map(([key, label]) =>
           <label key={key} className={css.check}><input type="checkbox" checked={draft[key] === true} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}</div>
         <div className={css.grid}>
@@ -99,7 +112,7 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
         }}>Review permissions</button><button className={secondary} onClick={() => setDraft(undefined)}>Cancel</button></div>
       </>}
       {pending && <div className={css.preview}>
-        <h4>{rollback ? "Review rollback" : preview ? "What Autopilot would do" : "Allow automatic changes?"}</h4>
+        <Subheading>{rollback ? "Review rollback" : preview ? "What Autopilot would do" : "Allow automatic changes?"}</Subheading>
         {preview ? <p>{rollback ? `Keep ${pending.data.retained} manually edited items. Revert the selected unchanged items.` : counts(preview)}</p> : prefs && <>
           <p>{prefs.providerId} on {prefs.deviceId}: {(Object.keys(labels) as (keyof typeof labels)[]).filter((k) => prefs.actions[k]).map((k) => labels[k]).join(" · ")}.</p>
           <p>On demand{prefs.onOpen && ", on open"}{prefs.nightly && `, nightly at ${prefs.at}`}{!!prefs.periodicMinutes && `, every ${prefs.periodicMinutes} minutes`}. Up to {prefs.callsPerDay} calls and {prefs.bytesPerDay / 1024} KiB per day.</p>
@@ -111,7 +124,7 @@ export function AutopilotTab({ api, date, onDirtyChange }: { api: AiDataApi; dat
         <div className={css.line}><button className={primary} onClick={confirm}>{rollback ? "Confirm rollback" : preview ? "Apply this run" : "Enable Autopilot"}</button>
           <button className={secondary} onClick={() => setPending(undefined)}>Cancel</button></div>
       </div>}
-      {!pending && !draft && runs.length > 0 && <><h4>Run history</h4>{runs.map((run) => <div key={run.id} className={css.preview}>
+      {!pending && !draft && runs.length > 0 && <><Subheading>Run history</Subheading>{runs.map((run) => <div key={run.id} className={css.preview}>
         <strong>{run.date} · {run.status} · {run.trigger}</strong><p>{counts(run)} · {run.calls} calls</p>
         {(run.reason || run.rejected > 0) && <p>Needs you: {run.reason ?? "check suggestions"} · {run.rejected} rejected</p>}
         {run.status === "applied" && <><button className={secondary} onClick={() => void perform({ action: "rollback", id: run.id, input: {} })}>Undo this Autopilot run</button>

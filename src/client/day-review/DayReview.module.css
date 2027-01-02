@@ -3438,3 +3438,25 @@ main.container > :is(.editorPanel, .failedSaveBanner),
     grid-column: 2;
   }
 }
+
+.organizeHome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--ds-picker-compact));
+  align-items: start;
+  gap: var(--ds-space-6);
+  padding: var(--ds-space-5);
+}
+.organizeLibrary { min-width: 0; overflow-wrap: anywhere; }
+.organizeLibrary h2 { margin: 0; font-size: var(--ds-text-body-size); }
+.organizeLibrary p { color: var(--ds-text-secondary); font-size: var(--ds-text-meta-size); }
+.organizeLibrary .mastheadTools { display: grid; margin: 0; gap: var(--ds-space-2); }
+.organizeLibrary .toolButton { justify-content: start; height: auto; white-space: normal; min-height: var(--ds-control-height); }
+.organizeLibrary .toolButton > span:not([data-testid]) { display: inline; }
+@media (max-width: 760px) {
+  .organizeHome { grid-template-columns: minmax(0, 1fr); padding: var(--ds-space-3); }
+  .navigation button { padding-inline: var(--ds-space-half); }
+}
+
+/* Theme colors switch together so text never sits on the previous theme's surface. */
+.organizeHome button, .toolbar:has(~ .workspace[data-range-view="organize"]) button { transition-property: opacity; }
+.organizeHome > .statePanel { grid-column: 1 / -1; }

@@ -4,6 +4,9 @@ import { parseWorkspaceRoute, workspaceUrl } from "../../src/client/day-review/w
 const parse = (path: string) => parseWorkspaceRoute(new URL(path, "http://localhost"));
 it.each([
   ["/", "/day"],
+  ["/?view=organize", "/organize/autopilot"],
+  ["/organize", "/organize/autopilot"],
+  ["/demo/organize/autopilot?basis=observed&project=atlas", "/demo/organize/autopilot?basis=observed&project=atlas"],
   ["/demo?view=week&date=2026-03-09&device=mac.local", "/demo/week/2026-03-09?device=mac.local"],
   ["/?mode=demo&view=reports&reportPreset=day", "/demo/reports/day"],
   ["/demo/week/not-a-date?mode=live&view=reports", "/demo/week"],

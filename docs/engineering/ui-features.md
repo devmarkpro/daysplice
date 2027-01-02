@@ -264,7 +264,9 @@ In the MCP tab, keep the registration command and agent configuration separate. 
 
 ## Autopilot
 
-Keep setup, the first preview and run history in the AI settings tab. Show the provider, device and limits beside the confirmation. The header offers Pause while active.
+Use the same setup, preview and history in Organize and the AI settings tab.
+Keep the manual tools beside the run history on desktop and below it on narrow screens.
+Keep the filtered grouping in Reports so people can still open a rule from a report. Show the provider, device and limits beside the confirmation. The header offers Pause while active.
 Use the shared AI panel, wrapping action rows and touch targets. Keep individual changes in a disclosure so long runs stay readable on a phone. Mark generated labels in the session header and show rejected runs in the review queue.
 
 ## Daily brief
