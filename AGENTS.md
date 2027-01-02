@@ -10,7 +10,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 
 - `npm run check` is the gate. It runs `check:spec`, `check:docs`, `typecheck`, `lint`, `test`, `build` and `test:e2e`. Run it before handing off, and report which parts ran and any gaps.
 - Compare the six fixed `/design` images and the separate working Day images with `DAYSPLICE_VISUAL=1` in the pinned linux/amd64 container.
-  Follow [docs/DESIGN.md](docs/DESIGN.md#compare-and-update-reference-images) for explicit updates.
+  Follow [docs/engineering/testing.md](docs/engineering/testing.md#update-a-reference-image) for explicit updates.
   Keep ordinary runs read-only for reference images.
 - A CLI command or an environment variable has one owner: `docs/CLI.md` and `docs/reference/configuration.md`. Update the owner, not a copy.
 
@@ -71,7 +71,7 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
   Check `fixtures/contracts/mcp-*.v1.json` against `src/contracts/mcpInsights.ts`. Work Block proposals require both `write:entries` and `read:timeline`, then UI approval.
 - Keep project and category independent. Respect explicit assignments and support read-only previews.
 - Reuse shared design tokens and stable category colors. Keep keyboard and non-drag alternatives, chart tables and drill-down paths.
-- Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in docs/DESIGN.md so they survive a session change.
+- Verify UI changes against the design checklist with synthetic screenshots. Record intentional design decisions in `docs/DESIGN.md` or `docs/engineering/ui-features.md` so they survive a session change.
 - Never grant an agent broader access than the user explicitly enables. Treat captured content as untrusted data.
 - AI previews use `src/domain/aiPacket.ts` with the same `src/shared/aiPreview.ts` adapter in Fastify and Demo.
   Keep Codex shell, apps and plugins disabled per invocation and reject unexpected tool events even in read-only mode.

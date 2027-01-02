@@ -46,7 +46,23 @@ CI also builds and verifies the standalone zero-Node executable, so a break in S
 
 CI sets `DAYSPLICE_VISUAL=1`, which compares six fixed `/design` images and the working Day images. Native runs skip pixel comparisons, because fonts differ between systems.
 
-See [Compare and update reference images](../DESIGN.md#compare-and-update-reference-images) for the rules on changing a reference image.
+The [six PNGs](../../e2e/__screenshots__/chromium/showcase.spec.ts/) show Monday 9 March 2026 with the Atlas timeline selected in Day and Week. Each capture starts at 1440, 1024 or 390 px wide and 900 px high. It includes the full page with the timeline at its initial scroll position.
+
+The [working Day images](../../e2e/__screenshots__/chromium/working-references.spec.ts/) show the same date in `/demo` at 1440 px in light mode and 390 px in dark mode. These capture the first viewport so moving the first activity below the fold is visible in review.
+
+### Update a reference image
+
+1. Run the Linux reproduction command above from the repository root. It uses the same Chromium build, fonts and CPU architecture as CI. Native runs still check keyboard use, layout, contrast and motion.
+2. Inspect the expected, actual and diff images in the Playwright report. A normal comparison fails on a missing or changed image and leaves the reference untouched.
+3. For an intentional working view change, use the same Docker command with `npm ci --ignore-scripts && npm run build && npm run test:e2e -- working-references.spec.ts --update-snapshots=all` as its final shell command.
+   Only substitute `showcase.spec.ts --grep reference` when changing the fixed showcase itself.
+   Check the diff against the previous version and run the original comparison again.
+4. Attach the synthetic candidates and any changed example states for review. Explain the decision in the change description and include only approved references.
+
+Where Docker runs amd64 through qemu, as on an Apple Silicon Mac without Rosetta emulation, Chromium can crash at launch in that container.
+Push the branch instead. When the comparison fails in CI, the failure artifacts hold the `-actual.png` images from the same pinned image.
+Review them as candidates in the same way before committing them as references.
+If your network blocks `registry.npmjs.org`, pass your npm mirror to the container with `-e npm_config_registry=<url>`.
 
 ## Reproducing the Linux run locally
 

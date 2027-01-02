@@ -85,6 +85,8 @@ There is also a self-contained executable with no Node.js dependency. See [the C
 | AI features, providers and isolation rules | [AI](docs/AI.md) |
 | Docker, Compose and publishing | [Docker](docs/DOCKER.md) |
 | Design principles and the Daybreak theme | [Design](docs/DESIGN.md) |
+| Per-feature UI decisions | [UI features](docs/engineering/ui-features.md), [Reports UI](docs/engineering/reports-ui.md) |
+| Testing, CI and the visual baseline | [Testing](docs/engineering/testing.md) |
 | Technology decisions and boundaries | [Stack](docs/STACK.md) |
 | Milestones and direction | [Roadmap](docs/ROADMAP.md) |
 

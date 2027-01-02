@@ -141,7 +141,7 @@ reviews:
         - Uses unpinned GitHub Action tags instead of 40-char commit SHAs, pushes on `pull_request`, moves `latest` on `main` or prerelease tags, skips tag-vs-`package.json` verification or `scripts/verify-docker.mjs`, or interpolates untrusted `${{ ... }}` expressions inline in shell scripts.
     - path: "src/client/**"
       instructions: |
-        Review against docs/DESIGN.md. ESLint already blocks direct `fetch` and server imports, so do not report those.
+        Review against docs/DESIGN.md, and the per-feature decisions in docs/engineering/ui-features.md and docs/engineering/reports-ui.md. ESLint already blocks direct `fetch` and server imports, so do not report those.
         Flag:
         - Captured titles, URLs or notes that are visible before the person expands them, or that are rendered as HTML.
         - An action that only works by dragging or hovering, or a control without a keyboard path and an accessible name.
@@ -198,7 +198,7 @@ knowledge_base:
     filePatterns:
       - files: "docs/STACK.md"
         applyTo: "src/**"
-      - files: "docs/DESIGN.md"
+      - files: "{docs/DESIGN.md,docs/engineering/ui-features.md,docs/engineering/reports-ui.md}"
         applyTo: "src/client/**"
       # Documentation has one owner per fact. Prose changes follow the guide.
       - files: "{README.md,CONTRIBUTING.md,docs/guide/**,docs/reference/**,docs/engineering/**}"
