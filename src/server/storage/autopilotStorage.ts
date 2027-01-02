@@ -10,7 +10,7 @@ type Kind = AutopilotRun["items"][number]["kind"];
 interface Store {
   settings(): string | undefined;
   configure(json: string): void;
-  runs(): string[];
+  runs(limit?: number): string[];
   put(run: AutopilotRun): void;
   revision(id: number): StoredRevisionRecord | undefined;
   clearUndo(id: number): void;
@@ -29,7 +29,7 @@ export interface AutopilotStorage {
   recentCorrections(deviceId: string): DirectChoice[];
   getAutopilot(): AutopilotSettings;
   putAutopilot(settings: AutopilotSettings, revision: number): void;
-  autopilotRuns(): AutopilotRun[];
+  autopilotRuns(limit?: number): AutopilotRun[];
   describeAutopilot(run: AutopilotRun): ReturnType<typeof describeChanges>;
   storeAutopilotRun(run: AutopilotRun): void;
   applyAutopilot(run: AutopilotRun, changes: AutoChanges, expectedRevision: number): AutopilotRun;
@@ -42,7 +42,10 @@ export function createAutopilotStorage(backend: MutationBackend, transaction: <T
     const json = store.settings();
     return json ? autopilotSettingsSchema.parse(JSON.parse(json)) : defaultAutopilot();
   }
-  function autopilotRuns() { return store.runs().map((text) => autopilotRunSchema.parse(JSON.parse(text))); }
+  function autopilotRuns(limit?: number) {
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new RangeError("Invalid run limit");
+    return store.runs(limit).map((text) => autopilotRunSchema.parse(JSON.parse(text)));
+  }
   function getRun(id: string) {
     const run = autopilotRuns().find((r) => r.id === id);
     if (!run) throw new RangeError("Run not found.");

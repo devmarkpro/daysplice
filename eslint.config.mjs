@@ -81,6 +81,7 @@ const SERVER_STORAGE_RESTRICTED_PATHS = [
 
 const SERVER_RESTRICTED_IMPORTS = {
   paths: [
+    { name: "web-push", message: "Use the opt-in delivery adapter in src/server/push/sender.ts." },
     { name: "react", message: "Server modules cannot import React." },
     { name: "react-dom", message: "Server modules cannot import React DOM." },
     {
@@ -539,6 +540,15 @@ export default tseslint.config(
         },
       ],
       "no-restricted-imports": ["error", SERVER_RESTRICTED_IMPORTS],
+    },
+  },
+  {
+    files: ["src/server/push/sender.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: SERVER_RESTRICTED_IMPORTS.paths.filter((entry) => entry.name !== "web-push"),
+        patterns: SERVER_RESTRICTED_IMPORTS.patterns,
+      }],
     },
   },
   // Allow node:child_process strictly inside the single hardened AI CLI subprocess runner and macOS local icon extractor

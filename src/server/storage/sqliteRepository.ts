@@ -1821,7 +1821,7 @@ export async function createSqliteTimelineRepository(
     ...createAutopilotStorage(backend, runTransaction, {
       settings: () => db.prepare("SELECT config FROM autopilot_settings WHERE singleton=1").get()?.["config"] as string | undefined,
       configure(json) { db.prepare("INSERT OR REPLACE INTO autopilot_settings VALUES(1,?)").run(json); },
-      runs: () => db.prepare("SELECT metadata FROM autopilot_runs ORDER BY rowid DESC").all().map((r) => String(r["metadata"])),
+      runs: (limit = -1) => db.prepare("SELECT metadata FROM autopilot_runs ORDER BY rowid DESC LIMIT ?").all(limit).map((r) => String(r["metadata"])),
       put(run) { db.prepare("INSERT INTO autopilot_runs VALUES(?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata").run(run.id, JSON.stringify(run)); },
       revision(id) { const row = db.prepare("SELECT * FROM revision_log WHERE revision=?").get(id) as RawRevisionRow | undefined;
         return row ? mapRevisionRow(row) : undefined; },

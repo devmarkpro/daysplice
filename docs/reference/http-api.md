@@ -32,6 +32,7 @@ The service never proxies arbitrary ActivityWatch paths and never writes to Acti
 | `/api/v1/icons/cache`, `/api/v1/icons/cache/refresh` | UI session | Icon cache status, refresh and clear. |
 | `/api/v1/edits/*` | UI session | The Edited timeline, entries, corrections, hides, Work Blocks, overrides, organization, rules, revisions, undo, and approval of agent proposals. |
 | `/api/v1/ai/*` | UI session | AI providers, data policy, packet preview, Daily Brief, session titles, assignment suggestions, catalog names, reviewed first-week batches, local correction previews, Narrative reviews, Autopilot and run history. [AI](ai.md) describes each flow. |
+| `POST /api/v1/ai/push` | UI session | Request the public key, enroll a browser, check its status or remove it. Requires CSRF and rejects all bearer tokens. |
 | `/api/v1/mcp/*` | MCP token | The bounded, redacted reads and proposals behind the MCP tools. |
 | `POST /mcp` | MCP token | The Streamable HTTP MCP endpoint started by `daysplice serve`. |
 

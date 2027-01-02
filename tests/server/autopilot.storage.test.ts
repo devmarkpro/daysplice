@@ -46,6 +46,10 @@ it.each([true, false])("composes a single revision, keeps later manual changes a
     expect(repo.listRules().rules).toEqual([]);
     const second = { ...run, id: crypto.randomUUID() };
     repo.applyAutopilot(second, changes, 3);
+    expect(repo.autopilotRuns(1).map((r) => r.id)).toEqual([second.id]);
+    expect(repo.autopilotRuns().map((r) => r.id)).toEqual([second.id, run.id]);
+    expect(repo.autopilotRuns(0)).toEqual([]);
+    expect(() => repo.autopilotRuns(-1)).toThrow(RangeError);
     repo.updateWorkBlock("blk-2", { label: "Manual", note: "Keep my notes" });
     expect(repo.rollbackAutopilot(second.id, ["blk-1"], 5, false).run.status).toBe("applied");
     expect(repo.listDeviceState(deviceId).workBlocks).toHaveLength(6);

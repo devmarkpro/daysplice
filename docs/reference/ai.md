@@ -175,6 +175,21 @@ Desktop delivery uses the browser's notification permission and a shared lock ac
 A digest uses one local calendar date even when the clock repeats.
 See `fixtures/contracts/notifications.v1.json` for the policy and delivery cursor.
 
+### Optional Web Push
+
+`POST /api/v1/ai/push` accepts `key`, `enroll`, `status` and `remove` actions.
+Only `key` returns the public application key.
+The browser keeps a random ID for status and removal, not the signing key or a list of subscriptions.
+Enrollment copies the current alert choices to [local storage on the service](configuration.md#data-directory) and starts with new runs.
+See `fixtures/contracts/web-push.v1.json`.
+
+Once a minute the service checks the latest 30 runs with the same selection, quiet hours and digest rules as desktop alerts.
+It sends only an encrypted run ID and gives the push service up to one hour to deliver it.
+Offline sends, timeouts, rate limits and server errors get up to three retries after one, two and four minutes.
+Retries reuse a random topic, and the worker uses one notification tag per run.
+Permanent failures, including HTTP 404 and 410, remove the subscription.
+Delivery is best effort, not a receipt that a person saw the alert.
+
 ## Learning from corrections
 
 `POST /api/v1/ai/catalog/corrections` checks the last seven local dates against recorded direct field edits in the most recent 200 revisions.

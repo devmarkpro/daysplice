@@ -1,6 +1,7 @@
 import { CORRECTIONS_PATH, correctionRequest, correctionResult, type CorrectionRequest, type CorrectionResult } from "../../contracts/corrections.ts";
 import type { z } from "zod";
 import { autopilotPaths, autopilotResponseSchema, type AutoCommand, type AutopilotResponse } from "../../contracts/autopilot.ts";
+import { pushCommand, pushPath, pushResponse, type PushCommand, type PushResponse } from "../../contracts/webPush.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH, narrativeResponseSchema, narrativeScopeSchema, generateNarrativeSchema,
   type NarrativeScope, type NarrativeResponse, type GenerateNarrative } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_APPLY_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_PATH, assignmentGenerationSchema,
@@ -232,6 +233,7 @@ export interface DayspliceClient {
   /** Present on clients backed by the local service; a demo client never loses its session. */
   readonly sessionStatus?: SessionStatus;
   getAiPolicy(signal?: AbortSignal): Promise<AiPolicyResponseV1>;
+  webPush(command: PushCommand, csrf: string, signal: AbortSignal): Promise<PushResponse>;
   autopilot(command: AutoCommand, csrf: string, signal?: AbortSignal): Promise<AutopilotResponse>;
   readNarrative(scope: NarrativeScope, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
   generateNarrative(input: GenerateNarrative, csrf: string, signal?: AbortSignal): Promise<NarrativeResponse>;
@@ -831,6 +833,11 @@ export function createDayspliceClient(transport: ClientTransport): DayspliceClie
         body: validateInput(generateBriefV1Schema, input, "Check the preview and writing preferences."),
         headers: { "x-daysplice-csrf": csrf }, ...(signal ? { signal } : {}),
         failurePrefix: "Cannot generate brief", unexpectedMessage: "Unexpected brief response." });
+    },
+    webPush(command, csrf, signal) {
+      return requestAndParse({ method: "POST", path: pushPath, parse: pushResponse.parse, signal,
+        body: validateInput(pushCommand, command, "Check your browser's push subscription."),
+        headers: { "x-daysplice-csrf": csrf }, failurePrefix: "Cannot update Web Push", unexpectedMessage: "Unexpected Web Push response." });
     },
     autopilot(command, csrf, signal) {
       const { action } = command;

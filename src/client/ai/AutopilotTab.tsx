@@ -103,7 +103,7 @@ export function AutopilotTab({ api, date, onDirtyChange, starter, catalog, zone,
     </details>}
     <p>Organize completed work automatically. Turning it off keeps earlier changes. You can still undo a run.</p>
     {api.demo && <p>Demo uses invented sessions. Scheduled runs require the local service.</p>}
-    {standalone && zone && !pending && !draft && <Notifications demo={api.demo} runs={runs} zone={zone} />}
+    {standalone && zone && !pending && !draft && <Notifications demo={api.demo} runs={runs} zone={zone} webPush={api.webPush} />}
     {starter && <StarterPanel key={`${starter.deviceId}:${starter.today}:${starter.zone}`} scope={starter} api={api} onDirty={setStarterDirty} />}
     {error && <div className={styles.errorBanner} role="alert">{error}</div>}
     <div role="status">{busy ? "Working…" : message || (data.message.startsWith("Paused.") ? data.message : "")}</div>

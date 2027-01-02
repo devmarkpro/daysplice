@@ -1,5 +1,6 @@
 import { CORRECTIONS_PATH } from "../../contracts/corrections.ts";
 import { autopilotPaths } from "../../contracts/autopilot.ts";
+import { pushPath } from "../../contracts/webPush.ts";
 import { AI_BRIEF_PATH, AI_GENERATE_BRIEF_PATH } from "../../contracts/aiBrief.ts";
 import { NARRATIVE_PATH, NARRATIVE_GENERATE_PATH } from "../../contracts/aiNarrative.ts";
 import { AI_ASSIGNMENTS_PATH, AI_ASSIGNMENTS_GENERATE_PATH, AI_ASSIGNMENTS_APPLY_PATH } from "../../contracts/aiAssignments.ts";
@@ -72,6 +73,7 @@ const STATIC_API_PATHS: ReadonlyMap<string, string> = new Map([
   [AI_TITLES_REVIEW_PATH, AI_TITLES_REVIEW_PATH],
   [AI_GENERATE_BRIEF_PATH, AI_GENERATE_BRIEF_PATH],
   [AI_POLICY_ENDPOINT_PATH, AI_POLICY_ENDPOINT_PATH],
+  [pushPath, pushPath],
   ...Object.values(autopilotPaths).map((path) => [path, path] as const),
   [AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH],
   [AI_PACKETS_VERIFY_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH],

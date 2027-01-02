@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { pushCommand, pushPath, type PushRequest } from "../../contracts/webPush.ts";
 import {
   AI_POLICY_ENDPOINT_PATH, AI_PACKETS_PREVIEW_ENDPOINT_PATH, AI_PACKETS_VERIFY_ENDPOINT_PATH,
   AI_RUNS_ENDPOINT_PATH, CONTRACT_VERSION, aiPacketPreviewRequestV1Schema, verifyAiPacketRequestV1Schema,
@@ -19,6 +20,7 @@ import type { TimelineStorageRepository } from "../storage/index.ts";
 import { readEditedTimelineForQuery, sendInvalidRequest } from "./routeHelpers.ts";
 
 export interface AiPolicyRouteOptions extends ReportRouteOptions {
+  readonly webPush: PushRequest;
   readonly aiService: AiService;
   readonly uiSessions: UiSessionManager;
   readonly getRepositoryForWrite: () => Promise<TimelineStorageRepository>;
@@ -84,6 +86,15 @@ export function registerAiPolicyRoutes(app: FastifyInstance, options: AiPolicyRo
     api.setErrorHandler((error, _request, reply) => {
       if (!(error instanceof AiPolicyConflict)) throw error;
       return reply.code(409).send({ contractVersion: CONTRACT_VERSION, code: error.code, message: error.message });
+    });
+    api.post(pushPath, { bodyLimit: 8192 }, async (request, reply) => {
+      const parsed = pushCommand.safeParse(request.body);
+      if (!parsed.success) return sendInvalidRequest(reply, "Check your browser's push subscription.");
+      try {
+        return await options.webPush(parsed.data);
+      } catch {
+        return reply.code(500).send({ contractVersion: CONTRACT_VERSION, code: "internal-error", message: "Web Push storage is unavailable." });
+      }
     });
     registerBriefRoutes(api, options, previews, rebuild);
     registerNarrativeRoutes(api, options, previews, rebuild);

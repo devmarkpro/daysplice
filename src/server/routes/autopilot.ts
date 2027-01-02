@@ -23,7 +23,7 @@ export function registerAutopilotRoutes(app: FastifyInstance, options: AiPolicyR
     const current = runner.settings();
     const needsConsent = current.state === "active" && !runner.ready(current);
     const repo = options.getRepositoryForRead();
-    const runs = repo?.autopilotRuns().slice(0, 30) ?? [];
+    const runs = repo?.autopilotRuns(30) ?? [];
     return autoResponse(current, runs, {
       details: metadataOnly ? [] : runs.flatMap((run) => run.status === "applied" ? repo?.describeAutopilot(run) ?? [] : []),
       message: needsConsent ? "Paused. Confirm the current provider and data settings." : message,

@@ -275,6 +275,9 @@ Use the same setup, preview and history in Organize and the AI settings tab.
 Show individual creation permissions under assignments and explain the extra naming call before consent.
 Keep Suggest only on demand and omit Apply from its preview.
 Keep notification preferences in a disclosure in Organize.
+Offer desktop alerts and Web Push as alternatives, with neither on by default.
+Explain the external service and timing before requesting permission, and show revocation beside the control rather than in a toast.
+Keep the enrolled schedule visible and require removal before changing it.
 A result link focuses the existing history entry so Undo has one home.
 Keep correction matches with the actions that authorize them and show the start date beside the checkbox.
 Keep the weekly preview separate from permission to assign future work.

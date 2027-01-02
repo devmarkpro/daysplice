@@ -24,6 +24,11 @@ Daysplice keeps its SQLite database, icon cache and optional `config.json` in on
 Set `DAYSPLICE_DATA_DIR` to move it.
 On POSIX the directory is created `0700` and the database is written `0600`.
 
+Starting Web Push setup creates an owner-only `web-push.json` here (`0600` on POSIX).
+It holds the local VAPID key pair, up to 16 browser subscriptions, their alert choices and delivery progress.
+Treat it as private, including in backups.
+Removing a browser deletes its record but keeps the signing keys for other browsers.
+
 ## `config.json`
 
 `config.json` holds anything you do not want in a shell profile: the reporting timezone, the ActivityWatch API key and MCP tokens.
