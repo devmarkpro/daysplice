@@ -2177,6 +2177,9 @@ main.container > :is(.editorPanel, .failedSaveBanner),
 }
 
 .assignmentLabel {
+  /* The picker beside it takes the spare width, and the card lets long words break, so the label keeps its own. */
+  flex: none;
+  white-space: nowrap;
   font-size: var(--ds-text-meta-size);
   line-height: var(--ds-text-meta-line);
   color: var(--ds-text-secondary);
@@ -3150,6 +3153,10 @@ main.container > :is(.editorPanel, .failedSaveBanner),
   }
   .quickEdit { min-width: var(--ds-space-8); min-height: var(--ds-space-8); }
   .cardShell[data-expanded="true"] .assignmentField { min-width: 0; max-width: 100%; }
+  /* The fields stack here, so the labels share the widest label's column and the pickers line up beside it. */
+  .cardShell[data-expanded="true"] .assignmentRow { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .cardShell[data-expanded="true"] .assignmentField { display: contents; }
+  .cardShell[data-expanded="true"] .assignmentOverrideNote { grid-column: 1 / -1; }
   .rulerTick { font-size: var(--ds-text-compact-size); text-align: left; }
   .dateHeading { width: 100%; }
   .dateControls { display: contents; }
