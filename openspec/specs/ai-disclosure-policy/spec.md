@@ -38,3 +38,11 @@ Settings (**AI & MCP**) SHALL present **Providers**, **Data**, **History**, and 
 #### Scenario: Managing disclosure policy, inspecting packets, and clearing history in Live and Demo Settings
 - **WHEN** a person opens `/settings` or `/demo/settings`, switches across **Providers**, **Data**, **History**, and **MCP** tabs, adds an exclusion rule, previews a packet in `<PayloadInspector>` and expands raw JSON, saves changes, handles failed-save recovery or resets changes, and clears run history across `1440px`, `1024px`, and `390px` in light, dark, and custom-accent themes
 - **THEN** `<PayloadInspector>` reports exact UTF-8 bytes, approximate tokens, provider/model, disclosed fields, exclusions, and compaction steps with raw JSON collapsed until expanded, unsaved policy changes trigger the draft guard and failed saves keep the draft with actionable retry, **Forget AI history** empties the ledger, `/demo` makes zero `/api/*` requests, and all viewports remain overflow-free
+
+### Requirement: Control watcher context separately from the timeline
+Eligible watcher context SHALL start selected for interactive session packets and support per-source, field and feature controls.
+Existing approvals SHALL NOT authorize new watcher fields or silently broaden Autopilot consent.
+
+#### Scenario: Watcher selections and approval changes
+- **WHEN** a person previews context, edits how to share a field or installs another watcher
+- **THEN** the local preview reflects the minimized packet, stale approval cannot widen disclosure, and the provider sees only the verified packet

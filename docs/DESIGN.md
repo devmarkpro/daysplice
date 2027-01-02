@@ -409,6 +409,14 @@ Open `/design` and choose an example in the header. The screens use prepared int
 
 Day shows the start of each interval. Week aligns the same times across dates and keeps the ruler in place when you scroll sideways. The examples expand short blocks to fit their labels and compress empty periods. Read the duration on the block for elapsed time. On phones, selection details sit below the timeline and above the legend.
 
+## Watcher context controls
+
+Keep the global watcher switch visible with the other AI Data controls.
+Let people expand the field list and scan one day without contacting a provider.
+Group field controls by watcher and type, with the selected mode next to each name on desktop and below it on narrow screens.
+Reuse the Data panel, Daybreak control tokens and existing draft, save and preview states.
+Signal limited context in the packet inspector without exposing field values until the person expands the JSON.
+
 ## Watcher details
 
 In Day and Week, use the shared workspace dialog for watcher evidence (#165).

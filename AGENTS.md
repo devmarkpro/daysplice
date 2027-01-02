@@ -36,7 +36,9 @@ Use Node 26 LTS (`26.15.0`, pinned in `.nvmrc` and `.node-version`) with `npm ci
 - Use invented fixtures for development, tests, screenshots and agent prompts. Never commit personal exports, titles, URLs or local databases.
 - Never open the ActivityWatch database, query a running ActivityWatch server or read `data/` and `exports/` while working on this repository. They contain a real person's activity. Use the fixtures or a fake upstream.
 - Keep `GET /api/v1/watcher-evidence` UI-session only and on demand.
-  Discover same-device buckets in the adapter, validate typed details against `fixtures/contracts/watcher-evidence.v1.json` and never feed the extra payloads to storage, metrics, logs, AI, MCP or exports.
+  Discover same-device buckets in the adapter, validate typed details against `fixtures/contracts/watcher-evidence.v1.json` and never forward the inspection response to storage, metrics, logs, agents or exports.
+  Use only the minimized, consent-bound watcher projection in session AI packets.
+  Check `fixtures/contracts/watcher-context.v1.json` and keep the field scope separate from packet content.
 - Keep ActivityWatch reads behind one adapter. Keep editable entries separate from captured evidence. Label Observed and Edited totals independently.
 - Keep interval calculations independent of rendering. Test adjacent intervals, overlaps, idle gaps, midnight and daylight-saving transitions using explicit dates and time zones.
 - When adding a command or changing a boundary, update this guide and the README in the same change.

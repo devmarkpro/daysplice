@@ -47,7 +47,8 @@ export function setInspectorPreference(
     throw new AiPolicyConflict("packet-changed");
   }
   const approvals = current.rememberedApprovals.filter((a) => a.providerId !== providerId || a.feature !== feature);
-  if (remember) approvals.push({ providerId, feature, policyRevision, approvedAt: now });
+  if (remember) approvals.push({ providerId, feature, policyRevision, approvedAt: now,
+    ...(preview.manifest.watcherScope ? { watcherScope: preview.manifest.watcherScope } : {}) });
   return policyResponse(aiDisclosurePolicyV1Schema.parse({ ...current, rememberedApprovals: approvals }));
 }
 
@@ -67,7 +68,7 @@ export interface NarrativeReadBounds {
 
 // The server and Demo retain only the query and its receipt, never the inspected packet.
 type Receipt = Pick<AiPacketPreviewResponseV1, "packetHash" | "providerId" | "model" | "expiresAt">;
-interface Binding { session: string; query: AiPacketPreviewRequestV1; receipt: Receipt; bounds?: NarrativeReadBounds }
+interface Binding { watcherScope?: string | undefined; session: string; query: AiPacketPreviewRequestV1; receipt: Receipt; bounds?: NarrativeReadBounds }
 
 export class AiPacketPreviewStore {
   private readonly pending = new Map<string, Binding>();
@@ -78,7 +79,7 @@ export class AiPacketPreviewStore {
       if (oldest) this.pending.delete(oldest);
     }
     const { previewId, packetHash, providerId, model, expiresAt } = preview;
-    this.pending.set(previewId, { session, query: { ...query }, receipt: { packetHash, providerId, model, expiresAt },
+    this.pending.set(previewId, { watcherScope: preview.manifest.watcherScope, session, query: { ...query }, receipt: { packetHash, providerId, model, expiresAt },
       ...(bounds ? { bounds: { asOfMs: bounds.asOfMs, throughMs: new Map(bounds.throughMs) } } : {}) });
   }
 
@@ -94,7 +95,7 @@ export class AiPacketPreviewStore {
       bounds: entry.bounds,
       verify(rebuilt: AiPacketPreviewResponseV1, checkedAtMs: number) {
         if (Date.parse(receipt.expiresAt) <= checkedAtMs) throw new AiPolicyConflict("packet-expired");
-        if (receipt.packetHash !== rebuilt.packetHash || receipt.providerId !== rebuilt.providerId ||
+        if (entry.watcherScope !== rebuilt.manifest.watcherScope || receipt.packetHash !== rebuilt.packetHash || receipt.providerId !== rebuilt.providerId ||
           receipt.model !== rebuilt.model || query.expectedRevision !== rebuilt.manifest.policyRevision) {
           throw new AiPolicyConflict("packet-changed");
         }

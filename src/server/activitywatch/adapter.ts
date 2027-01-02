@@ -14,7 +14,6 @@ import {
 } from "../../domain/index.ts";
 import {
   CONTRACT_VERSION,
-  MAX_EVIDENCE_EVENTS,
   type WatcherEvidenceQuery,
   type WatcherEvidenceV1,
   deviceActivityQueryV1Schema,
@@ -1829,7 +1828,8 @@ export function createActivityWatchAdapter(
     }
     const scoped = Object.fromEntries(Object.entries(inventory.data).filter(([, raw]) => raw.hostname === query.deviceId));
     if (Object.keys(scoped).length === 0) return null;
-    const limit = Math.min(MAX_EVIDENCE_EVENTS + 1, adapterConfig.maxEventsPerRequest);
+    // Check privacy across the bounded upstream sample, even beyond the displayed event cap.
+    const limit = Math.min(1000, adapterConfig.maxEventsPerRequest);
     return inspectWatchers({
       query, inventory: scoped, signal: bounded, limit, reportingTimeZone: options.reportingTimeZone,
       readTimeline: () => readDeviceEvidence(query, bounded, scoped),
